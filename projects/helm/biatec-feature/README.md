@@ -1,0 +1,43 @@
+# Biatec Feature: control plane
+
+Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.dev). MIT licence, one edition, no limits.
+
+This chart installs the management part: the control plane (API and distribution of flags) and the admin GUI. Applications do not talk to it. They talk to an edge, which you install in each environment with the chart `biatec-feature-edge`. Edges keep working when the control plane and its database are down.
+
+## Requirements
+
+- Kubernetes 1.30 or later
+- PostgreSQL 15 or later. The chart does not install it.
+
+## Install
+
+```sh
+kubectl create namespace feature
+kubectl -n feature create secret generic biatec-feature \
+  --from-literal=DATABASE_URL='postgres://user:password@host/feature?sslmode=verify-full' \
+  --from-literal=BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+
+helm install biatec-feature oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature -n feature \
+  --set existingSecret=biatec-feature \
+  --set ingress.enabled=true,ingress.host=feature.example.com,ingress.tlsSecret=feature-tls
+```
+
+The first start creates the user `admin` with the password from the secret, and the environments development, staging and production. Production is protected: changes there need a second person.
+
+Then create an edge key in the GUI under *Environments* and install an edge.
+
+## Main values
+
+| Value | Default | Meaning |
+|---|---|---|
+| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET` |
+| `ingress.*` | disabled | GUI and REST API |
+| `syncIngress.*` | disabled | gRPC for edges in other clusters; the ingress controller must support gRPC |
+| `ldap.*` | | Sign-in with Active Directory |
+| `oidc.*` | | Sign-in with Entra ID, Keycloak or another OpenID Connect provider |
+| `controlPlane.adminGroup` | | Directory group whose members are administrators |
+| `controlPlane.cookieSecure` | `true` | Set to `false` only when the GUI is used without TLS |
+| `networkPolicy.syncFrom` | every source | Who may reach the gRPC port |
+| `serviceMonitor.enabled` | `false` | PodMonitor for the Prometheus operator |
+
+All values are described in `values.yaml`. Upgrades, backup and alerts: [Operations](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md).
