@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::App;
 use crate::error::{Error, Result};
+use crate::messages::{Message, Part};
 
 pub const SESSION_COOKIE: &str = "biatec_session";
 /// Browsers send this header only after a CORS check, which stops other
@@ -79,12 +80,20 @@ impl Principal {
         if self.can(role, project, environment) {
             return Ok(());
         }
-        let role = serde_json::to_value(role)?;
-        let role = role.as_str().unwrap_or_default();
+        let role = Part::from(match role {
+            Role::Viewer => Message::RoleViewer,
+            Role::Editor => Message::RoleEditor,
+            Role::Approver => Message::RoleApprover,
+            Role::Admin => Message::RoleAdmin,
+        });
         Err(Error::Forbidden(match (project, environment) {
-            (Some(p), Some(e)) => format!("the {role} role in project '{p}' and '{e}' is required"),
-            (Some(p), None) => format!("the {role} role in all of project '{p}' is required"),
-            _ => format!("the {role} role is required"),
+            (Some(project), Some(environment)) => Message::EnvironmentRoleRequired {
+                role,
+                project: project.into(),
+                environment: environment.into(),
+            },
+            (Some(project), None) => Message::ProjectRoleRequired { role, project: project.into() },
+            _ => Message::RoleRequired { role },
         }))
     }
 
@@ -92,7 +101,9 @@ impl Principal {
     pub fn require_view(&self, project: &str) -> Result<()> {
         let visible = self.grants.iter().any(|g| g.project.as_deref().is_none_or(|p| p == project));
         // Do not reveal whether the project exists.
-        visible.then_some(()).ok_or_else(|| Error::NotFound(format!("project '{project}'")))
+        visible
+            .then_some(())
+            .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: project.into() }))
     }
 }
 
@@ -107,7 +118,7 @@ impl FromRequestParts<App> for Principal {
         let session = cookie(&parts.headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
         let changes = !matches!(parts.method, Method::GET | Method::HEAD);
         if changes && !parts.headers.contains_key(CLIENT_HEADER) {
-            return Err(Error::Forbidden(format!("the {CLIENT_HEADER} header is missing")));
+            return Err(Error::Forbidden(Message::HeaderMissing { header: CLIENT_HEADER.into() }));
         }
         from_session(&app.db, session).await
     }
@@ -182,7 +193,7 @@ pub fn hint(secret: &str) -> String {
 
 pub fn hash_password(password: &str) -> Result<String> {
     if password.chars().count() < 12 {
-        return Err(Error::invalid("the password must have at least 12 characters"));
+        return Err(Error::Invalid(Message::PasswordTooShort));
     }
     Argon2::default()
         .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
@@ -236,7 +247,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
             .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
             register(&app.db, identity).await
         }
-        _ => Err(Error::invalid("unknown sign-in method")),
+        _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     };
     if let Err(Error::InvalidCredentials) = result {
         sqlx::query("insert into login_failures (username) values ($1)")

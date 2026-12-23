@@ -1,5 +1,6 @@
 // Uses the GUI in Chrome like a person. SCREENSHOTS=<directory> keeps pictures.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Session, adminPassword, edge, evaluate, unique, until } from '../lib.mjs';
@@ -11,7 +12,7 @@ const problems = [];
 let browser, page;
 
 async function signIn(username, password) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'en-US' });
   const opened = await context.newPage();
   opened.setDefaultTimeout(8000);
   opened.on('dialog', (dialog) => dialog.accept());
@@ -238,6 +239,38 @@ test('segments, keys and all other pages', async () => {
   await page.getByRole('heading', { name: 'new-checkout' }).waitFor();
   await picture('phone');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page is wider than the screen');
+});
+
+test('every language, with errors of the server', async () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(`../../${path}.json`, import.meta.url), 'utf8'));
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'sk-SK' });
+  const guest = await context.newPage();
+  guest.setDefaultTimeout(8000);
+  guest.on('pageerror', (e) => problems.push(e.message));
+  await guest.goto(`${base}/login`);
+  const slovak = read('admin-ui/src/locales/sk');
+  await guest.getByRole('button', { name: slovak['signIn.submit'], exact: true }).waitFor();
+  if (await guest.getByText(slovak['signIn.local']).isVisible()) await guest.getByText(slovak['signIn.local']).click();
+  await guest.getByLabel(slovak['signIn.userName']).fill(unique('nobody'));
+  await guest.getByLabel(slovak['signIn.password']).fill('wrong');
+  await guest.getByRole('button', { name: slovak['signIn.submit'], exact: true }).click();
+  await guest.getByText(read('control-plane/locales/sk').InvalidCredentials, { exact: false }).waitFor();
+  await context.close();
+
+  // The choice of the user stays after a reload, and fits on a phone.
+  for (const file of readdirSync(new URL('../../admin-ui/src/locales/', import.meta.url))) {
+    const code = file.replace('.json', '');
+    await page.evaluate((value) => localStorage.setItem('biatec-language', value), code);
+    for (const path of ['flags', 'flags/new-checkout?tab=development']) {
+      await page.goto(`${base}/projects/${project}/${path}`);
+      await page.getByRole('switch').first().waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.lang), code);
+      assert.equal(await page.evaluate(() => document.documentElement.dir), code === 'ar' ? 'rtl' : 'ltr');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${code} ${path} is wider than the screen`);
+    }
+    await picture(`phone-${code}`);
+  }
+  await page.evaluate(() => localStorage.removeItem('biatec-language'));
 });
 
 test('the browser reported no errors', () => assert.deepEqual(problems, []));

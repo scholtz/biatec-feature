@@ -5,35 +5,38 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 use tracing::error;
 
+use crate::messages::Message;
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum Error {
-    #[error("sign in is required")]
     Unauthorized,
-    #[error("invalid user name or password")]
     InvalidCredentials,
-    #[error("{0}")]
-    Forbidden(String),
-    #[error("{0} was not found")]
-    NotFound(String),
-    #[error("{0}")]
-    Conflict(String),
-    #[error("this environment is protected, create a change request")]
+    Forbidden(Message),
+    NotFound(Message),
+    Conflict(Message),
     ApprovalRequired,
-    #[error("{0}")]
-    Invalid(String),
-    #[error("too many failed attempts, try again later")]
+    Invalid(Message),
     TooManyAttempts,
-    #[error("a required service is not available")]
+    /// The details are for the log, not for the caller.
     Unavailable(String),
-    #[error("internal error")]
     Internal(String),
 }
 
 impl Error {
-    pub fn invalid(message: impl Into<String>) -> Self {
-        Self::Invalid(message.into())
+    pub fn message(&self) -> Message {
+        match self {
+            Self::Unauthorized => Message::SignInRequired,
+            Self::InvalidCredentials => Message::InvalidCredentials,
+            Self::Forbidden(m) | Self::NotFound(m) | Self::Conflict(m) | Self::Invalid(m) => {
+                m.clone()
+            }
+            Self::ApprovalRequired => Message::ApprovalRequired,
+            Self::TooManyAttempts => Message::TooManyAttempts,
+            Self::Unavailable(_) => Message::ServiceUnavailable,
+            Self::Internal(_) => Message::InternalError,
+        }
     }
 
     fn describe(&self) -> (StatusCode, &'static str) {
@@ -52,13 +55,21 @@ impl Error {
     }
 }
 
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.message().fmt(f)
+    }
+}
+
+impl std::error::Error for Error {}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         if let Self::Internal(details) | Self::Unavailable(details) = &self {
             error!(details, "request failed");
         }
         let (status, code) = self.describe();
-        let body = json!({ "error": { "code": code, "message": self.to_string() } });
+        let body = json!({ "error": { "code": code, "message": self.message().localized() } });
         (status, Json(body)).into_response()
     }
 }
@@ -66,12 +77,12 @@ impl IntoResponse for Error {
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         match &error {
-            sqlx::Error::RowNotFound => Self::NotFound("The item".into()),
+            sqlx::Error::RowNotFound => Self::NotFound(Message::ItemNotFound),
             sqlx::Error::Database(e) if e.is_unique_violation() => {
-                Self::Conflict("this already exists".into())
+                Self::Conflict(Message::AlreadyExists)
             }
             sqlx::Error::Database(e) if e.is_foreign_key_violation() => {
-                Self::Conflict("a referenced item does not exist or is still in use".into())
+                Self::Conflict(Message::ReferenceInvalid)
             }
             sqlx::Error::Io(_)
             | sqlx::Error::Tls(_)
@@ -90,6 +101,6 @@ impl From<serde_json::Error> for Error {
 
 impl From<JsonRejection> for Error {
     fn from(rejection: JsonRejection) -> Self {
-        Self::Invalid(rejection.body_text())
+        Self::Invalid(Message::InvalidBody { detail: rejection.body_text().into() })
     }
 }

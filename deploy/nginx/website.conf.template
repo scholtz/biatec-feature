@@ -16,6 +16,14 @@ server {
         try_files $uri =404;
     }
 
+    # Languages have their own error page. Keep the list in step with src/i18n.ts.
+    location ~ ^/(ar|cs|de|es|fr|hi|id|it|ja|ko|pl|pt|ru|sk|tr|zh)(/|$) {
+        error_page 404 /$1/404.html;
+        add_header Cache-Control "no-cache";
+        include /etc/nginx/security-headers.conf;
+        try_files $uri $uri.html $uri/index.html =404;
+    }
+
     location / {
         add_header Cache-Control "no-cache";
         include /etc/nginx/security-headers.conf;

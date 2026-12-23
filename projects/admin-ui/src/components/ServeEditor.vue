@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { Serve, Weighted } from '../api';
 import { percent } from '../format';
+import { t } from '../i18n';
 
 const serve = defineModel<Serve>({ required: true });
 const props = defineProps<{ variants: string[]; disabled?: boolean; allowDefault?: boolean }>();
@@ -38,12 +39,12 @@ function setBucket(event: Event) {
 <template>
   <fieldset :disabled="disabled">
     <div class="row">
-      <select class="fit" aria-label="How to serve" :value="split ? 'split' : 'one'" @change="choose">
-        <option value="one">One variant</option>
-        <option value="split">Percentage split</option>
+      <select class="fit" :aria-label="t('serve.how')" :value="split ? 'split' : 'one'" @change="choose">
+        <option value="one">{{ t('serve.one') }}</option>
+        <option value="split">{{ t('serve.split') }}</option>
       </select>
-      <select v-if="!split" v-model="single" class="fit" aria-label="Variant">
-        <option v-if="allowDefault || single === ''" value="">application default</option>
+      <select v-if="!split" v-model="single" class="fit" :aria-label="t('common.variant')">
+        <option v-if="allowDefault || single === ''" value="">{{ t('common.applicationDefault') }}</option>
         <option v-for="v in variants" :key="v">{{ v }}</option>
       </select>
     </div>
@@ -57,8 +58,8 @@ function setBucket(event: Event) {
           <input type="number" min="0" max="100" step="0.001" :value="part.weight / 1000" @change="setWeight(i, $event)" /> %
         </label>
       </div>
-      <p v-if="total !== 100_000" class="note bad">The shares add up to {{ percent(total) }}, not 100%.</p>
-      <label class="row hint">Keep together by
+      <p v-if="total !== 100_000" class="note bad">{{ t('serve.sum', { total: percent(total), expected: percent(100_000) }) }}</p>
+      <label class="row hint">{{ t('serve.bucket') }}
         <input class="fit mono" :value="split.bucket_by ?? ''" placeholder="targetingKey" @change="setBucket" />
       </label>
     </template>
@@ -72,9 +73,9 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width
 .parts { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .parts input { width: 96px; }
 .parts i { width: 10px; height: 10px; border-radius: 2px; }
-.v0 { background: #14916b; }
+.v0 { background: #7fb51c; }
 .v1 { background: #d9822b; }
 .v2 { background: #4a7fd1; }
 .v3 { background: #b0529c; }
-.v4 { background: #7d8b86; }
+.v4 { background: #858b7a; }
 </style>

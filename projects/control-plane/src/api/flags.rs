@@ -18,6 +18,7 @@ use crate::change::{
     Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
 };
 use crate::error::{Error, Result};
+use crate::messages::Message;
 use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
 
 #[derive(Deserialize)]
@@ -76,7 +77,8 @@ pub async fn read(
             .bind(&flag)
             .fetch_optional(&app.db)
             .await?;
-    let mut out = row.ok_or_else(|| Error::NotFound(format!("flag '{flag}'")))?;
+    let mut out =
+        row.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: (&flag).into() }))?;
     let environments: Vec<String> =
         sqlx::query_scalar("select key from environments order by position, key")
             .fetch_all(&app.db)
@@ -167,8 +169,7 @@ pub async fn delete(
     .bind(&flag)
     .fetch_optional(&mut *tx)
     .await?;
-    let before =
-        before.ok_or_else(|| Error::Conflict("only archived flags can be deleted".into()))?;
+    let before = before.ok_or(Error::Conflict(Message::FlagNotArchived))?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "flag.delete",
@@ -225,8 +226,7 @@ pub async fn evaluate(
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let context = Value::Object(trial.context);
-    let e =
-        flags.evaluate(&trial.flag, &context, now).map_err(|e| Error::Invalid(e.to_string()))?;
+    let e = flags.evaluate(&trial.flag, &context, now).map_err(|e| Error::Invalid(e.into()))?;
     Ok(Json(json!({ "value": e.value, "variant": e.variant, "reason": e.reason })))
 }
 
@@ -247,25 +247,27 @@ pub async fn import_flagd(
     Body(body): Body<FlagdImport>,
 ) -> Result<Response> {
     principal.require(Role::Editor, Some(&project), None)?;
-    let invalid = |key: &str, message: &str| Error::Invalid(format!("flag '{key}': {message}"));
+    let invalid = |key: &str, problem: Message| {
+        Error::Invalid(Message::InFlag { flag: key.into(), problem: problem.into() })
+    };
     let flags = body.definition["flags"]
         .as_object()
-        .ok_or_else(|| Error::invalid("the definition needs an object 'flags'"))?;
+        .ok_or(Error::Invalid(Message::DefinitionNeedsFlags))?;
     let none = Map::new();
     let evaluators = body.definition["$evaluators"].as_object().unwrap_or(&none);
     let mut tx = app.db.begin().await?;
     let mut imported = Vec::new();
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
-            .map_err(|e| invalid(key, &e.to_string()))?;
+            .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
         let flag_type = variants.values().next().and_then(FlagType::of);
-        let flag_type = flag_type.ok_or_else(|| invalid(key, "unknown type of variants"))?;
+        let flag_type = flag_type.ok_or_else(|| invalid(key, Message::UnknownVariantType))?;
         let targeting =
             flag.get("targeting").filter(|t| t.as_object().is_some_and(|t| !t.is_empty()));
         let custom = targeting
             .map(|t| biatec_engine::inline_references(t, evaluators))
             .transpose()
-            .map_err(|e| invalid(key, &e))?;
+            .map_err(|e| invalid(key, e.into()))?;
         let config = FlagConfig {
             enabled: flag["state"] == "ENABLED",
             off_variant: None,
@@ -324,7 +326,7 @@ pub async fn save_segment(
     Body(segment): Body<Segment>,
 ) -> Result<StatusCode> {
     if segment.key != key {
-        return Err(Error::invalid("the key in the address and in the body differ"));
+        return Err(Error::Invalid(Message::KeysDiffer));
     }
     let change = Change::Segment { segment, version: query.version };
     direct(&app, &principal, &project, change).await
@@ -371,7 +373,7 @@ pub async fn propose(
     Body(body): Body<Proposal>,
 ) -> Result<Response> {
     if body.title.trim().is_empty() || body.changes.is_empty() {
-        return Err(Error::invalid("a title and at least one change are required"));
+        return Err(Error::Invalid(Message::ProposalIncomplete));
     }
     for change in &body.changes {
         principal.require(Role::Editor, Some(&project), scope(change))?;
@@ -419,7 +421,7 @@ const OPEN_REQUEST: &str = "select author_id, title, change from change_requests
     where project = $1 and id = $2 and status = 'open' for update";
 
 fn not_open(row: Option<OpenRequest>) -> Result<OpenRequest> {
-    row.ok_or_else(|| Error::Conflict("this change request is not open".into()))
+    row.ok_or(Error::Conflict(Message::RequestNotOpen))
 }
 
 pub async fn approve(
@@ -433,7 +435,7 @@ pub async fn approve(
     let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
     let (author, title, changes) = not_open(row.await?)?;
     if author == principal.id {
-        return Err(Error::Forbidden("a second person has to approve this".into()));
+        return Err(Error::Forbidden(Message::SecondPersonRequired));
     }
     for change in &changes.0 {
         principal.require(Role::Approver, Some(&project), scope(change))?;

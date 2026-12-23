@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import App from './App.vue';
 import { handleUnauthorized } from './api';
+import { startLanguage } from './i18n';
 import { router } from './router';
 import { loadShared, state } from './state';
 import { startOwnFlags } from './own-flags';
@@ -24,4 +25,5 @@ router.beforeEach(async (to) => {
   }
 });
 
+await startLanguage();
 createApp(App).use(router).mount('#app');

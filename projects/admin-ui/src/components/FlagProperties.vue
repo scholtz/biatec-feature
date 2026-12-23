@@ -3,6 +3,7 @@ import { computed, reactive } from 'vue';
 import { flagPath, request } from '../api';
 import type { Flag } from '../api';
 import { attempt, can, submit } from '../state';
+import { parseJson, t } from '../i18n';
 
 const props = defineProps<{ project: string; flag: Flag }>();
 const emit = defineEmits<{ changed: []; deleted: [] }>();
@@ -27,39 +28,39 @@ function save() {
     tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
   };
   void attempt(async () => {
-    if (variants.text !== original) update.variants = JSON.parse(variants.text);
-    await send(update, `Change variants or settings of ${props.flag.key}`);
+    if (variants.text !== original) update.variants = parseJson(variants.text);
+    await send(update, t('proposal.changeProperties', { flag: props.flag.key }));
   });
 }
 async function remove() {
-  if (!confirm(`Delete ${props.flag.key} and its configuration for good?`)) return;
-  if (await attempt(() => request('DELETE', flagPath(props.project, props.flag.key)), 'Flag deleted')) emit('deleted');
+  if (!confirm(t('flag.confirmDelete', { flag: props.flag.key }))) return;
+  if (await attempt(() => request('DELETE', flagPath(props.project, props.flag.key)), t('flag.deleted'))) emit('deleted');
 }
 </script>
 
 <template>
   <form class="panel pad stack" @submit.prevent="save">
-    <label class="field">Variants
+    <label class="field">{{ t('flag.variants') }}
       <textarea v-model="variants.text" class="mono" :rows="Math.min(18, original.split('\n').length + 2)" spellcheck="false" :disabled="!editable" />
-      <small>Names and values as JSON. Values must be of type {{ flag.type }}. They apply to all environments.</small>
+      <small>{{ t('flag.variantsHint', { type: flag.type }) }}</small>
     </label>
-    <label class="field">Description<input v-model="form.description" :disabled="!editable" /></label>
+    <label class="field">{{ t('common.description') }}<input v-model="form.description" :disabled="!editable" /></label>
     <div class="grid-2">
-      <label class="field">Purpose<select v-model="form.kind" :disabled="!editable"><option value="release">Release</option><option value="experiment">Experiment</option><option value="ops">Operations</option><option value="permission">Permission</option></select></label>
-      <label class="field">Owner<input v-model="form.owner" :disabled="!editable" /></label>
-      <label class="field">Tags<input v-model="form.tags" :disabled="!editable" /></label>
+      <label class="field">{{ t('flag.purpose') }}<select v-model="form.kind" :disabled="!editable"><option value="release">{{ t('kind.release') }}</option><option value="experiment">{{ t('kind.experiment') }}</option><option value="ops">{{ t('kind.ops') }}</option><option value="permission">{{ t('kind.permission') }}</option></select></label>
+      <label class="field">{{ t('flag.owner') }}<input v-model="form.owner" :disabled="!editable" /></label>
+      <label class="field">{{ t('flag.tags') }}<input v-model="form.tags" :disabled="!editable" /></label>
     </div>
-    <label class="check"><input v-model="form.client_visible" type="checkbox" :disabled="!editable" /> Available in browsers and mobile apps</label>
+    <label class="check"><input v-model="form.client_visible" type="checkbox" :disabled="!editable" /> {{ t('flag.clientVisible') }}</label>
     <div v-if="can('editor', project)" class="spread">
-      <button v-if="editable" class="primary">Save</button>
+      <button v-if="editable" class="primary">{{ t('common.save') }}</button>
       <div class="row">
         <template v-if="flag.archived">
-          <button type="button" @click="send({ archived: false }, `Restore ${flag.key}`)">Restore</button>
-          <button type="button" class="danger" @click="remove">Delete</button>
+          <button type="button" @click="send({ archived: false }, t('proposal.restore', { flag: flag.key }))">{{ t('flag.restore') }}</button>
+          <button type="button" class="danger" @click="remove">{{ t('common.delete') }}</button>
         </template>
-        <button v-else type="button" class="danger" @click="send({ archived: true }, `Archive ${flag.key}`)">Archive</button>
+        <button v-else type="button" class="danger" @click="send({ archived: true }, t('proposal.archive', { flag: flag.key }))">{{ t('flag.archive') }}</button>
       </div>
     </div>
-    <p class="hint">Applications use their own default for archived flags. Remove the flag from the code first.</p>
+    <p class="hint">{{ t('flag.archiveHint') }}</p>
   </form>
 </template>

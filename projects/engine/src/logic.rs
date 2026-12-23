@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use semver::Version;
 use serde_json::{Map, Number, Value};
 
+use crate::RuleError;
 use crate::bucketing::fractional;
 
 /// Deepest accepted rule nesting. Bounds recursion during evaluation.
@@ -55,13 +56,13 @@ const OPERATORS: &[&str] = &[
 ];
 
 /// Inlines `$ref`s and rejects rules that could not be evaluated safely.
-pub fn prepare(rule: &Value, evaluators: &Map<String, Value>) -> Result<Value, String> {
+pub fn prepare(rule: &Value, evaluators: &Map<String, Value>) -> Result<Value, RuleError> {
     prepare_at(rule, evaluators, 0)
 }
 
-fn prepare_at(rule: &Value, refs: &Map<String, Value>, depth: usize) -> Result<Value, String> {
+fn prepare_at(rule: &Value, refs: &Map<String, Value>, depth: usize) -> Result<Value, RuleError> {
     if depth > MAX_DEPTH {
-        return Err(format!("targeting is nested deeper than {MAX_DEPTH} levels"));
+        return Err(RuleError::TooDeep);
     }
     match rule {
         Value::Array(items) => items
@@ -71,15 +72,16 @@ fn prepare_at(rule: &Value, refs: &Map<String, Value>, depth: usize) -> Result<V
             .map(Value::Array),
         Value::Object(map) => {
             if let Some(name) = map.get("$ref").and_then(Value::as_str) {
-                let target = refs.get(name).ok_or(format!("unknown evaluator '{name}'"))?;
+                let target =
+                    refs.get(name).ok_or_else(|| RuleError::UnknownEvaluator(name.to_owned()))?;
                 return prepare_at(target, refs, depth + 1);
             }
             let mut entries = map.iter();
             let (Some((op, args)), None) = (entries.next(), entries.next()) else {
-                return Err("a rule must have exactly one operator".into());
+                return Err(RuleError::NotOneOperator);
             };
             if !OPERATORS.contains(&op.as_str()) {
-                return Err(format!("unknown operator '{op}'"));
+                return Err(RuleError::UnknownOperator(op.clone()));
             }
             let mut out = Map::new();
             out.insert(op.clone(), prepare_at(args, refs, depth + 1)?);
@@ -503,7 +505,7 @@ mod tests {
         for _ in 0..100 {
             deep = json!({"!": [deep]});
         }
-        assert!(prepare(&deep, &Map::new()).unwrap_err().contains("nested"));
+        assert_eq!(prepare(&deep, &Map::new()), Err(RuleError::TooDeep));
         assert!(prepare(&json!({"exec": 1}), &Map::new()).is_err());
         assert!(prepare(&json!({"==": [], "!=": []}), &Map::new()).is_err());
 

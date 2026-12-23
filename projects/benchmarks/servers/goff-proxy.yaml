@@ -1,0 +1,3 @@
+logLevel: ERROR
+server: { mode: http, port: 1031 }
+retrievers: [{ kind: file, path: /goff.yaml }]

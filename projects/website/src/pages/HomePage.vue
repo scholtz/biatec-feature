@@ -1,71 +1,66 @@
 <script setup lang="ts">
 import OutageModel from '../components/OutageModel.vue';
-import { repository } from '../pages';
+import { samples } from '../code';
+import { useSite } from '../i18n';
+import type { TextKey } from '../i18n';
+import { repository } from '../site';
 
-const code = `OpenFeature.setProvider(new OFREPProvider({
-  baseUrl: 'http://biatec-feature-edge',
-  headers: [['Authorization', \`Bearer \${key}\`]],
+const { t, link, number } = useSite();
+const included = ['projects', 'directory', 'approval', 'emergency', 'audit', 'api'].map((id) => ({
+  title: t(`home.included.${id}.title` as TextKey),
+  text: t(`home.included.${id}.text` as TextKey),
 }));
-
-// The rest of your code stays as it is.
-await client.getBooleanValue('new-checkout', false, user);`;
-const included = [
-  ['Projects and environments', 'As many as you need. One edge installation serves all projects of an environment.'],
-  ['Active Directory', 'Sign-in over LDAPS with nested groups, or Entra ID and other OpenID Connect providers.'],
-  ['Four-eyes approval', 'Changes to protected environments wait for a second person. Editing a shared segment does not get around it.'],
-  ['Emergency off', 'An approver switches a flag off at once, without waiting. The audit log records who did it.'],
-  ['Audit log', 'Every change with its author and the state before and after.'],
-  ['Everything in the API', 'The GUI uses the same public REST API that you get, described with OpenAPI.'],
-];
+const percent = (value: number) => number(value, { style: 'percent', minimumFractionDigits: 1 });
 </script>
 
 <template>
   <div class="hero">
     <div class="wrap">
-      <h1>Your feature flags stay on when the flag server goes down</h1>
-      <p class="lead">Biatec Feature is an open source feature flag and A/B testing platform that you run yourself. Each environment holds its own copy of all flags.</p>
-      <div class="actions"><a class="button" href="/docs">Get started</a><a class="button plain" :href="repository">View the source</a></div>
+      <h1>{{ t('home.hero') }}</h1>
+      <p class="lead">{{ t('home.lead') }}</p>
+      <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
       <OutageModel />
     </div>
   </div>
 
   <section class="wrap split">
     <div>
-      <h2>Move by changing the provider</h2>
-      <p>If your code uses OpenFeature, only the provider configuration changes. Biatec Feature speaks OFREP and the flagd protocols, and it is tested with the unmodified providers from the OpenFeature project.</p>
-      <p>Evaluating flags needs no SDK of ours, so leaving is just as easy.</p>
+      <h2>{{ t('home.provider.title') }}</h2>
+      <p>{{ t('home.provider.text') }}</p>
+      <p>{{ t('home.provider.leave') }}</p>
+      <p><a :href="link('/openfeature')">{{ t('home.provider.status') }}</a></p>
     </div>
-    <pre><code>{{ code }}</code></pre>
+    <pre><code>{{ samples.provider }}</code></pre>
   </section>
 
   <section class="wrap">
-    <h2>One edition, with everything in it</h2>
-    <p class="lead">No paid tier, no licence key, no limit on seats, projects or requests.</p>
+    <h2>{{ t('home.edition.title') }}</h2>
+    <p class="lead">{{ t('home.edition.text') }}</p>
     <dl>
-      <div v-for="[title, text] in included" :key="title"><dt>{{ title }}</dt><dd>{{ text }}</dd></div>
+      <div v-for="x in included" :key="x.title"><dt>{{ x.title }}</dt><dd>{{ x.text }}</dd></div>
     </dl>
   </section>
 
   <section class="wrap split">
     <div>
-      <h2>A/B tests that you may check every day</h2>
-      <p>Looking at a classic test again and again produces false winners. Biatec Feature decides with a sequential test, which stays valid however often you look.</p>
-      <p>It also warns you when the groups do not have the expected size, because then the result cannot be trusted. User identifiers are hashed before they leave your environment.</p>
+      <h2>{{ t('home.tests.title') }}</h2>
+      <p>{{ t('home.tests.sequential') }}</p>
+      <p>{{ t('home.tests.trust') }}</p>
     </div>
     <figure>
       <table>
-        <thead><tr><th>Variant</th><th>Users</th><th>Purchases</th><th>Conclusion</th></tr></thead>
-        <tbody><tr><td>control</td><td>4,012</td><td>10.1%</td><td>–</td></tr><tr><td>short-form</td><td>3,988</td><td>13.2%</td><td><b>Better</b></td></tr></tbody>
+        <thead><tr><th>{{ t('home.tests.variant') }}</th><th>{{ t('home.tests.users') }}</th><th>{{ t('home.tests.purchases') }}</th><th>{{ t('home.tests.conclusion') }}</th></tr></thead>
+        <tbody><tr><td>control</td><td>{{ number(4012) }}</td><td>{{ percent(0.101) }}</td><td>–</td></tr><tr><td>short-form</td><td>{{ number(3988) }}</td><td>{{ percent(0.132) }}</td><td><b>{{ t('home.tests.better') }}</b></td></tr></tbody>
       </table>
-      <figcaption>Example data</figcaption>
+      <figcaption>{{ t('home.tests.example') }}</figcaption>
     </figure>
   </section>
 
   <section class="last">
     <div class="wrap">
-      <h2>Runs on your Kubernetes</h2>
-      <p class="lead">Helm charts for the control plane and for the edges, at least two replicas of everything, and PostgreSQL as the only dependency. The services are written in Rust.</p>
-      <a class="button" href="/docs">Install it</a>
+      <h2>{{ t('home.kubernetes.title') }}</h2>
+      <p class="lead">{{ t('home.kubernetes.text') }}</p>
+      <a class="button" :href="`${link('/docs')}#install`">{{ t('home.kubernetes.install') }}</a>
     </div>
   </section>
 </template>
@@ -73,7 +68,8 @@ const included = [
 <style scoped>
 .hero { background: var(--deep); color: #fff; padding: clamp(40px, 7vw, 84px) 0 clamp(48px, 8vw, 96px); }
 .hero h1 { max-width: 17ch; }
-.hero .lead { color: #bfd3ca; margin: 22px 0 28px; }
+.hero h1:is(:lang(ja), :lang(ko), :lang(zh)) { max-width: 15em; }
+.hero .lead { color: #cfdab8; margin: 22px 0 28px; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 52px; }
 section.wrap { padding-block: clamp(52px, 8vw, 96px) 0; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 56px; align-items: center; }
@@ -87,7 +83,7 @@ figure { margin: 0; background: var(--surface); border: 1px solid var(--line); b
 figure tr:last-child td { border-bottom: 0; }
 figure b { color: var(--green); }
 figcaption { font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
-.last { margin-top: clamp(52px, 8vw, 96px); background: #dcebe3; padding: clamp(44px, 7vw, 76px) 0; }
+.last { margin-top: clamp(52px, 8vw, 96px); background: #e8f2d2; padding: clamp(44px, 7vw, 76px) 0; }
 .last .lead { margin: 14px 0 26px; }
 @media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr); } }
 </style>

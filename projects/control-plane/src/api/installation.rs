@@ -5,7 +5,7 @@ use axum::response::Response;
 use biatec_engine::FlagSet;
 use biatec_proto::sha256;
 use biatec_proto::sync::SnapshotContent;
-use prost::Message;
+use prost::Message as _;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use crate::App;
 use crate::auth::{Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit, notify, republish_all};
 use crate::error::{Error, Result};
+use crate::messages::Message;
 use crate::model::valid_key;
 use crate::setup::OWN_PROJECT;
 
@@ -49,7 +50,7 @@ pub async fn create_environment(
 ) -> Result<Response> {
     principal.require(Role::Admin, None, None)?;
     if !valid_key(&body.key) {
-        return Err(Error::invalid("keys have lowercase letters, digits and dashes"));
+        return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
     let row: Value = sqlx::query_scalar(
@@ -131,7 +132,7 @@ pub async fn delete_environment(
             .fetch_one(&mut *tx)
             .await?;
     if before["protected"] == true {
-        return Err(Error::Conflict("remove the protection of this environment first".into()));
+        return Err(Error::Conflict(Message::EnvironmentProtected));
     }
     sqlx::query("delete from environments where key = $1").bind(&key).execute(&mut *tx).await?;
     let entry = AuditEntry {

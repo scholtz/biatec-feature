@@ -13,6 +13,7 @@ use super::Body;
 use crate::App;
 use crate::auth::{self, Principal, SESSION_COOKIE, oidc};
 use crate::error::{Error, Result};
+use crate::messages::Message;
 
 const STATE_COOKIE: &str = "biatec_oidc_state";
 
@@ -63,7 +64,7 @@ pub async fn me(principal: Principal) -> Json<Principal> {
 }
 
 pub async fn oidc_start(State(app): State<App>) -> Result<Response> {
-    let config = app.auth.oidc.as_ref().ok_or_else(|| Error::NotFound("this method".into()))?;
+    let config = app.auth.oidc.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
     let (url, state) = oidc::start(&app.db, config).await?;
     // Lax, because the provider returns with a cross-site navigation.
     let cookie = auth::set_cookie(&app, STATE_COOKIE, &state, 600, "Lax");
@@ -75,7 +76,7 @@ pub async fn oidc_callback(
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let config = app.auth.oidc.as_ref().ok_or_else(|| Error::NotFound("this method".into()))?;
+    let config = app.auth.oidc.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
     let sign_in = async {
         let (Some(state), Some(code)) = (query.get("state"), query.get("code")) else {
             return Err(Error::InvalidCredentials);

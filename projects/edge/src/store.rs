@@ -49,7 +49,7 @@ impl Project {
                     experiments.insert(e.flag_key, experiment);
                 }
                 // Losing exposure data must not stop flag delivery.
-                Err(error) => warn!(experiment = e.key, error, "experiment ignored"),
+                Err(error) => warn!(experiment = e.key, %error, "experiment ignored"),
             }
         }
         Ok(Self {

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Key } from '../api';
-import { time } from '../format';
+import { t, time } from '../i18n';
 import { attempt, can, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
@@ -25,12 +25,12 @@ async function create() {
   await load();
 }
 async function revoke(key: Key) {
-  if (!confirm(`Revoke ${key.name}? Applications that use it stop receiving flags.`)) return;
-  await attempt(() => request('DELETE', `${path}/${key.id}`), 'Key revoked');
+  if (!confirm(t('connect.confirmRevoke', { name: key.name }))) return;
+  await attempt(() => request('DELETE', `${path}/${key.id}`), t('key.revoked'));
   await load();
 }
 
-const samples: Record<string, { label: string; code: string }> = {
+const samples = computed((): Record<string, { label: string; code: string }> => ({
   node: { label: 'Node.js', code: `import { OpenFeature } from '@openfeature/server-sdk';
 import { OFREPProvider } from '@openfeature/ofrep-provider';
 
@@ -41,7 +41,7 @@ await OpenFeature.setProviderAndWait(new OFREPProvider({
 
 const client = OpenFeature.getClient();
 const enabled = await client.getBooleanValue('my-flag', false, { targetingKey: user.id });` },
-  web: { label: 'Browser', code: `import { OpenFeature } from '@openfeature/web-sdk';
+  web: { label: t('connect.browser'), code: `import { OpenFeature } from '@openfeature/web-sdk';
 import { OFREPWebProvider } from '@openfeature/ofrep-web-provider';
 
 await OpenFeature.setContext({ targetingKey: user.id });
@@ -51,7 +51,7 @@ OpenFeature.setProvider(new OFREPWebProvider({
 }));
 
 const enabled = OpenFeature.getClient().getBooleanValue('my-flag', false);` },
-  inprocess: { label: 'In-process (flagd)', code: `import { OpenFeature } from '@openfeature/server-sdk';
+  inprocess: { label: t('connect.inProcess'), code: `import { OpenFeature } from '@openfeature/server-sdk';
 import { FlagdProvider } from '@openfeature/flagd-provider';
 
 // Evaluates inside your process, without a request per flag.
@@ -64,37 +64,37 @@ await OpenFeature.setProviderAndWait(new FlagdProvider({
   curl: { label: 'curl', code: `curl -X POST "$FEATURE_EDGE_URL/ofrep/v1/evaluate/flags/my-flag" \\
   -H "Authorization: Bearer $FEATURE_KEY" -H 'Content-Type: application/json' \\
   -d '{"context": {"targetingKey": "user-1"}}'` },
-};
+}));
 const sample = ref('node');
 </script>
 
 <template>
   <div class="spread">
-    <div><h1>Connect</h1><p class="muted">Use any OpenFeature SDK with a provider for OFREP or flagd.</p></div>
-    <button v-if="allowed.length" class="primary" @click="creating = true">New SDK key</button>
+    <div><h1>{{ t('connect.title') }}</h1><p class="muted">{{ t('connect.subtitle') }}</p></div>
+    <button v-if="allowed.length" class="primary" @click="creating = true">{{ t('connect.new') }}</button>
   </div>
   <div class="panel scroll">
     <table v-if="keys?.length">
-      <thead><tr><th>Name</th><th>Environment</th><th>Kind</th><th>Key</th><th>Created</th><th /></tr></thead>
+      <thead><tr><th>{{ t('common.name') }}</th><th>{{ t('common.environment') }}</th><th>{{ t('connect.kind') }}</th><th>{{ t('common.key') }}</th><th>{{ t('connect.created') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="k in keys" :key="k.id"><td>{{ k.name }}</td><td>{{ k.environment }}</td><td><span class="tag">{{ k.kind }}</span></td><td class="mono">{{ k.hint }}</td><td class="hint">{{ time(k.created_at) }}<br />{{ k.created_by }}</td><td class="actions"><button v-if="can('admin', project, k.environment)" class="quiet" @click="revoke(k)">Revoke</button></td></tr>
+        <tr v-for="k in keys" :key="k.id"><td>{{ k.name }}</td><td>{{ k.environment }}</td><td><span class="tag">{{ t(`key.${k.kind ?? 'server'}`) }}</span></td><td class="mono">{{ k.hint }}</td><td class="hint">{{ time(k.created_at) }}<br />{{ k.created_by }}</td><td class="actions"><button v-if="can('admin', project, k.environment)" class="quiet" @click="revoke(k)">{{ t('common.revoke') }}</button></td></tr>
       </tbody>
     </table>
-    <p v-else class="empty">{{ keys ? 'No SDK keys yet. An application needs one for each environment.' : 'Loading…' }}</p>
+    <p v-else class="empty">{{ keys ? t('connect.empty') : t('common.loading') }}</p>
   </div>
   <section class="panel">
     <div class="tabs" role="tablist"><button v-for="(s, k) in samples" :key="k" role="tab" :aria-selected="sample === k" @click="sample = String(k)">{{ s.label }}</button></div>
     <pre>{{ samples[sample].code }}</pre>
   </section>
 
-  <ModalDialog v-if="creating" title="New SDK key" @close="creating = false">
+  <ModalDialog v-if="creating" :title="t('connect.new')" @close="creating = false">
     <form class="stack" @submit.prevent="create">
-      <label class="field">Name<input v-model="form.name" required autofocus placeholder="Application that uses it" /></label>
-      <label class="field">Environment<select v-model="form.environment" required><option v-for="e in allowed" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
-      <label class="check"><input v-model="form.kind" type="radio" value="server" /><span>Server<br /><span class="hint">Evaluates all flags. Keep it secret.</span></span></label>
-      <label class="check"><input v-model="form.kind" type="radio" value="client" /><span>Client<br /><span class="hint">Only flags that are available in browsers. May be published.</span></span></label>
-      <div class="row"><button class="primary">Create key</button></div>
+      <label class="field">{{ t('common.name') }}<input v-model="form.name" required autofocus :placeholder="t('connect.nameExample')" /></label>
+      <label class="field">{{ t('common.environment') }}<select v-model="form.environment" required><option v-for="e in allowed" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
+      <label class="check"><input v-model="form.kind" type="radio" value="server" /><span>{{ t('key.server') }}<br /><span class="hint">{{ t('key.serverHint') }}</span></span></label>
+      <label class="check"><input v-model="form.kind" type="radio" value="client" /><span>{{ t('key.client') }}<br /><span class="hint">{{ t('key.clientHint') }}</span></span></label>
+      <div class="row"><button class="primary">{{ t('key.create') }}</button></div>
     </form>
   </ModalDialog>
-  <SecretDialog v-if="secret" title="SDK key" :secret="secret" @close="secret = ''" />
+  <SecretDialog v-if="secret" :title="t('connect.sdkKey')" :secret="secret" @close="secret = ''" />
 </template>

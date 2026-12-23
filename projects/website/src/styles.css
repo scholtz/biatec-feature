@@ -1,13 +1,15 @@
 :root {
-  --ink: #10201b;
-  --muted: #52645d;
-  --ground: #f4f6f3;
+  /* Biatec brand palette for this product: start, mid, end, tint. */
+  --deep: #1a2405;
+  --green: #41600e;
+  --lime: #7fb51c;
+  --tint: #dcf5a3;
+  --ink: #1a1f12;
+  --muted: #5a6250;
+  --ground: #f6f7f2;
   --surface: #ffffff;
-  --line: #d3dbd6;
-  --deep: #0c1f1a;
-  --deep-line: #27443a;
-  --mint: #35d39a;
-  --green: #0a7450;
+  --line: #d8dccf;
+  --deep-line: #41521f;
   --amber: #e79a3c;
   --mono: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
   font: 17px/1.6 'Instrument Sans Variable', system-ui, sans-serif;
@@ -22,14 +24,21 @@ h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); }
 h3 { font-size: 1.15rem; letter-spacing: -0.01em; }
 p { margin: 0; text-wrap: pretty; }
 a { color: var(--green); text-underline-offset: 3px; }
-:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px; border-radius: 3px; }
+:focus-visible { outline: 3px solid var(--lime); outline-offset: 3px; border-radius: 3px; }
 code { font: 0.9em var(--mono); }
-pre { margin: 0; background: var(--deep); color: #d6e6df; padding: 18px 20px; border-radius: 10px; overflow-x: auto; font: 0.86rem/1.65 var(--mono); }
+pre { margin: 0; background: var(--deep); color: #e4ecd3; padding: 18px 20px; border-radius: 10px; overflow-x: auto; font: 0.86rem/1.65 var(--mono); }
 pre code { font: inherit; }
 table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; vertical-align: top; padding: 12px 18px 12px 0; border-bottom: 1px solid var(--line); }
+th, td { text-align: start; vertical-align: top; padding-block: 12px; padding-inline: 0 18px; border-bottom: 1px solid var(--line); }
 .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
 .lead { font-size: 1.18rem; color: var(--muted); max-width: 62ch; }
-.button { display: inline-block; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; background: var(--mint); color: var(--deep); }
+.button { display: inline-block; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; background: var(--tint); color: var(--deep); }
+:where(:not(.hero *)).button:not(.plain) { background: var(--green); color: #fff; }
 .button.plain { background: none; color: inherit; box-shadow: inset 0 0 0 1.5px currentColor; }
 .scroll { overflow-x: auto; }
+
+/* Code is left to right in every language. */
+[dir='rtl'] :is(code, pre) { direction: ltr; unicode-bidi: isolate; }
+[dir='rtl'] pre { text-align: left; }
+/* Tight letter spacing breaks joined and complex scripts. */
+:is(h1, h2, h3):is(:lang(ar), :lang(hi)) { letter-spacing: 0; line-height: 1.35; }

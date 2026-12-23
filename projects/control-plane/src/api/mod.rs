@@ -24,6 +24,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::App;
 use crate::error::Error;
+use crate::messages::{self, Message};
 
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
@@ -188,8 +189,9 @@ const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;
 pub fn router(app: App) -> Router {
     Router::new()
         .nest("/api/v1", api())
-        .fallback(|| async { Error::NotFound("this address".into()) })
+        .fallback(|| async { Error::NotFound(Message::AddressNotFound) })
         .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .layer(axum::middleware::from_fn(messages::localize))
         .with_state(app)
 }
 
@@ -235,7 +237,8 @@ pub fn document() -> Value {
     schemas.insert(
         "Error".into(),
         json!({ "type": "object", "properties": { "error": { "type": "object", "properties": {
-            "code": { "type": "string" }, "message": { "type": "string" } } } } }),
+            "code": { "type": "string" }, "message": { "type": "string",
+                "description": "In the language of the Accept-Language header" } } } } }),
     );
     json!({
         "openapi": "3.0.3",

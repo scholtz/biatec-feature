@@ -332,6 +332,28 @@ async fn sign_in_is_hardened(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn errors_use_the_language_of_the_caller(db: PgPool) {
+    let (test, _) = Test::new(db).await;
+    let slovak: Value = serde_json::from_str(include_str!("../locales/sk.json")).unwrap();
+    let english: Value = serde_json::from_str(include_str!("../locales/en.json")).unwrap();
+    assert_ne!(slovak["SignInRequired"], english["SignInRequired"]);
+    for (accepted, language, catalog) in
+        [("sk-SK,en;q=0.8", "sk", &slovak), ("en", "en", &english), ("xx", "en", &english)]
+    {
+        let request = Request::get("/api/v1/projects")
+            .header(header::ACCEPT_LANGUAGE, accepted)
+            .body(Body::empty())
+            .unwrap();
+        let response = test.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::CONTENT_LANGUAGE], language);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["message"], catalog["SignInRequired"], "{body}");
+    }
+}
+
+#[sqlx::test]
 async fn audit_log_is_complete_and_append_only(db: PgPool) {
     let (test, admin) = Test::new(db).await;
     test.shop(&admin).await;

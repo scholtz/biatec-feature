@@ -1,6 +1,7 @@
 import { reactive, ref } from 'vue';
 import { ApiError, applyChange, get, request } from './api';
 import type { Change, Environment, Principal, Project, Role } from './api';
+import { t } from './i18n';
 
 export const state = reactive({
   me: null as Principal | null,
@@ -68,7 +69,7 @@ export const proposal = ref<{ project: string; changes: Change[]; title: string;
 export async function submit(project: string, change: Change, title: string): Promise<boolean> {
   try {
     await applyChange(project, change);
-    notify('Saved and published');
+    notify(t('common.published'));
     return true;
   } catch (error) {
     if (error instanceof ApiError && error.code === 'approval_required') {

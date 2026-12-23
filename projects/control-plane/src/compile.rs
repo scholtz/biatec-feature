@@ -6,6 +6,7 @@ use biatec_engine::FlagSet;
 use biatec_proto::sync::SnapshotContent;
 use serde_json::{Map, Value, json};
 
+use crate::messages::Message;
 use crate::model::{
     Condition, FULL_WEIGHT, FlagConfig, FlagType, MatchMode, Matcher, Operator, Serve,
 };
@@ -33,14 +34,14 @@ pub struct Source {
     pub sdk_keys: Vec<biatec_proto::sync::SdkKey>,
 }
 
-type Result<T> = std::result::Result<T, String>;
+type Result<T> = std::result::Result<T, Message>;
 
 pub fn compile(source: &Source) -> Result<SnapshotContent> {
     let mut flags = Map::new();
     let mut experiments = Vec::new();
     for flag in &source.flags {
         let compiled = flag_definition(flag, &source.segments)
-            .map_err(|e| format!("flag '{}': {e}", flag.key))?;
+            .map_err(|e| Message::InFlag { flag: (&flag.key).into(), problem: e.into() })?;
         flags.insert(flag.key.clone(), compiled);
         for experiment in source.experiments.iter().filter(|e| e.flag == flag.key) {
             experiments.push(biatec_proto::sync::Experiment {
@@ -53,7 +54,8 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     }
     let mut evaluators = Map::new();
     for (key, matcher) in &source.segments {
-        let rule = matcher_logic(matcher, None).map_err(|e| format!("segment '{key}': {e}"))?;
+        let rule = matcher_logic(matcher, None)
+            .map_err(|e| Message::InSegment { segment: key.into(), problem: e.into() })?;
         evaluators.insert(segment_ref(key), rule);
     }
     let mut document = json!({
@@ -66,7 +68,7 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     }
     let flag_configuration = document.to_string();
     // The edge loads snapshots with the same code. What passes here is served.
-    FlagSet::parse(&flag_configuration).map_err(|e| e.to_string())?;
+    FlagSet::parse(&flag_configuration)?;
     Ok(SnapshotContent {
         flag_configuration,
         client_visible_flags: source
@@ -105,13 +107,13 @@ pub fn observable(content: &SnapshotContent) -> Value {
 
 pub fn validate_variants(flag_type: FlagType, variants: &BTreeMap<String, Value>) -> Result<()> {
     if variants.is_empty() {
-        return Err("at least one variant is required".into());
+        return Err(Message::VariantRequired);
     }
     if let Some(name) = variants.keys().find(|k| k.is_empty() || k.len() > 100) {
-        return Err(format!("variant name '{name}' must have 1 to 100 characters"));
+        return Err(Message::VariantNameLength { variant: name.into() });
     }
     match variants.iter().find(|(_, value)| !flag_type.accepts(value)) {
-        Some((name, _)) => Err(format!("variant '{name}' does not have the type of the flag")),
+        Some((name, _)) => Err(Message::VariantType { variant: name.into() }),
         None => Ok(()),
     }
 }
@@ -121,7 +123,7 @@ fn flag_definition(flag: &Flag, segments: &BTreeMap<String, Matcher>) -> Result<
     let config = &flag.config;
     let known = |variant: &str| match flag.variants.contains_key(variant) {
         true => Ok(()),
-        false => Err(format!("variant '{variant}' does not exist")),
+        false => Err(Message::VariantNotFound { variant: variant.into() }),
     };
     // Problems must not surface only when somebody enables the flag, so a
     // disabled flag is checked in full.
@@ -161,7 +163,10 @@ fn validate_serve(serve: &Serve, known: impl Fn(&str) -> Result<()>) -> Result<(
             split.iter().try_for_each(|s| known(&s.variant))?;
             let total: u64 = split.iter().map(|s| u64::from(s.weight)).sum();
             if total != u64::from(FULL_WEIGHT) {
-                return Err(format!("split weights add up to {total}, not {FULL_WEIGHT}"));
+                return Err(Message::WeightSum {
+                    total: total.to_string().into(),
+                    expected: FULL_WEIGHT.to_string().into(),
+                });
             }
             Ok(())
         }
@@ -175,7 +180,7 @@ fn targeting(
 ) -> Result<Option<Value>> {
     if let Some(custom) = &config.custom {
         if !matches!(config.fallthrough, Serve::Variant { .. }) {
-            return Err("custom targeting needs a single fallthrough variant".into());
+            return Err(Message::CustomNeedsVariant);
         }
         return Ok(Some(custom.clone()));
     }
@@ -233,7 +238,8 @@ fn inline(rule: Value, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
         Value::Object(map) => {
             if let Some(name) = map.get("$ref").and_then(Value::as_str) {
                 let found = segments.iter().find(|(key, _)| segment_ref(key) == name);
-                let (_, matcher) = found.ok_or("unknown segment")?;
+                let (_, matcher) =
+                    found.ok_or_else(|| Message::SegmentNotFound { segment: name.into() })?;
                 return matcher_logic(matcher, None);
             }
             let mut out = Map::new();
@@ -261,7 +267,7 @@ pub fn matcher_logic(
     segments: Option<&BTreeMap<String, Matcher>>,
 ) -> Result<Value> {
     if matcher.conditions.is_empty() {
-        return Err("at least one condition is required".into());
+        return Err(Message::ConditionRequired);
     }
     let mut conditions = Vec::new();
     for condition in &matcher.conditions {
@@ -282,10 +288,10 @@ fn condition_logic(
     let Condition { attribute, operator, values } = condition;
     let is_segment = matches!(operator, Op::InSegment | Op::NotInSegment);
     if attribute.is_empty() && !is_segment {
-        return Err("a condition needs an attribute".into());
+        return Err(Message::AttributeRequired);
     }
     if values.is_empty() && !matches!(operator, Op::Exists | Op::NotExists) {
-        return Err(format!("the condition on '{attribute}' needs a value"));
+        return Err(Message::ValueRequired { attribute: attribute.into() });
     }
     let var = json!({ "var": attribute });
     let any = |make: &dyn Fn(&Value) -> Result<Value>| -> Result<Value> {
@@ -296,7 +302,7 @@ fn condition_logic(
     let text = |value: &Value| match value {
         Value::String(s) => Ok(s.clone()),
         Value::Number(n) => Ok(n.to_string()),
-        _ => Err(format!("the value for '{attribute}' must be text")),
+        _ => Err(Message::ValueNotText { attribute: attribute.into() }),
     };
     let number = |op: &'static str| {
         any(&|value| {
@@ -305,8 +311,8 @@ fn condition_logic(
                 Value::String(s) => serde_json::from_str(s.trim())
                     .ok()
                     .filter(Value::is_number)
-                    .ok_or(format!("'{s}' is not a number"))?,
-                _ => return Err(format!("the value for '{attribute}' must be a number")),
+                    .ok_or_else(|| Message::NotANumber { value: s.into() })?,
+                _ => return Err(Message::ValueNotNumber { attribute: attribute.into() }),
             };
             // JsonLogic treats a missing attribute as 0.
             Ok(json!({ "and": [{ "!=": [var, null] }, { op: [var, n] }] }))
@@ -332,12 +338,12 @@ fn condition_logic(
         Op::Exists => json!({ "!=": [var, null] }),
         Op::NotExists => json!({ "==": [var, null] }),
         Op::InSegment | Op::NotInSegment => {
-            let segments = segments.ok_or("a segment cannot refer to another segment")?;
+            let segments = segments.ok_or(Message::SegmentInSegment)?;
             let rule = any(&|value| {
                 let key = text(value)?;
                 match segments.contains_key(&key) {
                     true => Ok(json!({ "$ref": segment_ref(&key) })),
-                    false => Err(format!("segment '{key}' does not exist")),
+                    false => Err(Message::SegmentNotFound { segment: key.into() }),
                 }
             })?;
             if *operator == Op::InSegment { rule } else { not(rule) }
@@ -498,11 +504,14 @@ mod tests {
             (config(vec![], short), "add up to 99999"),
             (config(vec![rule(vec![], variant("on"))], variant("on")), "at least one condition"),
             (config(vec![rule(one(json!(["x"])), variant("on"))], variant("on")), "not a number"),
-            (config(vec![rule(vec![unknown], variant("on"))], variant("on")), "does not exist"),
+            (
+                config(vec![rule(vec![unknown], variant("on"))], variant("on")),
+                "'nobody' was not found",
+            ),
             (broken, "unknown operator"),
         ];
         for (config, message) in cases {
-            let error = compile(&source(config)).unwrap_err();
+            let error = compile(&source(config)).unwrap_err().to_string();
             assert!(error.contains(message), "{error}");
         }
     }

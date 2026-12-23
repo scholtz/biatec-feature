@@ -1,3 +1,7 @@
+<script setup lang="ts">
+import { t } from '../i18n';
+</script>
+
 <template>
-  <div class="panel empty"><h1>This page does not exist</h1><RouterLink to="/">Go to projects</RouterLink></div>
+  <div class="panel empty"><h1>{{ t('notFound.title') }}</h1><RouterLink to="/">{{ t('notFound.link') }}</RouterLink></div>
 </template>

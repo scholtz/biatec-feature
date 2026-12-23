@@ -1,5 +1,11 @@
+<script setup lang="ts">
+import { useSite } from '../i18n';
+
+const { t, link } = useSite();
+</script>
+
 <template>
-  <div class="wrap"><h1>This page does not exist</h1><p class="lead">The address may have changed.</p><p><a class="button" href="/">Go to the start page</a></p></div>
+  <div class="wrap"><h1>{{ t('notFound.heading') }}</h1><p class="lead">{{ t('notFound.text') }}</p><p><a class="button" :href="link('/')">{{ t('notFound.link') }}</a></p></div>
 </template>
 
 <style scoped>

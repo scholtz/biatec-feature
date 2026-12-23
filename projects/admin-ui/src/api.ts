@@ -1,3 +1,5 @@
+import { language, t } from './i18n';
+
 export type FlagType = 'boolean' | 'string' | 'number' | 'object';
 export type FlagKind = 'release' | 'experiment' | 'ops' | 'permission';
 export type Role = 'viewer' | 'editor' | 'approver' | 'admin';
@@ -235,11 +237,11 @@ export async function request<T = unknown>(method: string, path: string, body?: 
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui' },
+      headers: { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui', 'Accept-Language': language.value },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, 'offline', 'The server cannot be reached. Edges keep serving flags.');
+    throw new ApiError(0, 'offline', t('error.offline'));
   }
   const text = await response.text();
   let data: any = null;
@@ -253,7 +255,7 @@ export async function request<T = unknown>(method: string, path: string, body?: 
   throw new ApiError(
     response.status,
     data?.error?.code ?? 'error',
-    data?.error?.message ?? `The server answered with status ${response.status}.`,
+    data?.error?.message ?? t('error.status', { status: String(response.status) }),
   );
 }
 

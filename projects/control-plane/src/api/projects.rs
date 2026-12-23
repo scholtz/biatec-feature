@@ -13,6 +13,7 @@ use crate::App;
 use crate::auth::{Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit, lock_project, notify, republish};
 use crate::error::{Error, Result};
+use crate::messages::Message;
 use crate::model::valid_key;
 use crate::setup::OWN_PROJECT;
 
@@ -48,7 +49,7 @@ pub async fn create(
 ) -> Result<Response> {
     principal.require(Role::Admin, None, None)?;
     if !valid_key(&body.key) {
-        return Err(Error::invalid("keys have lowercase letters, digits and dashes"));
+        return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
     let row: Value = sqlx::query_scalar(
@@ -118,7 +119,7 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     principal.require(Role::Admin, None, None)?;
     if project == OWN_PROJECT {
-        return Err(Error::Conflict("this project controls Biatec Feature itself".into()));
+        return Err(Error::Conflict(Message::OwnProject));
     }
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
@@ -132,9 +133,9 @@ pub async fn delete(
     .fetch_one(&mut *tx)
     .await?;
     if live > 0 {
-        return Err(Error::Conflict(format!(
-            "{live} flags are enabled in protected environments, archive them first"
-        )));
+        return Err(Error::Conflict(Message::ProjectHasLiveFlags {
+            count: live.to_string().into(),
+        }));
     }
     sqlx::query("delete from projects where key = $1").bind(&project).execute(&mut *tx).await?;
     let entry = AuditEntry {

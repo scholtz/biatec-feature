@@ -1,0 +1,36 @@
+{
+  "engines": [
+    {"engine": "Biatec Feature", "scenario": "U1", "threads": 1, "best_ns": 19.2, "median_ns": 31.3},
+    {"engine": "Biatec Feature", "scenario": "U2", "threads": 1, "best_ns": 225.2, "median_ns": 344.3},
+    {"engine": "Biatec Feature", "scenario": "U3", "threads": 1, "best_ns": 245.6, "median_ns": 362.9},
+    {"engine": "Biatec Feature", "scenario": "U4", "threads": 1, "best_ns": 327.9, "median_ns": 521.2},
+    {"engine": "Biatec Feature", "scenario": "U5", "threads": 1, "best_ns": 177.4, "median_ns": 299.0},
+    {"engine": "Biatec Feature", "scenario": "U6", "threads": 4, "best_ns": 249.6, "median_ns": 438.9},
+    {"engine": "Biatec Feature", "scenario": "U7", "threads": 16, "best_ns": 612.2, "median_ns": 924.5},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U1", "threads": 1, "best_ns": 69.0, "median_ns": 118.5},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U2", "threads": 1, "best_ns": 284.3, "median_ns": 545.3},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U3", "threads": 1, "best_ns": 327.6, "median_ns": 551.7},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U4", "threads": 1, "best_ns": 274.7, "median_ns": 472.2},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U5", "threads": 1, "best_ns": 286.5, "median_ns": 502.5},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U6", "threads": 4, "best_ns": 333.4, "median_ns": 563.4},
+    {"engine": "flagd-evaluator, Rust", "scenario": "U7", "threads": 16, "best_ns": 971.9, "median_ns": 1264.9},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U1", "threads": 1, "best_ns": 1126.0, "median_ns": 1494.2},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U2", "threads": 1, "best_ns": 13163.0, "median_ns": 19363.5},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U3", "threads": 1, "best_ns": 69275.0, "median_ns": 87023.0},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U4", "threads": 1, "best_ns": 14092.0, "median_ns": 18441.8},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U5", "threads": 1, "best_ns": 15941.0, "median_ns": 20524.0},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U6", "threads": 4, "best_ns": 24028.0, "median_ns": 27732.0},
+    {"engine": "flagd-core 0.19.3, Go", "scenario": "U7", "threads": 16, "best_ns": 509712.0, "median_ns": 580832.0},
+    {"engine": "flagd-core 5.0.0, JavaScript", "scenario": "U1", "threads": 1, "best_ns": 41.6, "median_ns": 45.2},
+    {"engine": "flagd-core 5.0.0, JavaScript", "scenario": "U2", "threads": 1, "best_ns": 195.3, "median_ns": 224.4},
+    {"engine": "flagd-core 5.0.0, JavaScript", "scenario": "U3", "threads": 1, "best_ns": 14677.1, "median_ns": 15263.1},
+    {"engine": "flagd-core 5.0.0, JavaScript", "scenario": "U4", "threads": 1, "best_ns": 812.8, "median_ns": 846.7},
+    {"engine": "flagd-core 5.0.0, JavaScript", "scenario": "U5", "threads": 1, "best_ns": 581.1, "median_ns": 632.0}
+  ],
+  "servers": [
+    {"server": "Biatec Feature edge", "best": 52494, "median": 38349},
+    {"server": "flagd 0.19.0", "best": 13978, "median": 8613},
+    {"server": "GO Feature Flag 1.60.0", "best": 29174, "median": 20460},
+    {"server": "Flipt 2.14.3", "best": 12921, "median": 8408}
+  ]
+}

@@ -2,6 +2,8 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { get, request } from '../api';
+import LanguageSelect from '../components/LanguageSelect.vue';
+import { t } from '../i18n';
 
 const route = useRoute();
 const router = useRouter();
@@ -12,7 +14,7 @@ const password = ref('');
 const busy = ref(false);
 // The form must not change its account type while somebody types.
 const loaded = ref(false);
-const error = ref(route.query.error ? 'Your identity provider did not confirm the sign-in. Try again.' : '');
+const error = ref(route.query.error ? t('signIn.oidcFailed') : '');
 
 onMounted(async () => {
   try {
@@ -41,28 +43,30 @@ async function login() {
 </script>
 
 <template>
-  <main>
+  <main class="full">
     <form class="panel stack" @submit.prevent="login">
-      <div class="row"><img src="/icon.svg" alt="" width="34" height="34" /><h1>Biatec Feature</h1></div>
+      <h1><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="241" height="56" /></h1>
       <p v-if="error" class="note bad" role="alert">{{ error }}</p>
       <template v-if="loaded">
-      <a v-if="methods.oidc" class="button" href="/api/v1/auth/oidc/start">Continue with single sign-on</a>
+      <a v-if="methods.oidc" class="button" href="/api/v1/auth/oidc/start">{{ t('signIn.oidc') }}</a>
       <hr v-if="methods.oidc" />
-      <div v-if="methods.ldap" class="row" role="radiogroup" aria-label="Account">
-        <label class="check"><input v-model="method" type="radio" value="ldap" /> Company account</label>
-        <label class="check"><input v-model="method" type="radio" value="local" /> Local account</label>
+      <div v-if="methods.ldap" class="row" role="radiogroup" :aria-label="t('signIn.account')">
+        <label class="check"><input v-model="method" type="radio" value="ldap" /> {{ t('signIn.company') }}</label>
+        <label class="check"><input v-model="method" type="radio" value="local" /> {{ t('signIn.local') }}</label>
       </div>
-      <label class="field">User name<input v-model="username" name="username" autocomplete="username" required autofocus /></label>
-      <label class="field">Password<input v-model="password" name="password" type="password" autocomplete="current-password" required /></label>
-      <button class="primary" :disabled="busy">Sign in</button>
+      <label class="field">{{ t('signIn.userName') }}<input v-model="username" name="username" autocomplete="username" required autofocus /></label>
+      <label class="field">{{ t('signIn.password') }}<input v-model="password" name="password" type="password" autocomplete="current-password" required /></label>
+      <button class="primary" :disabled="busy">{{ t('signIn.submit') }}</button>
       </template>
+      <LanguageSelect class="language" />
     </form>
   </main>
 </template>
 
 <style scoped>
-main { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--rail); }
+main.full { max-width: none; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--rail); }
 form { padding: 30px; width: min(390px, 100%); }
 form .button, form button { justify-content: center; padding: 10px; }
+.language { width: auto; justify-self: center; border-color: transparent; color: var(--muted); }
 hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 0; }
 </style>
