@@ -16,8 +16,8 @@ maintainers:
 annotations:
   artifacthub.io/license: MIT
   artifacthub.io/signKey: |
-    fingerprint: E6D15A976F5B000A8497C2CE59728E6A5703F520
-    url: https://scholtz.github.io/AlgorandNodes/helm/pubkey.asc
+    fingerprint: C94E26E2D7378862D9E51229A2DA44A160966693
+    url: https://raw.githubusercontent.com/scholtz/biatec-feature/main/projects/helm/pubkey.asc
   artifacthub.io/links: |
     - name: Get started
       url: https://feature.biatec.io/docs
