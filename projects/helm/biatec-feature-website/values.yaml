@@ -15,5 +15,5 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-  host: features.biatec.io
+  host: feature.biatec.io
   tlsSecret: ""

@@ -6,7 +6,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 - **No SDK of its own.** Applications use the unmodified OpenFeature providers for OFREP or flagd.
 - **Made for companies.** Active Directory, OpenID Connect, roles by project and environment, approval by a second person, audit log.
 
-[Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://features.biatec.io)
+[Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 
 ## Try it
 
@@ -33,7 +33,7 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/engine](projects/engine) | Evaluation engine for flagd definitions (Rust) |
 | [projects/proto](projects/proto) | Versioned gRPC protocols |
 | [projects/admin-ui](projects/admin-ui) | GUI (Vue 3) |
-| [projects/website](projects/website) | features.biatec.io (Vue 3) |
+| [projects/website](projects/website) | feature.biatec.io (Vue 3) |
 | [projects/events-js](projects/events-js) | Optional: experiment data from JavaScript |
 | [projects/helm](projects/helm) | Helm charts |
 | [projects/e2e](projects/e2e) | Tests of the whole system |

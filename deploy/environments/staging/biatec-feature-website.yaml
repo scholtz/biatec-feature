@@ -1,7 +1,7 @@
 replicas: 2
 ingress:
   enabled: true
-  className: nginx
-  host: staging.features.biatec.io
+  className: cilium
+  host: feature-stage.biatec.io
   tlsSecret: biatec-feature-website-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
