@@ -86,5 +86,6 @@ A tag such as `v0.2.0` also publishes images and charts with that version. The c
 
 ```sh
 curl -fsSL https://scholtz.github.io/AlgorandNodes/helm/pubkey.asc | gpg --dearmor > biatec.gpg
+gpg --show-keys biatec.gpg   # must show E6D15A976F5B000A8497C2CE59728E6A5703F520
 helm pull oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature --version <version> --verify --keyring biatec.gpg
 ```
