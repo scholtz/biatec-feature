@@ -1,6 +1,6 @@
 # Biatec Feature: product specification
 
-Version 1.0 (phase 1). Licence: MIT. Website: https://features.biatec.io
+Version 1.0 (phase 1). Licence: MIT. Website: https://feature.biatec.io
 
 ## 1. Purpose
 
@@ -199,7 +199,7 @@ Every push builds and tests. Main and version tags publish multi-arch images to 
 | Default | Where to change it |
 |---|---|
 | Images and charts under `ghcr.io/scholtz/biatec-feature`, repository `github.com/scholtz/biatec-feature` | `image.registry` in the charts, `src/pages.ts` and `DocsPage.vue` of the website; the pipeline uses the real repository name |
-| Hosts `features.biatec.io` (website) and `app.features.biatec.io` (GUI), each with a `staging.` variant | `deploy/environments` |
+| Hosts `feature.biatec.io` and `feature-stage.biatec.io` (website), `app.features.biatec.io` and `staging.app.features.biatec.io` (GUI) | `deploy/environments` |
 | NGINX ingress and a cert-manager issuer named `letsencrypt` | `deploy/environments` |
 | Deployment is off until the repository variable `DEPLOY_ENABLED` is `true` | [Operations](OPERATIONS.md#our-own-deployment) |
 

@@ -4,7 +4,7 @@ import DocsPage from './pages/DocsPage.vue';
 import HomePage from './pages/HomePage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
 
-export const site = 'https://features.biatec.io';
+export const site = 'https://feature.biatec.io';
 export const repository = 'https://github.com/scholtz/biatec-feature';
 
 export const pages: Record<string, { title: string; description: string; component: Component }> = {

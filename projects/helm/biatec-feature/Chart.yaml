@@ -6,7 +6,7 @@ version: 0.1.0
 appVersion: "0.1.0"
 # preStop.sleep needs 1.30.
 kubeVersion: ">=1.30.0-0"
-home: https://features.biatec.io
+home: https://feature.biatec.io
 icon: https://raw.githubusercontent.com/scholtz/biatec-feature/main/projects/website/public/icon.svg
 keywords: ["feature-flags", "feature-toggles", "openfeature", "ab-testing", "experimentation", "flagd", "ofrep"]
 # The first source links the package on GHCR to this repository.
@@ -17,7 +17,7 @@ annotations:
   artifacthub.io/license: MIT
   artifacthub.io/links: |
     - name: Get started
-      url: https://features.biatec.io/docs
+      url: https://feature.biatec.io/docs
     - name: Operations
       url: https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md
     - name: Support
