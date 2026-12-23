@@ -20,7 +20,8 @@ COPY projects/engine projects/engine
 COPY projects/proto projects/proto
 COPY projects/control-plane projects/control-plane
 COPY projects/edge projects/edge
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+# Both platforms build at the same time and must not unpack into the same cache.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-$TARGETARCH \
     --mount=type=cache,target=/target,id=target-$TARGETARCH,sharing=locked \
     CARGO_TARGET_DIR=/target cargo build --release --locked --target "$(cat /triple)" -p "$PACKAGE" \
     && cp "/target/$(cat /triple)/release/$PACKAGE" /app

@@ -82,4 +82,10 @@ Create the new key, update the applications or the secret of the edge, restart t
 4. Check the host names in `deploy/environments`, and make the GHCR packages public or add `image.pullSecrets`.
 5. Set the repository variable `DEPLOY_ENABLED` to `true`.
 
-A tag such as `v0.2.0` also publishes images and charts with that version.
+A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
+
+```sh
+curl -fsSL https://scholtz.github.io/AlgorandNodes/helm/pubkey.asc | gpg --dearmor > biatec.gpg
+gpg --show-keys biatec.gpg   # must show E6D15A976F5B000A8497C2CE59728E6A5703F520
+helm pull oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature --version <version> --verify --keyring biatec.gpg
+```

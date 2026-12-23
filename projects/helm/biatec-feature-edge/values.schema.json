@@ -1,0 +1,277 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "biatec-feature-edge",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "description": "Container images",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "string",
+          "description": "Registry and path that hold the images",
+          "default": "ghcr.io/scholtz/biatec-feature"
+        },
+        "tag": {
+          "type": "string",
+          "description": "Image tag. Empty means the version of the chart",
+          "default": ""
+        },
+        "digests": {
+          "type": "object",
+          "description": "Digests by component. A digest wins over the tag",
+          "additionalProperties": false,
+          "properties": {
+            "edge": {
+              "type": "string",
+              "description": "Digest of the image edge",
+              "pattern": "^(sha256:[0-9a-f]{64})?$"
+            }
+          },
+          "default": {}
+        },
+        "pullPolicy": {
+          "type": "string",
+          "description": "Image pull policy",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ],
+          "default": "IfNotPresent"
+        },
+        "pullSecrets": {
+          "type": "array",
+          "description": "Secrets for a private registry, as in a pod: [{name: my-secret}]",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        }
+      }
+    },
+    "upstream": {
+      "type": "object",
+      "description": "Where the edge gets its flags",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Required. Control plane or another edge: http:// inside a cluster, https:// otherwise",
+          "pattern": "^(https?://.+)?$",
+          "default": ""
+        },
+        "caConfigMap": {
+          "type": "string",
+          "description": "ConfigMap with the key ca.crt, for a private CA",
+          "default": ""
+        }
+      }
+    },
+    "existingSecret": {
+      "type": "string",
+      "description": "Required. Secret with the key EDGE_KEY. The key selects the environment",
+      "default": ""
+    },
+    "replicas": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Number of replicas",
+      "default": 3
+    },
+    "autoscaling": {
+      "type": "object",
+      "description": "Horizontal pod autoscaler",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the autoscaler. The number of replicas is then the minimum",
+          "default": false
+        },
+        "maxReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Largest number of replicas",
+          "default": 20
+        },
+        "targetCPU": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Target CPU utilisation in percent of the request",
+          "default": 70
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "description": "Resource requests and limits of the container"
+    },
+    "persistence": {
+      "type": "object",
+      "description": "Keeps the last state on disk",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Use a volume. false means an emptyDir",
+          "default": true
+        },
+        "size": {
+          "type": "string",
+          "description": "Size of the volume",
+          "default": "1Gi"
+        },
+        "storageClass": {
+          "type": "string",
+          "description": "Storage class. Empty means the default of the cluster",
+          "default": ""
+        }
+      }
+    },
+    "flagd": {
+      "type": "object",
+      "description": "gRPC for flagd providers. The protocol has no authentication",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Open the flagd port. Limit networkPolicy.flagdFrom first",
+          "default": false
+        },
+        "requireKey": {
+          "type": "boolean",
+          "description": "Refuse calls without a server SDK key in the metadata",
+          "default": false
+        }
+      }
+    },
+    "corsOrigins": {
+      "type": "array",
+      "description": "Origins from which browsers may call the edge",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "*"
+      ]
+    },
+    "extraEnv": {
+      "type": "array",
+      "description": "Additional environment variables, as in a container",
+      "items": {
+        "type": "object"
+      },
+      "default": []
+    },
+    "ingress": {
+      "type": "object",
+      "description": "OFREP for browsers and mobile apps",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the Ingress",
+          "default": false
+        },
+        "className": {
+          "type": "string",
+          "description": "Ingress class. Empty means the default class of the cluster",
+          "default": ""
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Annotations of the Ingress",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "host": {
+          "type": "string",
+          "description": "Host name",
+          "default": "flags.example.com"
+        },
+        "tlsSecret": {
+          "type": "string",
+          "description": "Secret with the certificate. Empty means no TLS section",
+          "default": ""
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "description": "Network policy",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the network policy",
+          "default": true
+        },
+        "httpFrom": {
+          "type": "array",
+          "description": "Who may use OFREP. Empty means every source. List of NetworkPolicy peers",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "flagdFrom": {
+          "type": "array",
+          "description": "Who may use the flagd port. Empty means every namespace of the cluster. List of NetworkPolicy peers",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "syncFrom": {
+          "type": "array",
+          "description": "Child edges, in addition to the replicas of this installation. List of NetworkPolicy peers",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "metricsFrom": {
+          "type": "array",
+          "description": "Who may scrape metrics. Empty means every namespace of the cluster. List of NetworkPolicy peers",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "description": "Metrics for the Prometheus operator",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create a PodMonitor",
+          "default": false
+        },
+        "labels": {
+          "type": "object",
+          "description": "Additional labels of the PodMonitor",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "description": "Set by Helm when this chart is a dependency. Not used"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Only for a parent chart that uses it as the condition of this dependency. Not used"
+    }
+  }
+}

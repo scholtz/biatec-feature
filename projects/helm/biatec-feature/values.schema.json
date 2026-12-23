@@ -1,0 +1,349 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "biatec-feature",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "description": "Container images",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "string",
+          "description": "Registry and path that hold the images",
+          "default": "ghcr.io/scholtz/biatec-feature"
+        },
+        "tag": {
+          "type": "string",
+          "description": "Image tag. Empty means the version of the chart",
+          "default": ""
+        },
+        "digests": {
+          "type": "object",
+          "description": "Digests by component. A digest wins over the tag",
+          "additionalProperties": false,
+          "properties": {
+            "control-plane": {
+              "type": "string",
+              "description": "Digest of the image control-plane",
+              "pattern": "^(sha256:[0-9a-f]{64})?$"
+            },
+            "admin-ui": {
+              "type": "string",
+              "description": "Digest of the image admin-ui",
+              "pattern": "^(sha256:[0-9a-f]{64})?$"
+            }
+          },
+          "default": {}
+        },
+        "pullPolicy": {
+          "type": "string",
+          "description": "Image pull policy",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ],
+          "default": "IfNotPresent"
+        },
+        "pullSecrets": {
+          "type": "array",
+          "description": "Secrets for a private registry, as in a pod: [{name: my-secret}]",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        }
+      }
+    },
+    "existingSecret": {
+      "type": "string",
+      "description": "Required. Secret with DATABASE_URL and, as needed, BOOTSTRAP_ADMIN_PASSWORD, LDAP_BIND_PASSWORD and OIDC_CLIENT_SECRET",
+      "default": ""
+    },
+    "controlPlane": {
+      "type": "object",
+      "description": "Control plane: API and distribution of flags",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of replicas",
+          "default": 2
+        },
+        "resources": {
+          "type": "object",
+          "description": "Resource requests and limits of the container"
+        },
+        "autoscaling": {
+          "type": "object",
+          "description": "Horizontal pod autoscaler",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Create the autoscaler. The number of replicas is then the minimum",
+              "default": false
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Largest number of replicas",
+              "default": 6
+            },
+            "targetCPU": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Target CPU utilisation in percent of the request",
+              "default": 70
+            }
+          }
+        },
+        "adminGroup": {
+          "type": "string",
+          "description": "Directory group whose members are administrators",
+          "default": ""
+        },
+        "selfEnvironment": {
+          "type": "string",
+          "description": "Environment whose flags control Biatec Feature itself",
+          "default": "production"
+        },
+        "cookieSecure": {
+          "type": "boolean",
+          "description": "Set to false only when the GUI is used without TLS",
+          "default": true
+        },
+        "extraEnv": {
+          "type": "array",
+          "description": "Additional environment variables, as in a container",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        }
+      }
+    },
+    "ldap": {
+      "type": "object",
+      "description": "Sign-in with Active Directory",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Address of the directory. Empty disables it",
+          "pattern": "^(ldaps?://.+)?$",
+          "default": ""
+        },
+        "starttls": {
+          "type": "boolean",
+          "description": "Use StartTLS on an ldap:// address",
+          "default": false
+        },
+        "bindDN": {
+          "type": "string",
+          "description": "Account that searches the directory",
+          "default": ""
+        },
+        "baseDN": {
+          "type": "string",
+          "description": "Where the search starts",
+          "default": ""
+        },
+        "userFilter": {
+          "type": "string",
+          "description": "Filter for users. Empty means the default for Active Directory",
+          "default": ""
+        },
+        "groupFilter": {
+          "type": "string",
+          "description": "Filter for groups. Empty means the default for Active Directory",
+          "default": ""
+        },
+        "groupAttribute": {
+          "type": "string",
+          "description": "Attribute with the name of a group. Empty means the default for Active Directory",
+          "default": ""
+        },
+        "caConfigMap": {
+          "type": "string",
+          "description": "ConfigMap with the key ca.crt, for a private CA",
+          "default": ""
+        }
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "description": "Sign-in with OpenID Connect",
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "description": "Issuer address. Empty disables it",
+          "pattern": "^(https?://.+)?$",
+          "default": ""
+        },
+        "clientId": {
+          "type": "string",
+          "description": "Client ID",
+          "default": ""
+        },
+        "groupsClaim": {
+          "type": "string",
+          "description": "Claim that lists the groups or roles",
+          "default": "groups"
+        },
+        "scopes": {
+          "type": "string",
+          "description": "Requested scopes, separated by spaces",
+          "default": "openid profile email"
+        }
+      }
+    },
+    "adminUi": {
+      "type": "object",
+      "description": "Admin GUI",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of replicas",
+          "default": 2
+        },
+        "resources": {
+          "type": "object",
+          "description": "Resource requests and limits of the container"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "description": "GUI and REST API",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the Ingress",
+          "default": false
+        },
+        "className": {
+          "type": "string",
+          "description": "Ingress class. Empty means the default class of the cluster",
+          "default": ""
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Annotations of the Ingress",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "host": {
+          "type": "string",
+          "description": "Host name",
+          "default": "feature.example.com"
+        },
+        "tlsSecret": {
+          "type": "string",
+          "description": "Secret with the certificate. Empty means no TLS section",
+          "default": ""
+        }
+      }
+    },
+    "syncIngress": {
+      "type": "object",
+      "description": "gRPC for edges in other clusters. The controller has to support gRPC backends",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create the Ingress",
+          "default": false
+        },
+        "className": {
+          "type": "string",
+          "description": "Ingress class. Empty means the default class of the cluster",
+          "default": ""
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Annotations of the Ingress",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "host": {
+          "type": "string",
+          "description": "Host name",
+          "default": "feature-sync.example.com"
+        },
+        "tlsSecret": {
+          "type": "string",
+          "description": "Secret with the certificate. Empty means no TLS section",
+          "default": ""
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "description": "Network policies",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create network policies",
+          "default": true
+        },
+        "syncFrom": {
+          "type": "array",
+          "description": "Who may reach the gRPC port. Empty means every source. List of NetworkPolicy peers",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "metricsFrom": {
+          "type": "array",
+          "description": "Who may scrape metrics. Empty means every namespace of the cluster. List of NetworkPolicy peers",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "description": "Metrics for the Prometheus operator",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create a PodMonitor",
+          "default": false
+        },
+        "labels": {
+          "type": "object",
+          "description": "Additional labels of the PodMonitor",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "description": "Set by Helm when this chart is a dependency. Not used"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Only for a parent chart that uses it as the condition of this dependency. Not used"
+    }
+  }
+}

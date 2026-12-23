@@ -1,0 +1,33 @@
+# Publishes the repository metadata for Artifact Hub next to the charts, under
+# the tag "artifacthub.io" that Artifact Hub reads.
+name: Artifact Hub metadata
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/artifacthub/**", ".github/workflows/artifacthub.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      - env: { TOKEN: "${{ github.token }}" }
+        working-directory: deploy/artifacthub
+        run: |
+          echo "$TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for file in *.yml; do
+            cp "$file" artifacthub-repo.yml
+            oras push "ghcr.io/${GITHUB_REPOSITORY,,}/charts/${file%.yml}:artifacthub.io" \
+              --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+              artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+            rm artifacthub-repo.yml
+          done
