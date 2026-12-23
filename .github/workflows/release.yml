@@ -77,13 +77,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - env: { TOKEN: "${{ github.token }}" }
+      - name: Package and sign
+        env:
+          HELM_GPG_PRIVATE_KEY: ${{ secrets.HELM_GPG_PRIVATE_KEY }}
+          HELM_GPG_PASSPHRASE: ${{ secrets.HELM_GPG_PASSPHRASE }}
+        run: bash scripts/package-charts.sh "${GITHUB_REF_NAME#v}" packages
+      - name: Publish
+        env: { TOKEN: "${{ github.token }}" }
         run: |
           echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          version="${GITHUB_REF_NAME#v}"
-          for chart in projects/helm/*/; do
-            helm package "$chart" --version "$version" --app-version "$version" -d packages
-          done
+          # Publishes the signature (.prov) next to each package too.
           for package in packages/*.tgz; do
             helm push "$package" "oci://ghcr.io/${GITHUB_REPOSITORY,,}/charts"
           done

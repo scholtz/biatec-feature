@@ -1,0 +1,8 @@
+# Metadata of the Artifact Hub repository of the chart biatec-feature. It makes the
+# publisher verified. Published by .github/workflows/artifacthub.yml.
+repositoryID: 94c0aed9-dd3c-4ffd-ac1c-fc33e9f3fc7c
+owners: # (optional, used to claim repository ownership)
+  - name: Scholtz & Co
+    email: scholtzandcojsa@gmail.com
+  - name: Ludovit Scholtz
+    email: ludko2@gmail.com

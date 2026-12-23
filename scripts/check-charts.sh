@@ -7,4 +7,9 @@ for chart in biatec-feature biatec-feature-edge biatec-feature-website; do
     helm lint --strict "projects/helm/$chart" -f "deploy/environments/$stage/$chart.yaml"
     helm template test "projects/helm/$chart" -f "deploy/environments/$stage/$chart.yaml" > /dev/null
   done
+  # values.schema.json has to refuse a misspelled value.
+  if helm template test "projects/helm/$chart" -f "deploy/environments/staging/$chart.yaml" --set ingress.hots=x > /dev/null 2>&1; then
+    echo "$chart accepts an unknown value" >&2
+    exit 1
+  fi
 done
