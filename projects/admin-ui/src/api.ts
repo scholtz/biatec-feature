@@ -1,0 +1,280 @@
+export type FlagType = 'boolean' | 'string' | 'number' | 'object';
+export type FlagKind = 'release' | 'experiment' | 'ops' | 'permission';
+export type Role = 'viewer' | 'editor' | 'approver' | 'admin';
+
+export interface Environment {
+  key: string;
+  name: string;
+  protected: boolean;
+  position: number;
+}
+
+export interface Project {
+  key: string;
+  name: string;
+  description: string;
+  flags: number;
+  open_change_requests: number;
+  running_experiments: number;
+}
+
+export interface Condition {
+  attribute: string;
+  operator: string;
+  values: unknown[];
+}
+
+export interface Matcher {
+  match: 'all' | 'any';
+  conditions: Condition[];
+}
+
+export interface Weighted {
+  variant: string;
+  weight: number;
+}
+
+export type Serve =
+  | { variant: string | null }
+  | { split: Weighted[]; bucket_by?: string | null };
+
+export interface Rule extends Matcher {
+  name: string;
+  serve: Serve;
+}
+
+export interface FlagConfig {
+  enabled: boolean;
+  off_variant: string | null;
+  rules: Rule[];
+  fallthrough: Serve;
+  custom: unknown;
+}
+
+export interface FlagSummary {
+  key: string;
+  type: FlagType;
+  kind: FlagKind;
+  description: string;
+  owner: string;
+  tags: string[];
+  variants: Record<string, unknown>;
+  client_visible: boolean;
+  archived: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  last_evaluated: string | null;
+  environments: Record<string, { enabled: boolean; version: number }>;
+}
+
+export interface Flag extends Omit<FlagSummary, 'environments'> {
+  environments: Record<string, { config: FlagConfig; version: number }>;
+}
+
+export interface Segment {
+  key: string;
+  name: string;
+  description: string;
+  rule: Matcher;
+  version: number;
+  used_by: string[];
+}
+
+export type Change =
+  | { kind: 'flag_config'; flag: string; environment: string; config: FlagConfig; version: number }
+  | { kind: 'flag'; flag: string; update: Record<string, unknown>; version: number }
+  | { kind: 'segment'; segment: Omit<Segment, 'version' | 'used_by'>; version: number }
+  | { kind: 'delete_segment'; segment: string };
+
+export interface ChangeRequest {
+  id: string;
+  title: string;
+  change: Change[];
+  status: 'open' | 'applied' | 'rejected' | 'cancelled';
+  author_id: string;
+  author: string;
+  reviewer: string | null;
+  comment: string;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface Metric {
+  event: string;
+  kind: 'conversion' | 'mean';
+  guardrail: boolean;
+  lower_is_better: boolean;
+}
+
+export interface Experiment {
+  id: string;
+  key: string;
+  name: string;
+  hypothesis: string;
+  environment: string;
+  flag: string;
+  control_variant: string;
+  metrics: Metric[];
+  status: 'draft' | 'running' | 'stopped';
+  started_at: string | null;
+  stopped_at: string | null;
+  units: number;
+}
+
+export interface Results {
+  control: string;
+  units: Record<string, number>;
+  excluded_units: number;
+  sample_ratio: { p_value: number | null; mismatch: boolean };
+  metrics: {
+    metric: Metric;
+    variants: {
+      variant: string;
+      units: number;
+      mean: number;
+      verdict: 'better' | 'worse' | 'inconclusive' | null;
+      comparison: {
+        difference: number;
+        interval: [number, number];
+        lift: number | null;
+        p_value: number;
+        sequential_p_value: number;
+      } | null;
+    }[];
+  }[];
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  project: string | null;
+  environment: string | null;
+  target: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface Key {
+  id: string;
+  environment: string;
+  kind?: 'server' | 'client';
+  name: string;
+  hint: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface Edge {
+  environment: string;
+  instance_id: string;
+  version: string;
+  revisions: Record<string, number>;
+  expected: Record<string, number>;
+  last_error: string;
+  seen_at: string;
+  online: boolean;
+}
+
+export interface User {
+  id: string;
+  provider: 'local' | 'ldap' | 'oidc';
+  username: string;
+  display_name: string;
+  groups: string[];
+  disabled: boolean;
+  last_login_at: string | null;
+}
+
+export interface Binding {
+  id: string;
+  user_id: string | null;
+  username: string | null;
+  group_name: string | null;
+  role: Role;
+  project: string | null;
+  environment: string | null;
+}
+
+export interface Token {
+  id: string;
+  name: string;
+  hint: string;
+  role: Role;
+  project: string | null;
+  environment: string | null;
+  created_by: string;
+  expires_at: string | null;
+}
+
+export interface Principal {
+  id: string;
+  name: string;
+  grants: { role: Role; project: string | null; environment: string | null }[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+let onUnauthorized = () => {};
+export function handleUnauthorized(handler: () => void) {
+  onUnauthorized = handler;
+}
+
+export async function request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'offline', 'The server cannot be reached. Edges keep serving flags.');
+  }
+  const text = await response.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Not from the API, for example an error page of a proxy.
+  }
+  if (response.ok) return data as T;
+  if (response.status === 401 && path !== '/auth/login') onUnauthorized();
+  throw new ApiError(
+    response.status,
+    data?.error?.code ?? 'error',
+    data?.error?.message ?? `The server answered with status ${response.status}.`,
+  );
+}
+
+const e = encodeURIComponent;
+export const get = <T>(path: string) => request<T>('GET', path);
+export const flagPath = (project: string, flag: string) => `/projects/${e(project)}/flags/${e(flag)}`;
+
+/** Executes a change directly. Protected environments answer with a conflict. */
+export function applyChange(project: string, change: Change) {
+  switch (change.kind) {
+    case 'flag_config': {
+      const path = `${flagPath(project, change.flag)}/environments/${e(change.environment)}`;
+      return request('PUT', `${path}?version=${change.version}`, change.config);
+    }
+    case 'flag':
+      return request('PATCH', `${flagPath(project, change.flag)}?version=${change.version}`, change.update);
+    case 'segment': {
+      const path = `/projects/${e(project)}/segments/${e(change.segment.key)}`;
+      return request('PUT', `${path}?version=${change.version}`, change.segment);
+    }
+    case 'delete_segment':
+      return request('DELETE', `/projects/${e(project)}/segments/${e(change.segment)}`);
+  }
+}

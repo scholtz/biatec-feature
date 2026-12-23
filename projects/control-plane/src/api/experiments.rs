@@ -1,0 +1,307 @@
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde_json::{Value, json};
+use sqlx::types::Json as Jsonb;
+use uuid::Uuid;
+
+use super::installation::own_flag;
+use super::{Body, created};
+use crate::App;
+use crate::auth::{Principal, Role};
+use crate::change::{AuditEntry, audit, current_config, lock_project, republish};
+use crate::error::{Error, Result};
+use crate::model::{Metric, MetricKind, NewExperiment, Serve, valid_key};
+use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
+
+pub async fn list(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+) -> Result<Json<Value>> {
+    principal.require_view(&project)?;
+    Ok(Json(
+        sqlx::query_scalar(
+            "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object('units',
+                 (select count(*) from exposures where experiment = e.id))
+                 order by created_at desc), '[]')
+             from experiments e where project = $1",
+        )
+        .bind(project)
+        .fetch_one(&app.db)
+        .await?,
+    ))
+}
+
+pub async fn create(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+    Body(body): Body<NewExperiment>,
+) -> Result<Response> {
+    principal.require(Role::Editor, Some(&project), Some(&body.environment))?;
+    if !own_flag(&app, "experiments", true) {
+        return Err(Error::Forbidden("experiments are switched off".into()));
+    }
+    if !valid_key(&body.key) {
+        return Err(Error::invalid("keys have lowercase letters, digits and dashes"));
+    }
+    if !body.metrics.iter().any(|m| !m.guardrail) {
+        return Err(Error::invalid("at least one metric that is not a guardrail is required"));
+    }
+    if body.metrics.iter().any(|m| m.event.is_empty() || m.event.len() > 100) {
+        return Err(Error::invalid("metric events must have 1 to 100 characters"));
+    }
+    let mut tx = app.db.begin().await?;
+    let row: Value = sqlx::query_scalar(
+        "insert into experiments as e (project, key, name, hypothesis, environment, flag,
+             control_variant, metrics)
+         values ($1, $2, $3, $4, $5, $6, $7, $8) returning to_jsonb(e)",
+    )
+    .bind(&project)
+    .bind(&body.key)
+    .bind(&body.name)
+    .bind(&body.hypothesis)
+    .bind(&body.environment)
+    .bind(&body.flag)
+    .bind(&body.control_variant)
+    .bind(Jsonb(&body.metrics))
+    .fetch_one(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "experiment.create",
+        project: Some(&project),
+        environment: Some(&body.environment),
+        target: &body.key,
+        after: Some(row.clone()),
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    tx.commit().await?;
+    Ok(created(row))
+}
+
+struct Experiment {
+    id: Uuid,
+    environment: String,
+    flag: String,
+    control: String,
+    status: String,
+}
+
+async fn find(tx: &mut sqlx::PgConnection, project: &str, key: &str) -> Result<Experiment> {
+    let row: Option<(Uuid, String, String, String, String)> = sqlx::query_as(
+        "select id, environment, flag, control_variant, status from experiments
+         where project = $1 and key = $2 for update",
+    )
+    .bind(project)
+    .bind(key)
+    .fetch_optional(tx)
+    .await?;
+    let (id, environment, flag, control, status) =
+        row.ok_or_else(|| Error::NotFound(format!("experiment '{key}'")))?;
+    Ok(Experiment { id, environment, flag, control, status })
+}
+
+pub async fn start(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, key)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    let experiment = find(&mut tx, &project, &key).await?;
+    principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
+    if experiment.status != "draft" {
+        return Err(Error::Conflict("only a draft can be started".into()));
+    }
+    let (config, _) =
+        current_config(&mut tx, &project, &experiment.flag, &experiment.environment).await?;
+    let split = match (&config.fallthrough, &config.custom) {
+        (Serve::Split { split, .. }, None) if config.enabled => split,
+        _ => {
+            return Err(Error::Conflict(
+                "the flag must be enabled in this environment and end with a percentage split"
+                    .into(),
+            ));
+        }
+    };
+    let mut allocation: BTreeMap<&str, u32> = BTreeMap::new();
+    for part in split.iter().filter(|p| p.weight > 0) {
+        *allocation.entry(&part.variant).or_default() += part.weight;
+    }
+    if allocation.len() < 2 || !allocation.contains_key(experiment.control.as_str()) {
+        return Err(Error::Conflict(
+            "the split must have at least two variants, one of them the control variant".into(),
+        ));
+    }
+    sqlx::query(
+        "update experiments set status = 'running', started_at = now(), allocation = $2
+         where id = $1",
+    )
+    .bind(experiment.id)
+    .bind(Jsonb(&allocation))
+    .execute(&mut *tx)
+    .await?;
+    finish(tx, &principal, &project, &key, "experiment.start", &experiment).await
+}
+
+pub async fn stop(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, key)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    let experiment = find(&mut tx, &project, &key).await?;
+    principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
+    if experiment.status != "running" {
+        return Err(Error::Conflict("the experiment is not running".into()));
+    }
+    sqlx::query("update experiments set status = 'stopped', stopped_at = now() where id = $1")
+        .bind(experiment.id)
+        .execute(&mut *tx)
+        .await?;
+    finish(tx, &principal, &project, &key, "experiment.stop", &experiment).await
+}
+
+pub async fn delete(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, key)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    let experiment = find(&mut tx, &project, &key).await?;
+    principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
+    if experiment.status == "running" {
+        return Err(Error::Conflict("stop the experiment first".into()));
+    }
+    sqlx::query("delete from experiments where id = $1")
+        .bind(experiment.id)
+        .execute(&mut *tx)
+        .await?;
+    finish(tx, &principal, &project, &key, "experiment.delete", &experiment).await
+}
+
+async fn finish(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    principal: &Principal,
+    project: &str,
+    key: &str,
+    action: &str,
+    experiment: &Experiment,
+) -> Result<StatusCode> {
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action,
+        project: Some(project),
+        environment: Some(&experiment.environment),
+        target: key,
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    republish(&mut tx, project).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn results(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, key)): Path<(String, String)>,
+) -> Result<Json<Value>> {
+    principal.require_view(&project)?;
+    type Row = (Uuid, String, String, Jsonb<Vec<Metric>>, Option<Jsonb<BTreeMap<String, u32>>>);
+    let row: Option<Row> = sqlx::query_as(
+        "select id, environment, control_variant, metrics, allocation from experiments
+         where project = $1 and key = $2",
+    )
+    .bind(&project)
+    .bind(&key)
+    .fetch_optional(&app.db)
+    .await?;
+    let (id, environment, control, metrics, allocation) =
+        row.ok_or_else(|| Error::NotFound(format!("experiment '{key}'")))?;
+    let allocation = allocation.map(|a| a.0).unwrap_or_default();
+
+    let units: Vec<(String, i64)> = sqlx::query_as(
+        "select variant, count(*) from exposures where experiment = $1 and not multiple group by 1",
+    )
+    .bind(id)
+    .fetch_all(&app.db)
+    .await?;
+    let units: BTreeMap<String, i64> = units.into_iter().collect();
+    let excluded: i64 =
+        sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple")
+            .bind(id)
+            .fetch_one(&app.db)
+            .await?;
+    let observed: Vec<(f64, f64)> = allocation
+        .iter()
+        .map(|(v, weight)| (units.get(v).copied().unwrap_or(0) as f64, f64::from(*weight)))
+        .collect();
+    let ratio = sample_ratio(&observed);
+
+    let mut out = Vec::new();
+    for metric in &metrics.0 {
+        // Only events after the exposure can be an effect of it.
+        let rows: Vec<(String, i64, f64, f64)> = sqlx::query_as(
+            "select x.variant, count(*), sum(t.value), sum(t.value * t.value)
+             from exposures x cross join lateral (
+                 select case when $5 then least(count(*), 1)::float8
+                             else coalesce(sum(m.value), 0) end as value
+                 from metric_events m
+                 where m.project = $2 and m.environment = $3 and m.name = $4
+                   and m.unit = x.unit and m.at >= x.first_at) t
+             where x.experiment = $1 and not x.multiple group by 1",
+        )
+        .bind(id)
+        .bind(&project)
+        .bind(&environment)
+        .bind(&metric.event)
+        .bind(metric.kind == MetricKind::Conversion)
+        .fetch_all(&app.db)
+        .await?;
+        let samples: BTreeMap<String, Sample> = rows
+            .into_iter()
+            .map(|(variant, n, sum, sum_of_squares)| {
+                (variant, Sample { units: n as f64, sum, sum_of_squares })
+            })
+            .collect();
+        let of = |variant: &str| samples.get(variant).copied().unwrap_or_default();
+        let baseline = of(&control);
+        let variants: Vec<Value> = allocation
+            .keys()
+            .map(|variant| {
+                let sample = of(variant);
+                let comparison = (*variant != control).then(|| compare(baseline, sample)).flatten();
+                let verdict = comparison.as_ref().map(|c| {
+                    let better = (c.difference > 0.0) != metric.lower_is_better;
+                    match (c.sequential_p_value < 0.05, better) {
+                        (false, _) => "inconclusive",
+                        (true, true) => "better",
+                        (true, false) => "worse",
+                    }
+                });
+                json!({ "variant": variant, "units": sample.units, "mean": sample.mean(),
+                        "comparison": comparison, "verdict": verdict })
+            })
+            .collect();
+        out.push(json!({ "metric": metric, "variants": variants }));
+    }
+    Ok(Json(json!({
+        "control": control,
+        "units": units,
+        "excluded_units": excluded,
+        "sample_ratio": { "p_value": ratio, "mismatch": ratio.is_some_and(|p| p < SRM_THRESHOLD) },
+        "metrics": out,
+    })))
+}

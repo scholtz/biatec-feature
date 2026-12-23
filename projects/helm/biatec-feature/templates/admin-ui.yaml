@@ -1,0 +1,57 @@
+{{- $context := dict "root" $ "component" "admin-ui" }}
+{{- $name := printf "%s-admin-ui" (include "name" .) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  replicas: {{ .Values.adminUi.replicas }}
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+  template:
+    metadata:
+      labels: {{- include "labels" $context | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "podSecurity" (dict "user" 101) | nindent 8 }}
+      topologySpreadConstraints: {{- include "spread" $context | nindent 8 }}
+      containers:
+        - name: admin-ui
+          image: {{ include "image" $context }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "containerSecurity" . | nindent 12 }}
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: API_UPSTREAM, value: "{{ include "name" . }}-control-plane:8080" }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: {{- toYaml .Values.adminUi.resources | nindent 12 }}
+          volumeMounts:
+            - { name: temporary, mountPath: /tmp }
+            - { name: generated, mountPath: /etc/nginx/conf.d }
+      volumes:
+        - { name: temporary, emptyDir: {} }
+        - { name: generated, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  selector: {{- include "selector" $context | nindent 4 }}
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }

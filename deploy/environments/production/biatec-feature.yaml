@@ -1,0 +1,11 @@
+existingSecret: biatec-feature
+controlPlane:
+  replicas: 3
+  # The edge below serves this environment.
+  selfEnvironment: production
+ingress:
+  enabled: true
+  className: nginx
+  host: app.features.biatec.io
+  tlsSecret: biatec-feature-tls
+  annotations: { cert-manager.io/cluster-issuer: letsencrypt }

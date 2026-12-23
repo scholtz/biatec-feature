@@ -1,0 +1,17 @@
+# @biatec/feature-events
+
+Reports experiment exposures and metrics to Biatec Feature. You only need it for A/B tests. It works next to any OpenFeature provider for OFREP.
+
+The package is not on npm yet. Install it from this directory, after `npm ci && npm run build`.
+
+```ts
+import { OpenFeature } from '@openfeature/web-sdk';
+import { FeatureEvents } from '@biatec/feature-events';
+
+const events = new FeatureEvents({ baseUrl: 'https://flags.example.com', key: '<SDK key>' });
+OpenFeature.addHooks(events.hook);      // records who saw which variant
+
+events.track('purchase', user.id, 49.9);  // records what an experiment measures
+```
+
+On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge.

@@ -1,0 +1,32 @@
+{{- $name := include "name" . }}
+{{- range $config := list
+  (dict "values" .Values.ingress "component" "admin-ui" "port" 80)
+  (dict "values" .Values.syncIngress "component" "control-plane" "port" 9090) }}
+{{- with $config.values }}
+{{- if .enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}-{{ $config.component }}
+  labels: {{- include "labels" (dict "root" $ "component" $config.component) | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tlsSecret }}
+  tls: [{ hosts: [{{ $config.values.host }}], secretName: {{ . }} }]
+  {{- end }}
+  rules:
+    - host: {{ .host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ $name }}-{{ $config.component }}, port: { number: {{ $config.port }} } } }
+{{- end }}
+{{- end }}
+{{- end }}

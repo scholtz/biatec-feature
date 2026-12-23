@@ -1,0 +1,327 @@
+//! In-memory state with a last-known-good copy on disk.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result, bail, ensure};
+use arc_swap::ArcSwap;
+use biatec_engine::{Condition, FlagSet};
+use biatec_proto::sync::{SdkKeyKind, Snapshot, SnapshotContent};
+use biatec_proto::{SCHEMA_VERSION, sha256};
+use prost::Message;
+use serde_json::Value;
+use tokio::sync::watch;
+use tracing::{error, info, warn};
+
+pub struct Experiment {
+    pub id: String,
+    pub key: String,
+    eligibility: Condition,
+}
+
+/// One project, ready for evaluation.
+pub struct Project {
+    pub snapshot: Arc<Snapshot>,
+    pub definition: String,
+    pub flags: FlagSet,
+    pub client_visible: HashSet<String>,
+    experiments: HashMap<String, Experiment>,
+    keys: Vec<(Vec<u8>, SdkKeyKind)>,
+}
+
+impl Project {
+    fn load(snapshot: Snapshot) -> Result<Self> {
+        ensure!(
+            (1..=SCHEMA_VERSION).contains(&snapshot.schema_version),
+            "schema version {} is not supported",
+            snapshot.schema_version
+        );
+        ensure!(sha256(&snapshot.content) == snapshot.checksum, "checksum mismatch");
+        let content = SnapshotContent::decode(snapshot.content.as_slice())?;
+        let flags = FlagSet::load(&content.flag_configuration)?;
+        let mut experiments = HashMap::new();
+        for e in content.experiments {
+            match Condition::parse(&e.eligibility) {
+                Ok(eligibility) => {
+                    let experiment = Experiment { id: e.id, key: e.key, eligibility };
+                    experiments.insert(e.flag_key, experiment);
+                }
+                // Losing exposure data must not stop flag delivery.
+                Err(error) => warn!(experiment = e.key, error, "experiment ignored"),
+            }
+        }
+        Ok(Self {
+            keys: content.sdk_keys.into_iter().map(|k| (k.hash.clone(), k.kind())).collect(),
+            client_visible: content.client_visible_flags.into_iter().collect(),
+            definition: content.flag_configuration,
+            snapshot: Arc::new(snapshot),
+            flags,
+            experiments,
+        })
+    }
+
+    /// The running experiment of a flag, whether or not this unit takes part.
+    pub fn experiment(&self, flag: &str) -> Option<&Experiment> {
+        self.experiments.get(flag)
+    }
+
+    /// The running experiment if this context reaches the experiment split.
+    pub fn exposed(&self, flag: &str, context: &Value, now: i64) -> Option<&Experiment> {
+        self.experiment(flag).filter(|e| e.eligibility.matches(flag, context, now))
+    }
+}
+
+#[derive(Default)]
+struct State {
+    projects: BTreeMap<String, Arc<Project>>,
+    keys: HashMap<Vec<u8>, (String, SdkKeyKind)>,
+}
+
+impl State {
+    fn new(projects: BTreeMap<String, Arc<Project>>) -> Self {
+        let keys = projects
+            .iter()
+            .flat_map(|(name, p)| p.keys.iter().map(|(h, k)| (h.clone(), (name.clone(), *k))))
+            .collect();
+        Self { projects, keys }
+    }
+}
+
+pub struct Store {
+    state: ArcSwap<State>,
+    /// Serialises writers; readers never wait.
+    write: Mutex<()>,
+    changes: watch::Sender<u64>,
+    ready: watch::Sender<bool>,
+    dir: Option<PathBuf>,
+    last_error: Mutex<String>,
+}
+
+impl Store {
+    pub fn open(dir: Option<PathBuf>) -> Self {
+        let store = Self {
+            state: ArcSwap::default(),
+            write: Mutex::new(()),
+            changes: watch::Sender::new(0),
+            ready: watch::Sender::new(false),
+            dir,
+            last_error: Mutex::default(),
+        };
+        store.load_from_disk();
+        store
+    }
+
+    fn load_from_disk(&self) {
+        let Some(dir) = &self.dir else { return };
+        if let Err(error) = std::fs::create_dir_all(dir) {
+            error!(%error, "data directory is not usable, continuing without it");
+            return;
+        }
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path());
+        for path in files.filter(|p| p.extension().is_some_and(|e| e == "snap")) {
+            let loaded = std::fs::read(&path)
+                .context("read")
+                .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
+                .and_then(|snapshot| self.install(snapshot, false));
+            if let Err(error) = loaded {
+                warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
+            }
+        }
+        info!(projects = self.projects().len(), "loaded snapshots from disk");
+    }
+
+    /// Validates and activates a snapshot. On error the previous one stays.
+    pub fn install(&self, snapshot: Snapshot, persist: bool) -> Result<()> {
+        let (name, revision) = (snapshot.project.clone(), snapshot.revision);
+        let project = match Project::load(snapshot) {
+            Ok(project) => Arc::new(project),
+            Err(error) => {
+                let message = format!("snapshot {name}@{revision} rejected: {error:#}");
+                error!("{message}");
+                *lock(&self.last_error) = message;
+                return Err(error);
+            }
+        };
+        {
+            let _guard = lock(&self.write);
+            let mut projects = self.state.load().projects.clone();
+            projects.insert(name.clone(), project.clone());
+            self.state.store(Arc::new(State::new(projects)));
+            if persist {
+                self.persist(&project.snapshot);
+            }
+        }
+        lock(&self.last_error).clear();
+        info!(project = name, revision, "snapshot active");
+        self.ready.send_replace(true);
+        self.changes.send_modify(|n| *n += 1);
+        Ok(())
+    }
+
+    /// Drops projects that no longer exist upstream.
+    pub fn retain(&self, names: &[String]) -> Result<()> {
+        let guard = lock(&self.write);
+        let mut projects = self.state.load().projects.clone();
+        if names.is_empty() && !projects.is_empty() {
+            // More likely a broken or empty upstream database than the
+            // deletion of every project.
+            bail!("upstream reports no projects, keeping the current ones");
+        }
+        let before = projects.len();
+        projects.retain(|name, _| {
+            let keep = names.contains(name);
+            if !keep && let Some(path) = self.path(name) {
+                info!(project = name, "project removed");
+                let _ = std::fs::remove_file(path);
+            }
+            keep
+        });
+        let removed = projects.len() != before;
+        self.state.store(Arc::new(State::new(projects)));
+        drop(guard);
+        self.ready.send_replace(true);
+        if removed {
+            self.changes.send_modify(|n| *n += 1);
+        }
+        Ok(())
+    }
+
+    fn path(&self, project: &str) -> Option<PathBuf> {
+        // Hashing keeps names from upstream out of the file system.
+        let name: String = sha256(project)[..16].iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.as_ref().map(|dir| dir.join(name + ".snap"))
+    }
+
+    fn persist(&self, snapshot: &Snapshot) {
+        let Some(path) = self.path(&snapshot.project) else { return };
+        if let Err(error) = write_atomically(&path, &snapshot.encode_to_vec()) {
+            error!(%error, "snapshot could not be stored on disk");
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        *self.ready.borrow()
+    }
+
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    pub fn last_error(&self) -> String {
+        lock(&self.last_error).clone()
+    }
+
+    pub fn set_error(&self, message: String) {
+        *lock(&self.last_error) = message;
+    }
+
+    pub fn projects(&self) -> Vec<Arc<Project>> {
+        self.state.load().projects.values().cloned().collect()
+    }
+
+    pub fn project(&self, name: &str) -> Option<Arc<Project>> {
+        self.state.load().projects.get(name).cloned()
+    }
+
+    /// Finds the project and permissions of an SDK key.
+    pub fn authenticate(&self, key: &str) -> Option<(Arc<Project>, SdkKeyKind)> {
+        let state = self.state.load();
+        let (project, kind) = state.keys.get(&sha256(key))?;
+        Some((state.projects.get(project)?.clone(), *kind))
+    }
+}
+
+fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let temporary = path.with_extension("tmp");
+    let mut file = std::fs::File::create(&temporary)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    std::fs::rename(temporary, path)
+}
+
+/// The guarded values stay consistent even if a holder panicked.
+pub fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub fn unix_now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use biatec_proto::sync::SdkKey;
+
+    pub fn snapshot(project: &str, revision: u64, flags: &str) -> Snapshot {
+        let key = |key: &str, kind: SdkKeyKind| SdkKey { hash: sha256(key), kind: kind.into() };
+        let content = SnapshotContent {
+            flag_configuration: flags.into(),
+            client_visible_flags: vec!["public".into()],
+            sdk_keys: vec![
+                key(&format!("server-{project}"), SdkKeyKind::Server),
+                key(&format!("client-{project}"), SdkKeyKind::Client),
+            ],
+            experiments: vec![],
+        }
+        .encode_to_vec();
+        Snapshot {
+            schema_version: 1,
+            project: project.into(),
+            environment: "test".into(),
+            revision,
+            checksum: sha256(&content),
+            content,
+        }
+    }
+
+    pub const FLAGS: &str = r#"{"flags":{
+        "public":{"state":"ENABLED","variants":{"on":true,"off":false},"defaultVariant":"on"},
+        "secret":{"state":"ENABLED","variants":{"on":true,"off":false},"defaultVariant":"off"}}}"#;
+
+    #[test]
+    fn invalid_snapshots_never_replace_good_ones() {
+        let store = Store::open(None);
+        store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        let mut tampered = snapshot("shop", 2, FLAGS);
+        tampered.content.push(0);
+        let mut future = snapshot("shop", 3, FLAGS);
+        future.schema_version = SCHEMA_VERSION + 1;
+        for bad in [tampered, future, snapshot("shop", 4, "{"), snapshot("shop", 5, "{}")] {
+            store.install(bad, false).unwrap_err();
+            assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
+            assert!(!store.last_error().is_empty());
+        }
+    }
+
+    #[test]
+    fn restart_uses_disk_and_skips_corrupt_files() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = Store::open(Some(dir.clone()));
+        assert!(!store.is_ready());
+        store.install(snapshot("a", 7, FLAGS), true).unwrap();
+        store.install(snapshot("b", 1, FLAGS), true).unwrap();
+        std::fs::write(dir.join("broken.snap"), b"garbage").unwrap();
+
+        let restarted = Store::open(Some(dir.clone()));
+        assert!(restarted.is_ready());
+        assert_eq!(restarted.project("a").unwrap().snapshot.revision, 7);
+        assert!(restarted.authenticate("server-b").is_some());
+
+        restarted.retain(&["a".into()]).unwrap();
+        assert!(restarted.authenticate("server-b").is_none());
+        assert_eq!(Store::open(Some(dir.clone())).projects().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_empty_upstream_does_not_erase_flags() {
+        let store = Store::open(None);
+        store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        assert!(store.retain(&[]).is_err());
+        assert_eq!(store.projects().len(), 1);
+    }
+}

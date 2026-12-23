@@ -1,0 +1,57 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { request } from '../api';
+import { keyPattern, toKey } from '../format';
+import { attempt, can, loadShared, state } from '../state';
+import ModalDialog from '../components/ModalDialog.vue';
+
+const router = useRouter();
+const creating = ref(false);
+const form = reactive({ name: '', key: '', description: '' });
+onMounted(() => attempt(loadShared));
+
+async function create() {
+  const key = form.key || toKey(form.name);
+  if (await attempt(() => request('POST', '/projects', { ...form, key }), 'Project created')) {
+    await loadShared();
+    await router.push(`/projects/${key}/flags`);
+  }
+}
+</script>
+
+<template>
+  <div class="spread">
+    <h1>Projects</h1>
+    <button v-if="can('admin')" class="primary" @click="creating = true">New project</button>
+  </div>
+  <div v-if="state.projects.length" class="projects">
+    <RouterLink v-for="p in state.projects" :key="p.key" :to="`/projects/${p.key}/flags`" class="panel pad">
+      <h2>{{ p.name }}</h2>
+      <p class="muted">{{ p.description || p.key }}</p>
+      <div class="row">
+        <span class="tag">{{ p.flags }} {{ p.flags === 1 ? 'flag' : 'flags' }}</span>
+        <span v-if="p.running_experiments" class="tag on">{{ p.running_experiments }} running experiments</span>
+        <span v-if="p.open_change_requests" class="tag warn">{{ p.open_change_requests }} waiting for approval</span>
+      </div>
+    </RouterLink>
+  </div>
+  <div v-else class="panel empty">
+    <p>You do not have access to a project yet. Ask an administrator for a role.</p>
+  </div>
+
+  <ModalDialog v-if="creating" title="New project" @close="creating = false">
+    <form class="stack" @submit.prevent="create">
+      <label class="field">Name<input v-model="form.name" required autofocus /></label>
+      <label class="field">Key<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :pattern="keyPattern" /><small>Used in the API and by flagd selectors. Cannot be changed.</small></label>
+      <label class="field">Description<input v-model="form.description" /></label>
+      <div class="row"><button class="primary">Create project</button></div>
+    </form>
+  </ModalDialog>
+</template>
+
+<style scoped>
+.projects { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.projects a { color: inherit; text-decoration: none; display: grid; gap: 8px; align-content: start; }
+.projects a:hover { border-color: var(--on); }
+</style>

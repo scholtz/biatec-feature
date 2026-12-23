@@ -1,0 +1,81 @@
+image:
+  registry: ghcr.io/scholtz/biatec-feature
+  # Defaults to the version of the chart.
+  tag: ""
+  # Digests win over the tag: { control-plane: sha256:…, admin-ui: sha256:… }
+  digests: {}
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Secret with these keys. Only DATABASE_URL is always required.
+#   DATABASE_URL              postgres://user:password@host/database?sslmode=verify-full
+#   BOOTSTRAP_ADMIN_PASSWORD  creates the local user "admin" on the first start
+#   LDAP_BIND_PASSWORD, OIDC_CLIENT_SECRET
+existingSecret: ""
+
+controlPlane:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  autoscaling: { enabled: false, maxReplicas: 6, targetCPU: 70 }
+  # Directory group whose members are administrators.
+  adminGroup: ""
+  # Environment whose flags control Biatec Feature itself.
+  selfEnvironment: production
+  # Set to false only when the GUI is used without TLS.
+  cookieSecure: true
+  extraEnv: []
+
+# Active Directory. Use ldaps:// or StartTLS.
+ldap:
+  url: ""
+  starttls: false
+  bindDN: ""
+  baseDN: ""
+  # Optional, the defaults fit Active Directory.
+  userFilter: ""
+  groupFilter: ""
+  groupAttribute: ""
+  # ConfigMap with the key ca.crt, for a private CA.
+  caConfigMap: ""
+
+# Entra ID, Keycloak or another OpenID Connect provider.
+oidc:
+  issuer: ""
+  clientId: ""
+  groupsClaim: groups
+  scopes: "openid profile email"
+
+adminUi:
+  replicas: 2
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# GUI and REST API.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: feature.example.com
+  tlsSecret: ""
+
+# gRPC for edges in other clusters. The controller has to support gRPC backends.
+syncIngress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # nginx.ingress.kubernetes.io/backend-protocol: GRPC
+  # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  host: feature-sync.example.com
+  tlsSecret: ""
+
+networkPolicy:
+  enabled: true
+  # Who may reach the gRPC port. Empty means every source.
+  syncFrom: []
+  # Who may scrape metrics. Empty means every namespace of the cluster.
+  metricsFrom: []
+
+serviceMonitor: { enabled: false, labels: {} }

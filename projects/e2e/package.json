@@ -1,0 +1,26 @@
+{
+  "name": "biatec-feature-e2e",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "up": "node setup.mjs",
+    "update": "node update.mjs",
+    "test": "node --test --test-concurrency=4 --test-timeout=30000 --test-force-exit \"tests/*.test.mjs\"",
+    "test:outage": "node --test --test-timeout=180000 --test-force-exit outage.test.mjs",
+    "test:kubernetes": "node kubernetes.mjs",
+    "down": "docker compose -f ../../compose.yaml --profile directory --profile late down -v"
+  },
+  "dependencies": {
+    "@biatec/feature-events": "file:../events-js",
+    "@openfeature/core": "^1.9.0",
+    "@openfeature/flagd-core": "^5.0.0",
+    "@openfeature/flagd-provider": "^0.18.0",
+    "@openfeature/ofrep-provider": "^0.2.5",
+    "@openfeature/ofrep-web-provider": "^0.4.3",
+    "@openfeature/server-sdk": "^1.23.0",
+    "@openfeature/web-sdk": "^1.10.0",
+    "eventsource": "^4.0.0",
+    "playwright-core": "^1.66.1"
+  }
+}

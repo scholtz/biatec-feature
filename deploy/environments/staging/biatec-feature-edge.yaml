@@ -1,0 +1,3 @@
+existingSecret: biatec-feature-edge
+upstream: { url: "http://biatec-feature-control-plane:9090" }
+replicas: 3

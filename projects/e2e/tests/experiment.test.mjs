@@ -1,0 +1,56 @@
+// An experiment from the SDK to the statistical result.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { FeatureEvents } from '@biatec/feature-events';
+import { OFREPProvider } from '@openfeature/ofrep-provider';
+import { OpenFeature } from '@openfeature/server-sdk';
+import { Session, adminPassword, edge, evaluate, unique, until } from '../lib.mjs';
+
+test('exposures and metrics become a result', async () => {
+  const admin = await Session.login('admin', adminPassword);
+  const project = unique('experiment');
+  const keys = await admin.project(project, [{ key: 'button', type: 'boolean', client_visible: true }]);
+  await admin.configure(project, 'button', {
+    enabled: true,
+    rules: [{ conditions: [{ attribute: 'staff', operator: 'one_of', values: [true] }], serve: { variant: 'on' } }],
+    fallthrough: { split: [{ variant: 'on', weight: 50_000 }, { variant: 'off', weight: 50_000 }] },
+  });
+  await admin.call('POST', `/projects/${project}/experiments`, {
+    key: 'button', name: 'Button', environment: 'development', flag: 'button', control_variant: 'off',
+    metrics: [{ event: 'click', kind: 'conversion' }],
+  });
+  await admin.call('POST', `/projects/${project}/experiments/button/start`);
+  await until('experiment on the edge', async () =>
+    (await evaluate(edge[0], keys.server, 'button', { targetingKey: 'probe', staff: false })).body?.metadata?.experiment);
+
+  await OpenFeature.setProviderAndWait('experiment', new OFREPProvider({
+    baseUrl: edge[0], headers: [['Authorization', `Bearer ${keys.server}`]],
+  }));
+  const client = OpenFeature.getClient('experiment');
+  const events = new FeatureEvents({ baseUrl: edge[1], key: keys.client, flushInterval: 200 });
+  client.addHooks(events.hook);
+  const users = Array.from({ length: 400 }, (_, i) => i);
+  await Promise.all(users.map(async (i) => {
+    const targetingKey = `person-${i}@example.com`;
+    const on = await client.getBooleanValue('button', false, { targetingKey, staff: i >= 380 });
+    if (i % 10 < (on ? 6 : 2)) events.track('click', targetingKey);
+  }));
+  await events.close();
+
+  const results = await until('results', async () => {
+    const r = await admin.call('GET', `/projects/${project}/experiments/button/results`);
+    const total = (r.units.on ?? 0) + (r.units.off ?? 0);
+    return total >= 381 && r.metrics[0].variants.every((v) => v.mean > 0) && r;
+  }, 40_000);
+  // 380 people and the probe. Staff got a fixed variant and does not count.
+  assert.equal(results.units.on + results.units.off, 381);
+  assert.equal(results.excluded_units, 0);
+  assert.equal(results.sample_ratio.mismatch, false);
+  const on = results.metrics[0].variants.find((v) => v.variant === 'on');
+  assert.equal(on.verdict, 'better');
+  const usage = await until('usage', async () => {
+    const rows = await admin.call('GET', `/projects/${project}/flags/button/usage`);
+    return rows.reduce((sum, r) => sum + r.count, 0) >= 400 && rows;
+  });
+  assert.ok(usage.length >= 2);
+});

@@ -1,0 +1,378 @@
+//! Identities, sessions and permissions.
+
+pub mod ldap;
+pub mod oidc;
+
+use std::time::Duration;
+
+use argon2::Argon2;
+use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, Method, header};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use biatec_proto::sha256;
+use rand::RngExt;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::App;
+use crate::error::{Error, Result};
+
+pub const SESSION_COOKIE: &str = "biatec_session";
+/// Browsers send this header only after a CORS check, which stops other
+/// sites from using the session cookie.
+pub const CLIENT_HEADER: &str = "x-biatec-client";
+const SESSION_HOURS: i32 = 12;
+const MAX_FAILURES: i64 = 10;
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Viewer,
+    Editor,
+    Approver,
+    Admin,
+}
+
+/// A role in a scope. `None` covers everything.
+#[derive(Debug, Clone, Serialize)]
+pub struct Grant {
+    pub role: Role,
+    pub project: Option<String>,
+    pub environment: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Principal {
+    /// Stable identity, for the four-eyes check.
+    pub id: String,
+    /// Shown in the audit log.
+    pub name: String,
+    pub grants: Vec<Grant>,
+}
+
+impl Principal {
+    /// `None` asks for the permission in every project or environment.
+    pub fn can(&self, role: Role, project: Option<&str>, environment: Option<&str>) -> bool {
+        let covers = |scope: &Option<String>, wanted: Option<&str>| match scope {
+            None => true,
+            Some(scope) => Some(scope.as_str()) == wanted,
+        };
+        self.grants.iter().any(|g| {
+            g.role >= role && covers(&g.project, project) && covers(&g.environment, environment)
+        })
+    }
+
+    pub fn require(
+        &self,
+        role: Role,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        if self.can(role, project, environment) {
+            return Ok(());
+        }
+        let role = serde_json::to_value(role)?;
+        let role = role.as_str().unwrap_or_default();
+        Err(Error::Forbidden(match (project, environment) {
+            (Some(p), Some(e)) => format!("the {role} role in project '{p}' and '{e}' is required"),
+            (Some(p), None) => format!("the {role} role in all of project '{p}' is required"),
+            _ => format!("the {role} role is required"),
+        }))
+    }
+
+    /// Reading needs any role that touches the project.
+    pub fn require_view(&self, project: &str) -> Result<()> {
+        let visible = self.grants.iter().any(|g| g.project.as_deref().is_none_or(|p| p == project));
+        // Do not reveal whether the project exists.
+        visible.then_some(()).ok_or_else(|| Error::NotFound(format!("project '{project}'")))
+    }
+}
+
+impl FromRequestParts<App> for Principal {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        if let Some(value) = parts.headers.get(header::AUTHORIZATION) {
+            let value = value.to_str().map_err(|_| Error::Unauthorized)?;
+            return from_token(&app.db, biatec_proto::auth::strip_scheme(value)).await;
+        }
+        let session = cookie(&parts.headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
+        let changes = !matches!(parts.method, Method::GET | Method::HEAD);
+        if changes && !parts.headers.contains_key(CLIENT_HEADER) {
+            return Err(Error::Forbidden(format!("the {CLIENT_HEADER} header is missing")));
+        }
+        from_session(&app.db, session).await
+    }
+}
+
+type GrantRow = (String, Option<String>, Option<String>);
+
+fn grant((role, project, environment): GrantRow) -> Result<Grant> {
+    Ok(Grant { role: serde_json::from_value(role.into())?, project, environment })
+}
+
+async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
+    type Row = (Uuid, String, String, Option<String>, Option<String>);
+    let row: Option<Row> = sqlx::query_as(
+        "select id, name, role, project, environment from api_tokens
+         where hash = $1 and (expires_at is null or expires_at > now())",
+    )
+    .bind(sha256(token))
+    .fetch_optional(db)
+    .await?;
+    let (id, name, role, project, environment) = row.ok_or(Error::Unauthorized)?;
+    Ok(Principal {
+        id: format!("token:{id}"),
+        name: format!("{name} (token)"),
+        grants: vec![grant((role, project, environment))?],
+    })
+}
+
+async fn from_session(db: &PgPool, session: &str) -> Result<Principal> {
+    let row: Option<(Uuid, String, String)> = sqlx::query_as(
+        "select u.id, u.username, u.provider from sessions s join users u on u.id = s.user_id
+         where s.hash = $1 and s.expires_at > now() and not u.disabled",
+    )
+    .bind(sha256(session))
+    .fetch_optional(db)
+    .await?;
+    let (id, username, provider) = row.ok_or(Error::Unauthorized)?;
+    let grants: Vec<GrantRow> = sqlx::query_as(
+        "select b.role, b.project, b.environment from role_bindings b, users u
+         where u.id = $1 and (b.user_id = u.id
+             -- Directory groups never apply to local accounts.
+             or (u.provider <> 'local' and b.group_name = any(u.groups)))",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    Ok(Principal {
+        id: format!("user:{id}"),
+        name: format!("{username} ({provider})"),
+        grants: grants.into_iter().map(grant).collect::<Result<_>>()?,
+    })
+}
+
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))
+}
+
+/// A new secret with a prefix that tells its purpose.
+pub fn secret(prefix: &str) -> String {
+    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(rand::rng().random::<[u8; 32]>()))
+}
+
+/// Enough of a secret to recognise it in a list.
+pub fn hint(secret: &str) -> String {
+    format!("{}…{}", &secret[..8.min(secret.len())], &secret[secret.len().saturating_sub(4)..])
+}
+
+pub fn hash_password(password: &str) -> Result<String> {
+    if password.chars().count() < 12 {
+        return Err(Error::invalid("the password must have at least 12 characters"));
+    }
+    Argon2::default()
+        .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+        .map(|hash| hash.to_string())
+        .map_err(|e| Error::Internal(e.to_string()))
+}
+
+fn verify_password(password: &str, hash: Option<&str>) -> bool {
+    // Verifying a dummy takes the same time, so that response times do not
+    // show which users exist.
+    const DUMMY: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$\
+        Xk0Yw0Yk0m3hY5Q0b3y8l0mJr8bq3m0m1l2Zz1v9b1s";
+    let Ok(parsed) = PasswordHash::new(hash.unwrap_or(DUMMY)) else { return false };
+    Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok() && hash.is_some()
+}
+
+/// A person confirmed by a directory.
+pub struct Identity {
+    pub provider: &'static str,
+    pub external_id: String,
+    pub username: String,
+    pub display_name: String,
+    pub groups: Vec<String>,
+}
+
+/// Checks a password against the directory or the local accounts.
+pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<Uuid> {
+    let username = username.trim().to_lowercase();
+    // LDAP treats a bind without password as anonymous and lets it succeed.
+    if username.is_empty() || password.is_empty() {
+        return Err(Error::InvalidCredentials);
+    }
+    let failures: i64 = sqlx::query_scalar(
+        "select count(*) from login_failures
+         where username = $1 and at > now() - interval '15 minutes'",
+    )
+    .bind(&username)
+    .fetch_one(&app.db)
+    .await?;
+    if failures >= MAX_FAILURES {
+        return Err(Error::TooManyAttempts);
+    }
+    let result = match (method, &app.auth.ldap) {
+        ("local", _) => login_local(app, &username, password).await,
+        ("ldap", Some(config)) => {
+            let identity = tokio::time::timeout(
+                Duration::from_secs(15),
+                ldap::authenticate(config, &username, password),
+            )
+            .await
+            .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
+            register(&app.db, identity).await
+        }
+        _ => Err(Error::invalid("unknown sign-in method")),
+    };
+    if let Err(Error::InvalidCredentials) = result {
+        sqlx::query("insert into login_failures (username) values ($1)")
+            .bind(&username)
+            .execute(&app.db)
+            .await?;
+    }
+    result
+}
+
+async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> {
+    let row: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "select id, password_hash from users
+         where provider = 'local' and external_id = $1 and not disabled",
+    )
+    .bind(username)
+    .fetch_optional(&app.db)
+    .await?;
+    let (id, hash) = row.map_or((None, None), |(id, hash)| (Some(id), hash));
+    let password = password.to_owned();
+    // Hashing is slow on purpose and must not block other requests.
+    let valid = tokio::task::spawn_blocking(move || verify_password(&password, hash.as_deref()))
+        .await
+        .map_err(|e| Error::Internal(e.to_string()))?;
+    id.filter(|_| valid).ok_or(Error::InvalidCredentials)
+}
+
+/// Creates or updates the account of a directory user.
+pub async fn register(db: &PgPool, identity: Identity) -> Result<Uuid> {
+    let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
+    let (id, disabled): (Uuid, bool) = sqlx::query_as(
+        "insert into users (provider, external_id, username, display_name, groups)
+         values ($1, $2, $3, $4, $5)
+         on conflict (provider, external_id) do update
+         set username = excluded.username, display_name = excluded.display_name,
+             groups = excluded.groups
+         returning id, disabled",
+    )
+    .bind(identity.provider)
+    .bind(identity.external_id)
+    .bind(identity.username)
+    .bind(identity.display_name)
+    .bind(groups)
+    .fetch_one(db)
+    .await?;
+    if disabled { Err(Error::InvalidCredentials) } else { Ok(id) }
+}
+
+/// Starts a session and returns the `Set-Cookie` value.
+pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
+    let session = secret("");
+    let mut tx = app.db.begin().await?;
+    sqlx::query(
+        "insert into sessions (hash, user_id, expires_at)
+         values ($1, $2, now() + make_interval(hours => $3))",
+    )
+    .bind(sha256(&session))
+    .bind(user)
+    .bind(SESSION_HOURS)
+    .execute(&mut *tx)
+    .await?;
+    let name: String = sqlx::query_scalar(
+        "update users set last_login_at = now() where id = $1
+         returning username || ' (' || provider || ')'",
+    )
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await?;
+    let entry = crate::change::AuditEntry {
+        actor: &name,
+        action: "auth.login",
+        target: &name,
+        ..Default::default()
+    };
+    crate::change::audit(&mut tx, entry).await?;
+    tx.commit().await?;
+    Ok(set_cookie(app, SESSION_COOKIE, &session, SESSION_HOURS * 3600, "Strict"))
+}
+
+pub fn set_cookie(app: &App, name: &str, value: &str, seconds: i32, same_site: &str) -> String {
+    let secure = if app.auth.cookie_secure { "; Secure" } else { "" };
+    format!("{name}={value}; Path=/api; HttpOnly; SameSite={same_site}; Max-Age={seconds}{secure}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn principal(role: Role, project: Option<&str>, environment: Option<&str>) -> Principal {
+        let grant = Grant {
+            role,
+            project: project.map(Into::into),
+            environment: environment.map(Into::into),
+        };
+        Principal { id: String::new(), name: String::new(), grants: vec![grant] }
+    }
+
+    #[test]
+    fn scopes() {
+        let admin = principal(Role::Admin, None, None);
+        assert!(
+            admin.can(Role::Viewer, Some("a"), Some("prod")) && admin.can(Role::Admin, None, None)
+        );
+        let scoped = principal(Role::Editor, Some("a"), Some("dev"));
+        assert!(scoped.can(Role::Editor, Some("a"), Some("dev")));
+        for (role, project, environment) in [
+            (Role::Approver, Some("a"), Some("dev")),
+            (Role::Editor, Some("b"), Some("dev")),
+            (Role::Editor, Some("a"), Some("prod")),
+            // A partial scope must not count as the whole.
+            (Role::Editor, Some("a"), None),
+            (Role::Editor, None, Some("dev")),
+            (Role::Editor, None, None),
+        ] {
+            assert!(
+                !scoped.can(role, project, environment),
+                "{role:?} {project:?} {environment:?}"
+            );
+        }
+        assert!(scoped.require_view("a").is_ok() && scoped.require_view("b").is_err());
+    }
+
+    #[test]
+    fn passwords() {
+        let hash = hash_password("correct horse battery").unwrap();
+        assert!(verify_password("correct horse battery", Some(&hash)));
+        assert!(!verify_password("wrong horse battery", Some(&hash)));
+        assert!(!verify_password("anything", None));
+        assert!(hash_password("short").is_err());
+    }
+
+    #[test]
+    fn cookies() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, "a=1; biatec_session=xyz; b=2".parse().unwrap());
+        assert_eq!(cookie(&headers, SESSION_COOKIE), Some("xyz"));
+        assert_eq!(cookie(&headers, "session"), None);
+    }
+}

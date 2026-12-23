@@ -1,0 +1,283 @@
+//! Evaluation of flagd flag definitions.
+//!
+//! The same code validates definitions in the control plane before they are
+//! published and evaluates them in the edge. Loading never panics: any problem
+//! in a definition is a [`DefinitionError`].
+
+mod bucketing;
+mod logic;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+pub use logic::{MAX_DEPTH, truthy};
+
+/// Largest accepted flag definition document.
+pub const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
+/// Largest accepted number of flags in one document.
+pub const MAX_FLAGS: usize = 5_000;
+
+pub type Context = Map<String, Value>;
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum DefinitionError {
+    #[error("definition is {0} bytes, the limit is {MAX_DEFINITION_BYTES}")]
+    TooLarge(usize),
+    #[error("definition has {0} flags, the limit is {MAX_FLAGS}")]
+    TooManyFlags(usize),
+    #[error("invalid definition: {0}")]
+    Json(String),
+    #[error("flag '{flag}': {message}")]
+    Flag { flag: String, message: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Reason {
+    Static,
+    Default,
+    TargetingMatch,
+    Disabled,
+}
+
+impl Reason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Static => "STATIC",
+            Self::Default => "DEFAULT",
+            Self::TargetingMatch => "TARGETING_MATCH",
+            Self::Disabled => "DISABLED",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Evaluation<'a> {
+    /// `None` means that the caller must use its own default value.
+    pub value: Option<&'a Value>,
+    pub variant: Option<&'a str>,
+    pub reason: Reason,
+    pub metadata: &'a Map<String, Value>,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum EvaluationError {
+    #[error("flag '{0}' was not found")]
+    FlagNotFound(String),
+    #[error("flag '{flag}' has an invalid definition: {message}")]
+    InvalidFlag { flag: String, message: String },
+    #[error("targeting of flag '{flag}' returned unknown variant '{variant}'")]
+    UnknownVariant { flag: String, variant: String },
+}
+
+impl EvaluationError {
+    /// OpenFeature error code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::FlagNotFound(_) => "FLAG_NOT_FOUND",
+            Self::InvalidFlag { .. } => "PARSE_ERROR",
+            Self::UnknownVariant { .. } => "GENERAL",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawDefinition {
+    flags: BTreeMap<String, Value>,
+    #[serde(default, rename = "$evaluators")]
+    evaluators: Map<String, Value>,
+    #[serde(default)]
+    metadata: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawFlag {
+    state: State,
+    variants: BTreeMap<String, Value>,
+    #[serde(default)]
+    default_variant: Option<String>,
+    #[serde(default)]
+    targeting: Option<Value>,
+    #[serde(default)]
+    metadata: Map<String, Value>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "UPPERCASE")]
+enum State {
+    Enabled,
+    Disabled,
+}
+
+#[derive(Debug)]
+struct Flag {
+    enabled: bool,
+    variants: BTreeMap<String, Value>,
+    default_variant: Option<String>,
+    targeting: Option<Value>,
+    metadata: Map<String, Value>,
+}
+
+/// A validated, immutable set of flags.
+#[derive(Debug, Default)]
+pub struct FlagSet {
+    /// A flag that cannot be used keeps the reason why.
+    flags: BTreeMap<String, Result<Flag, String>>,
+    pub metadata: Map<String, Value>,
+}
+
+impl FlagSet {
+    /// Loads a document and isolates problems: an invalid flag evaluates to
+    /// `PARSE_ERROR` while all other flags keep working. Used for serving.
+    pub fn load(json: &str) -> Result<Self, DefinitionError> {
+        if json.len() > MAX_DEFINITION_BYTES {
+            return Err(DefinitionError::TooLarge(json.len()));
+        }
+        let raw: RawDefinition =
+            serde_json::from_str(json).map_err(|e| DefinitionError::Json(e.to_string()))?;
+        if raw.flags.len() > MAX_FLAGS {
+            return Err(DefinitionError::TooManyFlags(raw.flags.len()));
+        }
+        let flags = raw
+            .flags
+            .into_iter()
+            .map(|(key, flag)| {
+                let flag = serde_json::from_value(flag)
+                    .map_err(|e| e.to_string())
+                    .and_then(|flag| Flag::new(flag, &raw.evaluators, &raw.metadata));
+                (key, flag)
+            })
+            .collect();
+        Ok(Self { flags, metadata: raw.metadata })
+    }
+
+    /// Loads a document and rejects it if any flag is invalid. Used before
+    /// publishing.
+    pub fn parse(json: &str) -> Result<Self, DefinitionError> {
+        let set = Self::load(json)?;
+        match set.flags.iter().find_map(|(key, flag)| Some((key, flag.as_ref().err()?))) {
+            Some((flag, message)) => {
+                Err(DefinitionError::Flag { flag: flag.clone(), message: message.clone() })
+            }
+            None => Ok(set),
+        }
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.flags.keys().map(String::as_str)
+    }
+
+    pub fn len(&self) -> usize {
+        self.flags.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.flags.is_empty()
+    }
+
+    /// Evaluates one flag. `now` is the unix time in seconds.
+    pub fn evaluate(
+        &self,
+        key: &str,
+        context: &Value,
+        now: i64,
+    ) -> Result<Evaluation<'_>, EvaluationError> {
+        let flag =
+            self.flags.get(key).ok_or_else(|| EvaluationError::FlagNotFound(key.to_owned()))?;
+        let flag = flag.as_ref().map_err(|message| EvaluationError::InvalidFlag {
+            flag: key.to_owned(),
+            message: message.clone(),
+        })?;
+        if !flag.enabled {
+            return Ok(flag.fallback(Reason::Disabled));
+        }
+        let Some(targeting) = &flag.targeting else {
+            return Ok(match flag.default_variant {
+                Some(_) => flag.default(Reason::Static),
+                None => flag.fallback(Reason::Default),
+            });
+        };
+        let variant = match logic::evaluate(targeting, context, key, now) {
+            Value::Null => return Ok(flag.default(Reason::Default)),
+            Value::String(s) => s,
+            other => other.to_string(),
+        };
+        match flag.variants.get_key_value(&variant) {
+            Some((variant, value)) => Ok(Evaluation {
+                value: Some(value),
+                variant: Some(variant),
+                reason: Reason::TargetingMatch,
+                metadata: &flag.metadata,
+            }),
+            None => Err(EvaluationError::UnknownVariant { flag: key.to_owned(), variant }),
+        }
+    }
+}
+
+impl Flag {
+    fn new(
+        raw: RawFlag,
+        evaluators: &Map<String, Value>,
+        set_metadata: &Map<String, Value>,
+    ) -> Result<Self, String> {
+        if raw.variants.is_empty() {
+            return Err("at least one variant is required".into());
+        }
+        if let Some(default) = &raw.default_variant
+            && !raw.variants.contains_key(default)
+        {
+            return Err(format!("default variant '{default}' does not exist"));
+        }
+        let targeting = match raw.targeting {
+            Some(Value::Object(rule)) if rule.is_empty() => None,
+            Some(Value::Null) | None => None,
+            Some(rule) => Some(logic::prepare(&rule, evaluators)?),
+        };
+        let mut metadata = set_metadata.clone();
+        metadata.extend(raw.metadata);
+        Ok(Self {
+            enabled: raw.state == State::Enabled,
+            variants: raw.variants,
+            default_variant: raw.default_variant,
+            targeting,
+            metadata,
+        })
+    }
+
+    fn fallback(&self, reason: Reason) -> Evaluation<'_> {
+        Evaluation { value: None, variant: None, reason, metadata: &self.metadata }
+    }
+
+    fn default(&self, reason: Reason) -> Evaluation<'_> {
+        let variant = self.default_variant.as_deref();
+        Evaluation {
+            value: variant.and_then(|v| self.variants.get(v)),
+            variant,
+            reason,
+            metadata: &self.metadata,
+        }
+    }
+}
+
+/// Replaces `$ref`s by the rules they point to, and validates the result.
+pub fn inline_references(rule: &Value, evaluators: &Map<String, Value>) -> Result<Value, String> {
+    logic::prepare(rule, evaluators)
+}
+
+/// A standalone boolean rule, for example experiment eligibility.
+#[derive(Debug)]
+pub struct Condition(Value);
+
+impl Condition {
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let rule = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        logic::prepare(&rule, &Map::new()).map(Self)
+    }
+
+    pub fn matches(&self, flag_key: &str, context: &Value, now: i64) -> bool {
+        truthy(&logic::evaluate(&self.0, context, flag_key, now))
+    }
+}

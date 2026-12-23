@@ -1,0 +1,99 @@
+import type { BaseHook, EvaluationDetails, FlagValue, HookContext } from '@openfeature/core';
+
+export interface EventsOptions {
+  /** Address of the edge, the same as for the OFREP provider. */
+  baseUrl: string;
+  /** Server or client SDK key. */
+  key: string;
+  /** Milliseconds between deliveries. */
+  flushInterval?: number;
+}
+
+interface Exposure {
+  flag: string;
+  variant: string;
+  targetingKey: string;
+}
+
+interface Metric {
+  name: string;
+  targetingKey: string;
+  value: number;
+}
+
+const MAX_BATCH = 1000;
+const MAX_QUEUE = 10_000;
+
+/**
+ * Collects experiment data in the background. Errors never reach the
+ * application; undelivered events are kept up to a limit.
+ */
+export class FeatureEvents {
+  private exposures: Exposure[] = [];
+  private metrics: Metric[] = [];
+  private readonly seen = new Set<string>();
+  private readonly timer: ReturnType<typeof setInterval>;
+
+  constructor(private readonly options: EventsOptions) {
+    this.timer = setInterval(() => void this.flush(), options.flushInterval ?? 5000);
+    // Do not keep a Node.js process alive only for this.
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  /** Register with `OpenFeature.addHooks(events.hook)`. */
+  readonly hook: BaseHook<FlagValue, Record<string, unknown>, void, void> = {
+    after: (context: Readonly<HookContext>, details: EvaluationDetails<FlagValue>) => {
+      const { targetingKey } = context.context;
+      if (!details.flagMetadata?.experiment || !details.variant || !targetingKey) return;
+      const id = JSON.stringify([details.flagKey, details.variant, targetingKey]);
+      if (this.seen.has(id)) return;
+      if (this.seen.size >= MAX_QUEUE) this.seen.clear();
+      this.seen.add(id);
+      this.push(this.exposures, {
+        flag: details.flagKey,
+        variant: details.variant,
+        targetingKey,
+      });
+    },
+  };
+
+  /** Records something that an experiment measures, such as a purchase. */
+  track(name: string, targetingKey: string, value = 1): void {
+    this.push(this.metrics, { name, targetingKey, value });
+  }
+
+  async flush(): Promise<void> {
+    const exposures = this.exposures.splice(0, MAX_BATCH);
+    const metrics = this.metrics.splice(0, MAX_BATCH - exposures.length);
+    if (exposures.length + metrics.length === 0) return;
+    try {
+      const response = await fetch(`${this.options.baseUrl.replace(/\/$/, '')}/v1/events`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.options.key}`,
+        },
+        body: JSON.stringify({ exposures, metrics }),
+        keepalive: exposures.length + metrics.length < 100,
+      });
+      if (response.status < 500 && response.status !== 429) {
+        if (this.exposures.length + this.metrics.length > 0) await this.flush();
+        return;
+      }
+    } catch {
+      // Network problem, handled below.
+    }
+    this.exposures.unshift(...exposures);
+    this.metrics.unshift(...metrics);
+  }
+
+  /** Delivers what is left and stops. */
+  async close(): Promise<void> {
+    clearInterval(this.timer);
+    await this.flush();
+  }
+
+  private push<T>(queue: T[], item: T): void {
+    if (queue.length < MAX_QUEUE) queue.push(item);
+  }
+}

@@ -1,0 +1,71 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use anyhow::{Context, Result};
+
+/// Settings, read from environment variables.
+pub struct Config {
+    /// `UPSTREAM_URL`: control plane or parent edge, `http://` or `https://`.
+    pub upstream_url: String,
+    /// `UPSTREAM_CA_FILE`: additional trusted CA in PEM format.
+    pub upstream_ca: Option<String>,
+    /// `EDGE_KEY`: secret that selects the environment.
+    pub edge_key: String,
+    /// `INSTANCE_ID`: defaults to the host name, which is the pod name.
+    pub instance_id: String,
+    /// `DATA_DIR`: directory for the last known good snapshots.
+    pub data_dir: Option<PathBuf>,
+    /// `PEERS`: `host:port` that resolves to all replicas.
+    pub peers: Option<String>,
+    /// `HTTP_ADDR`: OFREP and events.
+    pub http_addr: SocketAddr,
+    /// `INTERNAL_ADDR`: probes and metrics.
+    pub internal_addr: SocketAddr,
+    /// `SYNC_ADDR`: gRPC for peers and child edges.
+    pub sync_addr: SocketAddr,
+    /// `FLAGD_ADDR`: flagd gRPC. Disabled when empty.
+    pub flagd_addr: Option<SocketAddr>,
+    /// `FLAGD_REQUIRE_KEY`: require a server SDK key on the flagd listener.
+    pub flagd_require_key: bool,
+    /// `CORS_ORIGINS`: comma separated list, `*` allows every origin.
+    pub cors_origins: Vec<String>,
+}
+
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+fn parsed<T: FromStr>(name: &str, default: &str) -> Result<T>
+where
+    T::Err: std::error::Error + Send + Sync + 'static,
+{
+    var(name).as_deref().unwrap_or(default).parse().with_context(|| format!("{name} is invalid"))
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        Ok(Self {
+            upstream_url: var("UPSTREAM_URL").context("UPSTREAM_URL is required")?,
+            upstream_ca: var("UPSTREAM_CA_FILE")
+                .map(|path| std::fs::read_to_string(&path).with_context(|| path))
+                .transpose()?,
+            edge_key: var("EDGE_KEY").context("EDGE_KEY is required")?,
+            instance_id: var("INSTANCE_ID")
+                .or_else(|| var("HOSTNAME"))
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+            data_dir: var("DATA_DIR").map(PathBuf::from),
+            peers: var("PEERS"),
+            http_addr: parsed("HTTP_ADDR", "0.0.0.0:8080")?,
+            internal_addr: parsed("INTERNAL_ADDR", "0.0.0.0:9100")?,
+            sync_addr: parsed("SYNC_ADDR", "0.0.0.0:9090")?,
+            flagd_addr: var("FLAGD_ADDR").map(|a| a.parse()).transpose()?,
+            flagd_require_key: parsed("FLAGD_REQUIRE_KEY", "false")?,
+            cors_origins: var("CORS_ORIGINS")
+                .unwrap_or_else(|| "*".into())
+                .split(',')
+                .map(|o| o.trim().to_owned())
+                .collect(),
+        })
+    }
+}

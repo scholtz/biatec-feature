@@ -1,0 +1,140 @@
+//! Data plane of Biatec Feature.
+//!
+//! Runs inside an environment, keeps a copy of all flags of that environment
+//! and evaluates them without the control plane.
+
+mod config;
+mod events;
+mod flagd;
+mod http;
+mod relay;
+mod store;
+mod upstream;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use biatec_proto::flagd::evaluation_v1::service_server::ServiceServer as EvaluationV1;
+use biatec_proto::flagd::evaluation_v2::service_server::ServiceServer as EvaluationV2;
+use biatec_proto::flagd::sync::flag_sync_service_server::FlagSyncServiceServer;
+use biatec_proto::sync::sync_service_server::SyncServiceServer;
+use biatec_proto::{MAX_MESSAGE_BYTES, sha256};
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tonic::codec::CompressionEncoding;
+use tonic::transport::Server;
+use tracing::info;
+
+use config::Config;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+    let config = Config::from_env()?;
+    let store = Arc::new(store::Store::open(config.data_dir.clone()));
+    let events = Arc::new(events::Events::default());
+    let upstream = Arc::new(upstream::Upstream::new(&config, store.clone(), events.clone())?);
+    let stop = shutdown_signal();
+
+    let mut background = tokio::task::JoinSet::new();
+    background.spawn(upstream.clone().follow());
+    background.spawn(upstream.clone().report());
+    if let Some(peers) = config.peers.clone() {
+        background.spawn(upstream.clone().bootstrap_from_peers(peers, config.edge_key.clone()));
+    }
+
+    let app = http::App { store: store.clone(), events: events.clone() };
+    let serve = |name: &'static str, addr, router: axum::Router, stop: watch::Receiver<bool>| async move {
+        let listener = TcpListener::bind(addr).await.with_context(|| format!("{name} {addr}"))?;
+        info!(%addr, "{name} listening");
+        axum::serve(listener, router).with_graceful_shutdown(stopped(stop)).await?;
+        anyhow::Ok(())
+    };
+    let public = serve(
+        "ofrep",
+        config.http_addr,
+        http::router(app.clone(), &config.cors_origins),
+        stop.clone(),
+    );
+    let internal = serve(
+        "internal",
+        config.internal_addr,
+        http::internal(app, upstream.clone()),
+        stop.clone(),
+    );
+
+    let relay = relay::Relay {
+        store: store.clone(),
+        upstream: upstream.client.clone(),
+        key_hash: sha256(&config.edge_key),
+    };
+    let sync = Server::builder()
+        .http2_keepalive_interval(Some(Duration::from_secs(20)))
+        .add_service(
+            SyncServiceServer::new(relay)
+                .send_compressed(CompressionEncoding::Gzip)
+                .max_decoding_message_size(MAX_MESSAGE_BYTES),
+        )
+        .serve_with_shutdown(config.sync_addr, stopped(stop.clone()));
+
+    let flagd = async {
+        let Some(addr) = config.flagd_addr else { return Ok(()) };
+        info!(%addr, require_key = config.flagd_require_key, "flagd listening");
+        let service = flagd::Flagd { store, events, require_key: config.flagd_require_key };
+        Server::builder()
+            .http2_keepalive_interval(Some(Duration::from_secs(20)))
+            .add_service(FlagSyncServiceServer::new(service.clone()))
+            .add_service(EvaluationV1::new(service.clone()))
+            .add_service(EvaluationV2::new(service))
+            .serve_with_shutdown(addr, stopped(stop.clone()))
+            .await
+            .context("flagd")
+    };
+
+    let servers =
+        async { tokio::try_join!(public, internal, async { sync.await.context("sync") }, flagd) };
+    let mut stopping = stop.clone();
+    tokio::select! {
+        result = servers => { result?; }
+        // Streams stay open for as long as clients like, so do not wait forever.
+        () = async { stopped_ref(&mut stopping).await; tokio::time::sleep(Duration::from_secs(8)).await } => {}
+    }
+    upstream.flush().await;
+    info!("stopped");
+    Ok(())
+}
+
+async fn stopped(mut stop: watch::Receiver<bool>) {
+    stopped_ref(&mut stop).await;
+}
+
+async fn stopped_ref(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stop| *stop).await;
+}
+
+fn shutdown_signal() -> watch::Receiver<bool> {
+    let (tx, rx) = watch::channel(false);
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+                tokio::select! {
+                    _ = terminate.recv() => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+        info!("shutting down");
+        let _ = tx.send(true);
+    });
+    rx
+}

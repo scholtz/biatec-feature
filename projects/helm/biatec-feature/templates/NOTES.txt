@@ -1,0 +1,5 @@
+GUI:   {{ if .Values.ingress.enabled }}https://{{ .Values.ingress.host }}{{ else }}kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "name" . }}-admin-ui 8080:80{{ end }}
+Edges: http://{{ include "name" . }}-control-plane.{{ .Release.Namespace }}:9090 inside this cluster
+
+Create an edge key under Environments, then install the chart biatec-feature-edge
+once for each environment.

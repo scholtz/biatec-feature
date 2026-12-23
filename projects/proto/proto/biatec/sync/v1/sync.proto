@@ -1,0 +1,128 @@
+// Synchronisation between the control plane and edges, and between edges.
+//
+// Compatibility: only additive changes are allowed in this package. Breaking
+// changes require biatec.sync.v2, served in parallel with v1.
+syntax = "proto3";
+
+package biatec.sync.v1;
+
+// Authentication: metadata `authorization: Bearer <edge key>`. The key selects
+// the environment.
+service SyncService {
+  // Streams complete snapshots. The server first sends every snapshot that
+  // differs from `held`, then SyncComplete, then changes as they are published.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+  // Delivers aggregated usage and experiment data. Idempotent by batch_id.
+  rpc ReportEvents(ReportEventsRequest) returns (ReportEventsResponse);
+  // Reports what an edge instance currently serves.
+  rpc ReportStatus(ReportStatusRequest) returns (ReportStatusResponse);
+}
+
+message WatchRequest {
+  string instance_id = 1;
+  string client_version = 2;
+  // Highest Snapshot.schema_version the client can load.
+  uint32 max_schema_version = 3;
+  // Checksums already held, by project key.
+  map<string, bytes> held = 4;
+}
+
+message WatchResponse {
+  oneof message {
+    Snapshot snapshot = 1;
+    SyncComplete sync_complete = 2;
+    Heartbeat heartbeat = 3;
+  }
+}
+
+// Everything needed to serve one project in one environment.
+message Snapshot {
+  uint32 schema_version = 1;
+  string project = 2;
+  string environment = 3;
+  uint64 revision = 4;
+  // SHA-256 of `content`.
+  bytes checksum = 5;
+  // Serialized SnapshotContent.
+  bytes content = 6;
+}
+
+message SnapshotContent {
+  // flagd flag definition JSON.
+  string flag_configuration = 1;
+  // Keys of flags that client SDK keys may evaluate.
+  repeated string client_visible_flags = 2;
+  repeated SdkKey sdk_keys = 3;
+  repeated Experiment experiments = 4;
+}
+
+message SdkKey {
+  // SHA-256 of the key.
+  bytes hash = 1;
+  SdkKeyKind kind = 2;
+}
+
+enum SdkKeyKind {
+  SDK_KEY_KIND_UNSPECIFIED = 0;
+  SDK_KEY_KIND_SERVER = 1;
+  SDK_KEY_KIND_CLIENT = 2;
+}
+
+// A running experiment.
+message Experiment {
+  string id = 1;
+  string key = 2;
+  string flag_key = 3;
+  // JsonLogic. A unit is exposed only when this evaluates truthy.
+  string eligibility = 4;
+}
+
+// All projects that exist now. Projects not listed must be dropped.
+message SyncComplete {
+  repeated string projects = 1;
+}
+
+message Heartbeat {}
+
+message ReportEventsRequest {
+  string batch_id = 1;
+  repeated Exposure exposures = 2;
+  repeated MetricEvent metrics = 3;
+  repeated EvaluationCount evaluations = 4;
+}
+
+message Exposure {
+  string experiment_id = 1;
+  // Hash of the targeting key, never the raw value.
+  string unit = 2;
+  string variant = 3;
+  int64 timestamp_ms = 4;
+}
+
+message MetricEvent {
+  string project = 1;
+  string name = 2;
+  string unit = 3;
+  double value = 4;
+  int64 timestamp_ms = 5;
+}
+
+message EvaluationCount {
+  string project = 1;
+  string flag_key = 2;
+  string variant = 3;
+  uint64 count = 4;
+}
+
+message ReportEventsResponse {}
+
+message ReportStatusRequest {
+  string instance_id = 1;
+  string version = 2;
+  // Active revision by project key.
+  map<string, uint64> revisions = 3;
+  // Last snapshot error, empty when healthy.
+  string last_error = 4;
+}
+
+message ReportStatusResponse {}

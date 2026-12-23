@@ -1,0 +1,41 @@
+# Deploys the images of this commit to one stage. The GitHub environment of the
+# stage holds the secret KUBECONFIG_BASE64. Require reviewers on "production".
+name: Deploy
+on:
+  workflow_call:
+    inputs:
+      stage: { type: string, required: true }
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: ${{ inputs.stage }}
+    # One deployment to a stage at a time, never interrupted.
+    concurrency:
+      group: deploy-${{ inputs.stage }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Deploy and test
+        env:
+          STAGE: ${{ inputs.stage }}
+          KUBECONFIG_BASE64: ${{ secrets.KUBECONFIG_BASE64 }}
+        run: |
+          umask 077
+          echo "$KUBECONFIG_BASE64" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          bash scripts/deploy.sh "$STAGE" "ghcr.io/${GITHUB_REPOSITORY,,}" "sha-$GITHUB_SHA"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/kubeconfig"

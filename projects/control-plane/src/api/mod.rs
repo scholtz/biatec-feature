@@ -1,0 +1,254 @@
+//! Management API.
+//!
+//! One table defines the routes and the OpenAPI document, so that they cannot
+//! disagree.
+
+mod access;
+mod experiments;
+mod flags;
+mod installation;
+mod projects;
+mod sign_in;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{FromRequest, Request};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, patch, post, put};
+use schemars::generate::SchemaSettings;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use tower_http::limit::RequestBodyLimitLayer;
+
+use crate::App;
+use crate::error::Error;
+
+/// JSON body whose problems are reported in the format of the API.
+pub struct Body<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
+    type Rejection = Error;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Error> {
+        let result: Result<Json<T>, JsonRejection> = Json::from_request(request, state).await;
+        Ok(Self(result?.0))
+    }
+}
+
+pub fn created(value: Value) -> Response {
+    (StatusCode::CREATED, Json(value)).into_response()
+}
+
+pub struct Route {
+    pub method: &'static str,
+    pub path: &'static str,
+    pub summary: &'static str,
+    pub public: bool,
+    schema: Option<fn(&mut schemars::SchemaGenerator) -> schemars::Schema>,
+}
+
+macro_rules! access {
+    (public) => {
+        true
+    };
+    (private) => {
+        false
+    };
+}
+
+macro_rules! schema {
+    () => {
+        None
+    };
+    ($body:ty) => {
+        Some(|generator| generator.subschema_for::<$body>())
+    };
+}
+
+macro_rules! routes {
+    ($($method:ident $path:literal $handler:path, $access:ident, $summary:literal
+       $(, $body:ty)?;)*) => {
+        pub const ROUTES: &[Route] = &[$(Route {
+            method: stringify!($method),
+            path: $path,
+            summary: $summary,
+            public: access!($access),
+            schema: schema!($($body)?),
+        }),*];
+
+        fn api() -> Router<App> {
+            Router::new()$(.route($path, $method($handler)))*
+        }
+    };
+}
+
+use crate::model::{FlagConfig, FlagUpdate, NewExperiment, NewFlag, Segment};
+
+routes! {
+    get "/openapi.json" openapi, public, "This document";
+    get "/auth/methods" sign_in::methods, public, "Available ways to sign in";
+    post "/auth/login" sign_in::login, public, "Sign in with a password", sign_in::Login;
+    get "/auth/oidc/start" sign_in::oidc_start, public, "Redirect to the identity provider";
+    get "/auth/oidc/callback" sign_in::oidc_callback, public, "Return from the identity provider";
+    post "/auth/logout" sign_in::logout, private, "Sign out";
+    get "/auth/me" sign_in::me, private, "Current identity and permissions";
+
+    get "/environments" installation::environments, private, "List environments";
+    post "/environments" installation::create_environment, private, "Create an environment",
+        installation::NewEnvironment;
+    patch "/environments/{environment}" installation::update_environment, private,
+        "Rename, reorder or protect an environment", installation::EnvironmentUpdate;
+    delete "/environments/{environment}" installation::delete_environment, private,
+        "Delete an environment with all of its configuration";
+    get "/edges" installation::edges, private, "Edge instances seen in the last day";
+    get "/edge-keys" installation::edge_keys, private, "List edge keys";
+    post "/edge-keys" installation::create_edge_key, private,
+        "Create an edge key. The secret is returned once", installation::NewEdgeKey;
+    delete "/edge-keys/{id}" installation::delete_edge_key, private, "Revoke an edge key";
+    get "/audit" installation::audit_log, private,
+        "Audit log, newest first. Filters: project, target, environment, before, limit";
+
+    get "/projects" projects::list, private, "List visible projects";
+    post "/projects" projects::create, private, "Create a project", projects::NewProject;
+    patch "/projects/{project}" projects::update, private, "Change name or description",
+        projects::ProjectUpdate;
+    delete "/projects/{project}" projects::delete, private, "Delete a project with all flags";
+    get "/projects/{project}/sdk-keys" projects::sdk_keys, private, "List SDK keys";
+    post "/projects/{project}/sdk-keys" projects::create_sdk_key, private,
+        "Create an SDK key. The secret is returned once", projects::NewSdkKey;
+    delete "/projects/{project}/sdk-keys/{id}" projects::delete_sdk_key, private,
+        "Revoke an SDK key";
+
+    get "/projects/{project}/flags" flags::list, private, "List flags with state and usage";
+    post "/projects/{project}/flags" flags::create, private, "Create a flag", NewFlag;
+    get "/projects/{project}/flags/{flag}" flags::read, private,
+        "A flag with its configuration in all environments";
+    patch "/projects/{project}/flags/{flag}" flags::update, private,
+        "Change properties, variants or archive state. Query: version", FlagUpdate;
+    delete "/projects/{project}/flags/{flag}" flags::delete, private, "Delete an archived flag";
+    put "/projects/{project}/flags/{flag}/environments/{environment}" flags::configure, private,
+        "Set the configuration in one environment. Query: version", FlagConfig;
+    post "/projects/{project}/flags/{flag}/environments/{environment}/kill" flags::kill, private,
+        "Switch off immediately, also in protected environments";
+    get "/projects/{project}/flags/{flag}/usage" flags::usage, private,
+        "Evaluations per day, environment and variant";
+    post "/projects/{project}/evaluate" flags::evaluate, private,
+        "Try out a flag with an evaluation context", flags::Trial;
+    post "/projects/{project}/import/flagd" flags::import_flagd, private,
+        "Import flags from a flagd definition", flags::FlagdImport;
+
+    get "/projects/{project}/segments" flags::segments, private, "List segments";
+    put "/projects/{project}/segments/{segment}" flags::save_segment, private,
+        "Create or replace a segment. Query: version, 0 to create", Segment;
+    delete "/projects/{project}/segments/{segment}" flags::delete_segment, private,
+        "Delete an unused segment";
+
+    get "/projects/{project}/change-requests" flags::change_requests, private,
+        "List change requests";
+    post "/projects/{project}/change-requests" flags::propose, private,
+        "Propose changes for approval", flags::Proposal;
+    post "/projects/{project}/change-requests/{id}/approve" flags::approve, private,
+        "Approve and apply. The author cannot approve", flags::Review;
+    post "/projects/{project}/change-requests/{id}/reject" flags::reject, private,
+        "Reject, or cancel as the author", flags::Review;
+
+    get "/projects/{project}/experiments" experiments::list, private, "List experiments";
+    post "/projects/{project}/experiments" experiments::create, private,
+        "Create an experiment", NewExperiment;
+    post "/projects/{project}/experiments/{experiment}/start" experiments::start, private,
+        "Start collecting data. Freezes the split of the flag";
+    post "/projects/{project}/experiments/{experiment}/stop" experiments::stop, private,
+        "Stop collecting data";
+    delete "/projects/{project}/experiments/{experiment}" experiments::delete, private,
+        "Delete an experiment that is not running";
+    get "/projects/{project}/experiments/{experiment}/results" experiments::results, private,
+        "Statistical results";
+
+    get "/users" access::users, private, "List users";
+    post "/users" access::create_user, private, "Create a local user", access::NewUser;
+    patch "/users/{id}" access::update_user, private, "Disable a user or set a password",
+        access::UserUpdate;
+    get "/role-bindings" access::bindings, private, "List role bindings";
+    post "/role-bindings" access::create_binding, private,
+        "Give a role to a user or directory group", access::NewBinding;
+    delete "/role-bindings/{id}" access::delete_binding, private, "Remove a role binding";
+    get "/tokens" access::tokens, private, "List API tokens";
+    post "/tokens" access::create_token, private,
+        "Create an API token. The secret is returned once", access::NewToken;
+    delete "/tokens/{id}" access::delete_token, private, "Revoke an API token";
+
+    post "/self/ofrep/v1/evaluate/flags" installation::own_flags, private,
+        "Flags that control this product, in OFREP format";
+}
+
+const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;
+
+pub fn router(app: App) -> Router {
+    Router::new()
+        .nest("/api/v1", api())
+        .fallback(|| async { Error::NotFound("this address".into()) })
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .with_state(app)
+}
+
+async fn openapi() -> Json<Value> {
+    Json(document())
+}
+
+pub fn document() -> Value {
+    let mut generator = SchemaSettings::openapi3().into_generator();
+    let mut paths: Map<String, Value> = Map::new();
+    for route in ROUTES {
+        let parameters: Vec<Value> = route
+            .path
+            .split('/')
+            .filter_map(|part| part.strip_prefix('{')?.strip_suffix('}'))
+            .map(|name| {
+                json!({ "name": name, "in": "path", "required": true,
+                        "schema": { "type": "string" } })
+            })
+            .collect();
+        let mut operation = json!({
+            "summary": route.summary,
+            "tags": [route.path.split('/').rfind(|p| !p.starts_with('{') && !p.is_empty()
+                && !["approve", "reject", "start", "stop", "kill"].contains(p))],
+            "parameters": parameters,
+            "responses": {
+                "2XX": { "description": "Success" },
+                "4XX": { "description": "The request was not accepted", "content": {
+                    "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+            },
+        });
+        if route.public {
+            operation["security"] = json!([]);
+        }
+        if let Some(schema) = route.schema {
+            operation["requestBody"] = json!({ "required": true, "content": {
+                "application/json": { "schema": schema(&mut generator) } } });
+        }
+        let item = paths.entry(format!("/api/v1{}", route.path)).or_insert_with(|| json!({}));
+        item[route.method] = operation;
+    }
+    let mut schemas = generator.take_definitions(true);
+    schemas.insert(
+        "Error".into(),
+        json!({ "type": "object", "properties": { "error": { "type": "object", "properties": {
+            "code": { "type": "string" }, "message": { "type": "string" } } } } }),
+    );
+    json!({
+        "openapi": "3.0.3",
+        "info": {
+            "title": "Biatec Feature management API",
+            "version": env!("CARGO_PKG_VERSION"),
+            "license": { "name": "MIT" },
+        },
+        "security": [{ "token": [] }],
+        "paths": paths,
+        "components": {
+            "schemas": schemas,
+            "securitySchemes": { "token": { "type": "http", "scheme": "bearer" } },
+        },
+    })
+}

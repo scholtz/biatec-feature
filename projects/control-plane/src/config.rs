@@ -1,0 +1,135 @@
+use std::net::SocketAddr;
+
+use anyhow::{Context, Result, bail};
+
+/// Settings, read from environment variables.
+pub struct Config {
+    /// `DATABASE_URL`
+    pub database_url: String,
+    /// `HTTP_ADDR`: management API.
+    pub http_addr: SocketAddr,
+    /// `GRPC_ADDR`: synchronisation with edges.
+    pub grpc_addr: SocketAddr,
+    /// `INTERNAL_ADDR`: probes and metrics.
+    pub internal_addr: SocketAddr,
+    /// `BOOTSTRAP_ADMIN_PASSWORD`: creates the local user `admin` on the first
+    /// start.
+    pub bootstrap_password: Option<String>,
+    /// `ADMIN_GROUP`: directory group that receives the admin role.
+    pub admin_group: Option<String>,
+    /// `SELF_ENVIRONMENT`: environment that controls this product's own flags.
+    pub self_environment: String,
+    pub auth: AuthConfig,
+}
+
+pub struct AuthConfig {
+    /// `COOKIE_SECURE`: set to `false` only for local use without TLS.
+    pub cookie_secure: bool,
+    pub ldap: Option<LdapConfig>,
+    pub oidc: Option<OidcConfig>,
+}
+
+#[derive(Clone)]
+pub struct LdapConfig {
+    /// `LDAP_URL`: `ldaps://host` or `ldap://host`.
+    pub url: String,
+    /// `LDAP_STARTTLS`
+    pub starttls: bool,
+    /// `LDAP_CA_FILE`
+    pub ca: Option<Vec<u8>>,
+    /// `LDAP_BIND_DN` and `LDAP_BIND_PASSWORD`: account that searches users.
+    pub bind_dn: String,
+    pub bind_password: String,
+    /// `LDAP_BASE_DN`
+    pub base_dn: String,
+    /// `LDAP_USER_FILTER`: `{username}` is replaced.
+    pub user_filter: String,
+    /// `LDAP_GROUP_FILTER`: `{dn}` is replaced by the user's DN.
+    pub group_filter: String,
+    /// `LDAP_GROUP_ATTRIBUTE`
+    pub group_attribute: String,
+}
+
+#[derive(Clone)]
+pub struct OidcConfig {
+    /// `OIDC_ISSUER`
+    pub issuer: String,
+    /// `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`
+    pub client_id: String,
+    pub client_secret: String,
+    /// `PUBLIC_URL`: address of the GUI, used for the redirect.
+    pub public_url: String,
+    /// `OIDC_GROUPS_CLAIM`: `groups`, or `roles` for Entra ID app roles.
+    pub groups_claim: String,
+    /// `OIDC_SCOPES`
+    pub scopes: String,
+}
+
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+fn required(name: &str) -> Result<String> {
+    var(name).with_context(|| format!("{name} is required"))
+}
+
+fn flag(name: &str, default: bool) -> Result<bool> {
+    match var(name).as_deref() {
+        None => Ok(default),
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        Some(other) => bail!("{name} must be true or false, not '{other}'"),
+    }
+}
+
+fn address(name: &str, default: &str) -> Result<SocketAddr> {
+    var(name).as_deref().unwrap_or(default).parse().with_context(|| format!("{name} is invalid"))
+}
+
+const AD_USER_FILTER: &str = "(&(objectCategory=person)(objectClass=user)\
+    (|(sAMAccountName={username})(userPrincipalName={username})))";
+/// LDAP_MATCHING_RULE_IN_CHAIN also finds groups of groups.
+const AD_GROUP_FILTER: &str = "(&(objectClass=group)(member:1.2.840.113556.1.4.1941:={dn}))";
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let ldap = match var("LDAP_URL") {
+            None => None,
+            Some(url) => Some(LdapConfig {
+                url,
+                starttls: flag("LDAP_STARTTLS", false)?,
+                ca: var("LDAP_CA_FILE")
+                    .map(|path| std::fs::read(&path).with_context(|| path))
+                    .transpose()?,
+                bind_dn: required("LDAP_BIND_DN")?,
+                bind_password: required("LDAP_BIND_PASSWORD")?,
+                base_dn: required("LDAP_BASE_DN")?,
+                user_filter: var("LDAP_USER_FILTER").unwrap_or_else(|| AD_USER_FILTER.into()),
+                group_filter: var("LDAP_GROUP_FILTER").unwrap_or_else(|| AD_GROUP_FILTER.into()),
+                group_attribute: var("LDAP_GROUP_ATTRIBUTE")
+                    .unwrap_or_else(|| "sAMAccountName".into()),
+            }),
+        };
+        let oidc = match var("OIDC_ISSUER") {
+            None => None,
+            Some(issuer) => Some(OidcConfig {
+                issuer,
+                client_id: required("OIDC_CLIENT_ID")?,
+                client_secret: required("OIDC_CLIENT_SECRET")?,
+                public_url: required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
+                groups_claim: var("OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
+                scopes: var("OIDC_SCOPES").unwrap_or_else(|| "openid profile email".into()),
+            }),
+        };
+        Ok(Self {
+            database_url: required("DATABASE_URL")?,
+            http_addr: address("HTTP_ADDR", "0.0.0.0:8080")?,
+            grpc_addr: address("GRPC_ADDR", "0.0.0.0:9090")?,
+            internal_addr: address("INTERNAL_ADDR", "0.0.0.0:9100")?,
+            bootstrap_password: var("BOOTSTRAP_ADMIN_PASSWORD"),
+            admin_group: var("ADMIN_GROUP"),
+            self_environment: var("SELF_ENVIRONMENT").unwrap_or_else(|| "production".into()),
+            auth: AuthConfig { cookie_secure: flag("COOKIE_SECURE", true)?, ldap, oidc },
+        })
+    }
+}

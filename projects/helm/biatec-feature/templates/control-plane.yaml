@@ -1,0 +1,149 @@
+{{- $context := dict "root" $ "component" "control-plane" }}
+{{- $name := printf "%s-control-plane" (include "name" .) }}
+{{- $secret := required "existingSecret is required, see values.yaml" .Values.existingSecret }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  {{- if not .Values.controlPlane.autoscaling.enabled }}
+  replicas: {{ .Values.controlPlane.replicas }}
+  {{- end }}
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+  template:
+    metadata:
+      labels: {{- include "labels" $context | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "podSecurity" (dict "user" 65532) | nindent 8 }}
+      topologySpreadConstraints: {{- include "spread" $context | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: control-plane
+          image: {{ include "image" $context }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "containerSecurity" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: grpc, containerPort: 9090 }
+            - { name: internal, containerPort: 9100 }
+          envFrom:
+            - secretRef: { name: {{ $secret }} }
+          env:
+            - { name: ADMIN_GROUP, value: {{ .Values.controlPlane.adminGroup | quote }} }
+            - { name: SELF_ENVIRONMENT, value: {{ .Values.controlPlane.selfEnvironment | quote }} }
+            - { name: COOKIE_SECURE, value: {{ .Values.controlPlane.cookieSecure | quote }} }
+            - { name: PUBLIC_URL, value: {{ printf "https://%s" .Values.ingress.host | quote }} }
+            {{- with .Values.ldap }}
+            {{- if .url }}
+            - { name: LDAP_URL, value: {{ .url | quote }} }
+            - { name: LDAP_STARTTLS, value: {{ .starttls | quote }} }
+            - { name: LDAP_BIND_DN, value: {{ required "ldap.bindDN is required" .bindDN | quote }} }
+            - { name: LDAP_BASE_DN, value: {{ required "ldap.baseDN is required" .baseDN | quote }} }
+            - { name: LDAP_USER_FILTER, value: {{ .userFilter | quote }} }
+            - { name: LDAP_GROUP_FILTER, value: {{ .groupFilter | quote }} }
+            - { name: LDAP_GROUP_ATTRIBUTE, value: {{ .groupAttribute | quote }} }
+            {{- if .caConfigMap }}
+            - { name: LDAP_CA_FILE, value: /etc/ldap-ca/ca.crt }
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.oidc }}
+            {{- if .issuer }}
+            - { name: OIDC_ISSUER, value: {{ .issuer | quote }} }
+            - { name: OIDC_CLIENT_ID, value: {{ required "oidc.clientId is required" .clientId | quote }} }
+            - { name: OIDC_GROUPS_CLAIM, value: {{ .groupsClaim | quote }} }
+            - { name: OIDC_SCOPES, value: {{ .scopes | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- with .Values.controlPlane.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # Allows a minute for the database and migrations.
+          startupProbe: { httpGet: { path: /readyz, port: internal }, periodSeconds: 2, failureThreshold: 45 }
+          readinessProbe: { httpGet: { path: /readyz, port: internal }, periodSeconds: 5, timeoutSeconds: 3 }
+          # Independent of the database: a restart would not repair it.
+          livenessProbe: { httpGet: { path: /livez, port: internal }, periodSeconds: 10, timeoutSeconds: 3 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: {{- toYaml .Values.controlPlane.resources | nindent 12 }}
+          {{- if .Values.ldap.caConfigMap }}
+          volumeMounts: [{ name: ldap-ca, mountPath: /etc/ldap-ca, readOnly: true }]
+          {{- end }}
+      {{- if .Values.ldap.caConfigMap }}
+      volumes: [{ name: ldap-ca, configMap: { name: {{ .Values.ldap.caConfigMap }} } }]
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  selector: {{- include "selector" $context | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+    - { name: grpc, port: 9090, targetPort: grpc, appProtocol: kubernetes.io/h2c }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+{{- with .Values.controlPlane.autoscaling }}
+{{- if .enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ $.Values.controlPlane.replicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ .targetCPU }} } }
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  podSelector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "selector" (dict "root" $ "component" "admin-ui") | nindent 14 }}
+      ports: [{ port: http }]
+    - ports: [{ port: grpc }]
+      {{- with .Values.networkPolicy.syncFrom }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - ports: [{ port: internal }]
+      from: {{- toYaml (.Values.networkPolicy.metricsFrom | default (list (dict "namespaceSelector" dict))) | nindent 8 }}
+{{- end }}
+{{- if .Values.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $name }}
+  labels: {{- merge (include "labels" $context | fromYaml) .Values.serviceMonitor.labels | toYaml | nindent 4 }}
+spec:
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+  podMetricsEndpoints: [{ port: internal, path: /metrics }]
+{{- end }}

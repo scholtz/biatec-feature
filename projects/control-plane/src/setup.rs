@@ -1,0 +1,140 @@
+//! First start and housekeeping.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde_json::json;
+use sqlx::PgPool;
+use tracing::{info, warn};
+
+use crate::auth::hash_password;
+use crate::change::{Approval, create_flag};
+use crate::config::Config;
+use crate::error::Result;
+use crate::model::{FlagConfig, FlagKind, FlagType, NewFlag, Serve};
+
+/// Project with the flags that control Biatec Feature itself.
+pub const OWN_PROJECT: &str = "biatec-feature";
+const SYSTEM: &str = "system";
+/// Lets one replica at a time do the setup.
+const LOCK: i64 = 0x6269_6174_6563;
+
+pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
+    let environments: i64 =
+        sqlx::query_scalar("select count(*) from environments").fetch_one(&mut *tx).await?;
+    if environments == 0 {
+        info!("first start, creating environments and own flags");
+        sqlx::query(
+            "insert into environments (key, name, protected, position) values
+                 ('development', 'Development', false, 1),
+                 ('staging', 'Staging', false, 2),
+                 ('production', 'Production', true, 3)",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "insert into projects (key, name, description)
+             values ($1, 'Biatec Feature', 'Flags that control this installation')",
+        )
+        .bind(OWN_PROJECT)
+        .execute(&mut *tx)
+        .await?;
+        for flag in own_flags() {
+            let served = Serve::Variant { variant: Some("default".into()) };
+            let config = FlagConfig {
+                enabled: true,
+                off_variant: Some("default".into()),
+                rules: vec![],
+                fallthrough: served,
+                custom: None,
+            };
+            let configs = ["development", "staging", "production"]
+                .map(|environment| (environment.to_owned(), config.clone()));
+            create_flag(&mut tx, SYSTEM, OWN_PROJECT, flag, configs.into(), Approval::Given)
+                .await?;
+        }
+    }
+    if let Some(password) = &config.bootstrap_password {
+        // Only without any local user, so that a changed password stays.
+        sqlx::query(
+            "with created as (
+                 insert into users (provider, external_id, username, display_name, password_hash)
+                 select 'local', 'admin', 'admin', 'Administrator', $1
+                 where not exists (select 1 from users where provider = 'local') returning id)
+             insert into role_bindings (user_id, role) select id, 'admin' from created",
+        )
+        .bind(hash_password(password)?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(group) = &config.admin_group {
+        sqlx::query(
+            "insert into role_bindings (group_name, role) values ($1, 'admin')
+             on conflict do nothing",
+        )
+        .bind(group.to_lowercase())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+fn own_flags() -> Vec<NewFlag> {
+    let flag = |key: &str, flag_type, kind, description: &str, variants: Vec<(&str, _)>| NewFlag {
+        key: key.into(),
+        flag_type,
+        kind,
+        description: description.into(),
+        owner: "platform".into(),
+        tags: vec!["self".into()],
+        variants: variants.into_iter().map(|(k, v)| (k.to_owned(), v)).collect::<BTreeMap<_, _>>(),
+        client_visible: true,
+    };
+    let on_off = || vec![("default", json!(true)), ("off", json!(false))];
+    vec![
+        flag(
+            "experiments",
+            FlagType::Boolean,
+            FlagKind::Release,
+            "Experiments in the GUI and API",
+            on_off(),
+        ),
+        flag(
+            "custom-targeting",
+            FlagType::Boolean,
+            FlagKind::Permission,
+            "JsonLogic editor in the GUI",
+            on_off(),
+        ),
+        flag(
+            "announcement",
+            FlagType::String,
+            FlagKind::Ops,
+            "Banner at the top of the GUI, for example for maintenance",
+            vec![("default", json!(""))],
+        ),
+    ]
+}
+
+/// Removes data that is no longer needed. Safe to run on every replica.
+pub async fn housekeeping(db: PgPool) {
+    const TASKS: [&str; 6] = [
+        "delete from sessions where expires_at < now()",
+        "delete from oidc_flows where expires_at < now()",
+        "delete from login_failures where at < now() - interval '1 day'",
+        "delete from event_batches where at < now() - interval '2 days'",
+        "delete from edges where seen_at < now() - interval '1 day'",
+        "delete from usage where day < current_date - 400",
+    ];
+    loop {
+        for task in TASKS {
+            if let Err(error) = sqlx::query(task).execute(&db).await {
+                warn!(%error, "housekeeping failed");
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+    }
+}

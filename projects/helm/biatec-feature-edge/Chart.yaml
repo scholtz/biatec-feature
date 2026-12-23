@@ -1,0 +1,11 @@
+apiVersion: v2
+name: biatec-feature-edge
+description: Edge of Biatec Feature, one installation for each environment
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+# preStop.sleep needs 1.30.
+kubeVersion: ">=1.30.0-0"
+home: https://features.biatec.io
+annotations:
+  artifacthub.io/license: MIT

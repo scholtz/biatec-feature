@@ -1,0 +1,16 @@
+[package]
+name = "biatec-engine"
+description = "flagd-compatible feature flag evaluation engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

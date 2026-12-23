@@ -1,0 +1,521 @@
+//! Translates structured rules to the flagd definition format.
+
+use std::collections::BTreeMap;
+
+use biatec_engine::FlagSet;
+use biatec_proto::sync::SnapshotContent;
+use serde_json::{Map, Value, json};
+
+use crate::model::{
+    Condition, FULL_WEIGHT, FlagConfig, FlagType, MatchMode, Matcher, Operator, Serve,
+};
+
+pub struct Flag {
+    pub key: String,
+    pub flag_type: FlagType,
+    pub variants: BTreeMap<String, Value>,
+    pub client_visible: bool,
+    pub config: FlagConfig,
+}
+
+pub struct RunningExperiment {
+    pub id: String,
+    pub key: String,
+    pub flag: String,
+}
+
+/// Everything that determines the snapshot of one project and environment.
+pub struct Source {
+    pub project: String,
+    pub flags: Vec<Flag>,
+    pub segments: BTreeMap<String, Matcher>,
+    pub experiments: Vec<RunningExperiment>,
+    pub sdk_keys: Vec<biatec_proto::sync::SdkKey>,
+}
+
+type Result<T> = std::result::Result<T, String>;
+
+pub fn compile(source: &Source) -> Result<SnapshotContent> {
+    let mut flags = Map::new();
+    let mut experiments = Vec::new();
+    for flag in &source.flags {
+        let compiled = flag_definition(flag, &source.segments)
+            .map_err(|e| format!("flag '{}': {e}", flag.key))?;
+        flags.insert(flag.key.clone(), compiled);
+        for experiment in source.experiments.iter().filter(|e| e.flag == flag.key) {
+            experiments.push(biatec_proto::sync::Experiment {
+                id: experiment.id.clone(),
+                key: experiment.key.clone(),
+                flag_key: flag.key.clone(),
+                eligibility: eligibility(&flag.config, &source.segments)?.to_string(),
+            });
+        }
+    }
+    let mut evaluators = Map::new();
+    for (key, matcher) in &source.segments {
+        let rule = matcher_logic(matcher, None).map_err(|e| format!("segment '{key}': {e}"))?;
+        evaluators.insert(segment_ref(key), rule);
+    }
+    let mut document = json!({
+        "$schema": "https://flagd.dev/schema/v0/flags.json",
+        "metadata": { "flagSetId": source.project },
+        "flags": flags,
+    });
+    if !evaluators.is_empty() {
+        document["$evaluators"] = evaluators.into();
+    }
+    let flag_configuration = document.to_string();
+    // The edge loads snapshots with the same code. What passes here is served.
+    FlagSet::parse(&flag_configuration).map_err(|e| e.to_string())?;
+    Ok(SnapshotContent {
+        flag_configuration,
+        client_visible_flags: source
+            .flags
+            .iter()
+            .filter(|f| f.client_visible)
+            .map(|f| f.key.clone())
+            .collect(),
+        sdk_keys: source.sdk_keys.clone(),
+        experiments,
+    })
+}
+
+/// The part of a snapshot that applications can observe. Disabled flags are
+/// left out, because applications use their own default for them.
+pub fn observable(content: &SnapshotContent) -> Value {
+    let mut document: Value =
+        serde_json::from_str(&content.flag_configuration).unwrap_or(Value::Null);
+    let visible = &content.client_visible_flags;
+    let mut used = String::new();
+    if let Some(flags) = document["flags"].as_object_mut() {
+        flags.retain(|_, flag| flag["state"] == "ENABLED");
+        for (key, flag) in flags.iter_mut() {
+            flag["client_visible"] = visible.contains(key).into();
+            used += &flag["targeting"].to_string();
+        }
+    }
+    if let Some(evaluators) = document.get_mut("$evaluators").and_then(Value::as_object_mut) {
+        evaluators.retain(|name, _| used.contains(&format!("\"$ref\":\"{name}\"")));
+        if evaluators.is_empty() {
+            document.as_object_mut().map(|d| d.remove("$evaluators"));
+        }
+    }
+    document
+}
+
+pub fn validate_variants(flag_type: FlagType, variants: &BTreeMap<String, Value>) -> Result<()> {
+    if variants.is_empty() {
+        return Err("at least one variant is required".into());
+    }
+    if let Some(name) = variants.keys().find(|k| k.is_empty() || k.len() > 100) {
+        return Err(format!("variant name '{name}' must have 1 to 100 characters"));
+    }
+    match variants.iter().find(|(_, value)| !flag_type.accepts(value)) {
+        Some((name, _)) => Err(format!("variant '{name}' does not have the type of the flag")),
+        None => Ok(()),
+    }
+}
+
+fn flag_definition(flag: &Flag, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
+    validate_variants(flag.flag_type, &flag.variants)?;
+    let config = &flag.config;
+    let known = |variant: &str| match flag.variants.contains_key(variant) {
+        true => Ok(()),
+        false => Err(format!("variant '{variant}' does not exist")),
+    };
+    // Problems must not surface only when somebody enables the flag, so a
+    // disabled flag is checked in full.
+    if let Some(off) = &config.off_variant {
+        known(off)?;
+    }
+    for serve in config.rules.iter().map(|r| &r.serve).chain([&config.fallthrough]) {
+        validate_serve(serve, known)?;
+    }
+    let targeting = targeting(&flag.key, config, segments)?;
+    let default = match &config.fallthrough {
+        Serve::Variant { variant } => variant.clone(),
+        // Used when the unit cannot be determined.
+        Serve::Split { split, .. } => {
+            config.off_variant.clone().or_else(|| split.first().map(|s| s.variant.clone()))
+        }
+    };
+
+    let mut out = json!({ "state": "ENABLED", "variants": flag.variants });
+    match (config.enabled, &config.off_variant) {
+        (true, _) => {
+            out["defaultVariant"] = default.into();
+            if let Some(targeting) = targeting {
+                out["targeting"] = targeting;
+            }
+        }
+        (false, Some(off)) => out["defaultVariant"] = off.clone().into(),
+        (false, None) => out["state"] = "DISABLED".into(),
+    }
+    Ok(out)
+}
+
+fn validate_serve(serve: &Serve, known: impl Fn(&str) -> Result<()>) -> Result<()> {
+    match serve {
+        Serve::Variant { variant } => variant.as_deref().map_or(Ok(()), known),
+        Serve::Split { split, .. } => {
+            split.iter().try_for_each(|s| known(&s.variant))?;
+            let total: u64 = split.iter().map(|s| u64::from(s.weight)).sum();
+            if total != u64::from(FULL_WEIGHT) {
+                return Err(format!("split weights add up to {total}, not {FULL_WEIGHT}"));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn targeting(
+    flag: &str,
+    config: &FlagConfig,
+    segments: &BTreeMap<String, Matcher>,
+) -> Result<Option<Value>> {
+    if let Some(custom) = &config.custom {
+        if !matches!(config.fallthrough, Serve::Variant { .. }) {
+            return Err("custom targeting needs a single fallthrough variant".into());
+        }
+        return Ok(Some(custom.clone()));
+    }
+    let mut branches = Vec::new();
+    for rule in &config.rules {
+        branches.push(matcher_logic(&rule.when, Some(segments))?);
+        branches.push(serve_logic(flag, &rule.serve));
+    }
+    // A fallthrough variant is the flagd default variant, not a branch. The
+    // reason is then DEFAULT or STATIC instead of TARGETING_MATCH.
+    if let Serve::Split { .. } = config.fallthrough {
+        let split = serve_logic(flag, &config.fallthrough);
+        if branches.is_empty() {
+            return Ok(Some(split));
+        }
+        branches.push(split);
+    }
+    Ok((!branches.is_empty()).then(|| json!({ "if": branches })))
+}
+
+fn serve_logic(flag: &str, serve: &Serve) -> Value {
+    match serve {
+        Serve::Variant { variant } => json!(variant),
+        Serve::Split { split, bucket_by } => {
+            let mut args = Vec::new();
+            if let Some(attribute) = bucket_by.as_deref().filter(|a| *a != "targetingKey") {
+                let value = json!({ "var": attribute });
+                // The flag key keeps the buckets of different flags independent.
+                args.push(json!({ "if": [value, { "cat": [flag, ":", value] }, null] }));
+            }
+            args.extend(split.iter().map(|s| json!([s.variant, s.weight])));
+            json!({ "fractional": args })
+        }
+    }
+}
+
+/// True for units that no rule catches, so that they reach the split.
+fn eligibility(config: &FlagConfig, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
+    if !config.enabled || config.custom.is_some() {
+        return Ok(json!(false));
+    }
+    let mut rules = Vec::new();
+    for rule in &config.rules {
+        rules.push(inline(matcher_logic(&rule.when, Some(segments))?, segments)?);
+    }
+    Ok(match rules.is_empty() {
+        true => json!(true),
+        false => json!({ "!": [{ "or": rules }] }),
+    })
+}
+
+/// Replaces segment references, for rules that live outside the document.
+fn inline(rule: Value, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
+    Ok(match rule {
+        Value::Object(map) => {
+            if let Some(name) = map.get("$ref").and_then(Value::as_str) {
+                let found = segments.iter().find(|(key, _)| segment_ref(key) == name);
+                let (_, matcher) = found.ok_or("unknown segment")?;
+                return matcher_logic(matcher, None);
+            }
+            let mut out = Map::new();
+            for (key, value) in map {
+                out.insert(key, inline(value, segments)?);
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => {
+            items.into_iter().map(|i| inline(i, segments)).collect::<Result<_>>()?
+        }
+        literal => literal,
+    })
+}
+
+/// flagd accepts only word characters in references. Segment keys have no
+/// underscore, so names stay unique.
+fn segment_ref(key: &str) -> String {
+    format!("segment_{}", key.replace('-', "_"))
+}
+
+/// `segments` is `None` inside a segment, which cannot refer to others.
+pub fn matcher_logic(
+    matcher: &Matcher,
+    segments: Option<&BTreeMap<String, Matcher>>,
+) -> Result<Value> {
+    if matcher.conditions.is_empty() {
+        return Err("at least one condition is required".into());
+    }
+    let mut conditions = Vec::new();
+    for condition in &matcher.conditions {
+        conditions.push(condition_logic(condition, segments)?);
+    }
+    Ok(match (conditions.len(), matcher.mode) {
+        (1, _) => conditions.remove(0),
+        (_, MatchMode::All) => json!({ "and": conditions }),
+        (_, MatchMode::Any) => json!({ "or": conditions }),
+    })
+}
+
+fn condition_logic(
+    condition: &Condition,
+    segments: Option<&BTreeMap<String, Matcher>>,
+) -> Result<Value> {
+    use Operator as Op;
+    let Condition { attribute, operator, values } = condition;
+    let is_segment = matches!(operator, Op::InSegment | Op::NotInSegment);
+    if attribute.is_empty() && !is_segment {
+        return Err("a condition needs an attribute".into());
+    }
+    if values.is_empty() && !matches!(operator, Op::Exists | Op::NotExists) {
+        return Err(format!("the condition on '{attribute}' needs a value"));
+    }
+    let var = json!({ "var": attribute });
+    let any = |make: &dyn Fn(&Value) -> Result<Value>| -> Result<Value> {
+        let mut parts = values.iter().map(make).collect::<Result<Vec<_>>>()?;
+        Ok(if parts.len() == 1 { parts.remove(0) } else { json!({ "or": parts }) })
+    };
+    let not = |rule: Value| json!({ "!": [rule] });
+    let text = |value: &Value| match value {
+        Value::String(s) => Ok(s.clone()),
+        Value::Number(n) => Ok(n.to_string()),
+        _ => Err(format!("the value for '{attribute}' must be text")),
+    };
+    let number = |op: &'static str| {
+        any(&|value| {
+            let n = match value {
+                Value::Number(n) => Value::Number(n.clone()),
+                Value::String(s) => serde_json::from_str(s.trim())
+                    .ok()
+                    .filter(Value::is_number)
+                    .ok_or(format!("'{s}' is not a number"))?,
+                _ => return Err(format!("the value for '{attribute}' must be a number")),
+            };
+            // JsonLogic treats a missing attribute as 0.
+            Ok(json!({ "and": [{ "!=": [var, null] }, { op: [var, n] }] }))
+        })
+    };
+    let semver = |op: &str| any(&|value| Ok(json!({ "sem_ver": [var, op, text(value)?] })));
+    Ok(match operator {
+        Op::OneOf => one_of(&var, values),
+        Op::NotOneOf => not(one_of(&var, values)),
+        Op::Contains => any(&|v| Ok(json!({ "in": [text(v)?, var] })))?,
+        Op::NotContains => not(any(&|v| Ok(json!({ "in": [text(v)?, var] })))?),
+        Op::StartsWith => any(&|v| Ok(json!({ "starts_with": [var, text(v)?] })))?,
+        Op::EndsWith => any(&|v| Ok(json!({ "ends_with": [var, text(v)?] })))?,
+        Op::GreaterThan => number(">")?,
+        Op::GreaterOrEqual => number(">=")?,
+        Op::LessThan => number("<")?,
+        Op::LessOrEqual => number("<=")?,
+        Op::SemverEqual => semver("=")?,
+        Op::SemverGreater => semver(">")?,
+        Op::SemverGreaterOrEqual => semver(">=")?,
+        Op::SemverLess => semver("<")?,
+        Op::SemverLessOrEqual => semver("<=")?,
+        Op::Exists => json!({ "!=": [var, null] }),
+        Op::NotExists => json!({ "==": [var, null] }),
+        Op::InSegment | Op::NotInSegment => {
+            let segments = segments.ok_or("a segment cannot refer to another segment")?;
+            let rule = any(&|value| {
+                let key = text(value)?;
+                match segments.contains_key(&key) {
+                    true => Ok(json!({ "$ref": segment_ref(&key) })),
+                    false => Err(format!("segment '{key}' does not exist")),
+                }
+            })?;
+            if *operator == Op::InSegment { rule } else { not(rule) }
+        }
+    })
+}
+
+/// List membership compares types strictly. People enter `5` without knowing
+/// whether the application sends a number or text, so both are included.
+fn one_of(var: &Value, values: &[Value]) -> Value {
+    let mut all = Vec::new();
+    for value in values {
+        all.push(value.clone());
+        match value {
+            Value::String(s) => {
+                if let Ok(other @ (Value::Number(_) | Value::Bool(_))) = serde_json::from_str(s) {
+                    all.push(other);
+                }
+            }
+            Value::Number(_) | Value::Bool(_) => all.push(value.to_string().into()),
+            _ => {}
+        }
+    }
+    json!({ "in": [var, all] })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Rule, Weighted};
+
+    fn condition(attribute: &str, operator: Operator, values: Value) -> Condition {
+        let values = values.as_array().unwrap().clone();
+        Condition { attribute: attribute.into(), operator, values }
+    }
+
+    fn all(conditions: Vec<Condition>) -> Matcher {
+        Matcher { mode: MatchMode::All, conditions }
+    }
+
+    fn variant(name: &str) -> Serve {
+        Serve::Variant { variant: Some(name.into()) }
+    }
+
+    fn half() -> Serve {
+        let part = |v: &str| Weighted { variant: v.into(), weight: FULL_WEIGHT / 2 };
+        Serve::Split { split: vec![part("on"), part("off")], bucket_by: None }
+    }
+
+    fn source(config: FlagConfig) -> Source {
+        Source {
+            project: "shop".into(),
+            flags: vec![Flag {
+                key: "f".into(),
+                flag_type: FlagType::Boolean,
+                variants: [("on".into(), json!(true)), ("off".into(), json!(false))].into(),
+                client_visible: false,
+                config,
+            }],
+            segments: [(
+                "beta-testers".into(),
+                all(vec![condition("email", Operator::EndsWith, json!(["@beta.io"]))]),
+            )]
+            .into(),
+            experiments: vec![RunningExperiment {
+                id: "1".into(),
+                key: "e".into(),
+                flag: "f".into(),
+            }],
+            sdk_keys: vec![],
+        }
+    }
+
+    fn config(rules: Vec<Rule>, fallthrough: Serve) -> FlagConfig {
+        FlagConfig { enabled: true, off_variant: None, rules, fallthrough, custom: None }
+    }
+
+    fn rule(conditions: Vec<Condition>, serve: Serve) -> Rule {
+        Rule { name: String::new(), when: all(conditions), serve }
+    }
+
+    /// Variant and reason, or `None` when the application default applies.
+    fn eval(config: FlagConfig, context: Value) -> (Option<String>, &'static str) {
+        let content = compile(&source(config)).unwrap();
+        let flags = FlagSet::parse(&content.flag_configuration).unwrap();
+        let e = flags.evaluate("f", &context, 0).unwrap();
+        (e.variant.map(str::to_owned), e.reason.as_str())
+    }
+
+    #[test]
+    fn operators() {
+        use Operator as Op;
+        let cases = [
+            (Op::OneOf, json!(["a", "b"]), json!("b"), json!("c")),
+            (Op::OneOf, json!(["5"]), json!(5), json!(6)),
+            (Op::OneOf, json!([5]), json!("5"), json!("6")),
+            (Op::OneOf, json!(["true"]), json!(true), json!(false)),
+            (Op::NotOneOf, json!(["a"]), json!("b"), json!("a")),
+            (Op::Contains, json!(["mid"]), json!("amidst"), json!("none")),
+            (Op::Contains, json!(["admin"]), json!(["user", "admin"]), json!(["user"])),
+            (Op::NotContains, json!(["x"]), json!("abc"), json!("axc")),
+            (Op::StartsWith, json!(["ab", "cd"]), json!("cde"), json!("e")),
+            (Op::EndsWith, json!([".io"]), json!("a.io"), json!(5)),
+            (Op::GreaterThan, json!(["5"]), json!(6), json!(5)),
+            (Op::LessThan, json!([5]), json!(4), Value::Null),
+            (Op::LessOrEqual, json!([5]), json!(5), json!(5.1)),
+            (Op::SemverGreaterOrEqual, json!(["2.1"]), json!("2.1.0"), json!("2.0.9")),
+            (Op::SemverLess, json!(["2.0.0"]), json!("2.0.0-rc1"), json!("not-a-version")),
+            (Op::Exists, json!([]), json!("x"), Value::Null),
+            (Op::NotExists, json!([]), Value::Null, json!("x")),
+        ];
+        for (operator, values, matching, other) in cases {
+            for (value, expected) in [(matching, "on"), (other, "off")] {
+                let rules =
+                    vec![rule(vec![condition("a", operator, values.clone())], variant("on"))];
+                let (served, _) = eval(config(rules, variant("off")), json!({ "a": value }));
+                assert_eq!(served.as_deref(), Some(expected), "{value} {operator:?} {values}");
+            }
+        }
+    }
+
+    #[test]
+    fn states_and_reasons() {
+        let mut c = config(vec![], variant("on"));
+        assert_eq!(eval(c.clone(), json!({})), (Some("on".into()), "STATIC"));
+        c.enabled = false;
+        assert_eq!(eval(c.clone(), json!({})), (None, "DISABLED"));
+        c.off_variant = Some("off".into());
+        assert_eq!(eval(c, json!({})), (Some("off".into()), "STATIC"));
+        let c = config(vec![], half());
+        assert_eq!(eval(c.clone(), json!({"targetingKey": "u"})).1, "TARGETING_MATCH");
+        assert_eq!(eval(c, json!({})), (Some("on".into()), "DEFAULT"));
+    }
+
+    #[test]
+    fn segments_and_experiment_eligibility() {
+        let in_segment = condition("", Operator::InSegment, json!(["beta-testers"]));
+        let content =
+            compile(&source(config(vec![rule(vec![in_segment], variant("on"))], half()))).unwrap();
+        let rule = biatec_engine::Condition::parse(&content.experiments[0].eligibility).unwrap();
+        assert!(!rule.matches("f", &json!({"email": "a@beta.io"}), 0));
+        assert!(rule.matches("f", &json!({"email": "a@other.io"}), 0));
+        assert!(observable(&content).to_string().contains("segment_beta_testers"));
+    }
+
+    #[test]
+    fn mistakes_are_rejected() {
+        let one = |values| vec![condition("a", Operator::GreaterThan, values)];
+        let short = Serve::Split {
+            split: vec![Weighted { variant: "on".into(), weight: 99_999 }],
+            bucket_by: None,
+        };
+        let unknown = condition("", Operator::InSegment, json!(["nobody"]));
+        let mut broken = config(vec![], variant("on"));
+        broken.custom = Some(json!({"exec": []}));
+        let cases = [
+            (config(vec![], variant("nope")), "does not exist"),
+            (config(vec![], short), "add up to 99999"),
+            (config(vec![rule(vec![], variant("on"))], variant("on")), "at least one condition"),
+            (config(vec![rule(one(json!(["x"])), variant("on"))], variant("on")), "not a number"),
+            (config(vec![rule(vec![unknown], variant("on"))], variant("on")), "does not exist"),
+            (broken, "unknown operator"),
+        ];
+        for (config, message) in cases {
+            let error = compile(&source(config)).unwrap_err();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+
+    #[test]
+    fn observable_ignores_disabled_flags_only() {
+        let mut c = config(vec![], variant("on"));
+        c.enabled = false;
+        let mut before = source(c);
+        let baseline = observable(&compile(&before).unwrap());
+        before.flags[0].variants.insert("extra".into(), json!(true));
+        assert_eq!(observable(&compile(&before).unwrap()), baseline);
+        before.flags[0].config.off_variant = Some("off".into());
+        assert_ne!(observable(&compile(&before).unwrap()), baseline);
+    }
+}

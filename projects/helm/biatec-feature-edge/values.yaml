@@ -1,0 +1,62 @@
+image:
+  registry: ghcr.io/scholtz/biatec-feature
+  tag: ""
+  # { edge: sha256:… }
+  digests: {}
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Control plane, or another edge. http:// inside a cluster, https:// otherwise.
+upstream:
+  url: ""
+  # ConfigMap with the key ca.crt, for a private CA.
+  caConfigMap: ""
+
+# Secret with the key EDGE_KEY. The key selects the environment.
+existingSecret: ""
+
+replicas: 3
+autoscaling: { enabled: false, maxReplicas: 20, targetCPU: 70 }
+resources:
+  requests: { cpu: 100m, memory: 64Mi }
+  limits: { memory: 512Mi }
+
+# Keeps the last state on disk, so that the edge starts even when the control
+# plane and all other replicas are gone.
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+
+# gRPC for flagd providers. The flagd protocol has no authentication and the
+# providers cannot send a key in every mode. Before you enable it, limit
+# networkPolicy.flagdFrom to the applications that need it.
+flagd:
+  enabled: false
+  # true refuses calls without a server SDK key in the metadata.
+  requireKey: false
+
+# Browsers may call the edge from these origins.
+corsOrigins: ["*"]
+
+extraEnv: []
+
+# OFREP for browsers and mobile apps.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: flags.example.com
+  tlsSecret: ""
+
+networkPolicy:
+  enabled: true
+  # Who may use OFREP. Empty means every source, requests need an SDK key.
+  httpFrom: []
+  # Who may use the flagd port. Empty means every namespace of the cluster.
+  flagdFrom: []
+  # Child edges, in addition to the replicas of this installation.
+  syncFrom: []
+  metricsFrom: []
+
+serviceMonitor: { enabled: false, labels: {} }

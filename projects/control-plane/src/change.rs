@@ -1,0 +1,607 @@
+//! The only code that alters flags, segments and snapshots.
+//!
+//! A change is applied in a transaction, all environments are compiled, and
+//! the result is published together with the change or not at all.
+
+use std::collections::BTreeMap;
+
+use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
+use biatec_proto::{SCHEMA_VERSION, sha256};
+use prost::Message;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use sqlx::types::Json;
+use sqlx::{PgConnection, PgPool};
+
+use crate::compile::{self, Flag, RunningExperiment, Source, compile, matcher_logic, observable};
+use crate::error::{Error, Result};
+use crate::hub::CHANNEL;
+use crate::model::{
+    Change, FlagConfig, FlagType, FlagUpdate, Matcher, NewFlag, Segment, Serve, valid_flag_key,
+    valid_key,
+};
+
+const KEPT_SNAPSHOTS: i64 = 50;
+
+/// Whether the caller may alter protected environments.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Approval {
+    Missing,
+    /// Approved by a second person, or a kill switch.
+    Given,
+}
+
+struct Environment {
+    key: String,
+    protected: bool,
+}
+
+struct Project {
+    environments: Vec<(Environment, SnapshotContent)>,
+}
+
+fn text<T: DeserializeOwned>(value: String) -> Result<T> {
+    Ok(serde_json::from_value(Value::String(value))?)
+}
+
+/// Text form of an enum, as stored in the database.
+pub fn name(value: impl Serialize) -> Result<String> {
+    Ok(serde_json::to_value(value)?.as_str().unwrap_or_default().to_owned())
+}
+
+/// Serialises writers of one project across all replicas.
+pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
+    sqlx::query_scalar::<_, String>("select key from projects where key = $1 for update")
+        .bind(project)
+        .fetch_optional(tx)
+        .await?
+        .map(|_| ())
+        .ok_or_else(|| Error::NotFound(format!("project '{project}'")))
+}
+
+async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
+    type FlagRow = (String, String, Json<BTreeMap<String, Value>>, bool);
+    let flags: Vec<FlagRow> = sqlx::query_as(
+        "select key, type, variants, client_visible from flags
+         where project = $1 and not archived order by key",
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?;
+    let configs: Vec<(String, String, Json<FlagConfig>)> =
+        sqlx::query_as("select flag, environment, config from flag_configs where project = $1")
+            .bind(project)
+            .fetch_all(&mut *tx)
+            .await?;
+    let mut configs: BTreeMap<(String, String), FlagConfig> =
+        configs.into_iter().map(|(flag, env, config)| ((env, flag), config.0)).collect();
+    let segments: Vec<(String, Json<Matcher>)> =
+        sqlx::query_as("select key, rule from segments where project = $1")
+            .bind(project)
+            .fetch_all(&mut *tx)
+            .await?;
+    let segments: BTreeMap<_, _> = segments.into_iter().map(|(k, rule)| (k, rule.0)).collect();
+    let experiments: Vec<(String, String, String, String)> = sqlx::query_as(
+        "select environment, id::text, key, flag from experiments
+         where project = $1 and status = 'running' order by key",
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?;
+    let keys: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
+        "select environment, hash, kind from sdk_keys where project = $1 order by hash",
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?;
+    let environments: Vec<(String, bool)> =
+        sqlx::query_as("select key, protected from environments order by position, key")
+            .fetch_all(&mut *tx)
+            .await?;
+
+    let mut out = Vec::new();
+    for (key, protected) in environments {
+        let mut compiled = Vec::new();
+        for (flag, flag_type, variants, client_visible) in &flags {
+            // An environment without configuration behaves as disabled.
+            let config = configs.remove(&(key.clone(), flag.clone()));
+            compiled.push(Flag {
+                key: flag.clone(),
+                flag_type: text(flag_type.clone())?,
+                variants: variants.0.clone(),
+                client_visible: *client_visible,
+                config: config.unwrap_or_else(|| initial_config(&variants.0)),
+            });
+        }
+        let source = Source {
+            project: project.to_owned(),
+            flags: compiled,
+            segments: segments.clone(),
+            experiments: experiments
+                .iter()
+                .filter(|(env, ..)| *env == key)
+                .map(|(_, id, key, flag)| RunningExperiment {
+                    id: id.clone(),
+                    key: key.clone(),
+                    flag: flag.clone(),
+                })
+                .collect(),
+            sdk_keys: keys
+                .iter()
+                .filter(|(env, ..)| *env == key)
+                .map(|(_, hash, kind)| SdkKey {
+                    hash: hash.clone(),
+                    kind: match kind.as_str() {
+                        "server" => SdkKeyKind::Server,
+                        _ => SdkKeyKind::Client,
+                    }
+                    .into(),
+                })
+                .collect(),
+        };
+        let content =
+            compile(&source).map_err(|e| Error::Invalid(format!("environment '{key}': {e}")))?;
+        out.push((Environment { key, protected }, content));
+    }
+    Ok(Project { environments: out })
+}
+
+/// New flags are off and leave the decision to the application.
+fn initial_config(variants: &BTreeMap<String, Value>) -> FlagConfig {
+    let first = match variants.contains_key("on") {
+        true => Some("on".to_owned()),
+        false => variants.keys().next().cloned(),
+    };
+    FlagConfig {
+        enabled: false,
+        off_variant: None,
+        rules: vec![],
+        fallthrough: Serve::Variant { variant: first },
+        custom: None,
+    }
+}
+
+async fn publish(tx: &mut PgConnection, project: &str, state: Project) -> Result<()> {
+    let mut published = false;
+    for (environment, content) in state.environments {
+        let content = content.encode_to_vec();
+        let checksum = sha256(&content);
+        let last: Option<(i64, Vec<u8>)> = sqlx::query_as(
+            "select revision, checksum from snapshots where project = $1 and environment = $2
+             order by revision desc limit 1",
+        )
+        .bind(project)
+        .bind(&environment.key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let revision = match last {
+            Some((_, current)) if current == checksum => continue,
+            Some((revision, _)) => revision + 1,
+            None => 1,
+        };
+        sqlx::query(
+            "insert into snapshots (project, environment, revision, schema_version, checksum, content)
+             values ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(project)
+        .bind(&environment.key)
+        .bind(revision)
+        .bind(SCHEMA_VERSION as i32)
+        .bind(checksum)
+        .bind(content)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "delete from snapshots where project = $1 and environment = $2 and revision <= $3",
+        )
+        .bind(project)
+        .bind(&environment.key)
+        .bind(revision - KEPT_SNAPSHOTS)
+        .execute(&mut *tx)
+        .await?;
+        published = true;
+    }
+    if published {
+        notify(tx).await?;
+    }
+    Ok(())
+}
+
+/// Announces new snapshots or keys. Delivered when the transaction commits.
+pub async fn notify(tx: &mut PgConnection) -> Result<()> {
+    sqlx::query("select pg_notify($1, '')").bind(CHANNEL).execute(tx).await?;
+    Ok(())
+}
+
+/// Compiles and publishes after changes that are not subject to approval,
+/// such as new keys. Does nothing for environments without a difference.
+pub async fn republish(tx: &mut PgConnection, project: &str) -> Result<()> {
+    let state = load(tx, project).await?;
+    publish(tx, project, state).await
+}
+
+pub async fn republish_all(tx: &mut PgConnection) -> Result<()> {
+    let projects: Vec<String> =
+        sqlx::query_scalar("select key from projects order by key").fetch_all(&mut *tx).await?;
+    for project in projects {
+        lock_project(tx, &project).await?;
+        republish(tx, &project).await?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub struct AuditEntry<'a> {
+    pub actor: &'a str,
+    pub action: &'a str,
+    pub project: Option<&'a str>,
+    pub environment: Option<&'a str>,
+    pub target: &'a str,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+}
+
+pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
+    sqlx::query(
+        "insert into audit (actor, action, project, environment, target, before, after)
+         values ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(entry.actor)
+    .bind(entry.action)
+    .bind(entry.project)
+    .bind(entry.environment)
+    .bind(entry.target)
+    .bind(entry.before)
+    .bind(entry.after)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Applies changes, checks protection and publishes, all in one transaction.
+pub async fn execute(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    changes: Vec<Change>,
+    approval: Approval,
+) -> Result<()> {
+    lock_project(tx, project).await?;
+    let before = load(tx, project).await?;
+    for change in changes {
+        apply(tx, actor, project, change).await?;
+    }
+    finish(tx, project, before, approval).await
+}
+
+async fn finish(
+    tx: &mut PgConnection,
+    project: &str,
+    before: Project,
+    approval: Approval,
+) -> Result<()> {
+    let after = load(tx, project).await?;
+    // Comparing results instead of listing sensitive operations also covers
+    // indirect effects, such as a segment that is used by a flag.
+    let protected_change = before.environments.iter().zip(&after.environments).any(
+        |((environment, old), (_, new))| {
+            environment.protected && observable(old) != observable(new)
+        },
+    );
+    if protected_change && approval == Approval::Missing {
+        return Err(Error::ApprovalRequired);
+    }
+    publish(tx, project, after).await
+}
+
+async fn apply(tx: &mut PgConnection, actor: &str, project: &str, change: Change) -> Result<()> {
+    match change {
+        Change::FlagConfig { flag, environment, config, version } => {
+            apply_config(tx, actor, project, &flag, &environment, config, version).await
+        }
+        Change::Flag { flag, update, version } => {
+            apply_flag(tx, actor, project, &flag, update, version).await
+        }
+        Change::Segment { segment, version } => {
+            apply_segment(tx, actor, project, segment, version).await
+        }
+        Change::DeleteSegment { segment } => {
+            let before: Option<Value> = sqlx::query_scalar(
+                "delete from segments s where project = $1 and key = $2 returning to_jsonb(s)",
+            )
+            .bind(project)
+            .bind(&segment)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let before = before.ok_or_else(|| Error::NotFound(format!("segment '{segment}'")))?;
+            let entry = AuditEntry {
+                actor,
+                action: "segment.delete",
+                project: Some(project),
+                target: &segment,
+                before: Some(before),
+                ..Default::default()
+            };
+            audit(tx, entry).await
+        }
+    }
+}
+
+async fn apply_config(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    flag: &str,
+    environment: &str,
+    config: FlagConfig,
+    version: i64,
+) -> Result<()> {
+    let (before, current) = current_config(tx, project, flag, environment).await?;
+    check_version(version, current)?;
+    let running: Option<String> = sqlx::query_scalar(
+        "select key from experiments
+         where project = $1 and flag = $2 and environment = $3 and status = 'running'",
+    )
+    .bind(project)
+    .bind(flag)
+    .bind(environment)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(experiment) = running
+        && (config.fallthrough != before.fallthrough || config.custom.is_some())
+    {
+        return Err(Error::Conflict(format!(
+            "experiment '{experiment}' is running, stop it before changing the split"
+        )));
+    }
+    sqlx::query(
+        "insert into flag_configs (project, flag, environment, config, version, updated_by)
+         values ($1, $2, $3, $4, 1, $5)
+         on conflict (project, flag, environment) do update
+         set config = excluded.config, version = flag_configs.version + 1,
+             updated_at = now(), updated_by = excluded.updated_by",
+    )
+    .bind(project)
+    .bind(flag)
+    .bind(environment)
+    .bind(Json(&config))
+    .bind(actor)
+    .execute(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor,
+        action: match (before.enabled, config.enabled) {
+            (false, true) => "flag.enable",
+            (true, false) => "flag.disable",
+            _ => "flag.configure",
+        },
+        project: Some(project),
+        environment: Some(environment),
+        target: flag,
+        before: Some(serde_json::to_value(&before)?),
+        after: Some(serde_json::to_value(&config)?),
+    };
+    audit(tx, entry).await
+}
+
+/// Configuration and version of a flag, version 0 when it was never set.
+pub async fn current_config(
+    tx: &mut PgConnection,
+    project: &str,
+    flag: &str,
+    environment: &str,
+) -> Result<(FlagConfig, i64)> {
+    let variants: Option<Json<BTreeMap<String, Value>>> =
+        sqlx::query_scalar("select variants from flags where project = $1 and key = $2")
+            .bind(project)
+            .bind(flag)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let variants = variants.ok_or_else(|| Error::NotFound(format!("flag '{flag}'")))?;
+    let exists: Option<String> = sqlx::query_scalar("select key from environments where key = $1")
+        .bind(environment)
+        .fetch_optional(&mut *tx)
+        .await?;
+    exists.ok_or_else(|| Error::NotFound(format!("environment '{environment}'")))?;
+    let row: Option<(Json<FlagConfig>, i64)> = sqlx::query_as(
+        "select config, version from flag_configs
+         where project = $1 and flag = $2 and environment = $3",
+    )
+    .bind(project)
+    .bind(flag)
+    .bind(environment)
+    .fetch_optional(&mut *tx)
+    .await?;
+    Ok(row.map_or_else(|| (initial_config(&variants.0), 0), |(config, v)| (config.0, v)))
+}
+
+fn check_version(expected: i64, current: i64) -> Result<()> {
+    if expected == current {
+        return Ok(());
+    }
+    Err(Error::Conflict(format!(
+        "somebody else changed this in the meantime (version {current}, not {expected})"
+    )))
+}
+
+async fn apply_flag(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    flag: &str,
+    update: FlagUpdate,
+    version: i64,
+) -> Result<()> {
+    let row: Option<(Value, String, i64)> = sqlx::query_as(
+        "select to_jsonb(f), type, version from flags f where project = $1 and key = $2",
+    )
+    .bind(project)
+    .bind(flag)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (before, flag_type, current) =
+        row.ok_or_else(|| Error::NotFound(format!("flag '{flag}'")))?;
+    check_version(version, current)?;
+    let flag_type: FlagType = text(flag_type)?;
+    if let Some(variants) = &update.variants {
+        compile::validate_variants(flag_type, variants).map_err(Error::Invalid)?;
+    }
+    if update.variants.is_some() || update.archived == Some(true) {
+        let running: i64 = sqlx::query_scalar(
+            "select count(*) from experiments
+             where project = $1 and flag = $2 and status = 'running'",
+        )
+        .bind(project)
+        .bind(flag)
+        .fetch_one(&mut *tx)
+        .await?;
+        if running > 0 {
+            return Err(Error::Conflict("an experiment with this flag is running".into()));
+        }
+    }
+    let after: Value = sqlx::query_scalar(
+        "update flags f set
+             kind = coalesce($3, kind), description = coalesce($4, description),
+             owner = coalesce($5, owner), tags = coalesce($6, tags),
+             variants = coalesce($7, variants), client_visible = coalesce($8, client_visible),
+             archived = coalesce($9, archived), version = version + 1, updated_at = now()
+         where project = $1 and key = $2 returning to_jsonb(f)",
+    )
+    .bind(project)
+    .bind(flag)
+    .bind(update.kind.map(name).transpose()?)
+    .bind(update.description)
+    .bind(update.owner)
+    .bind(update.tags)
+    .bind(update.variants.map(Json))
+    .bind(update.client_visible)
+    .bind(update.archived)
+    .fetch_one(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor,
+        action: match update.archived {
+            Some(true) => "flag.archive",
+            Some(false) => "flag.restore",
+            None => "flag.update",
+        },
+        project: Some(project),
+        target: flag,
+        before: Some(before),
+        after: Some(after),
+        ..Default::default()
+    };
+    audit(tx, entry).await
+}
+
+async fn apply_segment(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    segment: Segment,
+    version: i64,
+) -> Result<()> {
+    if !valid_key(&segment.key) {
+        return Err(Error::invalid("segment keys have lowercase letters, digits and dashes"));
+    }
+    matcher_logic(&segment.rule, None).map_err(Error::Invalid)?;
+    let row: Option<(Value, i64)> = sqlx::query_as(
+        "select to_jsonb(s), version from segments s where project = $1 and key = $2",
+    )
+    .bind(project)
+    .bind(&segment.key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (before, current) = row.map_or((None, 0), |(value, version)| (Some(value), version));
+    check_version(version, current)?;
+    sqlx::query(
+        "insert into segments (project, key, name, description, rule) values ($1, $2, $3, $4, $5)
+         on conflict (project, key) do update
+         set name = excluded.name, description = excluded.description, rule = excluded.rule,
+             version = segments.version + 1, updated_at = now()",
+    )
+    .bind(project)
+    .bind(&segment.key)
+    .bind(&segment.name)
+    .bind(&segment.description)
+    .bind(Json(&segment.rule))
+    .execute(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor,
+        action: if before.is_some() { "segment.update" } else { "segment.create" },
+        project: Some(project),
+        target: &segment.key,
+        before,
+        after: Some(serde_json::to_value(&segment)?),
+        ..Default::default()
+    };
+    audit(tx, entry).await
+}
+
+/// Creates a flag, optionally with configurations.
+pub async fn create_flag(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    mut flag: NewFlag,
+    configs: Vec<(String, FlagConfig)>,
+    approval: Approval,
+) -> Result<()> {
+    if !valid_flag_key(&flag.key) {
+        return Err(Error::invalid(
+            "flag keys have letters, digits, '-', '_', '.' and ':', and start with a letter or digit",
+        ));
+    }
+    if flag.variants.is_empty() && flag.flag_type == FlagType::Boolean {
+        flag.variants = [("on".into(), json!(true)), ("off".into(), json!(false))].into();
+    }
+    compile::validate_variants(flag.flag_type, &flag.variants).map_err(Error::Invalid)?;
+    lock_project(tx, project).await?;
+    let before = load(tx, project).await?;
+    let created: Option<Value> = sqlx::query_scalar(
+        "insert into flags as f (project, key, type, kind, description, owner, tags, variants,
+             client_visible)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         on conflict do nothing returning to_jsonb(f)",
+    )
+    .bind(project)
+    .bind(&flag.key)
+    .bind(name(flag.flag_type)?)
+    .bind(name(flag.kind)?)
+    .bind(&flag.description)
+    .bind(&flag.owner)
+    .bind(&flag.tags)
+    .bind(Json(&flag.variants))
+    .bind(flag.client_visible)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let created =
+        created.ok_or_else(|| Error::Conflict(format!("flag '{}' already exists", flag.key)))?;
+    let entry = AuditEntry {
+        actor,
+        action: "flag.create",
+        project: Some(project),
+        target: &flag.key,
+        after: Some(created),
+        ..Default::default()
+    };
+    audit(tx, entry).await?;
+    for (environment, config) in configs {
+        apply_config(tx, actor, project, &flag.key, &environment, config, 0).await?;
+    }
+    finish(tx, project, before, approval).await
+}
+
+/// Compiled content of one environment, including changes of this transaction.
+pub async fn compiled(db: &PgPool, project: &str, environment: &str) -> Result<SnapshotContent> {
+    let mut tx = db.begin().await?;
+    let state = load(&mut tx, project).await?;
+    state
+        .environments
+        .into_iter()
+        .find(|(e, _)| e.key == environment)
+        .map(|(_, content)| content)
+        .ok_or_else(|| Error::NotFound(format!("environment '{environment}'")))
+}

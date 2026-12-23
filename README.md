@@ -1,0 +1,62 @@
+# Biatec Feature
+
+Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.dev). MIT licence, one edition, no limits.
+
+- **Works without the management server.** Every environment runs its own edges with a complete copy of its flags. New edges start from their peers when the control plane and the database are down.
+- **No SDK of its own.** Applications use the unmodified OpenFeature providers for OFREP or flagd.
+- **Made for companies.** Active Directory, OpenID Connect, roles by project and environment, approval by a second person, audit log.
+
+[Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://features.biatec.io)
+
+## Try it
+
+```sh
+docker compose up -d --build postgres control-plane-1 control-plane-2 admin-ui
+```
+
+Open <http://localhost:8080> and sign in as `admin` with the password `local-only-password`. To evaluate flags, create an edge key for development under *Environments* and start the edges:
+
+```sh
+EDGE_KEY=bfe_… docker compose up -d --build edge-1 edge-2
+```
+
+Then create an SDK key under *Connect*. OFREP is at `http://localhost:18091`.
+
+For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+## Repository
+
+| Path | Content |
+|---|---|
+| [projects/control-plane](projects/control-plane) | Management API and distribution of flags (Rust) |
+| [projects/edge](projects/edge) | Evaluation in each environment (Rust) |
+| [projects/engine](projects/engine) | Evaluation engine for flagd definitions (Rust) |
+| [projects/proto](projects/proto) | Versioned gRPC protocols |
+| [projects/admin-ui](projects/admin-ui) | GUI (Vue 3) |
+| [projects/website](projects/website) | features.biatec.io (Vue 3) |
+| [projects/events-js](projects/events-js) | Optional: experiment data from JavaScript |
+| [projects/helm](projects/helm) | Helm charts |
+| [projects/e2e](projects/e2e) | Tests of the whole system |
+
+## Development
+
+You need Rust 1.99, Node.js 24 and Docker.
+
+```sh
+node scripts/fetch-conformance.mjs            # flagd conformance suite
+DATABASE_URL=postgres://… bash scripts/test-rust.sh
+
+docker compose build
+(cd projects/events-js && npm ci)
+cd projects/e2e && npm ci
+npm run up            # starts everything, with Active Directory and OpenID Connect
+npm test              # OpenFeature providers, sign-in, experiments, GUI in Chrome
+npm run test:outage   # stops the control planes and the database
+npm run down
+```
+
+`npm run test:kubernetes` installs the charts in a kind cluster (`kind create cluster --name biatec-feature-test --config kind.yaml`). It needs `biatec-feature/website:dev` as well:
+
+```sh
+docker build -f deploy/web.Dockerfile --build-arg APP=website -t biatec-feature/website:dev .
+```

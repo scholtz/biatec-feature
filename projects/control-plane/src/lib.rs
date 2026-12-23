@@ -1,0 +1,34 @@
+//! Management of flags, and distribution of snapshots to edges.
+
+pub mod api;
+pub mod auth;
+pub mod change;
+pub mod compile;
+pub mod config;
+pub mod error;
+pub mod grpc;
+pub mod hub;
+pub mod internal;
+pub mod model;
+pub mod setup;
+pub mod stats;
+
+use std::sync::Arc;
+
+use sqlx::PgPool;
+
+/// State shared by all requests.
+#[derive(Clone)]
+pub struct App {
+    pub db: PgPool,
+    pub hub: Arc<hub::Hub>,
+    pub auth: Arc<config::AuthConfig>,
+    pub self_environment: Arc<str>,
+}
+
+/// `ring` builds without extra tools on all platforms. Its lack of
+/// post-quantum key exchange is the reason for the deprecation upstream.
+#[allow(deprecated)]
+pub fn tls_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}

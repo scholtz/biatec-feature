@@ -1,0 +1,257 @@
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use biatec_proto::sha256;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{Body, created};
+use crate::App;
+use crate::auth::{Principal, Role, hint, secret};
+use crate::change::{AuditEntry, audit, lock_project, notify, republish};
+use crate::error::{Error, Result};
+use crate::model::valid_key;
+use crate::setup::OWN_PROJECT;
+
+pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+    let all: Vec<Value> = sqlx::query_scalar(
+        "select to_jsonb(p) || jsonb_build_object(
+             'flags', (select count(*) from flags where project = p.key and not archived),
+             'open_change_requests', (select count(*) from change_requests
+                                      where project = p.key and status = 'open'),
+             'running_experiments', (select count(*) from experiments
+                                     where project = p.key and status = 'running'))
+         from projects p order by name",
+    )
+    .fetch_all(&app.db)
+    .await?;
+    let visible = |p: &Value| p["key"].as_str().is_some_and(|k| principal.require_view(k).is_ok());
+    Ok(Json(all.into_iter().filter(visible).collect()))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewProject {
+    key: String,
+    name: String,
+    #[serde(default)]
+    description: String,
+}
+
+pub async fn create(
+    State(app): State<App>,
+    principal: Principal,
+    Body(body): Body<NewProject>,
+) -> Result<Response> {
+    principal.require(Role::Admin, None, None)?;
+    if !valid_key(&body.key) {
+        return Err(Error::invalid("keys have lowercase letters, digits and dashes"));
+    }
+    let mut tx = app.db.begin().await?;
+    let row: Value = sqlx::query_scalar(
+        "insert into projects as p (key, name, description) values ($1, $2, $3)
+         returning to_jsonb(p)",
+    )
+    .bind(&body.key)
+    .bind(&body.name)
+    .bind(&body.description)
+    .fetch_one(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "project.create",
+        project: Some(&body.key),
+        target: &body.key,
+        after: Some(row.clone()),
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    republish(&mut tx, &body.key).await?;
+    tx.commit().await?;
+    Ok(created(row))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdate {
+    name: Option<String>,
+    description: Option<String>,
+}
+
+pub async fn update(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+    Body(body): Body<ProjectUpdate>,
+) -> Result<Json<Value>> {
+    principal.require(Role::Admin, Some(&project), None)?;
+    let mut tx = app.db.begin().await?;
+    let row: Value = sqlx::query_scalar(
+        "update projects p set name = coalesce($2, name), description = coalesce($3, description)
+         where key = $1 returning to_jsonb(p)",
+    )
+    .bind(&project)
+    .bind(body.name)
+    .bind(body.description)
+    .fetch_one(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "project.update",
+        project: Some(&project),
+        target: &project,
+        after: Some(row.clone()),
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+pub async fn delete(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+) -> Result<StatusCode> {
+    principal.require(Role::Admin, None, None)?;
+    if project == OWN_PROJECT {
+        return Err(Error::Conflict("this project controls Biatec Feature itself".into()));
+    }
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    let live: i64 = sqlx::query_scalar(
+        "select count(*) from flags f join flag_configs c on c.project = f.project and c.flag = f.key
+             join environments e on e.key = c.environment
+         where f.project = $1 and not f.archived and e.protected
+           and (c.config ->> 'enabled')::boolean",
+    )
+    .bind(&project)
+    .fetch_one(&mut *tx)
+    .await?;
+    if live > 0 {
+        return Err(Error::Conflict(format!(
+            "{live} flags are enabled in protected environments, archive them first"
+        )));
+    }
+    sqlx::query("delete from projects where key = $1").bind(&project).execute(&mut *tx).await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "project.delete",
+        project: Some(&project),
+        target: &project,
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    notify(&mut tx).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn sdk_keys(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+) -> Result<Json<Value>> {
+    principal.require_view(&project)?;
+    Ok(Json(
+        sqlx::query_scalar(
+            "select coalesce(jsonb_agg(to_jsonb(k) - 'hash' order by environment, created_at), '[]')
+             from sdk_keys k where project = $1",
+        )
+        .bind(project)
+        .fetch_one(&app.db)
+        .await?,
+    ))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewSdkKey {
+    environment: String,
+    kind: SdkKeyKind,
+    name: String,
+}
+
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum SdkKeyKind {
+    /// Evaluates all flags. Keep it secret.
+    Server,
+    /// Evaluates client visible flags. May be published.
+    Client,
+}
+
+pub async fn create_sdk_key(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+    Body(body): Body<NewSdkKey>,
+) -> Result<Response> {
+    principal.require(Role::Admin, Some(&project), Some(&body.environment))?;
+    let (kind, prefix) = match body.kind {
+        SdkKeyKind::Server => ("server", "bfs_"),
+        SdkKeyKind::Client => ("client", "bfc_"),
+    };
+    let key = secret(prefix);
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    let id: Uuid = sqlx::query_scalar(
+        "insert into sdk_keys (project, environment, kind, name, hash, hint, created_by)
+         values ($1, $2, $3, $4, $5, $6, $7) returning id",
+    )
+    .bind(&project)
+    .bind(&body.environment)
+    .bind(kind)
+    .bind(&body.name)
+    .bind(sha256(&key))
+    .bind(hint(&key))
+    .bind(&principal.name)
+    .fetch_one(&mut *tx)
+    .await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "sdk_key.create",
+        project: Some(&project),
+        environment: Some(&body.environment),
+        target: &body.name,
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    republish(&mut tx, &project).await?;
+    tx.commit().await?;
+    Ok(created(json!({ "id": id, "key": key })))
+}
+
+pub async fn delete_sdk_key(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    principal.require_view(&project)?;
+    lock_project(&mut tx, &project).await?;
+    let (environment, name): (String, String) = sqlx::query_as(
+        "delete from sdk_keys where project = $1 and id = $2 returning environment, name",
+    )
+    .bind(&project)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    // Leaving here without the permission rolls the deletion back.
+    principal.require(Role::Admin, Some(&project), Some(&environment))?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "sdk_key.revoke",
+        project: Some(&project),
+        environment: Some(&environment),
+        target: &name,
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    republish(&mut tx, &project).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

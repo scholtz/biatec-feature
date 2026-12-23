@@ -1,0 +1,243 @@
+// Uses the GUI in Chrome like a person. SCREENSHOTS=<directory> keeps pictures.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { Session, adminPassword, edge, evaluate, unique, until } from '../lib.mjs';
+
+const base = 'http://localhost:8080';
+const project = unique('gui');
+const reviewer = { username: unique('reviewer'), display_name: 'Rita Reviewer', password: 'a-long-test-password' };
+const problems = [];
+let browser, page;
+
+async function signIn(username, password) {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const opened = await context.newPage();
+  opened.setDefaultTimeout(8000);
+  opened.on('dialog', (dialog) => dialog.accept());
+  opened.on('pageerror', (e) => problems.push(e.message));
+  // The browser logs expected answers such as 401 before the sign-in and 409 for approvals.
+  opened.on('console', (m) => m.type() === 'error' && !/status of (401|409)/.test(m.text()) && problems.push(m.text()));
+  await opened.goto(`${base}/projects/${project}/flags`);
+  await opened.getByLabel('User name').waitFor();
+  if (await opened.getByText('Local account').isVisible()) await opened.getByText('Local account').click();
+  await opened.getByLabel('User name').fill(username);
+  await opened.getByLabel('Password').fill(password);
+  await opened.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await opened.getByRole('heading', { name: 'Flags', exact: true }).waitFor();
+  return opened;
+}
+const picture = async (name, of = page) => {
+  if (process.env.SCREENSHOTS) await of.screenshot({ path: `${process.env.SCREENSHOTS}/${name}.png`, fullPage: true });
+};
+
+before(async () => {
+  const admin = await Session.login('admin', adminPassword);
+  await admin.call('POST', '/projects', { key: project, name: 'Web shop' });
+  await admin.call('POST', '/users', reviewer);
+  const { id } = (await admin.call('GET', '/users')).find((u) => u.username === reviewer.username);
+  await admin.call('POST', '/role-bindings', { user_id: id, role: 'approver', project });
+  browser = await chromium.launch({ channel: 'chrome' });
+  page = await signIn('admin', adminPassword);
+});
+after(() => browser?.close());
+
+test('create a flag, target it, try it', async () => {
+  await page.getByRole('button', { name: 'Create the first flag' }).click();
+  await page.getByRole('textbox', { name: 'Key' }).fill('new-checkout');
+  await page.getByLabel('Description').fill('Shorter checkout form');
+  await page.getByRole('button', { name: 'Create flag', exact: true }).click();
+  await page.getByRole('heading', { name: 'new-checkout' }).waitFor();
+
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByLabel('Name of rule 1').fill('Employees');
+  await page.getByLabel('Attribute').fill('email');
+  await page.getByLabel('Operator').selectOption('ends_with');
+  await page.getByLabel('Value', { exact: true }).fill('@example.com');
+  await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'Variant', exact: true }).first().selectOption('on');
+  await page.getByLabel('How to serve').last().selectOption('split');
+  await page.getByRole('spinbutton').first().fill('20');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.getByRole('spinbutton').last().inputValue(), '80');
+  await page.getByRole('switch').click();
+  await picture('flag');
+  await page.getByRole('button', { name: 'Save and publish' }).click();
+  await page.getByText('Saved and published').waitFor();
+  assert.ok(await page.getByRole('switch').isChecked());
+
+  await page.getByRole('button', { name: 'Evaluate' }).click();
+  await page.getByText('TARGETING_MATCH').waitFor();
+});
+
+test('a protected environment needs a second person', async () => {
+  await page.getByRole('tab', { name: 'Production' }).click();
+  await page.getByText('protected, needs approval').waitFor();
+  await page.getByRole('switch').click();
+  await picture('proposal');
+  await page.getByRole('button', { name: 'Create change request' }).click();
+  await page.getByText('Change request created').waitFor();
+  assert.equal(await page.getByRole('switch').isChecked(), false, 'nothing is published yet');
+  await page.getByRole('link', { name: 'Change requests' }).click();
+  await page.getByText('Somebody else has to approve this.').waitFor();
+
+  const other = await signIn(reviewer.username, reviewer.password);
+  await other.getByRole('link', { name: 'Change requests' }).click();
+  await other.getByText('+   "enabled": true').waitFor();
+  await picture('review', other);
+  await other.getByRole('button', { name: 'Approve and publish' }).click();
+  await other.getByText('Nothing is waiting for approval.').waitFor();
+  await other.getByRole('link', { name: 'Flags', exact: true }).click();
+  assert.ok(await other.getByRole('switch', { name: 'new-checkout in Production' }).isChecked());
+  await picture('flags', other);
+  assert.equal(await other.getByRole('link', { name: 'Access' }).count(), 0, 'administration is hidden');
+});
+
+const tab = (name) => page.getByRole('tab', { name }).click();
+const save = async () => {
+  await page.getByRole('button', { name: 'Save and publish' }).click();
+  await page.getByText('Unsaved changes').waitFor({ state: 'detached' });
+};
+
+test('emergency off, JsonLogic and history', async () => {
+  await page.goto(`${base}/projects/${project}/flags/new-checkout?tab=production`);
+  await page.getByRole('button', { name: 'Emergency off' }).click();
+  await page.getByText('Off in Production').waitFor();
+
+  await tab('Staging');
+  await page.getByRole('button', { name: 'Write JsonLogic instead' }).click();
+  await page.getByLabel('JsonLogic').fill('{ "if": [');
+  await page.getByText('This is not valid JSON.').waitFor();
+  await page.getByLabel('JsonLogic').fill('{ "if": [ { "==": [ { "var": "plan" }, "beta" ] }, "on", null ] }');
+  await save();
+  await page.reload();
+  assert.match(await page.getByLabel('JsonLogic').inputValue(), /"var": "plan"/);
+  await page.getByRole('button', { name: 'Load the state before this' }).first().click();
+  await save();
+  await page.getByRole('button', { name: 'Write JsonLogic instead' }).waitFor();
+});
+
+test('experiment from draft to results', async () => {
+  await page.goto(`${base}/projects/${project}/experiments`);
+  await page.getByRole('button', { name: 'New experiment' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Shorter form');
+  await page.getByLabel('Environment').selectOption('development');
+  await page.getByRole('combobox', { name: 'Flag', exact: true }).selectOption('new-checkout');
+  await page.getByLabel('Control variant').selectOption('off');
+  await page.getByLabel('Event').fill('purchase');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('heading', { name: 'Shorter form' }).waitFor();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('heading', { name: 'purchase' }).waitFor();
+
+  // Real traffic through an edge: everybody with the new form buys something.
+  const admin = await Session.login('admin', adminPassword);
+  const { key } = await admin.call('POST', `/projects/${project}/sdk-keys`, { environment: 'development', kind: 'server', name: 'traffic' });
+  await until('experiment on the edge', async () => (await evaluate(edge[0], key, 'new-checkout', { targetingKey: 'x' })).body?.metadata?.experiment);
+  const metrics = [];
+  await Promise.all(Array.from({ length: 400 }, async (_, i) => {
+    const targetingKey = `buyer-${i}`;
+    const { body } = await evaluate(edge[0], key, 'new-checkout', { targetingKey });
+    if (body.value || i % 10 === 0) metrics.push({ name: 'purchase', targetingKey });
+  }));
+  const sent = await fetch(`${edge[0]}/v1/events`, {
+    method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ metrics }),
+  });
+  assert.equal(sent.status, 202);
+  await until('result', async () => {
+    await page.reload();
+    await page.getByRole('heading', { name: 'purchase' }).waitFor();
+    return page.getByText('Better', { exact: true }).isVisible();
+  }, 20_000);
+  await picture('experiment');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.getByText('The experiment is stopped').waitFor();
+});
+
+test('import, archive and delete', async () => {
+  await page.goto(`${base}/projects/${project}/flags`);
+  await page.getByRole('button', { name: 'Import from flagd' }).click();
+  await page.getByLabel('flagd definition').fill(JSON.stringify({
+    flags: { imported: { state: 'ENABLED', variants: { a: 'x', b: 'y' }, defaultVariant: 'a' } },
+  }));
+  await page.getByLabel('Development').last().check();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('link', { name: 'imported' }).click();
+  await tab('Variants and settings');
+  await page.getByLabel('Owner').fill('Team shop');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved and published').first().waitFor();
+  await page.getByRole('button', { name: 'Archive' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByText('Flag deleted').waitFor();
+  assert.equal(await page.getByRole('link', { name: 'imported' }).count(), 0);
+});
+
+test('users, roles, tokens and edge keys', async () => {
+  const secret = async (prefix) => {
+    assert.match(await page.getByRole('textbox', { name: 'Secret' }).inputValue(), new RegExp(`^${prefix}_`));
+    await page.getByRole('button', { name: 'Close' }).first().click();
+  };
+  const name = unique('eva');
+  await page.goto(`${base}/access`);
+  await page.getByRole('button', { name: 'New local user' }).click();
+  await page.getByLabel('User name').fill(name);
+  await page.getByLabel('Password').fill('a-long-test-password');
+  await page.getByRole('button', { name: 'Create user' }).click();
+  await page.getByText(name).first().waitFor();
+
+  await page.getByRole('button', { name: 'Assign role' }).first().click();
+  await page.getByLabel('Group name').fill(`${name}-group`);
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(project);
+  await page.getByRole('button', { name: 'Assign role' }).last().click();
+  await page.getByText(`${name}-group`).waitFor();
+
+  await page.getByRole('button', { name: 'New token' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Create token' }).click();
+  await secret('bft');
+
+  await page.getByRole('link', { name: 'Environments' }).click();
+  await page.getByRole('button', { name: 'New edge key' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('combobox', { name: 'Environment', exact: true }).selectOption('staging');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await secret('bfe');
+});
+
+test('segments, keys and all other pages', async () => {
+  await page.goto(`${base}/projects/${project}/flags`);
+  await page.getByRole('link', { name: 'Segments' }).click();
+  await page.getByRole('button', { name: 'New segment' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Beta testers');
+  await page.getByLabel('Attribute').fill('plan');
+  await page.getByLabel('Value', { exact: true }).fill('beta, preview');
+  await page.keyboard.press('Tab');
+  await picture('segment');
+  await page.getByRole('button', { name: 'Save segment' }).click();
+  await page.getByText('plan is one of beta, preview').waitFor();
+
+  await page.getByRole('link', { name: 'Connect' }).click();
+  await page.getByRole('button', { name: 'New SDK key' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('shop backend');
+  await page.getByLabel('Environment').selectOption('development');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  assert.match(await page.getByRole('textbox', { name: 'Secret' }).inputValue(), /^bfs_/);
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
+  const pages = { Experiments: 'Experiments', History: 'History', Environments: 'Environments', Access: 'Access', 'Audit log': 'Audit log' };
+  for (const [link, heading] of Object.entries(pages)) {
+    await page.getByRole('link', { name: link, exact: true }).click();
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+    await page.waitForLoadState('networkidle');
+    await picture(heading.toLowerCase().replace(' ', '-'));
+  }
+  // Narrow screens must not scroll sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/projects/${project}/flags/new-checkout`);
+  await page.getByRole('heading', { name: 'new-checkout' }).waitFor();
+  await picture('phone');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page is wider than the screen');
+});
+
+test('the browser reported no errors', () => assert.deepEqual(problems, []));

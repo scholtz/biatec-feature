@@ -1,0 +1,21 @@
+{
+  "name": "@biatec/feature-events",
+  "version": "0.1.0",
+  "description": "Reports experiment exposures and metrics to Biatec Feature. Works with any OpenFeature provider for OFREP.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc"
+  },
+  "peerDependencies": {
+    "@openfeature/core": "^1.9.0"
+  },
+  "devDependencies": {
+    "@openfeature/core": "^1.9.0",
+    "typescript": "^5.9.0"
+  }
+}

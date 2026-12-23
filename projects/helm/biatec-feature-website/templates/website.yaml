@@ -1,0 +1,82 @@
+{{- $context := dict "root" $ "component" "website" }}
+{{- $name := include "name" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+  template:
+    metadata:
+      labels: {{- include "labels" $context | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "podSecurity" (dict "user" 101) | nindent 8 }}
+      topologySpreadConstraints: {{- include "spread" $context | nindent 8 }}
+      containers:
+        - name: website
+          image: {{ include "image" $context }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "containerSecurity" . | nindent 12 }}
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: temporary, mountPath: /tmp }
+            - { name: generated, mountPath: /etc/nginx/conf.d }
+      volumes:
+        - { name: temporary, emptyDir: {} }
+        - { name: generated, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  selector: {{- include "selector" $context | nindent 4 }}
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
+{{- with .Values.ingress }}
+{{- if .enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels: {{- include "labels" $context | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .tlsSecret }}
+  tls: [{ hosts: [{{ .host }}], secretName: {{ .tlsSecret }} }]
+  {{- end }}
+  rules:
+    - host: {{ .host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ $name }}, port: { name: http } } }
+{{- end }}
+{{- end }}

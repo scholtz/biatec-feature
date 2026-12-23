@@ -1,0 +1,89 @@
+# Local environment with the same topology as production: two control planes,
+# two edges for "development". Profiles:
+#   directory  Active Directory (Samba) and an OpenID Connect provider for tests
+#   late       a third edge, started by the outage test
+# The passwords in this file are for local use only.
+name: biatec-feature
+
+x-control-plane: &control-plane
+  image: biatec-feature/control-plane:dev
+  build:
+    context: .
+    dockerfile: deploy/rust.Dockerfile
+    args: { PACKAGE: biatec-control-plane }
+  environment: &control-plane-environment
+    DATABASE_URL: postgres://postgres:local-only@postgres/feature
+    BOOTSTRAP_ADMIN_PASSWORD: local-only-password
+    COOKIE_SECURE: "false"
+    LDAP_URL: ${LDAP_URL:-}
+    LDAP_CA_FILE: ${LDAP_CA_FILE:-}
+    LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+    LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+    LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+    OIDC_ISSUER: ${OIDC_ISSUER:-}
+    OIDC_CLIENT_ID: biatec-feature
+    OIDC_CLIENT_SECRET: local-only
+    PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+    ADMIN_GROUP: ${ADMIN_GROUP:-}
+  volumes: ["./projects/e2e/.tmp:/certificates:ro"]
+  depends_on: { postgres: { condition: service_healthy } }
+  restart: unless-stopped
+  networks:
+    default: { aliases: [control-plane] }
+
+x-edge: &edge
+  image: biatec-feature/edge:dev
+  build:
+    context: .
+    dockerfile: deploy/rust.Dockerfile
+    args: { PACKAGE: biatec-edge }
+  environment: &edge-environment
+    UPSTREAM_URL: http://control-plane:9090
+    EDGE_KEY: ${EDGE_KEY:-create-a-key-in-the-gui}
+    PEERS: edge:9090
+    FLAGD_ADDR: 0.0.0.0:8013
+  restart: unless-stopped
+  networks:
+    default: { aliases: [edge] }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_PASSWORD: local-only, POSTGRES_DB: feature }
+    healthcheck: { test: pg_isready -U postgres, interval: 1s, retries: 60 }
+  control-plane-1:
+    <<: *control-plane
+    ports: ["127.0.0.1:18081:8080"]
+  control-plane-2:
+    <<: *control-plane
+    ports: ["127.0.0.1:18082:8080"]
+  edge-1:
+    <<: *edge
+    ports: ["127.0.0.1:18091:8080", "127.0.0.1:18013:8013", "127.0.0.1:19101:9100"]
+  edge-2:
+    <<: *edge
+    ports: ["127.0.0.1:18092:8080", "127.0.0.1:19102:9100"]
+  edge-3:
+    <<: *edge
+    profiles: [late]
+    ports: ["127.0.0.1:18093:8080", "127.0.0.1:19103:9100"]
+  admin-ui:
+    image: biatec-feature/admin-ui:dev
+    build: { context: ., dockerfile: deploy/web.Dockerfile, args: { APP: admin-ui } }
+    environment: { API_UPSTREAM: "control-plane:8080" }
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [control-plane-1, control-plane-2]
+  directory:
+    image: smblds/smblds:latest
+    profiles: [directory]
+    environment:
+      REALM: BIATEC.TEST
+      DOMAIN: BIATEC
+      ADMINPASS: Admin-Passw0rd!
+  identity:
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
+    profiles: [directory]
+    environment:
+      SERVER_PORT: "8090"
+      JSON_CONFIG: '{"interactiveLogin":true}'
+    ports: ["127.0.0.1:18090:8090"]
