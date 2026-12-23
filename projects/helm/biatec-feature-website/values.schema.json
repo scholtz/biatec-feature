@@ -100,6 +100,10 @@
     "global": {
       "type": "object",
       "description": "Set by Helm when this chart is a dependency. Not used"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Only for a parent chart that uses it as the condition of this dependency. Not used"
     }
   }
 }
