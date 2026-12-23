@@ -1,11 +1,24 @@
 apiVersion: v2
 name: biatec-feature-website
-description: Website of Biatec Feature
+description: "Website and documentation of Biatec Feature (features.biatec.io)"
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
 # preStop.sleep needs 1.30.
 kubeVersion: ">=1.30.0-0"
 home: https://features.biatec.io
+icon: https://raw.githubusercontent.com/scholtz/biatec-feature/main/projects/website/public/icon.svg
+keywords: ["feature-flags", "openfeature", "website"]
+# The first source links the package on GHCR to this repository.
+sources: ["https://github.com/scholtz/biatec-feature"]
+maintainers:
+  - { name: Scholtz & Co, url: "https://github.com/scholtz" }
 annotations:
   artifacthub.io/license: MIT
+  artifacthub.io/links: |
+    - name: Get started
+      url: https://features.biatec.io/docs
+    - name: Operations
+      url: https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md
+    - name: Support
+      url: https://github.com/scholtz/biatec-feature/issues

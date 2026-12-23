@@ -56,7 +56,8 @@ const prepareDirectory = async () => {
   compose([...profile, 'exec', '-T', 'directory', 'sh', '-c',
     'chown root:root /var/lib/samba/private/tls/*.pem; chmod 600 /var/lib/samba/private/tls/key.pem']);
   compose([...profile, 'restart', '-t', '3', 'directory']);
-  await until('directory after restart', () => samba('domain', 'info', '127.0.0.1'), 60_000);
+  // samba-tool answers before the LDAPS port is open, so wait for a real sign-in.
+  await until('sign-in through the directory', () => Session.login('alice', 'Alice-Passw0rd!', 'ldap'), 60_000);
 };
 const prepareEdges = async () => {
   for (const base of api) await until(base, async () => (await fetch(`${base}/api/v1/auth/methods`)).ok, 60_000);
