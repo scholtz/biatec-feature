@@ -64,7 +64,7 @@ jobs:
               stop "$answer"
             fi
           # GHCR also answers 403 for a package that does not exist yet.
-          elif ! grep -qE "not found|403" <<< "$answer"; then
+          elif ! grep -qE ": not found|403 Forbidden" <<< "$answer"; then
             stop "$answer"
           fi
           {

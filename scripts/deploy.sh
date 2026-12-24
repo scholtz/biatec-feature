@@ -37,7 +37,7 @@ for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-websi
 done
 
 # True if no website uses the address: no DNS record, no server, or an ingress that does not know it.
-free() {
+unused() {
   local code status=0
   code=$(curl -sk -m 10 -o /dev/null -w '%{http_code}' "https://$1/") || status=$?
   case $status in
@@ -45,6 +45,14 @@ free() {
     6 | 7 | 35) true ;;
     *) false ;;
   esac
+}
+# Asks several times, because a live website can have a short problem.
+free() {
+  local try
+  for try in 1 2 3 4; do
+    [ "$try" = 1 ] || sleep 5
+    unused "$1" || return 1
+  done
 }
 # A second copy with the same address would compete with the one that visitors use.
 for chart in $charts; do
