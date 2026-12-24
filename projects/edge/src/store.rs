@@ -286,10 +286,11 @@ impl Store {
         }
     }
 
-    /// The edge gets ready as soon as there is a project.
+    /// The sender has nothing more. If it had nothing at all, the edge goes on
+    /// waiting for a complete state.
     pub fn set_ready(&self) {
         let _ = self.update(|state| {
-            state.synced = true;
+            state.synced |= !state.projects.is_empty();
             Ok(())
         });
     }
@@ -452,9 +453,9 @@ pub mod tests {
     fn restart_uses_disk_and_skips_corrupt_files() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let store = Store::open(Some(dir.clone()));
-        assert!(!store.is_ready());
         store.install(snapshot("a", 7, FLAGS), true).unwrap();
         store.install(snapshot("b", 1, FLAGS), true).unwrap();
+        assert!(!store.is_ready(), "the upstream may have more projects");
         std::fs::write(dir.join("broken.snap"), b"garbage").unwrap();
 
         let restarted = Store::open(Some(dir.clone()));
