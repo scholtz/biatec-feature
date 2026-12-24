@@ -23,11 +23,12 @@ const moving = ref(true);
 const motion = ref(false);
 onMounted(() => {
   motion.value = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  moving.value = localStorage.getItem('motion') !== 'off';
+  // Some browsers block the storage. The choice then lasts until the next page.
+  try { moving.value = localStorage.getItem('motion') !== 'off'; } catch { /* moving */ }
 });
 function toggle() {
   moving.value = !moving.value;
-  localStorage.setItem('motion', moving.value ? 'on' : 'off');
+  try { localStorage.setItem('motion', moving.value ? 'on' : 'off'); } catch { /* not kept */ }
 }
 const percent = (value: number) => number(value, { style: 'percent', minimumFractionDigits: 1 });
 </script>
