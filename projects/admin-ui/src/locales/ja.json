@@ -163,6 +163,7 @@
   "environments.updating": "更新中：{projects}",
   "environments.version": "バージョン",
   "error.json": "JSONの形式が正しくありません。",
+  "error.language": "この言語を読み込めません。ページを再読み込みして、もう一度お試しください。",
   "error.offline": "サーバーに接続できません。エッジはフラグの配信を続けています。",
   "error.status": "サーバーがステータス{status}を返しました。",
   "experiment.conclusion": "結論",

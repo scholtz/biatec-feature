@@ -41,11 +41,24 @@ const supported = (tag: string | null | undefined): Language | undefined => {
   return code in languages ? (code as Language) : undefined;
 };
 
-export async function setLanguage(code: Language) {
-  catalog.value = code === 'en' ? en : await loaders[`./locales/${code}.json`]();
+let latest: Language = 'en';
+
+/** False when another language was chosen while the file of this one was loading. */
+export async function setLanguage(code: Language): Promise<boolean> {
+  latest = code;
+  let loaded: Catalog;
+  try {
+    loaded = code === 'en' ? en : await loaders[`./locales/${code}.json`]();
+  } catch {
+    if (latest !== code) return false;
+    throw new Error(t('error.language'));
+  }
+  if (latest !== code) return false;
+  catalog.value = loaded;
   language.value = code;
   document.documentElement.lang = code;
   document.documentElement.dir = code === 'ar' ? 'rtl' : 'ltr';
+  return true;
 }
 
 /** The browser throws when it blocks the storage; then the choice lasts until the page is closed. */
@@ -65,7 +78,7 @@ export async function startLanguage() {
 }
 
 export async function chooseLanguage(code: Language) {
-  await setLanguage(code);
+  if (!(await setLanguage(code))) return;
   try {
     localStorage.setItem(storageKey, code);
   } catch {
@@ -84,6 +97,8 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString(dates(), { 
 
 function pattern(key: MessageKey, count?: number): string {
   const message = catalog.value[key] ?? (en as Catalog)[key];
+  // A newer server can send values without a text, such as `operator.new_one`.
+  if (message === undefined) return key.slice(key.indexOf('.') + 1);
   if (typeof message === 'string') return message;
   const category = new Intl.PluralRules(language.value).select(count ?? 0);
   return message[category] ?? message.other ?? '';

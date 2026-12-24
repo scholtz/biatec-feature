@@ -163,6 +163,7 @@
   "environments.updating": "wird aktualisiert: {projects}",
   "environments.version": "Version",
   "error.json": "Das ist kein gültiges JSON.",
+  "error.language": "Diese Sprache kann nicht geladen werden. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
   "error.offline": "Der Server ist nicht erreichbar. Die Edges liefern Flags weiter aus.",
   "error.status": "Der Server hat mit Status {status} geantwortet.",
   "experiment.conclusion": "Fazit",

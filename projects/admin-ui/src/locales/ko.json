@@ -163,6 +163,7 @@
   "environments.updating": "업데이트 중: {projects}",
   "environments.version": "버전",
   "error.json": "올바른 JSON이 아닙니다.",
+  "error.language": "이 언어를 불러올 수 없습니다. 페이지를 새로 고친 후 다시 시도하세요.",
   "error.offline": "서버에 연결할 수 없습니다. 엣지는 플래그를 계속 제공합니다.",
   "error.status": "서버가 상태 코드 {status}번으로 응답했습니다.",
   "experiment.conclusion": "결론",

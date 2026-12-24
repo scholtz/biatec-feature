@@ -163,6 +163,7 @@
   "environments.updating": "جارٍ تحديث {projects}",
   "environments.version": "الإصدار",
   "error.json": "هذا ليس JSON صالحًا.",
+  "error.language": "تعذّر تحميل هذه اللغة. أعد تحميل الصفحة وحاول مرة أخرى.",
   "error.offline": "يتعذر الوصول إلى الخادم. تستمر خوادم الحافة في تقديم العلامات.",
   "error.status": "رد الخادم بالحالة {status}.",
   "experiment.conclusion": "الاستنتاج",

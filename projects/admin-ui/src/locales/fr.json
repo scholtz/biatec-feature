@@ -163,6 +163,7 @@
   "environments.updating": "mise à jour en cours : {projects}",
   "environments.version": "Version",
   "error.json": "Ce JSON n’est pas valide.",
+  "error.language": "Impossible de charger cette langue. Rechargez la page et réessayez.",
   "error.offline": "Le serveur est injoignable. Les edges continuent de servir les flags.",
   "error.status": "Le serveur a répondu avec le statut {status}.",
   "experiment.conclusion": "Conclusion",

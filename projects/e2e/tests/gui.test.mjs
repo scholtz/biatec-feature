@@ -220,6 +220,14 @@ test('segments, keys and all other pages', async () => {
   await picture('segment');
   await page.getByRole('button', { name: 'Save segment' }).click();
   await page.getByText('plan is one of beta, preview').waitFor();
+  // During an update, a newer server can send an operator that this GUI does not know.
+  await page.route('**/segments', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/"operator":"\w+"/g, '"operator":"new_operator"') });
+  });
+  await page.reload();
+  await page.getByText('new_operator').waitFor();
+  await page.unroute('**/segments');
 
   await page.getByRole('link', { name: 'Connect' }).click();
   await page.getByRole('button', { name: 'New SDK key' }).click();
@@ -269,6 +277,19 @@ test('every language, with errors of the server', async () => {
   await blocked.goto(`${base}/login`);
   await blocked.getByLabel('Language').selectOption('sk');
   await blocked.getByRole('button', { name: slovak['signIn.submit'], exact: true }).waitFor();
+  // The last choice wins over a slower one, and a file that is missing changes nothing.
+  await blocked.route(/\/assets\/ja-.*\.js/, (route) => setTimeout(() => route.continue(), 700));
+  await blocked.route(/\/assets\/de-.*\.js/, (route) => route.abort());
+  const select = blocked.locator('select[aria-label]').first();
+  const late = blocked.waitForResponse(/\/assets\/ja-/);
+  await select.selectOption('ja');
+  await select.selectOption('en');
+  await late;
+  await blocked.waitForTimeout(200);
+  assert.equal(await blocked.evaluate(() => document.documentElement.lang), 'en');
+  await select.selectOption('de');
+  await blocked.getByText('This language cannot be loaded').waitFor();
+  assert.equal(await select.inputValue(), 'en');
   await strict.close();
 
   // The list of the browser is white, also where the select itself is dark.

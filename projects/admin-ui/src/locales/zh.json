@@ -163,6 +163,7 @@
   "environments.updating": "正在更新 {projects}",
   "environments.version": "版本",
   "error.json": "这不是有效的 JSON。",
+  "error.language": "无法加载该语言。请刷新页面后重试。",
   "error.offline": "无法连接到服务器。边缘节点仍在继续提供标志。",
   "error.status": "服务器返回了状态码 {status}。",
   "experiment.conclusion": "结论",

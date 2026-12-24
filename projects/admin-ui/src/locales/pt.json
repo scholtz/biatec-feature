@@ -163,6 +163,7 @@
   "environments.updating": "atualizando {projects}",
   "environments.version": "Versão",
   "error.json": "Este não é um JSON válido.",
+  "error.language": "Não é possível carregar este idioma. Recarregue a página e tente novamente.",
   "error.offline": "Não é possível acessar o servidor. Os edges continuam servindo flags.",
   "error.status": "O servidor respondeu com o status {status}.",
   "experiment.conclusion": "Conclusão",

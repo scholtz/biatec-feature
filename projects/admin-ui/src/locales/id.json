@@ -163,6 +163,7 @@
   "environments.updating": "memperbarui {projects}",
   "environments.version": "Versi",
   "error.json": "JSON ini tidak valid.",
+  "error.language": "Bahasa ini tidak dapat dimuat. Muat ulang halaman, lalu coba lagi.",
   "error.offline": "Server tidak dapat dijangkau. Edge tetap menyajikan flag.",
   "error.status": "Server menjawab dengan status {status}.",
   "experiment.conclusion": "Kesimpulan",

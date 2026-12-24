@@ -163,6 +163,7 @@
   "environments.updating": "обновляется: {projects}",
   "environments.version": "Версия",
   "error.json": "Это некорректный JSON.",
+  "error.language": "Не удалось загрузить этот язык. Перезагрузите страницу и попробуйте снова.",
   "error.offline": "Сервер недоступен. Edge-серверы продолжают отдавать флаги.",
   "error.status": "Сервер ответил со статусом {status}.",
   "experiment.conclusion": "Вывод",

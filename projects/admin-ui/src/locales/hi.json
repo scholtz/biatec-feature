@@ -163,6 +163,7 @@
   "environments.updating": "अपडेट हो रहा है: {projects}",
   "environments.version": "वर्शन",
   "error.json": "यह मान्य JSON नहीं है।",
+  "error.language": "यह भाषा लोड नहीं हो सकी। पेज फिर से लोड करें और दोबारा कोशिश करें।",
   "error.offline": "सर्वर से संपर्क नहीं हो पा रहा है। एज फ़्लैग देते रहेंगे।",
   "error.status": "सर्वर ने स्टेटस {status} के साथ जवाब दिया।",
   "experiment.conclusion": "निष्कर्ष",

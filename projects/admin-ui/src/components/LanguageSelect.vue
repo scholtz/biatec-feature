@@ -3,7 +3,11 @@ import { chooseLanguage, language, languages, t } from '../i18n';
 import type { Language } from '../i18n';
 import { attempt } from '../state';
 
-const choose = (event: Event) => attempt(() => chooseLanguage((event.target as HTMLSelectElement).value as Language));
+async function choose(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  // Without its file the language does not change, and Vue would leave the select as it is.
+  if (!(await attempt(() => chooseLanguage(select.value as Language)))) select.value = language.value;
+}
 </script>
 
 <template>

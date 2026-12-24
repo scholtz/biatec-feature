@@ -163,6 +163,7 @@
   "environments.updating": "aktualizuje se: {projects}",
   "environments.version": "Verze",
   "error.json": "Toto není platný JSON.",
+  "error.language": "Tento jazyk nelze načíst. Načtěte stránku znovu a zkuste to ještě jednou.",
   "error.offline": "Server je nedostupný. Edge servery nadále poskytují flagy.",
   "error.status": "Server odpověděl stavovým kódem {status}.",
   "experiment.conclusion": "Závěr",

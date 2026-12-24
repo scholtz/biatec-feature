@@ -163,6 +163,7 @@
   "environments.updating": "aktualizacja: {projects}",
   "environments.version": "Wersja",
   "error.json": "To nie jest prawidłowy JSON.",
+  "error.language": "Nie można wczytać tego języka. Odśwież stronę i spróbuj ponownie.",
   "error.offline": "Brak połączenia z serwerem. Serwery edge nadal udostępniają flagi.",
   "error.status": "Serwer odpowiedział statusem {status}.",
   "experiment.conclusion": "Ocena",

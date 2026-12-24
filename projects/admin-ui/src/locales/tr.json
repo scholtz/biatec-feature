@@ -163,6 +163,7 @@
   "environments.updating": "güncelleniyor: {projects}",
   "environments.version": "Sürüm",
   "error.json": "Bu geçerli bir JSON değil.",
+  "error.language": "Bu dil yüklenemiyor. Sayfayı yenileyip tekrar deneyin.",
   "error.offline": "Sunucuya ulaşılamıyor. Edge sunucuları bayrakları sunmaya devam ediyor.",
   "error.status": "Sunucu {status} durum koduyla yanıt verdi.",
   "experiment.conclusion": "Karar",
