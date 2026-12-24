@@ -36,14 +36,21 @@ case $chart in
     # Another installation can own the address. Then this one is ready, but nobody sees it.
     forward biatec-feature-website 18305
     expected=$(get http://127.0.0.1:18305/)
-    for _ in $(seq 12); do
-      if [ "$(curl -fsSL -m 10 "$url/" || true)" = "$expected" ]; then
-        echo "$url serves this version"
-        exit 0
+    # A new address first needs its certificate, which takes some minutes.
+    end=$((SECONDS + ${PUBLIC_TIMEOUT:-300}))
+    while [ "$SECONDS" -lt "$end" ]; do
+      if public=$(curl -fsSL -m 10 "$url/" 2>&1); then
+        if [ "$public" = "$expected" ]; then
+          echo "$url serves this version"
+          exit 0
+        fi
+        problem="it serves another version. Is the website also installed in another namespace or with another name?"
+      else
+        problem=$public
       fi
       sleep 5
     done
-    echo "$url does not serve the version that was just installed in the namespace $namespace. Is the website also installed in another namespace or with another name?" >&2
+    echo "$url does not serve the version that was just installed in the namespace $namespace: $problem" >&2
     exit 1
     ;;
   *) echo "Unknown chart $chart" >&2; exit 1 ;;

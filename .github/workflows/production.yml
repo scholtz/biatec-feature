@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version (0.2.0) or commit of main. Empty = the latest one that is tested and on staging.
+        description: Version (0.2.0) or commit of main. Empty = the one on staging.
         required: false
         type: string
 permissions:
@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
+      deployments: read
     outputs:
       commit: ${{ steps.commit.outputs.commit }}
     steps:
@@ -38,6 +38,7 @@ jobs:
     needs: resolve
     permissions:
       contents: read
+      deployments: read
     uses: ./.github/workflows/deploy.yml
     with:
       stage: production

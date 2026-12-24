@@ -8,6 +8,7 @@ on:
       commit: { type: string, required: true, description: Full SHA of a commit with published images }
 permissions:
   contents: read
+  deployments: read
 
 jobs:
   deploy:
@@ -26,8 +27,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
-      - name: Use the charts and settings of the deployed commit
-        run: git checkout "$COMMIT" -- projects/helm deploy/environments
+      # Inside of the queue of this stage, so that no other deployment can come in between.
+      # An error, not a success: otherwise GitHub records this commit as the one on staging.
+      - if: inputs.stage == 'staging'
+        name: Do not go back to an older commit
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          current=$(bash scripts/resolve-version.sh) || current=$COMMIT
+          if [ "$current" != "$COMMIT" ] && git merge-base --is-ancestor "$COMMIT" "$current"; then
+            echo "::error::Staging already has the newer commit $current."
+            exit 1
+          fi
+      # Settings such as the host names are always the current ones of main.
+      - name: Use the charts of the deployed commit
+        run: git checkout --no-overlay "$COMMIT" -- projects/helm
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Deploy and test
         env:

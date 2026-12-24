@@ -43,8 +43,8 @@ jobs:
           {
             echo "image=$image"
             echo "tags<<END"
-            echo "$image:sha-$GITHUB_SHA"
-            if [ "$GITHUB_REF_TYPE" = tag ]; then echo "$image:${GITHUB_REF_NAME#v}"; fi
+            # Only main writes sha-…: production has to get the same image as staging.
+            if [ "$GITHUB_REF_TYPE" = tag ]; then echo "$image:${GITHUB_REF_NAME#v}"; else echo "$image:sha-$GITHUB_SHA"; fi
             echo "END"
           } >> "$GITHUB_OUTPUT"
       - id: build
@@ -94,7 +94,7 @@ jobs:
   staging:
     if: github.ref == 'refs/heads/main'
     needs: images
-    permissions: { contents: read }
+    permissions: { contents: read, deployments: read }
     uses: ./.github/workflows/deploy.yml
     with: { stage: staging, commit: "${{ github.sha }}" }
     secrets: inherit

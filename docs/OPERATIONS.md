@@ -79,7 +79,7 @@ Create the new key, update the applications or the secret of the edge, restart t
 | `release.yml` | with every push to `main` | tests, publishes images to GHCR, deploys them to staging |
 | `production.yml` | by hand: *Actions, Production, Run workflow* | deploys published images to production |
 
-The production workflow has one field. Leave it empty for the latest commit of `main` that passed the tests and is on staging, or enter a version (`0.2.0`) or a commit. An older version is also a way back, but the control plane does not undo changes of the database. Both workflows use the charts and the files in `deploy/environments` of the deployed commit, and fail if the public address of the website does not serve the new version.
+The production workflow has one field. Leave it empty for the commit that is on staging, or enter a version (`0.2.0`) or a commit. An older version is also a way back, but the control plane does not undo changes of the database. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. Only commits that were pushed as the newest one of `main` have images. Both workflows fail if the public address of the website does not serve the new version.
 
 The GitHub environments `Stage` and `Production` have these settings:
 
