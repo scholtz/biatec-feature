@@ -40,6 +40,7 @@ jobs:
   deploy:
     needs: resolve
     permissions:
+      attestations: read
       contents: read
       deployments: read
     uses: ./.github/workflows/deploy.yml

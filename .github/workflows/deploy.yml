@@ -7,6 +7,7 @@ on:
       stage: { type: string, required: true, description: staging or production }
       commit: { type: string, required: true, description: Full SHA of a commit with published images }
 permissions:
+  attestations: read
   contents: read
   deployments: read
 
@@ -49,6 +50,7 @@ jobs:
         with: { version: v3.19.0 }
       - name: Deploy and test
         env:
+          GH_TOKEN: ${{ github.token }}
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
           NAMESPACE: ${{ vars.NAMESPACE || format('biatec-feature-{0}', inputs.stage) }}
           CHARTS: ${{ vars.DEPLOY_CHARTS || 'biatec-feature-website' }}
@@ -60,7 +62,7 @@ jobs:
           umask 077
           echo "$KUBE_CONFIG" | base64 -d > "$RUNNER_TEMP/kubeconfig"
           export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
-          bash scripts/deploy.sh "$STAGE" "ghcr.io/${GITHUB_REPOSITORY,,}" "sha-$COMMIT"
+          bash scripts/deploy.sh "$STAGE" "$GITHUB_REPOSITORY" "$COMMIT"
           echo "Deployed \`$CHARTS\` of \`$COMMIT\` to $STAGE." >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         run: rm -f "$RUNNER_TEMP/kubeconfig"

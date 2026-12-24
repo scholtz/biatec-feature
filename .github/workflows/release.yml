@@ -23,13 +23,14 @@ jobs:
     # A push of main and of a tag for the same commit: the second one finds the image of the first.
     concurrency:
       group: image-${{ matrix.name }}-${{ github.sha }}
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { name: control-plane, file: rust, arguments: PACKAGE=biatec-control-plane }
@@ -52,14 +53,12 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
           commit="$image:sha-$GITHUB_SHA"
+          exists=false
           if answer=$(docker buildx imagetools inspect "$commit" 2>&1); then
-            exists=true
-            # Only an image that this workflow built itself.
-            gh attestation verify "oci://$commit" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              || { echo "::error::$commit exists without a valid provenance. Repeat this job, or delete the image if the error stays."; exit 1; }
-          elif [[ $answer == *"not found"* ]]; then
-            exists=false
-          else
+            # Without a valid provenance, for example after an error in the last step, it is built again.
+            if gh attestation verify "oci://$commit" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"; then exists=true; fi
+          elif [[ $answer != *"not found"* ]]; then
             echo "::error::$answer"
             exit 1
           fi
@@ -123,7 +122,7 @@ jobs:
   staging:
     if: github.ref == 'refs/heads/main'
     needs: images
-    permissions: { contents: read, deployments: read }
+    permissions: { contents: read, deployments: read, attestations: read }
     uses: ./.github/workflows/deploy.yml
     with: { stage: staging, commit: "${{ github.sha }}" }
     secrets: inherit

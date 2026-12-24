@@ -79,7 +79,7 @@ Create the new key, update the applications or the secret of the edge, restart t
 | `release.yml` | with every push to `main` | tests, publishes images to GHCR, deploys them to staging |
 | `production.yml` | by hand: *Actions, Production, Run workflow* | deploys published images to production |
 
-The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: the older one does not start then, unless you also restore the backup of the database. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything. Both workflows fail if the public address of the website does not serve the new version.
+The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: the older one does not start then, unless you also restore the backup of the database. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything; then change the setting on `main` first. Both workflows fail if the public address of the website does not serve the new version.
 
 Everybody with write access can start the production workflow. To ask a second person, add required reviewers to the environment `Production`.
 
@@ -91,7 +91,7 @@ The GitHub environments `Stage` and `Production` have these settings:
 | Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. The namespace has to exist, and each stage needs its own |
 | Variable `DEPLOY_CHARTS` | default: `biatec-feature-website`. Everything: `biatec-feature biatec-feature-edge biatec-feature-website` |
 
-The Helm releases have the names of the charts. If the website is already installed, use the namespace of that installation and check with `helm list -A` that the release is named `biatec-feature-website`.
+The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`.
 
 Before you add the control plane and the edge to `DEPLOY_CHARTS`:
 

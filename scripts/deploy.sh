@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# deploy.sh <stage> <registry> <tag>
-# Installs charts with the digests behind the tag, then runs smoke tests.
+# deploy.sh <stage> <repository on GitHub> <full commit>
+# Installs charts with the images that release.yml built from the commit, then runs smoke tests.
 # CHARTS: which ones, all by default. NAMESPACE: biatec-feature-<stage> by default.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-stage=$1 registry=$2 tag=$3
+stage=$1 repository=$2 commit=$3
+registry=ghcr.io/${repository,,}
 namespace=${NAMESPACE:-biatec-feature-$stage}
 # Control plane first, then edges: see section 3.3 of the specification.
 declare -A components=(
@@ -33,13 +34,24 @@ for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-websi
     exit 1
   fi
 done
+# A second copy with the same address would compete with the one that visitors use.
+for chart in $charts; do
+  for host in $(host "$stage" "$chart"); do
+    if [[ " $installed " != *" $host "* ]] && curl -fsS -m 10 -o /dev/null "https://$host/" 2> /dev/null; then
+      echo "https://$host already answers, but not from the namespace $namespace. Set the variable NAMESPACE to the one of this installation, or remove it first." >&2
+      exit 1
+    fi
+  done
+done
 
 declare -A images
 for chart in $charts; do
   images[$chart]="image.registry=$registry"
   for component in ${components[$chart]}; do
-    digest=$(docker buildx imagetools inspect "$registry/$component:$tag" --format '{{.Manifest.Digest}}')
+    digest=$(docker buildx imagetools inspect "$registry/$component:sha-$commit" --format '{{.Manifest.Digest}}')
     echo "$component $digest"
+    gh attestation verify "oci://$registry/$component@$digest" --repo "$repository" --source-digest "$commit" \
+      --signer-workflow "$repository/.github/workflows/release.yml" > /dev/null
     images[$chart]+=",image.digests.$component=$digest"
   done
   helm template "$chart" "projects/helm/$chart" -n "$namespace" -f "$(values "$stage" "$chart")" --set "${images[$chart]}" > /dev/null
