@@ -24,10 +24,8 @@ async function send(update: Record<string, unknown>, title: string) {
   emit('changed');
 }
 function save() {
-  const update: Record<string, unknown> = {
-    ...form,
-    tags: parseTags(form.tags),
-  };
+  // Tags from the API can have commas in them, so they are only sent after a change.
+  const update: Record<string, unknown> = { ...form, tags: form.tags === props.flag.tags.join(', ') ? undefined : parseTags(form.tags) };
   void attempt(async () => {
     if (variants.text !== original) update.variants = parseJson(variants.text);
     await send(update, t('proposal.changeProperties', { flag: props.flag.key }));

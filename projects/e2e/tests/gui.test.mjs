@@ -225,7 +225,7 @@ test('segments, keys and all other pages', async () => {
   await page.getByRole('button', { name: 'New segment' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Beta testers');
   await page.getByLabel('Attribute').fill('plan');
-  await page.getByLabel('Value', { exact: true }).fill('beta، preview');
+  await page.getByLabel('Value', { exact: true }).fill('beta, preview');
   await page.keyboard.press('Tab');
   await picture('segment');
   await page.getByRole('button', { name: 'Save segment' }).click();

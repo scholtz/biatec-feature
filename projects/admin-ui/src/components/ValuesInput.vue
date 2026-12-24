@@ -7,8 +7,9 @@ defineProps<{ options?: string[] }>();
 const text = ref('');
 
 function add() {
-  // Lists are often pasted from a spreadsheet or a query result.
-  const parts = text.value.split(/[\n\t,;،؛、，；]+/).map((p) => p.trim()).filter(Boolean);
+  // Lists are often pasted from a spreadsheet or a query result. Commas of other scripts
+  // stay, because they can be a part of the value, for example of a Japanese address.
+  const parts = text.value.split(/[\n\t,;]+/).map((p) => p.trim()).filter(Boolean);
   values.value = [...new Set([...values.value, ...parts])];
   text.value = '';
 }
