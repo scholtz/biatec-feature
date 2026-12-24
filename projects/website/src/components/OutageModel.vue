@@ -69,10 +69,11 @@ input:checked::after { transform: translateX(17px); background: var(--deep); }
 .link::before { content: ''; position: absolute; left: 10px; right: 10px; top: 18px; border-top: 2px solid var(--tint); }
 .link.cut::before { border-top: 2px dashed var(--amber); }
 .link.cut { color: var(--amber); }
-.screen { flex: 1; border: 1px solid var(--deep-line); border-radius: 9px; padding: 18px; display: grid; gap: 4px; align-content: center; min-height: 128px; }
+.screen { container-type: inline-size; flex: 1; border: 1px solid var(--deep-line); border-radius: 9px; padding: 18px; display: grid; gap: 4px; align-content: center; min-height: 128px; }
 .screen code { color: #b9c69c; }
 strong { font-size: 2.5rem; line-height: 1.1; color: var(--tint); font-weight: 650; }
-strong.fallback { color: var(--amber); }
+/* "predeterminado" has to fit as well. */
+strong.fallback { color: var(--amber); font-size: clamp(1.2rem, 12cqi, 2.5rem); }
 .parts-icon { flex: none; margin-inline-start: auto; color: #93a273; }
 .screen svg { color: #93a273; margin-bottom: 4px; }
 /* What travels along the line. */
