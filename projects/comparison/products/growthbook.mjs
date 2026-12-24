@@ -20,6 +20,7 @@ const flags = {
   age: when({ age: { $gt: 17 } }),
   version: when({ version: { $vgte: '2.3.0' } }),
   off: fixed('string', 'hello'),
+  offSwitch: fixed('boolean', 'false'),
   live: fixed('string', 'one'),
 };
 
@@ -31,7 +32,7 @@ export default {
   packages: ['@openfeature/growthbook-provider', '@growthbook/growthbook'],
   unsupported: {
     // The metadata of an answer are its source and its rule, in the released provider there are none.
-    metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/growthbook/src/lib/translate-result.ts',
+    metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/growthbook-provider-v0.1.2/libs/providers/growthbook/src/lib/translate-result.ts',
   },
 
   async start(containers) {
@@ -58,7 +59,7 @@ export default {
     const variations = experiment.variations.map(({ variationId, key }) => ({ variationId, value: key }));
     const all = { ...flags, split: { ...fixed('string', 'a'), rules: [{ type: 'experiment-ref', enabled: true, experimentId: experiment.id, variations }] } };
     for (const [id, { rules, ...flag }] of Object.entries(all)) {
-      await call('features', { id, owner: 'compare', ...flag, environments: { production: { enabled: id !== 'off', rules } } });
+      await call('features', { id, owner: 'compare', ...flag, environments: { production: { enabled: !id.startsWith('off'), rules } } });
     }
     const { sdkConnection } = await call('sdk-connections', { name: 'compare', language: 'nodejs', environment: 'production' });
     // Started last, because the proxy looks for new connections only once a minute.

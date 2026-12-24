@@ -47,7 +47,10 @@ const checks = {
     // Five standard deviations: a correct split is outside once in a million runs.
     if (a + b !== 2000 || Math.abs(a - 1000) > 112) throw new Differs(JSON.stringify({ a, b, other: 2000 - a - b }));
   },
-  disabled: async (c, at) => same(await c.getStringValue('off', 'code', at()), 'code'),
+  disabled: async (c, at) => {
+    same(await c.getStringValue('off', 'code', at()), 'code');
+    if (await c.getBooleanValue('offSwitch', true, at()) !== true) throw new Differs('text: the default, true/false: always false');
+  },
 
   // A reason says something only if the other answers have another one.
   reasonTarget: async (c, at) => {
@@ -59,7 +62,10 @@ const checks = {
     same((await c.getStringDetails('split', 'code', at())).reason, 'SPLIT');
     if ((await c.getStringDetails('text', 'code', at())).reason === 'SPLIT') throw new Differs('"SPLIT", also without a split');
   },
-  reasonDisabled: async (c, at) => same((await c.getStringDetails('off', 'code', at())).reason, 'DISABLED'),
+  reasonDisabled: async (c, at) => {
+    same((await c.getStringDetails('off', 'code', at())).reason, 'DISABLED');
+    if ((await c.getStringDetails('missing', 'code', at())).reason === 'DISABLED') throw new Differs('"DISABLED", also for a flag that does not exist');
+  },
   variant: async (c, at) => {
     const { variant } = await c.getStringDetails('split', 'code', at());
     if (!variant) throw new Differs(String(variant));

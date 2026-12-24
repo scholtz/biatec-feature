@@ -16,6 +16,7 @@ const flags = {
   version: when('version ge 2.3.0'),
   split: { variations: { a: 'a', b: 'b' }, defaultRule: { percentage: { a: 50, b: 50 } } },
   off: fixed('hello', { disable: true }),
+  offSwitch: fixed(false, { disable: true }),
   live: { variations: { one: 'one', two: 'two' }, defaultRule: { variation: 'one' } },
 };
 // JSON is also YAML.

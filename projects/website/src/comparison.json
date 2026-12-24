@@ -306,7 +306,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 122
+          "seconds": 125
         },
         "liveEvent": {
           "result": "pass"
@@ -519,7 +519,8 @@
           "result": "pass"
         },
         "disabled": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "text: the default, true/false: always false"
         },
         "reasonTarget": {
           "result": "differs",
@@ -530,14 +531,15 @@
           "observed": "\"SPLIT\", also without a split"
         },
         "reasonDisabled": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "\"DISABLED\", also for a flag that does not exist"
         },
         "variant": {
           "result": "pass"
         },
         "metadata": {
           "result": "unsupported",
-          "source": "https://github.com/Unleash/unleash-openfeature-node-provider#flag-evaluation"
+          "source": "https://github.com/Unleash/unleash-openfeature-node-provider/blob/v1.0.1/src/variant-resolver.ts"
         },
         "notFound": {
           "result": "differs",
@@ -614,7 +616,8 @@
           "result": "pass"
         },
         "disabled": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "text: the default, true/false: always false"
         },
         "reasonTarget": {
           "result": "differs",
@@ -634,7 +637,7 @@
         },
         "metadata": {
           "result": "unsupported",
-          "source": "https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/flagsmith/src/lib/flagsmith-provider.ts"
+          "source": "https://github.com/open-feature/js-sdk-contrib/blob/flagsmith-provider-v0.1.2/libs/providers/flagsmith/src/lib/flagsmith-provider.ts"
         },
         "notFound": {
           "result": "pass"
@@ -731,7 +734,7 @@
         },
         "metadata": {
           "result": "unsupported",
-          "source": "https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/growthbook/src/lib/translate-result.ts"
+          "source": "https://github.com/open-feature/js-sdk-contrib/blob/growthbook-provider-v0.1.2/libs/providers/growthbook/src/lib/translate-result.ts"
         },
         "notFound": {
           "result": "pass"
@@ -745,7 +748,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 7
+          "seconds": 6
         },
         "liveEvent": {
           "result": "pass"
@@ -831,7 +834,7 @@
         },
         "metadata": {
           "result": "unsupported",
-          "source": "https://github.com/featbit/openfeature-provider-node-server/blob/main/src/translateResult.ts"
+          "source": "https://github.com/featbit/openfeature-provider-node-server/blob/v1.5.0/src/translateResult.ts"
         },
         "notFound": {
           "result": "pass"

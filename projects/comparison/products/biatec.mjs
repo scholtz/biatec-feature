@@ -27,7 +27,7 @@ export default {
       { key: 'integer', type: 'number', variants: { v: 42 } },
       { key: 'decimal', type: 'number', variants: { v: 0.5 } },
       { key: 'object', type: 'object', variants: { v: { list: [1, 'x'] } } },
-      ...['plan', 'age', 'version'].map((key) => ({ key, type: 'boolean' })),
+      ...['plan', 'age', 'version', 'offSwitch'].map((key) => ({ key, type: 'boolean' })),
       { key: 'split', type: 'string', variants: { a: 'a', b: 'b' } },
       { key: 'off', type: 'string', ...texts },
       { key: 'live', type: 'string', variants: { one: 'one', two: 'two' } },

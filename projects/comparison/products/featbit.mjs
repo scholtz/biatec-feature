@@ -18,6 +18,7 @@ const flags = {
   version: { type: 'boolean', values: ['false', 'true'], rule: condition('version', 'SemVerBiggerEqualThan', '2.3.0') },
   split: { type: 'string', values: ['a', 'b'], split: true },
   off: { type: 'string', values: ['hello'], off: true },
+  offSwitch: { type: 'boolean', values: ['false'], off: true },
   live: { type: 'string', values: ['one', 'two'] },
 };
 
@@ -28,7 +29,7 @@ export default {
   packages: ['@featbit/openfeature-provider-node-server', '@featbit/node-server-sdk'],
   unsupported: {
     // The provider returns no metadata.
-    metadata: 'https://github.com/featbit/openfeature-provider-node-server/blob/main/src/translateResult.ts',
+    metadata: 'https://github.com/featbit/openfeature-provider-node-server/blob/v1.5.0/src/translateResult.ts',
   },
 
   async start(containers) {

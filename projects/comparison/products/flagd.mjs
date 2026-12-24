@@ -14,6 +14,7 @@ const flags = {
   version: when({ sem_ver: [{ var: 'version' }, '>=', '2.3.0'] }),
   split: flag({ a: 'a', b: 'b' }, 'a', { targeting: { fractional: [['a', 50], ['b', 50]] } }),
   off: { ...flag({ hello: 'hello' }, 'hello'), state: 'DISABLED' },
+  offSwitch: { ...flag(bool, 'off'), state: 'DISABLED' },
   live: flag({ one: 'one', two: 'two' }, 'one'),
 };
 const file = () => JSON.stringify({ flags });

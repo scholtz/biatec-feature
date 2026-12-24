@@ -23,6 +23,7 @@ const flags = {
   version: { constraints: [constraint('version', 'SEMVER_GTE', '2.3.0')] },
   split: { variants: variants('string', ['a', 'a'], ['b', 'b']) },
   off: { variants: variants('string', ['hello', 'hello']) },
+  offSwitch: {},
   live: { variants: variants('string', ['one', 'one']) },
 };
 
@@ -33,7 +34,7 @@ export default {
   packages: ['@unleash/openfeature-node-provider', 'unleash-client'],
   unsupported: {
     // The metadata of an answer are the state of the flag and the type of the value.
-    metadata: 'https://github.com/Unleash/unleash-openfeature-node-provider#flag-evaluation',
+    metadata: 'https://github.com/Unleash/unleash-openfeature-node-provider/blob/v1.0.1/src/variant-resolver.ts',
   },
 
   async start(containers) {
@@ -54,7 +55,7 @@ export default {
       await call('POST', features, { name, type: 'release' });
       const created = await call('POST', `${features}/${name}/environments/development/strategies`, strategy(name, more));
       if (name === 'live') live = created.id;
-      if (name !== 'off') await call('POST', `${features}/${name}/environments/development/on`);
+      if (!name.startsWith('off')) await call('POST', `${features}/${name}/environments/development/on`);
     }
     return {
       // The SDK saves a copy of the flags. In a new directory, because the default is shared by all runs.

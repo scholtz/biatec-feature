@@ -21,6 +21,7 @@ const flags = {
     multivariate_options: [{ type: 'unicode', string_value: 'b', default_percentage_allocation: 50 }],
   },
   off: { default_enabled: false, initial_value: 'hello' },
+  offSwitch: { default_enabled: false },
   live: { default_enabled: true, initial_value: 'one' },
 };
 
@@ -31,7 +32,7 @@ export default {
   packages: ['@openfeature/flagsmith-provider', 'flagsmith-nodejs'],
   unsupported: {
     // The provider returns no metadata.
-    metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/flagsmith/src/lib/flagsmith-provider.ts',
+    metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/flagsmith-provider-v0.1.2/libs/providers/flagsmith/src/lib/flagsmith-provider.ts',
   },
 
   async start(containers) {

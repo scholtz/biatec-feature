@@ -36,6 +36,7 @@ export default {
       age: when('age'),
       split: { ...variants(['a'], ['b']), rules: [{ segments: ['everyone'], distributions: [{ variant: 'a', rollout: 50 }, { variant: 'b', rollout: 50 }] }] },
       off: { ...fixed('hello'), enabled: false },
+      offSwitch: { type: 'BOOLEAN_FLAG_TYPE', enabled: false },
       live: live('one'),
     };
     for (const [key, flag] of Object.entries(flags)) await save('POST', 'Flag', key, flag);
