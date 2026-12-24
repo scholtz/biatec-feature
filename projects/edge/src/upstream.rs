@@ -126,13 +126,15 @@ impl Upstream {
                 Message::Snapshot(snapshot) => {
                     let _ = self.store.install(snapshot, true);
                 }
-                // Nothing is removed, because the parent may lack a project.
-                Message::SyncComplete(state) if state.incomplete => {
+                // The parent does not know which projects exist.
+                Message::SyncComplete(state) if state.incomplete && state.projects.is_empty() => {
                     self.store.disconnected();
                     self.store.set_ready();
                 }
                 Message::SyncComplete(complete) => {
-                    if let Err(error) = self.store.retain(&complete.projects) {
+                    if let Err(error) =
+                        self.store.retain_from(&complete.projects, !complete.incomplete)
+                    {
                         warn!("{error:#}");
                         self.store.set_error(error.to_string());
                     }
@@ -308,6 +310,15 @@ pub mod tests {
         assert!(child.store.is_ready() && child.store.projects().len() == 1);
         store.retain(&["a".into()]).unwrap();
         until("a certain parent", || child.store.knows_all_keys()).await;
+
+        // A project without a usable state does not keep a deleted one alive.
+        store.install(snapshot("c", 1, FLAGS), false).unwrap();
+        store.install(snapshot("c", 2, "{"), false).unwrap_err();
+        store.retain(&["a".into(), "c".into()]).unwrap();
+        until("another project", || child.store.project("c").is_some()).await;
+        store.retain(&["c".into()]).unwrap();
+        until("a removed project", || child.store.project("a").is_none()).await;
+        assert!(child.store.project("c").is_some() && !child.store.knows_all_keys());
 
         // The parent cannot deliver the events, so they are kept.
         child.events.count("a", "f", None);

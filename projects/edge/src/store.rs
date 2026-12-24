@@ -1,6 +1,6 @@
 //! In-memory state with a last-known-good copy on disk.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -104,6 +104,8 @@ impl State {
 struct Progress {
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
+    /// The upstream itself may be out of date.
+    uncertain: bool,
     /// Projects whose last snapshot was not usable.
     rejected: HashSet<String>,
 }
@@ -186,8 +188,14 @@ impl Store {
         Ok(())
     }
 
-    /// Drops projects that no longer exist upstream.
+    #[cfg(test)]
     pub fn retain(&self, names: &[String]) -> Result<()> {
+        self.retain_from(names, true)
+    }
+
+    /// Drops projects that no longer exist upstream.
+    /// `certain` is false when the upstream may be out of date itself.
+    pub fn retain_from(&self, names: &[String], certain: bool) -> Result<()> {
         let guard = lock(&self.write);
         let mut projects = self.state.load().projects.clone();
         if names.is_empty() && !projects.is_empty() {
@@ -210,6 +218,7 @@ impl Store {
         self.progress(|p| {
             p.rejected.retain(|name| names.contains(name));
             p.expected = Some(names.to_vec());
+            p.uncertain = !certain;
         });
         self.set_ready();
         if removed {
@@ -241,11 +250,19 @@ impl Store {
     pub fn knows_all_keys(&self) -> bool {
         let progress = lock(&self.progress);
         let state = self.state.load();
-        progress.rejected.is_empty()
+        !progress.uncertain
+            && progress.rejected.is_empty()
             && progress
                 .expected
                 .as_ref()
                 .is_some_and(|names| names.iter().all(|n| state.projects.contains_key(n)))
+    }
+
+    /// Names of all projects that exist, also of those without a usable state.
+    pub fn known_projects(&self) -> Option<BTreeSet<String>> {
+        let mut names = BTreeSet::from_iter(lock(&self.progress).expected.clone()?);
+        names.extend(self.state.load().projects.keys().cloned());
+        Some(names)
     }
 
     /// The upstream may have changed without this edge noticing it.

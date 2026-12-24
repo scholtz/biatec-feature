@@ -14,8 +14,14 @@ use crate::sync::{Heartbeat, Snapshot, SyncComplete, WatchRequest, WatchResponse
 
 pub const HEARTBEAT: Duration = Duration::from_secs(15);
 
-/// All snapshots, and whether the sender knows that there are no others.
-pub type Current = (Vec<Arc<Snapshot>>, bool);
+/// The state that the sender has.
+pub struct Current {
+    pub snapshots: Vec<Arc<Snapshot>>,
+    /// Names of all existing projects, unless the sender does not know them.
+    pub projects: Option<BTreeSet<String>>,
+    /// Whether the sender has the newest state of all projects.
+    pub complete: bool,
+}
 
 pub type WatchStream = ReceiverStream<Result<WatchResponse, Status>>;
 
@@ -39,14 +45,14 @@ where
         let mut announced: Option<(BTreeSet<String>, bool)> = None;
         loop {
             changes.borrow_and_update();
-            let (snapshots, complete) = match current().await {
+            let Current { snapshots, projects, complete } = match current().await {
                 Ok(current) => current,
                 Err(status) => {
                     let _ = tx.send(Err(status)).await;
                     return;
                 }
             };
-            let projects: BTreeSet<String> = snapshots.iter().map(|s| s.project.clone()).collect();
+            let present: BTreeSet<String> = snapshots.iter().map(|s| s.project.clone()).collect();
             for snapshot in snapshots {
                 if snapshot.schema_version > request.max_schema_version
                     || (held.get(&snapshot.project) == Some(&snapshot.checksum)
@@ -61,12 +67,11 @@ where
                     return;
                 }
             }
-            let state = (projects, complete);
+            held.retain(|project, _| present.contains(project));
+            revisions.retain(|project, _| present.contains(project));
+            let state = (projects.unwrap_or_default(), complete);
             if announced.as_ref() != Some(&state) {
-                let projects = &state.0;
-                held.retain(|project, _| projects.contains(project));
-                revisions.retain(|project, _| projects.contains(project));
-                let names = projects.iter().cloned().collect();
+                let names = state.0.iter().cloned().collect();
                 let message = SyncComplete { projects: names, incomplete: !complete };
                 if send(&tx, Message::SyncComplete(message)).await.is_err() {
                     return;

@@ -85,8 +85,9 @@ message Experiment {
 // All projects that exist now. Projects not listed must be dropped.
 message SyncComplete {
   repeated string projects = 1;
-  // A parent edge that is out of date itself, or lacks a project. Projects that
-  // are not in the list may exist, and unknown keys may be valid.
+  // From a parent edge that may be out of date or lacks the content of a
+  // project: unknown keys may be valid. Without any names in the list, the
+  // parent does not know which projects exist.
   bool incomplete = 2;
 }
 

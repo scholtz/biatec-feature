@@ -128,7 +128,7 @@ impl Flagd {
                 loop {
                     rx.changed().await.ok()?;
                     if revoked(&store, key.as_deref()) {
-                        return None;
+                        return Some((Err(key_revoked()), (rx, known, false)));
                     }
                     let current = versions(&store, scope.as_deref());
                     let changed = changed_keys(&known, &current);
@@ -153,6 +153,11 @@ impl Flagd {
 /// Whether a stream has to end, because its key is not valid any more.
 fn revoked(store: &Store, key: Option<&str>) -> bool {
     key.is_some_and(|k| !matches!(store.authenticate(k), Some((_, SdkKeyKind::Server))))
+}
+
+/// Providers only notice the end of a stream if it is an error.
+fn key_revoked() -> Status {
+    Status::unauthenticated("the key was revoked")
 }
 
 /// Revision and flag keys of each project.
@@ -269,7 +274,7 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
             async move {
                 loop {
                     if revoked(&store, key.as_deref()) {
-                        return None;
+                        return Some((Err(key_revoked()), (rx, sent)));
                     }
                     let project = store.project(&name)?;
                     let revision = Some(project.snapshot.revision);
@@ -608,7 +613,8 @@ mod tests {
         let mut rotated = snapshot("renamed", 2, FLAGS);
         rotated.project = "shop".into();
         flagd.store.install(rotated, false).unwrap();
-        assert!(sync.next().await.is_none() && events.next().await.is_none());
+        let codes = [sync.next().await.unwrap().err(), events.next().await.unwrap().err()];
+        assert_eq!(codes.map(|e| e.unwrap().code()), [Code::Unauthenticated; 2]);
     }
 
     #[tokio::test]

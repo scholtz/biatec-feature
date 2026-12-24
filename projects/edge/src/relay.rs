@@ -44,8 +44,9 @@ impl SyncService for Relay {
         let current = move || {
             // Read first, so that it is never newer than the projects.
             let complete = store.knows_all_keys();
-            let all = store.projects().iter().map(|p| p.snapshot.clone()).collect();
-            std::future::ready(Ok((all, complete)))
+            let projects = store.known_projects();
+            let snapshots = store.projects().iter().map(|p| p.snapshot.clone()).collect();
+            std::future::ready(Ok(watch::Current { snapshots, projects, complete }))
         };
         Ok(Response::new(watch::serve(request.into_inner(), self.store.changes(), current)))
     }
