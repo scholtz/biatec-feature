@@ -10,6 +10,8 @@ permissions:
   attestations: read
   contents: read
   deployments: read
+  # The cluster accepts the OIDC token of the job, the kubeconfig holds no credential.
+  id-token: write
 
 jobs:
   deploy:
@@ -62,6 +64,12 @@ jobs:
           umask 077
           echo "$KUBE_CONFIG" | base64 -d > "$RUNNER_TEMP/kubeconfig"
           export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          # GitHub hides the secret only in its encoded form. The log is public, and kubectl and
+          # helm print the address of the cluster in their errors.
+          server=$(kubectl config view --raw -o jsonpath='{.clusters[0].cluster.server}')
+          for hidden in "$server" "${server#https://}" "${server##*:}"; do
+            if [ -n "$hidden" ]; then echo "::add-mask::$hidden"; fi
+          done
           bash scripts/deploy.sh "$STAGE" "$GITHUB_REPOSITORY" "$COMMIT"
           echo "Deployed \`$CHARTS\` of \`$COMMIT\` to $STAGE." >> "$GITHUB_STEP_SUMMARY"
       - if: always()

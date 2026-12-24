@@ -87,8 +87,8 @@ The GitHub environments `Stage` and `Production` have these settings:
 
 | Setting | Value |
 |---|---|
-| Secret `KUBE_CONFIG` (required) | base64 of a kubeconfig (`base64 -w0 kubeconfig`). Use a service account that is limited to the namespace; it also needs `pods/portforward` for the tests |
-| Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. The namespace has to exist, and each stage needs its own |
+| Secret `KUBE_CONFIG` (required) | base64 of a kubeconfig (`base64 -w0 kubeconfig`). Ours holds no credential: it fetches the OIDC token of the running job, which the cluster accepts for this repository only. For a cluster without OIDC, use a service account that is limited to the namespace; it also needs `pods/portforward` for the tests |
+| Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. Ours: `biatec-feature-website` for `Production`. The namespace has to exist, and each stage needs its own |
 | Variable `DEPLOY_CHARTS` | default: `biatec-feature-website`. Set it for the repository, not for one environment, so that staging tests everything that production gets. All charts: `biatec-feature biatec-feature-edge biatec-feature-website` |
 
 The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`.
