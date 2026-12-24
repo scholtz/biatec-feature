@@ -214,9 +214,12 @@ async fn caught_up(
                 changes.changed().await.ok()?;
             }
         };
-        if let Ok(newer) = tokio::time::timeout(REFETCH_WAIT, newer).await {
-            caller.project = newer.ok_or_else(|| unknown_key(app))?;
-        }
+        // Without the announced revision, the newest one that arrived.
+        let project = match tokio::time::timeout(REFETCH_WAIT, newer).await {
+            Ok(project) => project,
+            Err(_) => app.store.authenticate(&caller.key).map(|(project, _)| project),
+        };
+        caller.project = project.ok_or_else(|| unknown_key(app))?;
     }
     Ok(caller)
 }
@@ -689,15 +692,24 @@ mod tests {
         post(&app, &path, "client-shop", "{}").await;
         assert_eq!(start.elapsed(), Duration::ZERO);
 
+        // Another revision arrives, but not the announced one.
+        let store = app.store.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            store.install(snapshot("shop", 10, FLAGS), false).unwrap();
+        });
+        let path = format!("{ALL}?flagConfigEtag=11");
+        assert_eq!(revision(&post(&app, &path, "client-shop", "{}").await.2), 10);
+
         // The awaited revision revokes the key.
         let store = app.store.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
-            let mut other = snapshot("other", 10, FLAGS);
+            let mut other = snapshot("other", 11, FLAGS);
             other.project = "shop".into();
             store.install(other, false).unwrap();
         });
-        let path = format!("{ALL}?flagConfigEtag=10");
+        let path = format!("{ALL}?flagConfigEtag=11");
         assert_eq!(post(&app, &path, "client-shop", "{}").await.0, StatusCode::UNAUTHORIZED);
     }
 

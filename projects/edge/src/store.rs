@@ -165,7 +165,7 @@ impl Store {
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
-                lock(&self.progress).rejected.insert(name);
+                self.progress(|p| _ = p.rejected.insert(name));
                 *lock(&self.last_error) = message;
                 return Err(error);
             }
@@ -180,7 +180,7 @@ impl Store {
             }
         }
         lock(&self.last_error).clear();
-        lock(&self.progress).rejected.remove(&name);
+        self.progress(|p| _ = p.rejected.remove(&name));
         info!(project = name, revision, "snapshot active");
         self.changes.send_modify(|n| *n += 1);
         Ok(())
@@ -207,11 +207,10 @@ impl Store {
         let removed = projects.len() != before;
         self.state.store(Arc::new(State::new(projects)));
         drop(guard);
-        {
-            let mut progress = lock(&self.progress);
-            progress.rejected.retain(|name| names.contains(name));
-            progress.expected = Some(names.to_vec());
-        }
+        self.progress(|p| {
+            p.rejected.retain(|name| names.contains(name));
+            p.expected = Some(names.to_vec());
+        });
         self.set_ready();
         if removed {
             self.changes.send_modify(|n| *n += 1);
@@ -249,9 +248,18 @@ impl Store {
                 .is_some_and(|names| names.iter().all(|n| state.projects.contains_key(n)))
     }
 
-    /// The upstream may change without this edge noticing it.
+    /// The upstream may have changed without this edge noticing it.
     pub fn disconnected(&self) {
-        lock(&self.progress).expected = None;
+        self.progress(|p| p.expected = None);
+    }
+
+    /// Child edges need to know when the answer of `knows_all_keys` changes.
+    fn progress(&self, update: impl FnOnce(&mut Progress)) {
+        let before = self.knows_all_keys();
+        update(&mut lock(&self.progress));
+        if self.knows_all_keys() != before {
+            self.changes.send_modify(|n| *n += 1);
+        }
     }
 
     pub fn is_ready(&self) -> bool {

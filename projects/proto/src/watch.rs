@@ -14,11 +14,14 @@ use crate::sync::{Heartbeat, Snapshot, SyncComplete, WatchRequest, WatchResponse
 
 pub const HEARTBEAT: Duration = Duration::from_secs(15);
 
+/// All snapshots, and whether the sender knows that there are no others.
+pub type Current = (Vec<Arc<Snapshot>>, bool);
+
 pub type WatchStream = ReceiverStream<Result<WatchResponse, Status>>;
 
 /// Streams differences between what the client holds and the current state.
 ///
-/// `current` is called after every change signal and returns all snapshots.
+/// `current` is called after every change signal.
 /// Comparing complete states makes missed or merged signals harmless.
 pub fn serve<F, Fut>(
     request: WatchRequest,
@@ -27,17 +30,17 @@ pub fn serve<F, Fut>(
 ) -> WatchStream
 where
     F: Fn() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<Vec<Arc<Snapshot>>, Status>> + Send,
+    Fut: Future<Output = Result<Current, Status>> + Send,
 {
     let (tx, rx) = mpsc::channel(8);
     tokio::spawn(async move {
         let mut held: HashMap<String, Vec<u8>> = request.held;
         let mut revisions: HashMap<String, u64> = request.held_revisions;
-        let mut announced: Option<BTreeSet<String>> = None;
+        let mut announced: Option<(BTreeSet<String>, bool)> = None;
         loop {
             changes.borrow_and_update();
-            let snapshots = match current().await {
-                Ok(snapshots) => snapshots,
+            let (snapshots, complete) = match current().await {
+                Ok(current) => current,
                 Err(status) => {
                     let _ = tx.send(Err(status)).await;
                     return;
@@ -58,15 +61,17 @@ where
                     return;
                 }
             }
-            if announced.as_ref() != Some(&projects) {
+            let state = (projects, complete);
+            if announced.as_ref() != Some(&state) {
+                let projects = &state.0;
                 held.retain(|project, _| projects.contains(project));
                 revisions.retain(|project, _| projects.contains(project));
                 let names = projects.iter().cloned().collect();
-                if send(&tx, Message::SyncComplete(SyncComplete { projects: names })).await.is_err()
-                {
+                let message = SyncComplete { projects: names, incomplete: !complete };
+                if send(&tx, Message::SyncComplete(message)).await.is_err() {
                     return;
                 }
-                announced = Some(projects);
+                announced = Some(state);
             }
             loop {
                 tokio::select! {

@@ -60,7 +60,7 @@ impl SyncService for SyncApi {
         let current = move || {
             // Checked after every change, so revoked keys lose access.
             let state = match hub.environment_of(&hash) {
-                Some(_) => Ok(hub.snapshots(&environment)),
+                Some(_) => Ok((hub.snapshots(&environment), true)),
                 None => Err(Status::unauthenticated("the edge key was revoked")),
             };
             std::future::ready(state)

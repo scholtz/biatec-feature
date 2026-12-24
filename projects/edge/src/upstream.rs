@@ -126,6 +126,11 @@ impl Upstream {
                 Message::Snapshot(snapshot) => {
                     let _ = self.store.install(snapshot, true);
                 }
+                // Nothing is removed, because the parent may lack a project.
+                Message::SyncComplete(state) if state.incomplete => {
+                    self.store.disconnected();
+                    self.store.set_ready();
+                }
                 Message::SyncComplete(complete) => {
                     if let Err(error) = self.store.retain(&complete.projects) {
                         warn!("{error:#}");
@@ -281,7 +286,7 @@ pub mod tests {
         let store = Arc::new(Store::open(None));
         store.install(snapshot("a", 1, FLAGS), false).unwrap();
         store.install(snapshot("b", 1, FLAGS), false).unwrap();
-        store.set_ready();
+        store.retain(&["a".into(), "b".into()]).unwrap();
         let child = upstream(&parent(store.clone()).await, KEY);
         tokio::spawn(child.clone().follow());
         until("first state", || child.store.is_ready()).await;
@@ -295,6 +300,14 @@ pub mod tests {
         until("a reversal", || child.store.project("a").unwrap().snapshot.revision == 4).await;
         store.retain(&["a".into()]).unwrap();
         until("a removed project", || child.store.projects().len() == 1).await;
+
+        // The parent lost its own upstream and may miss a new key.
+        assert!(child.store.knows_all_keys());
+        store.disconnected();
+        until("an uncertain parent", || !child.store.knows_all_keys()).await;
+        assert!(child.store.is_ready() && child.store.projects().len() == 1);
+        store.retain(&["a".into()]).unwrap();
+        until("a certain parent", || child.store.knows_all_keys()).await;
 
         // The parent cannot deliver the events, so they are kept.
         child.events.count("a", "f", None);
