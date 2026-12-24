@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Reports experiment exposures and metrics to Biatec Feature. Works with any OpenFeature provider for OFREP.",
   "license": "MIT",
+  "funding": "https://github.com/sponsors/scholtz",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

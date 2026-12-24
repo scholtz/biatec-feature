@@ -432,6 +432,8 @@
   "signIn.password": "Пароль",
   "signIn.submit": "Войти",
   "signIn.userName": "Имя пользователя",
+  "sponsor.button": "Стать спонсором на GitHub",
+  "sponsor.title": "Бесплатно и с открытым кодом",
   "trial.context": "Контекст вычисления",
   "trial.evaluate": "Вычислить",
   "trial.published": "Используется опубликованное состояние.",

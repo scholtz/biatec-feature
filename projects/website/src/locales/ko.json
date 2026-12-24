@@ -7,6 +7,9 @@
   "footer.licence": "Biatec Feature는 MIT 라이선스로 제공되는 자유 소프트웨어입니다.",
   "footer.specification": "사양",
   "footer.problem": "문제 신고",
+  "sponsor.title": "무료 오픈 소스",
+  "sponsor.text": "Biatec Feature는 완전히 무료이며 모든 기능을 포함합니다. 마음에 드신다면 GitHub 후원으로 개발을 지원해 주세요.",
+  "sponsor.button": "GitHub에서 후원하기",
 
   "home.title": "Biatec Feature: 기업을 위한 오픈소스 기능 플래그",
   "home.description": "OpenFeature를 위한 셀프 호스팅 기능 플래그 및 A/B 테스트. 관리 서버가 중단되어도 애플리케이션의 플래그는 유지됩니다. MIT 라이선스, 단일 에디션, 제한 없음.",

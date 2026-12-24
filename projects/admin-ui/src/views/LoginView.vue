@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { get, request } from '../api';
+import SponsorLink from '../components/SponsorLink.vue';
 import LanguageSelect from '../components/LanguageSelect.vue';
 import { t } from '../i18n';
 
@@ -59,6 +60,7 @@ async function login() {
       <button class="primary" :disabled="busy">{{ t('signIn.submit') }}</button>
       </template>
       <LanguageSelect class="language" />
+      <SponsorLink class="sponsor" />
     </form>
   </main>
 </template>
@@ -68,5 +70,6 @@ main.full { max-width: none; min-height: 100vh; display: grid; place-items: cent
 form { padding: 30px; width: min(390px, 100%); }
 form .button, form button { justify-content: center; padding: 10px; }
 .language { width: auto; justify-self: center; border-color: transparent; color: var(--muted); }
+.sponsor { justify-items: center; text-align: center; color: var(--muted); }
 hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 0; }
 </style>

@@ -424,6 +424,8 @@
   "signIn.password": "비밀번호",
   "signIn.submit": "로그인",
   "signIn.userName": "사용자 이름",
+  "sponsor.button": "GitHub에서 후원하기",
+  "sponsor.title": "무료 오픈 소스",
   "trial.context": "평가 컨텍스트",
   "trial.evaluate": "평가",
   "trial.published": "게시된 상태를 사용합니다.",

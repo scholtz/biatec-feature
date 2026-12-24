@@ -7,6 +7,9 @@
   "footer.licence": "Biatec Feature 是采用 MIT 许可证的自由软件。",
   "footer.specification": "规格说明",
   "footer.problem": "报告问题",
+  "sponsor.title": "免费且开源",
+  "sponsor.text": "Biatec Feature 完全免费，并包含所有功能。如果您喜欢它，请通过 GitHub 赞助支持它的开发。",
+  "sponsor.button": "在 GitHub 上赞助",
 
   "home.title": "Biatec Feature：面向企业的开源功能标志",
   "home.description": "为 OpenFeature 打造的自托管功能标志与 A/B 测试。即使管理服务器宕机，应用仍可继续使用标志。MIT 许可证，单一版本，没有限制。",

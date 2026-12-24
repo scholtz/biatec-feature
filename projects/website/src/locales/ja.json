@@ -7,6 +7,9 @@
   "footer.licence": "Biatec FeatureはMITライセンスのフリーソフトウェアです。",
   "footer.specification": "仕様",
   "footer.problem": "問題を報告",
+  "sponsor.title": "無料のオープンソース",
+  "sponsor.text": "Biatec Feature は完全に無料で、すべての機能を利用できます。気に入っていただけましたら、GitHub スポンサーとして開発をご支援ください。",
+  "sponsor.button": "GitHub でスポンサーになる",
 
   "home.title": "Biatec Feature：企業向けのオープンソースフィーチャーフラグ",
   "home.description": "OpenFeature対応のセルフホスト型フィーチャーフラグとA/Bテスト。管理サーバーが停止しても、アプリケーションはフラグを使い続けられます。MITライセンス、エディションは1つ、制限なし。",

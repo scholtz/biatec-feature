@@ -41,3 +41,5 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 | `serviceMonitor.enabled` | `false` | PodMonitor for the Prometheus operator |
 
 All values are described in `values.yaml`. Upgrades, backup and alerts: [Operations](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md).
+
+Biatec Feature is completely free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

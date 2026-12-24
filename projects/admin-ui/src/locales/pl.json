@@ -432,6 +432,8 @@
   "signIn.password": "Hasło",
   "signIn.submit": "Zaloguj się",
   "signIn.userName": "Nazwa użytkownika",
+  "sponsor.button": "Zostań sponsorem na GitHubie",
+  "sponsor.title": "Bezpłatny i open source",
   "trial.context": "Kontekst ewaluacji",
   "trial.evaluate": "Sprawdź",
   "trial.published": "Używa opublikowanego stanu.",

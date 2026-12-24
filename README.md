@@ -2,6 +2,8 @@
 
 Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.dev). MIT licence, one edition, no limits.
 
+**Biatec Feature is completely free and open source. If you like it, please [sponsor its development on GitHub](https://github.com/sponsors/scholtz).**
+
 - **Works without the management server.** Every environment runs its own edges with a complete copy of its flags. New edges start from their peers when the control plane and the database are down.
 - **No SDK of its own.** Applications use the unmodified OpenFeature providers for OFREP or flagd.
 - **Made for companies.** Active Directory, OpenID Connect, roles by project and environment, approval by a second person, audit log.
@@ -75,3 +77,7 @@ The pictures on the website come from `npm run screenshots`, directly after `npm
 ```sh
 docker build -f deploy/web.Dockerfile --build-arg APP=website -t biatec-feature/website:dev .
 ```
+
+## Support the project
+
+There is no paid edition. The development is paid by [GitHub sponsorships](https://github.com/sponsors/scholtz), and every amount helps. A star, a [bug report](https://github.com/scholtz/biatec-feature/issues) or a corrected translation helps too.

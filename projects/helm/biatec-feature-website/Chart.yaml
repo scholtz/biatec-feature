@@ -25,3 +25,5 @@ annotations:
       url: https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md
     - name: Support
       url: https://github.com/scholtz/biatec-feature/issues
+    - name: Sponsor
+      url: https://github.com/sponsors/scholtz

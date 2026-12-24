@@ -424,6 +424,8 @@
   "signIn.password": "パスワード",
   "signIn.submit": "サインイン",
   "signIn.userName": "ユーザー名",
+  "sponsor.button": "GitHub でスポンサーになる",
+  "sponsor.title": "無料のオープンソース",
   "trial.context": "評価コンテキスト",
   "trial.evaluate": "評価",
   "trial.published": "公開済みの状態を使用します。",

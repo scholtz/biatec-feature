@@ -7,6 +7,9 @@
   "footer.licence": "Biatec Feature ist freie Software unter der MIT-Lizenz.",
   "footer.specification": "Spezifikation",
   "footer.problem": "Problem melden",
+  "sponsor.title": "Kostenlos und Open Source",
+  "sponsor.text": "Biatec Feature ist völlig kostenlos und enthält alle Funktionen. Wenn es Ihnen gefällt, unterstützen Sie die Entwicklung bitte mit einem GitHub-Sponsoring.",
+  "sponsor.button": "Auf GitHub sponsern",
 
   "home.title": "Biatec Feature: Open-Source-Feature-Flags für Unternehmen",
   "home.description": "Selbst gehostete Feature-Flags und A/B-Tests für OpenFeature. Anwendungen behalten ihre Flags, wenn der Verwaltungsserver ausfällt. MIT-Lizenz, eine Edition, keine Limits.",
