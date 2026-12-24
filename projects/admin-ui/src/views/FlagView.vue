@@ -161,7 +161,7 @@ function restore(entry: AuditEntry) {
           <div class="spread"><h2>{{ t('flag.custom') }}</h2><button type="button" class="quiet" :disabled="!editable" @click="useCustom = false">{{ t('flag.useRules') }}</button></div>
           <textarea v-model="custom" class="mono" rows="12" spellcheck="false" :disabled="!editable" aria-label="JsonLogic" />
           <p v-if="!result" class="note bad">{{ t('error.json') }}</p>
-          <p class="hint"><Rich message="flag.logicHint"><template #format><a href="https://flagd.dev/reference/flag-definitions/" target="_blank" rel="noopener">{{ t('flag.logicFormat') }}</a></template></Rich></p>
+          <p class="hint"><Rich message="flag.logicHint"><template #format><a href="https://flagd.dev/reference/flag-definitions/" target="_blank" rel="noopener noreferrer">{{ t('flag.logicFormat') }}</a></template></Rich></p>
         </section>
 
         <template v-else>
