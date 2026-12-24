@@ -241,6 +241,9 @@ pub struct FlagdImport {
     definition: Value,
 }
 
+/// Bytes in all flags together. A snapshot may have 2 MiB.
+const MAX_SHARED_METADATA: usize = 512 * 1024;
+
 pub async fn import_flagd(
     State(app): State<App>,
     principal: Principal,
@@ -259,6 +262,13 @@ pub async fn import_flagd(
     let mut tx = app.db.begin().await?;
     let mut imported = Vec::new();
     let mut ignored = Vec::new();
+    // Metadata of the whole document applies to every flag in it. A lot of it
+    // in many flags would not fit into a snapshot.
+    let mut shared = body.definition["metadata"].as_object().cloned().unwrap_or_default();
+    if json!(shared).to_string().len() * flags.len() > MAX_SHARED_METADATA {
+        let names = std::mem::take(&mut shared).into_iter().map(|(name, _)| name);
+        ignored.extend(names.map(|name| json!({ "flag": "*", "name": name })));
+    }
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
             .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
@@ -270,12 +280,10 @@ pub async fn import_flagd(
             .map(|t| biatec_engine::inline_references(t, evaluators))
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
-        // Metadata of the whole document applies to every flag in it.
-        // Its own metadata wins.
-        let merged: BTreeMap<String, Value> = [&body.definition["metadata"], &flag["metadata"]]
-            .into_iter()
-            .filter_map(Value::as_object)
-            .flatten()
+        // The metadata of the flag itself wins.
+        let merged: BTreeMap<String, Value> = shared
+            .iter()
+            .chain(flag["metadata"].as_object().unwrap_or(&none))
             // The edge adds the name of the project itself.
             .filter(|(name, _)| *name != "flagSetId")
             .map(|(name, value)| (name.clone(), value.clone()))

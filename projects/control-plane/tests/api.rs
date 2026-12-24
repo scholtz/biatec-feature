@@ -385,6 +385,15 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let ignored =
         ["links", "none", "reason", &long].map(|name| json!({"flag": "color", "name": name}));
     assert_eq!(result, json!({"imported": ["color"], "ignored_metadata": ignored}));
+    // Many flags with a lot of shared metadata would not fit into a snapshot.
+    let many: serde_json::Map<_, _> = (0..60)
+        .map(|i| (format!("f{i}"), json!({"variants": {"a": "x"}, "defaultVariant": "a"})))
+        .collect();
+    let big = json!({"environments": [], "definition":
+        {"metadata": {"note": "x".repeat(10_000)}, "flags": many}});
+    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
+    assert_eq!(result["imported"].as_array().unwrap().len(), 60);
+    assert_eq!(result["ignored_metadata"], json!([{"flag": "*", "name": "note"}]));
     let trial = json!({"environment": "development", "flag": "color",
                        "context": {"email": "x@a.io"}});
     let result = test.ok(&admin, "POST", "/projects/shop/evaluate", trial).await;
