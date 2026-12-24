@@ -530,6 +530,12 @@ async fn experiment_from_start_to_result(db: PgPool) {
     sync.report_events(request(&batch, &key)).await.unwrap();
     sync.report_events(request(&batch, &key)).await.unwrap();
     assert!(sync.report_events(request(&batch, "bfe_wrong")).await.is_err());
+    // The edge must not send a batch forever that the database cannot store.
+    let mut unusable = batch.clone();
+    unusable.batch_id = uuid::Uuid::new_v4().to_string();
+    unusable.metrics[0].name = "a\0".into();
+    let error = sync.report_events(request(&unusable, &key)).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
 
     let results = test.ok(&admin, "GET", &format!("{experiments}/cta/results"), json!({})).await;
     assert_eq!(results["units"], json!({"on": 1000, "off": 1000}));

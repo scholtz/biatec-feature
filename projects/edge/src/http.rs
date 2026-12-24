@@ -488,6 +488,11 @@ async fn collect(
     if batch.metrics.iter().any(|m| m.name.is_empty() || m.name.len() > 100) {
         return invalid("metric names must have 1 to 100 characters");
     }
+    // The database refuses them, together with all other events of the edge.
+    let texts = batch.metrics.iter().map(|m| &m.name);
+    if texts.chain(batch.exposures.iter().map(|e| &e.variant)).any(|text| text.contains('\0')) {
+        return invalid("texts must not have NUL characters");
+    }
     let project = &caller.project.snapshot.project;
     for event in batch.exposures {
         if caller.may_see(&event.flag)
@@ -723,6 +728,11 @@ mod tests {
             (json!({"metrics": [metric("paid")]}), StatusCode::ACCEPTED),
             (json!({"metrics": [metric("")]}), StatusCode::BAD_REQUEST),
             (json!({"metrics": many}), StatusCode::BAD_REQUEST),
+            (json!({"metrics": [metric("a\0")]}), StatusCode::BAD_REQUEST),
+            (
+                json!({"exposures": [{"flag": "public", "variant": "\0", "targetingKey": "u"}]}),
+                StatusCode::BAD_REQUEST,
+            ),
             (json!({"other": 1}), StatusCode::BAD_REQUEST),
         ] {
             let body = body.to_string();
