@@ -18,7 +18,7 @@
   "access.groupName": "Nombre del grupo",
   "access.groups": "Grupos",
   "access.lastSignIn": "Último inicio de sesión",
-  "access.membersHint": "Las personas se unen con un enlace de invitación. Para quitar a alguien, quite todos sus roles.",
+  "access.membersHint": "Las personas se unen con un enlace de invitación. Para quitar a alguien, quite todos sus roles y revoque los tokens de API que haya creado.",
   "access.newApiToken": "Nuevo token de API",
   "access.newToken": "Nuevo token",
   "access.newUser": "Nuevo usuario local",

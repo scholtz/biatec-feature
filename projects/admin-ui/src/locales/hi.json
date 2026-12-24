@@ -18,7 +18,7 @@
   "access.groupName": "ग्रुप का नाम",
   "access.groups": "ग्रुप",
   "access.lastSignIn": "पिछला साइन-इन",
-  "access.membersHint": "लोग आमंत्रण लिंक से जुड़ते हैं। किसी को हटाने के लिए उनकी सभी भूमिकाएँ हटाएँ।",
+  "access.membersHint": "लोग आमंत्रण लिंक से जुड़ते हैं। किसी को हटाने के लिए उनकी सभी भूमिकाएँ हटाएँ और उनके बनाए API टोकन रद्द करें।",
   "access.newApiToken": "नया API टोकन",
   "access.newToken": "नया टोकन",
   "access.newUser": "नया लोकल यूज़र",

@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "der Schlüssel passt nicht zur aktuellen Organisation, oder sie kann nicht gelöscht werden",
   "InvitationInvalid": "diese Einladung wurde verwendet, widerrufen oder ist abgelaufen; bitten Sie um eine neue",
   "LimitReached": "diese Organisation hat ihr Limit von {limit} erreicht",
+  "DailyLimitReached": "diese Organisation hat ihr Limit von {limit} Änderungen in 24 Stunden erreicht; Flags lassen sich weiterhin ausschalten",
+  "NotInOrganization": "Sie sind kein Mitglied der Organisation mehr, die diese Seite zeigt; laden Sie die Seite neu",
   "InvalidKey": "Schlüssel bestehen aus Kleinbuchstaben, Ziffern und Bindestrichen",
   "ProjectNotFound": "Projekt '{project}' wurde nicht gefunden",
   "EnvironmentNotFound": "Umgebung '{environment}' wurde nicht gefunden",

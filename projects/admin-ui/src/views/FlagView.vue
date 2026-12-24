@@ -148,8 +148,8 @@ function restore(entry: AuditEntry) {
               <b>{{ t(draft.enabled ? 'flag.onIn' : 'flag.offIn', { environment: environment.name }) }}</b>
             </label>
             <div class="row">
-              <span v-if="environment.protected" class="tag warn">{{ t('flag.protected') }}</span>
-              <button v-if="environment.protected && saved!.config.enabled && can('approver', project, tab)" type="button" class="danger" @click="kill">{{ t('flag.kill') }}</button>
+              <span v-if="environment.needs_approval" class="tag warn">{{ t('flag.protected') }}</span>
+              <button v-if="environment.needs_approval && saved!.config.enabled && can('approver', project, tab)" type="button" class="danger" @click="kill">{{ t('flag.kill') }}</button>
             </div>
           </div>
           <label class="row">{{ t('flag.whileOff') }}
@@ -192,7 +192,7 @@ function restore(entry: AuditEntry) {
 
         <div v-if="dirty || !result" class="save panel">
           <span>{{ t('flag.unsaved') }}</span>
-          <div class="row"><button type="button" @click="reset">{{ t('common.discard') }}</button><button class="primary" :disabled="saving || !result">{{ environment.protected ? t('flag.requestApproval') : t('flag.publish') }}</button></div>
+          <div class="row"><button type="button" @click="reset">{{ t('common.discard') }}</button><button class="primary" :disabled="saving || !result">{{ environment.needs_approval ? t('flag.requestApproval') : t('flag.publish') }}</button></div>
         </div>
       </form>
 

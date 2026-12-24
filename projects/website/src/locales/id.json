@@ -359,6 +359,7 @@
     "Semua orang berbagi server yang sama, jadi setiap organisasi memiliki batas:",
     "- 5 proyek, masing-masing dengan 200 flag, 20 eksperimen, dan 20 kunci SDK",
     "- 25 orang dan 20 token API",
+    "- 1.000 perubahan dalam 24 jam; flag selalu dapat dimatikan",
     "- sekitar 200 permintaan per detik untuk setiap kunci SDK",
     "- data eksperimen disimpan selama 90 hari",
     "- aplikasi terhubung melalui OFREP; provider flagd di dalam proses memerlukan instalasi sendiri",

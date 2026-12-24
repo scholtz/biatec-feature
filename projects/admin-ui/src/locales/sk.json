@@ -18,7 +18,7 @@
   "access.groupName": "Názov skupiny",
   "access.groups": "Skupiny",
   "access.lastSignIn": "Posledné prihlásenie",
-  "access.membersHint": "Ľudia sa pripájajú cez odkaz s pozvánkou. Ak chcete niekoho odobrať, odoberte mu všetky roly.",
+  "access.membersHint": "Ľudia sa pripájajú cez odkaz s pozvánkou. Ak chcete niekoho odobrať, odoberte mu všetky roly a zrušte tokeny API, ktoré vytvoril.",
   "access.newApiToken": "Nový API token",
   "access.newToken": "Nový token",
   "access.newUser": "Nový lokálny používateľ",

@@ -116,6 +116,8 @@ messages! {
     OrganizationNotConfirmed,
     InvitationInvalid,
     LimitReached { limit },
+    DailyLimitReached { limit },
+    NotInOrganization,
     // Projects and environments
     InvalidKey,
     ProjectNotFound { project },

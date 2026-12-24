@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "la chiave non corrisponde all'organizzazione attuale, oppure questa non può essere eliminata",
   "InvitationInvalid": "questo invito è stato usato, revocato o è scaduto; chiedine uno nuovo",
   "LimitReached": "questa organizzazione ha raggiunto il limite di {limit}",
+  "DailyLimitReached": "questa organizzazione ha raggiunto il limite di {limit} modifiche in 24 ore; i flag si possono ancora disattivare",
+  "NotInOrganization": "non fa più parte dell’organizzazione mostrata in questa pagina; ricarichi la pagina",
   "InvalidKey": "le chiavi sono composte da lettere minuscole, cifre e trattini",
   "ProjectNotFound": "progetto '{project}' non trovato",
   "EnvironmentNotFound": "ambiente '{environment}' non trovato",

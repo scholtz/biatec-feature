@@ -18,7 +18,7 @@
   "access.groupName": "Gruppenname",
   "access.groups": "Gruppen",
   "access.lastSignIn": "Letzte Anmeldung",
-  "access.membersHint": "Personen treten über einen Einladungslink bei. Um jemanden zu entfernen, entfernen Sie alle Rollen dieser Person.",
+  "access.membersHint": "Personen treten über einen Einladungslink bei. Um jemanden zu entfernen, entfernen Sie alle Rollen dieser Person und widerrufen Sie die API-Token, die sie erstellt hat.",
   "access.newApiToken": "Neues API-Token",
   "access.newToken": "Neues Token",
   "access.newUser": "Neuer lokaler Benutzer",

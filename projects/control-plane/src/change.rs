@@ -255,10 +255,11 @@ pub struct AuditEntry<'a> {
 }
 
 pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
-    sqlx::query(
+    let organization: String = sqlx::query_scalar(
         "insert into audit (actor, action, project, environment, target, before, after, organization)
          values ($1, $2, $3, $4, $5, $6, $7, coalesce(
-             $8, (select organization from projects where key = $3), 'default'))",
+             $8, (select organization from projects where key = $3), 'default'))
+         returning organization",
     )
     .bind(entry.actor)
     .bind(entry.action)
@@ -268,9 +269,25 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     .bind(entry.before)
     .bind(entry.after)
     .bind(entry.organization)
-    .execute(tx)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(())
+    // Turning something off or taking it away has to work at any time. There
+    // cannot be more of that than of what was added before.
+    let verb = entry.action.rsplit('.').next().unwrap_or_default();
+    if ["disable", "delete", "revoke", "reject"].contains(&verb) {
+        return Ok(());
+    }
+    limits::changes_per_day(tx, &organization).await
+}
+
+/// Whether the change does nothing but turn a flag off.
+async fn turns_off(tx: &mut PgConnection, project: &str, changes: &[Change]) -> Result<bool> {
+    let [Change::FlagConfig { flag, environment, config, .. }] = changes else {
+        return Ok(false);
+    };
+    let (mut current, _) = current_config(tx, project, flag, environment).await?;
+    current.enabled = false;
+    Ok(current == *config)
 }
 
 /// Applies changes, checks protection and publishes, all in one transaction.
@@ -283,10 +300,13 @@ pub async fn execute(
 ) -> Result<()> {
     lock_project(tx, project).await?;
     let before = load(tx, project).await?;
+    // Never refused because of the size, although it can add a few bytes.
+    let limited =
+        !turns_off(tx, project, &changes).await? && limits::is_limited(tx, project).await?;
     for change in changes {
         apply(tx, actor, project, change).await?;
     }
-    finish(tx, project, before, approval).await
+    finish(tx, project, before, approval, limited).await
 }
 
 async fn finish(
@@ -294,6 +314,7 @@ async fn finish(
     project: &str,
     before: Project,
     approval: Approval,
+    limited: bool,
 ) -> Result<()> {
     let after = load(tx, project).await?;
     // Comparing results instead of listing sensitive operations also covers
@@ -307,7 +328,7 @@ async fn finish(
         return Err(Error::ApprovalRequired);
     }
     // A project that is over the limit can still become smaller.
-    if limits::is_limited(tx, project).await? {
+    if limited {
         for ((_, old), (_, new)) in before.environments.iter().zip(&after.environments) {
             let size = new.encoded_len();
             if size > limits::SNAPSHOT_BYTES && size > old.encoded_len() {
@@ -634,7 +655,8 @@ pub async fn create_flag(
     for (environment, config) in configs {
         apply_config(tx, actor, project, &flag.key, &environment, config, 0).await?;
     }
-    finish(tx, project, before, approval).await
+    let limited = limits::is_limited(tx, project).await?;
+    finish(tx, project, before, approval, limited).await
 }
 
 /// Compiled content of one environment, including changes of this transaction.

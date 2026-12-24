@@ -359,6 +359,7 @@
     "Herkes aynı sunucuları paylaşır, bu yüzden her kuruluşun sınırları vardır:",
     "- 5 proje; her birinde 200 bayrak, 20 deney ve 20 SDK anahtarı",
     "- 25 kişi ve 20 API belirteci",
+    "- 24 saatte 1.000 değişiklik; bir bayrağı her zaman kapatabilirsiniz",
     "- her SDK anahtarı için saniyede yaklaşık 200 istek",
     "- deney verileri 90 gün saklanır",
     "- uygulamalar OFREP ile bağlanır; süreç içi flagd sağlayıcıları için kendi kurulumunuz gerekir",

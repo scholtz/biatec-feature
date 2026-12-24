@@ -18,7 +18,7 @@
   "access.groupName": "Grup adı",
   "access.groups": "Gruplar",
   "access.lastSignIn": "Son oturum açma",
-  "access.membersHint": "Kişiler davet bağlantısıyla katılır. Birini çıkarmak için tüm rollerini kaldırın.",
+  "access.membersHint": "Kişiler davet bağlantısıyla katılır. Birini çıkarmak için tüm rollerini kaldırın ve oluşturduğu API belirteçlerini iptal edin.",
   "access.newApiToken": "Yeni API token'ı",
   "access.newToken": "Yeni token",
   "access.newUser": "Yeni yerel kullanıcı",

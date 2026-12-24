@@ -18,7 +18,7 @@
   "access.groupName": "Nome do grupo",
   "access.groups": "Grupos",
   "access.lastSignIn": "Último login",
-  "access.membersHint": "As pessoas entram com um link de convite. Para remover alguém, remova todas as suas funções.",
+  "access.membersHint": "As pessoas entram com um link de convite. Para remover alguém, remova todas as suas funções e revogue os tokens de API que essa pessoa criou.",
   "access.newApiToken": "Novo token de API",
   "access.newToken": "Novo token",
   "access.newUser": "Novo usuário local",

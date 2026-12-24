@@ -7,11 +7,25 @@ import ModalDialog from '../components/ModalDialog.vue';
 import NewOrganization from '../components/NewOrganization.vue';
 
 const creating = ref(false);
-const form = reactive({ name: organization.value?.name ?? '', approvals: organization.value?.approvals ?? true });
+const current = () => ({ name: organization.value?.name ?? '', approvals: organization.value?.approvals ?? true });
+let shown = current();
+const form = reactive({ ...shown });
+
+async function load() {
+  await loadShared();
+  shown = current();
+  Object.assign(form, shown);
+}
 
 async function save() {
-  await attempt(() => request('PATCH', '/organization', form), t('common.saved'));
-  await attempt(loadShared);
+  // Only what was edited here, because somebody else can have changed the rest.
+  const { name, approvals } = shown;
+  const update = {
+    name: form.name === name ? undefined : form.name,
+    approvals: form.approvals === approvals ? undefined : form.approvals,
+  };
+  await attempt(() => request('PATCH', '/organization', update), t('common.saved'));
+  await attempt(load);
 }
 async function remove() {
   const key = organization.value?.key;

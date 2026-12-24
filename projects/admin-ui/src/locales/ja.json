@@ -18,7 +18,7 @@
   "access.groupName": "グループ名",
   "access.groups": "グループ",
   "access.lastSignIn": "最終サインイン",
-  "access.membersHint": "招待リンクで参加します。メンバーを外すには、その人のロールをすべて削除してください。",
+  "access.membersHint": "招待リンクで参加します。メンバーを外すには、その人のロールをすべて削除し、その人が作成したAPIトークンを取り消してください。",
   "access.newApiToken": "新しいAPIトークン",
   "access.newToken": "新しいトークン",
   "access.newUser": "新しいローカルユーザー",

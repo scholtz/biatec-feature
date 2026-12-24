@@ -741,7 +741,7 @@ async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
     test.fails(&token, "GET", "/users", none.clone(), "forbidden").await;
     let listed = test.ok(&admin, "GET", "/tokens", none.clone()).await;
     assert!(listed[0].get("hash").is_none());
-    let expire = "update api_tokens set expires_at = now() - interval '1 second'";
+    let expire = "update organization_tokens set expires_at = now() - interval '1 second'";
     sqlx::query(expire).execute(&test.db).await.unwrap();
     let (status, _) = test.call(&token, "GET", "/projects/shop/flags", none.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -811,8 +811,8 @@ async fn everything(db: &PgPool, organization: &str) -> String {
         "select jsonb_build_array(
              (select jsonb_agg(to_jsonb(t) order by key) from organizations t where key = $1),
              (select jsonb_agg(to_jsonb(t) order by key) from projects t where organization = $1),
-             (select jsonb_agg(to_jsonb(t) order by id) from role_bindings t where organization = $1),
-             (select jsonb_agg(to_jsonb(t) order by id) from api_tokens t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by id) from organization_roles t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by id) from organization_tokens t where organization = $1),
              (select jsonb_agg(to_jsonb(t) order by id) from invitations t where organization = $1),
              (select jsonb_agg(to_jsonb(t) order by id) from audit t where organization = $1),
              (select jsonb_agg(to_jsonb(t) order by key) from flags t where project like $1 || '.%'),
@@ -949,7 +949,9 @@ async fn organizations_work_alone(db: PgPool) {
     let production = "/projects/acme.web/flags/checkout/environments/production?version=";
     test.ok(&acme, "PUT", &format!("{production}0"), on()).await;
     let listed = test.ok(&acme, "GET", "/environments", none.clone()).await;
-    assert!(listed.as_array().unwrap().iter().all(|e| e["protected"] == false), "{listed}");
+    assert!(listed.as_array().unwrap().iter().all(|e| e["needs_approval"] == false), "{listed}");
+    // The setting of the installation stays visible.
+    assert!(listed.as_array().unwrap().iter().any(|e| e["protected"] == true), "{listed}");
     test.ok(&acme, "PATCH", "/organization", json!({"approvals": true})).await;
     let off = json!({"enabled": false, "fallthrough": {"variant": "on"}});
     test.fails(&acme, "PUT", &format!("{production}1"), off, "approval_required").await;
@@ -985,6 +987,19 @@ async fn organizations_work_alone(db: PgPool) {
     let binding = json!({"user_id": viewer["user_id"], "role": "admin"});
     test.fails(&acme, "POST", "/role-bindings", binding, "not_found").await;
 
+    // The operator keeps no record of when others sign in.
+    test.login("bob").await;
+    let log = test.ok(&operator, "GET", "/audit?limit=200", none.clone()).await;
+    let log = log.as_array().unwrap();
+    let sign_ins: Vec<_> = log.iter().filter(|e| e["action"] == "auth.login").collect();
+    assert!(sign_ins.iter().all(|e| e["actor"] == "admin (local)"), "{sign_ins:?}");
+    assert!(!sign_ins.is_empty());
+
+    // The history of a deleted project can still be found.
+    test.ok(&bob, "DELETE", "/projects/bob.web", none.clone()).await;
+    let log = test.ok(&bob, "GET", "/audit?project=bob.web", none.clone()).await;
+    assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "project.delete"), "{log}");
+
     // Limits hold.
     for n in 0..4 {
         let project = json!({"key": format!("p{n}"), "name": "x"});
@@ -992,8 +1007,14 @@ async fn organizations_work_alone(db: PgPool) {
     }
     let project = json!({"key": "p5", "name": "x"});
     test.fails(&acme, "POST", "/projects", project, "conflict").await;
-    let big = json!({"key": "big", "type": "string", "variants": {"a": "x".repeat(300_000)}});
-    test.fails(&acme, "POST", "/projects/acme.p0/flags", big, "invalid").await;
+    let big = |key: &str, size| json!({"key": key, "type": "string", "variants": {"a": "x".repeat(size)}});
+    test.fails(&acme, "POST", "/projects/acme.p0/flags", big("big", 140_000), "invalid").await;
+    test.ok(&operator, "POST", "/projects", json!({"key": "own", "name": "x"})).await;
+    test.ok(&operator, "POST", "/projects/own/flags", big("big", 140_000)).await;
+    for key in ["a", "b"] {
+        test.ok(&acme, "POST", "/projects/acme.p0/flags", big(key, 100_000)).await;
+    }
+    test.fails(&acme, "POST", "/projects/acme.p0/flags", big("c", 100_000), "invalid").await;
     for n in 0..2 {
         let organization = json!({"key": format!("bob{n}"), "name": "x"});
         test.ok(&bob, "POST", "/organizations", organization).await;
@@ -1098,4 +1119,174 @@ async fn sign_in_with_github(db: PgPool) {
             assert!(test.send(finish()).await.2.is_none());
         }
     }
+}
+
+/// Two tabs of one browser share the session, but not the organization.
+#[sqlx::test]
+async fn a_page_acts_only_in_the_organization_that_it_shows(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let bob = stranger(&test, &operator, "bob").await;
+    test.ok(&bob, "POST", "/organizations", json!({"key": "second", "name": "x"})).await;
+    let create = async |organization: &str| {
+        let request = Request::post("/api/v1/projects")
+            .header("x-biatec-client", "test")
+            .header("x-biatec-organization", organization)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &bob.0)
+            .body(Body::from(json!({"key": "tab", "name": "x"}).to_string()))
+            .unwrap();
+        let (status, body, _) = test.send(request).await;
+        (status, body)
+    };
+    // The session has chosen the second one.
+    assert_eq!(create("bob").await.1["key"], "bob.tab");
+    assert_eq!(create("second").await.1["key"], "second.tab");
+    for foreign in ["default", "never"] {
+        assert_eq!(create(foreign).await.0, StatusCode::CONFLICT, "{foreign}");
+    }
+}
+
+/// These are the statements of version 0.1.2, which runs during an upgrade and
+/// after a rollback.
+#[sqlx::test]
+async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
+    let count = async |query: &'static str| -> i64 {
+        sqlx::query_scalar(query).fetch_one(&test.db).await.unwrap()
+    };
+    let grants = "select count(*) from role_bindings b, users u where u.username = 'acme'
+        and (b.user_id = u.id or (u.provider <> 'local' and b.group_name = any(u.groups)))";
+    assert_eq!(count(grants).await, 0);
+    assert_eq!(count("select count(*) from api_tokens").await, 0);
+    // It can still work for the operator.
+    for _ in 0..2 {
+        sqlx::query(
+            "insert into role_bindings (group_name, role) values ($1, 'admin')
+             on conflict do nothing",
+        )
+        .bind("admins")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    }
+    let row: Value = sqlx::query_scalar(
+        "insert into role_bindings as b (user_id, group_name, role, project, environment)
+         values ($1, $2, $3, $4, $5) returning to_jsonb(b)",
+    )
+    .bind(None::<uuid::Uuid>)
+    .bind("viewers")
+    .bind("viewer")
+    .bind(None::<String>)
+    .bind(None::<String>)
+    .fetch_one(&test.db)
+    .await
+    .unwrap();
+    assert!(row["id"].is_string() && row["created_at"].is_string(), "{row}");
+    sqlx::query(
+        "insert into api_tokens (name, hash, hint, role, project, environment, created_by,
+             expires_at)
+         values ('old', 'x', 'x', 'viewer', null, null, 'x', now() + make_interval(days => 1))",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    assert_eq!(count("select count(*) from organization_roles where organization = 'default' and group_name = 'admins'").await, 1);
+    assert_eq!(
+        count("select count(*) from organization_tokens where organization = 'default'").await,
+        1
+    );
+    // It cannot remove what it does not see.
+    sqlx::query("delete from role_bindings").execute(&test.db).await.unwrap();
+    assert_eq!(count("select count(*) from organization_roles").await, 1);
+}
+
+#[sqlx::test]
+async fn an_invitation_ends_with_the_rights_of_its_author(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let invite = async |user: &User| {
+        let invitation = test.ok(user, "POST", "/invitations", json!({"role": "admin"})).await;
+        json!({"invitation": invitation["invitation"]})
+    };
+    let first = invite(&acme).await;
+    test.ok(&bob, "POST", "/invitations/accept", first).await;
+    let own = invite(&bob).await;
+    let token = test.ok(&bob, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
+    let robot = User(token["token"].as_str().unwrap().into());
+    let by_token = invite(&robot).await;
+    let kept = invite(&acme).await;
+
+    let users = test.ok(&acme, "GET", "/users", json!({})).await;
+    let id =
+        users.as_array().unwrap().iter().find(|u| u["username"] == "bob").unwrap()["id"].clone();
+    let bindings = test.ok(&acme, "GET", "/role-bindings", json!({})).await;
+    let binding = bindings.as_array().unwrap().iter().find(|b| b["user_id"] == id).unwrap();
+    let path = format!("/role-bindings/{}", binding["id"].as_str().unwrap());
+    test.ok(&acme, "DELETE", &path, json!({})).await;
+    test.fails(&bob, "POST", "/invitations/accept", own, "not_found").await;
+    let path = format!("/tokens/{}", token["id"].as_str().unwrap());
+    test.ok(&acme, "DELETE", &path, json!({})).await;
+    test.fails(&bob, "POST", "/invitations/accept", by_token, "not_found").await;
+    test.ok(&bob, "POST", "/invitations/accept", kept).await;
+}
+
+#[sqlx::test]
+async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    for key in ["checkout", "other"] {
+        let flag = json!({"key": key, "type": "boolean"});
+        test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+        let path = format!("/projects/acme.web/flags/{key}/environments/production?version=0");
+        test.ok(&acme, "PUT", &path, on()).await;
+    }
+    // More than allowed, as after a limit was made lower.
+    let snapshot = "update flags set variants = variants || jsonb_build_object('on', true, 'x',
+        true), metadata = jsonb_build_object('text', repeat('x', 270000)) where key = 'other'";
+    sqlx::query(snapshot).execute(&test.db).await.unwrap();
+    sqlx::query(
+        "insert into audit (actor, action, target, organization)
+         select 'x', 'x', 'x', 'acme' from generate_series(1, 1000)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    let project = json!({"key": "more", "name": "x"});
+    test.fails(&acme, "POST", "/projects", project, "conflict").await;
+    let path = "/projects/acme.web/flags/checkout/environments/production";
+    let current = test.ok(&acme, "GET", "/projects/acme.web/flags/checkout", json!({})).await;
+    let mut off = current["environments"]["production"]["config"].clone();
+    off["enabled"] = false.into();
+    test.ok(&acme, "PUT", &format!("{path}?version=1"), off).await;
+    test.ok(
+        &acme,
+        "POST",
+        "/projects/acme.web/flags/other/environments/production/kill",
+        json!({}),
+    )
+    .await;
+}
+
+/// Everybody adds a row that refers to the organization, and then waits for it.
+#[sqlx::test]
+async fn members_can_add_things_at_the_same_moment(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let results = futures_join((0..12).map(|n| {
+        let (test, acme) = (test.app.clone(), acme.clone());
+        async move {
+            let request = Request::post("/api/v1/tokens")
+                .header("x-biatec-client", "test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &acme.0)
+                .body(Body::from(json!({"name": format!("t{n}"), "role": "viewer"}).to_string()))
+                .unwrap();
+            api::router(test).oneshot(request).await.unwrap().status()
+        }
+    }))
+    .await;
+    assert!(results.iter().all(|s| *s == StatusCode::CREATED), "{results:?}");
 }

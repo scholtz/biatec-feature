@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "anahtar geçerli kuruluşla eşleşmiyor veya kuruluş silinemez",
   "InvitationInvalid": "bu davet kullanılmış, iptal edilmiş veya süresi dolmuş; yenisini isteyin",
   "LimitReached": "bu kuruluş {limit} sınırına ulaştı",
+  "DailyLimitReached": "bu kuruluş 24 saatteki {limit} değişiklik sınırına ulaştı; bayraklar yine de kapatılabilir",
+  "NotInOrganization": "artık bu sayfanın gösterdiği kuruluşun üyesi değilsiniz; sayfayı yeniden yükleyin",
   "InvalidKey": "anahtarlar küçük harf, rakam ve tire içerebilir",
   "ProjectNotFound": "'{project}' projesi bulunamadı",
   "EnvironmentNotFound": "'{environment}' ortamı bulunamadı",

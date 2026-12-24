@@ -75,6 +75,17 @@ for chart in $charts; do
   done
 done
 
+# The settings come from main, and an older version refuses the ones that it does not know.
+# Without them it does what it always did. CI checks the names with the charts of main.
+settings=$(mktemp -d)
+trap 'rm -rf "$settings"' EXIT
+for chart in $charts; do
+  known=$(jq -c '.properties | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
+  yq "pick($known)" "$(values "$stage" "$chart")" > "$settings/$chart.yaml"
+  ignored=$(known=$known yq 'keys - (strenv(known) | from_json) | join(", ")' "$(values "$stage" "$chart")")
+  [ -z "$ignored" ] || echo "::warning::This version of $chart does not know these settings, so they are left out: $ignored"
+done
+
 declare -A images
 for chart in $charts; do
   images[$chart]="image.registry=$registry"
@@ -85,14 +96,14 @@ for chart in $charts; do
       --signer-workflow "$repository/.github/workflows/release.yml" > /dev/null
     images[$chart]+=",image.digests.$component=$digest"
   done
-  helm template "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" -f "$(values "$stage" "$chart")" --set "${images[$chart]}" > /dev/null
+  helm template "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" -f "$settings/$chart.yaml" --set "${images[$chart]}" > /dev/null
 done
 
 for chart in $order; do
   [ -n "${images[$chart]:-}" ] || continue
   # --atomic returns to the previous version when the new one does not get ready.
   helm upgrade --install "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" \
-    -f "$(values "$stage" "$chart")" --set "${images[$chart]}" --atomic --timeout 5m
+    -f "$settings/$chart.yaml" --set "${images[$chart]}" --atomic --timeout 5m
   bash scripts/smoke.sh "$chart" "$namespace"
 done
 

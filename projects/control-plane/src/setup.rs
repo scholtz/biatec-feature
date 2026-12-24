@@ -63,7 +63,7 @@ pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
                  insert into users (provider, external_id, username, display_name, password_hash)
                  select 'local', 'admin', 'admin', 'Administrator', $1
                  where not exists (select 1 from users where provider = 'local') returning id)
-             insert into role_bindings (user_id, role) select id, 'admin' from created",
+             insert into organization_roles (user_id, role) select id, 'admin' from created",
         )
         .bind(hash_password(password)?)
         .execute(&mut *tx)
@@ -71,7 +71,7 @@ pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
     }
     if let Some(group) = &config.admin_group {
         sqlx::query(
-            "insert into role_bindings (group_name, role) values ($1, 'admin')
+            "insert into organization_roles (group_name, role) values ($1, 'admin')
              on conflict do nothing",
         )
         .bind(group.to_lowercase())
@@ -140,7 +140,7 @@ pub async fn housekeeping(db: PgPool) {
         // People that left the service. A new sign-in creates the account again.
         "delete from users u where provider = 'github' and not disabled
            and coalesce(last_login_at, created_at) < now() - interval '30 days'
-           and not exists (select 1 from role_bindings where user_id = u.id)",
+           and not exists (select 1 from organization_roles where user_id = u.id)",
     ];
     // The second run comes soon, after an upgrade has stopped the old replicas.
     let mut pause = Duration::from_secs(300);

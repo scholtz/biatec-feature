@@ -359,6 +359,7 @@
     "Všichni sdílejí stejné servery, proto má každá organizace limity:",
     "- 5 projektů, v každém 200 flagů, 20 experimentů a 20 klíčů SDK",
     "- 25 lidí a 20 tokenů API",
+    "- 1 000 změn za 24 hodin; vypnout flag můžete vždy",
     "- přibližně 200 požadavků za sekundu na každý klíč SDK",
     "- data experimentů uchováváme 90 dní",
     "- aplikace se připojují přes OFREP; providery flagd běžící v procesu potřebují vlastní instalaci",

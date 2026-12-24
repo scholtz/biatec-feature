@@ -18,7 +18,7 @@
   "access.groupName": "اسم المجموعة",
   "access.groups": "المجموعات",
   "access.lastSignIn": "آخر تسجيل دخول",
-  "access.membersHint": "ينضم الأشخاص عبر رابط دعوة. لإزالة شخص، أزل جميع أدواره.",
+  "access.membersHint": "ينضم الأشخاص عبر رابط دعوة. لإزالة شخص، أزل جميع أدواره وألغِ رموز API التي أنشأها.",
   "access.newApiToken": "رمز API جديد",
   "access.newToken": "رمز جديد",
   "access.newUser": "مستخدم محلي جديد",

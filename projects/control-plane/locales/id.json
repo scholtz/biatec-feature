@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "kunci tidak cocok dengan organisasi saat ini, atau organisasi ini tidak dapat dihapus",
   "InvitationInvalid": "undangan ini sudah dipakai, dicabut, atau kedaluwarsa; mintalah yang baru",
   "LimitReached": "organisasi ini telah mencapai batasnya, yaitu {limit}",
+  "DailyLimitReached": "organisasi ini telah mencapai batas {limit} perubahan dalam 24 jam; flag tetap dapat dimatikan",
+  "NotInOrganization": "Anda bukan lagi anggota organisasi yang ditampilkan halaman ini; muat ulang halaman",
   "InvalidKey": "kunci terdiri dari huruf kecil, angka, dan tanda hubung",
   "ProjectNotFound": "proyek '{project}' tidak ditemukan",
   "EnvironmentNotFound": "lingkungan '{environment}' tidak ditemukan",

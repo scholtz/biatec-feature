@@ -359,6 +359,7 @@
     "Tout le monde partage les mêmes serveurs, donc chaque organisation a des limites :",
     "- 5 projets, avec chacun 200 flags, 20 expériences et 20 clés SDK",
     "- 25 personnes et 20 jetons d’API",
+    "- 1 000 modifications en 24 heures ; vous pouvez toujours désactiver un flag",
     "- environ 200 requêtes par seconde pour chaque clé SDK",
     "- les données des expériences sont conservées 90 jours",
     "- les applications se connectent par OFREP ; les providers flagd intégrés au processus nécessitent votre propre installation",

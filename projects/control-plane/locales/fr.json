@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "la clé ne correspond pas à l’organisation actuelle, ou celle-ci ne peut pas être supprimée",
   "InvitationInvalid": "cette invitation a été utilisée, révoquée ou a expiré ; demandez-en une nouvelle",
   "LimitReached": "cette organisation a atteint sa limite de {limit}",
+  "DailyLimitReached": "cette organisation a atteint sa limite de {limit} modifications en 24 heures ; les flags peuvent toujours être désactivés",
+  "NotInOrganization": "vous n’êtes plus membre de l’organisation que cette page affiche ; rechargez la page",
   "InvalidKey": "les clés se composent de lettres minuscules, de chiffres et de tirets",
   "ProjectNotFound": "le projet '{project}' est introuvable",
   "EnvironmentNotFound": "l’environnement '{environment}' est introuvable",

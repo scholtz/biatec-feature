@@ -7,7 +7,10 @@ export type Role = 'viewer' | 'editor' | 'approver' | 'admin';
 export interface Environment {
   key: string;
   name: string;
+  /** The setting of the installation. */
   protected: boolean;
+  /** Whether it applies in this organization. */
+  needs_approval: boolean;
   position: number;
 }
 
@@ -261,12 +264,20 @@ export function handleUnauthorized(handler: () => void) {
   onUnauthorized = handler;
 }
 
+let organization: string | undefined;
+/** Tabs share the session, so every request names the organization that this page shows. */
+export function actIn(key: string | undefined) {
+  organization = key;
+}
+
 export async function request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui', 'Accept-Language': language.value };
+  if (organization) headers['X-Biatec-Organization'] = organization;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui', 'Accept-Language': language.value },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

@@ -26,7 +26,7 @@ pub async fn users(State(app): State<App>, principal: Principal) -> Result<Json<
                      'display_name', display_name, 'disabled', disabled, 'groups', '[]'::jsonb)
                  end order by username), '[]')
              from users u where $1 = 'default' or exists (
-                 select 1 from role_bindings where organization = $1 and user_id = u.id)",
+                 select 1 from organization_roles where organization = $1 and user_id = u.id)",
         )
         .bind(&principal.organization)
         .fetch_one(&app.db)
@@ -133,7 +133,7 @@ pub async fn bindings(State(app): State<App>, principal: Principal) -> Result<Js
             "select coalesce(jsonb_agg(to_jsonb(b) || jsonb_build_object('username', (
                  select username || ' (' || provider || ')' from users where id = b.user_id))
                  order by created_at), '[]')
-             from role_bindings b where organization = $1",
+             from organization_roles b where organization = $1",
         )
         .bind(&principal.organization)
         .fetch_one(&app.db)
@@ -169,7 +169,7 @@ pub async fn create_binding(
     if principal.organization != OPERATOR {
         // Others join with an invitation. This also keeps their names private.
         let member: bool = sqlx::query_scalar(
-            "select exists (select 1 from role_bindings where organization = $1 and user_id = $2)",
+            "select exists (select 1 from organization_roles where organization = $1 and user_id = $2)",
         )
         .bind(&principal.organization)
         .bind(body.user_id)
@@ -180,7 +180,7 @@ pub async fn create_binding(
         }
     }
     let row: Value = sqlx::query_scalar(
-        "insert into role_bindings as b (user_id, group_name, role, project, environment,
+        "insert into organization_roles as b (user_id, group_name, role, project, environment,
              organization)
          values ($1, $2, $3, $4, $5, $6) returning to_jsonb(b)",
     )
@@ -215,15 +215,17 @@ pub async fn delete_binding(
 ) -> Result<StatusCode> {
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
+    // Otherwise two administrators could remove each other at the same moment.
+    limits::lock_organization(&mut tx, &principal.organization).await?;
     let before: Value = sqlx::query_scalar(
-        "delete from role_bindings b where organization = $1 and id = $2 returning to_jsonb(b)",
+        "delete from organization_roles b where organization = $1 and id = $2 returning to_jsonb(b)",
     )
     .bind(&principal.organization)
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
     let admins: i64 = sqlx::query_scalar(
-        "select count(*) from role_bindings
+        "select count(*) from organization_roles
          where organization = $1 and role = 'admin' and project is null and environment is null",
     )
     .bind(&principal.organization)
@@ -250,7 +252,7 @@ pub async fn tokens(State(app): State<App>, principal: Principal) -> Result<Json
     Ok(Json(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(t) - 'hash' order by created_at), '[]')
-             from api_tokens t where organization = $1",
+             from organization_tokens t where organization = $1",
         )
         .bind(&principal.organization)
         .fetch_one(&app.db)
@@ -280,7 +282,7 @@ pub async fn create_token(
     let token = secret("bft_");
     let mut tx = app.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "insert into api_tokens (name, hash, hint, role, project, environment, created_by,
+        "insert into organization_tokens (name, hash, hint, role, project, environment, created_by,
              expires_at, organization)
          values ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8), $9) returning id",
     )
@@ -319,7 +321,7 @@ pub async fn delete_token(
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
     let token: String = sqlx::query_scalar(
-        "delete from api_tokens where organization = $1 and id = $2 returning name",
+        "delete from organization_tokens where organization = $1 and id = $2 returning name",
     )
     .bind(&principal.organization)
     .bind(id)

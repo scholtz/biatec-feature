@@ -18,7 +18,7 @@
   "access.groupName": "组名",
   "access.groups": "组",
   "access.lastSignIn": "上次登录",
-  "access.membersHint": "成员通过邀请链接加入。要移除某人，请移除其所有角色。",
+  "access.membersHint": "成员通过邀请链接加入。要移除某人，请移除其所有角色，并撤销其创建的 API 令牌。",
   "access.newApiToken": "新建 API 令牌",
   "access.newToken": "新建令牌",
   "access.newUser": "新建本地用户",

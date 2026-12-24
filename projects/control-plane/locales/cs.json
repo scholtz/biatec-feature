@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "klíč neodpovídá aktuální organizaci, nebo ji nelze smazat",
   "InvitationInvalid": "tato pozvánka byla použita, zrušena nebo vypršela; požádejte o novou",
   "LimitReached": "tato organizace dosáhla svého limitu {limit}",
+  "DailyLimitReached": "tato organizace dosáhla svého limitu změn za 24 hodin ({limit}); flagy lze stále vypnout",
+  "NotInOrganization": "už nejste členem organizace, kterou tato stránka zobrazuje; načtěte stránku znovu",
   "InvalidKey": "klíče obsahují malá písmena, číslice a spojovníky",
   "ProjectNotFound": "projekt '{project}' nebyl nalezen",
   "EnvironmentNotFound": "prostředí '{environment}' nebylo nalezeno",

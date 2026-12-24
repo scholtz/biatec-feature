@@ -96,11 +96,13 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
     limits::of_person(&mut tx, user).await?;
-    sqlx::query("insert into role_bindings (organization, user_id, role) values ($1, $2, 'admin')")
-        .bind(&body.key)
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "insert into organization_roles (organization, user_id, role) values ($1, $2, 'admin')",
+    )
+    .bind(&body.key)
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
     let entry = AuditEntry {
         organization: Some(&body.key),
         actor: &principal.name,
@@ -211,7 +213,7 @@ pub async fn invitations(State(app): State<App>, principal: Principal) -> Result
     principal.require(Role::Admin, None, None)?;
     Ok(Json(
         sqlx::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(i) - 'hash' order by created_at), '[]')
+            "select coalesce(jsonb_agg(to_jsonb(i) - 'hash' - 'creator' order by created_at), '[]')
              from invitations i where organization = $1 and expires_at > now()",
         )
         .bind(&principal.organization)
@@ -237,14 +239,15 @@ pub async fn invite(
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "insert into invitations (organization, hash, role, project, created_by)
-         values ($1, $2, $3, $4, $5) returning id",
+        "insert into invitations (organization, hash, role, project, created_by, creator)
+         values ($1, $2, $3, $4, $5, $6) returning id",
     )
     .bind(&principal.organization)
     .bind(sha256(&invitation))
     .bind(name(body.role)?)
     .bind(&body.project)
     .bind(&principal.name)
+    .bind(&principal.id)
     .fetch_one(&mut *tx)
     .await?;
     limits::in_organization(&mut tx, &principal.organization, Limit::Invitations).await?;
@@ -302,9 +305,19 @@ pub async fn accept(
 ) -> Result<Json<Value>> {
     let user = person(&principal)?;
     let mut tx = app.db.begin().await?;
-    // Deleting makes each invitation usable once.
+    // Deleting makes each invitation usable once. A removed administrator must
+    // not be able to return with an invitation of their own.
     let row: Option<(String, String, Option<String>)> = sqlx::query_as(
-        "delete from invitations where hash = $1 and expires_at > now()
+        "delete from invitations i where hash = $1 and expires_at > now() and (
+             exists (select 1 from organization_roles b join users u on b.user_id = u.id
+                 or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
+                     and b.group_name = any(u.groups))
+                 where i.creator = 'user:' || u.id and not u.disabled
+                   and b.organization = i.organization and b.role = 'admin'
+                   and b.project is null and b.environment is null)
+             or exists (select 1 from organization_tokens t
+                 where i.creator = 'token:' || t.id and t.organization = i.organization
+                   and (t.expires_at is null or t.expires_at > now())))
          returning organization, role, project",
     )
     .bind(sha256(&body.invitation))
@@ -312,7 +325,7 @@ pub async fn accept(
     .await?;
     let (organization, role, project) = row.ok_or(Error::NotFound(Message::InvitationInvalid))?;
     sqlx::query(
-        "insert into role_bindings (organization, user_id, role, project) values ($1, $2, $3, $4)
+        "insert into organization_roles (organization, user_id, role, project) values ($1, $2, $3, $4)
          on conflict do nothing",
     )
     .bind(&organization)

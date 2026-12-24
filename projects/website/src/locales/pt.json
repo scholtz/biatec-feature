@@ -359,6 +359,7 @@
     "Todos compartilham os mesmos servidores, por isso cada organização tem limites:",
     "- 5 projetos, cada um com 200 flags, 20 experimentos e 20 chaves de SDK",
     "- 25 pessoas e 20 tokens de API",
+    "- 1.000 alterações em 24 horas; você sempre pode desativar um flag",
     "- cerca de 200 solicitações por segundo para cada chave de SDK",
     "- os dados dos experimentos são mantidos por 90 dias",
     "- os aplicativos se conectam por OFREP; providers do flagd dentro do processo precisam de uma instalação própria",

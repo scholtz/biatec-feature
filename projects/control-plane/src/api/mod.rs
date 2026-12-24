@@ -14,7 +14,7 @@ mod sign_in;
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{FromRequest, Request};
+use axum::extract::{DefaultBodyLimit, FromRequest, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
@@ -24,7 +24,9 @@ use serde_json::{Map, Value, json};
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::App;
+use crate::auth::Unlimited;
 use crate::error::Error;
+use crate::limits::BODY_BYTES;
 use crate::messages::{self, Message};
 
 /// JSON body whose problems are reported in the format of the API.
@@ -33,7 +35,12 @@ pub struct Body<T>(pub T);
 impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     type Rejection = Error;
 
-    async fn from_request(request: Request, state: &S) -> Result<Self, Error> {
+    async fn from_request(mut request: Request, state: &S) -> Result<Self, Error> {
+        let limit = match request.extensions().get::<Unlimited>() {
+            Some(_) => MAX_BODY_BYTES,
+            None => BODY_BYTES,
+        };
+        DefaultBodyLimit::max(limit).apply(&mut request);
         let result: Result<Json<T>, JsonRejection> = Json::from_request(request, state).await;
         Ok(Self(result?.0))
     }

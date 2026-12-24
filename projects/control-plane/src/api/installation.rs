@@ -21,12 +21,12 @@ use crate::model::valid_key;
 use crate::setup::OWN_PROJECT;
 
 /// Everybody uses the same environments, but organizations decide whether the
-/// protected ones need a second person.
+/// protected ones need a second person: `needs_approval` tells the result.
 pub async fn environments(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     Ok(Json(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object(
-                 'protected', e.protected and o.approvals) order by position, e.key), '[]')
+                 'needs_approval', e.protected and o.approvals) order by position, e.key), '[]')
              from environments e, organizations o where o.key = $1",
         )
         .bind(&principal.organization)
@@ -263,9 +263,12 @@ pub async fn audit_log(
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Value>> {
     match &query.project {
-        Some(project) => principal.require_view(project)?,
+        // An administrator can also look for a project that was deleted.
+        Some(project) if !principal.can(Role::Admin, None, None) => {
+            principal.require_view(project)?
+        }
         // Without a filter the log shows access changes of everybody.
-        None => principal.require(Role::Admin, None, None)?,
+        _ => principal.require(Role::Admin, None, None)?,
     }
     Ok(Json(
         sqlx::query_scalar(

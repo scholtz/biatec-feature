@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "键与当前组织不符，或该组织无法删除",
   "InvitationInvalid": "此邀请已被使用、撤销或已过期；请索取新的邀请",
   "LimitReached": "此组织已达到上限 {limit}",
+  "DailyLimitReached": "此组织已达到 24 小时内 {limit} 次更改的上限；仍然可以关闭标志",
+  "NotInOrganization": "您已不再是此页面所显示组织的成员；请重新加载页面",
   "InvalidKey": "Key 只能包含小写字母、数字和连字符",
   "ProjectNotFound": "找不到项目 '{project}'",
   "EnvironmentNotFound": "找不到环境 '{environment}'",

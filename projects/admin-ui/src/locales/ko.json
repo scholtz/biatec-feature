@@ -18,7 +18,7 @@
   "access.groupName": "그룹 이름",
   "access.groups": "그룹",
   "access.lastSignIn": "마지막 로그인",
-  "access.membersHint": "초대 링크로 참여합니다. 구성원을 제외하려면 그 사람의 역할을 모두 제거하세요.",
+  "access.membersHint": "초대 링크로 참여합니다. 구성원을 제외하려면 그 사람의 역할을 모두 제거하고 그 사람이 만든 API 토큰을 취소하세요.",
   "access.newApiToken": "새 API 토큰",
   "access.newToken": "새 토큰",
   "access.newUser": "새 로컬 사용자",

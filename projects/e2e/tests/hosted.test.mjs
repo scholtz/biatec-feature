@@ -131,8 +131,22 @@ test('somebody in two organizations changes between them', async () => {
   await dialog.getByLabel('Key').fill(unique('second'));
   await dialog.getByRole('button', { name: 'Create organization' }).click();
   await page.getByText('No projects yet.').waitFor();
-  await page.getByLabel('Current organization').selectOption(key);
+
+  // Another tab changes to the first one. This tab keeps working in the second one.
+  const other = await page.context().newPage();
+  await other.goto(base);
+  await other.getByLabel('Current organization').selectOption(key);
+  await other.getByRole('heading', { name: 'Web' }).waitFor();
+  await other.close();
+  await page.getByRole('link', { name: 'Organization' }).click();
+  await page.getByLabel('Name').fill('Second, renamed');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.toasts').getByText('Saved').waitFor();
+
+  await page.goto(base);
   await page.getByRole('heading', { name: 'Web' }).waitFor();
+  assert.equal(await page.getByLabel('Current organization').locator('option', { hasText: 'Second, renamed' }).count(), 1);
+  assert.equal(await page.getByLabel('Current organization').inputValue(), key);
 });
 
 test('deleting an organization removes its flags from the edges', async () => {

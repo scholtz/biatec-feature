@@ -18,7 +18,7 @@
   "access.groupName": "Nama grup",
   "access.groups": "Grup",
   "access.lastSignIn": "Terakhir masuk",
-  "access.membersHint": "Orang bergabung dengan tautan undangan. Untuk mengeluarkan seseorang, hapus semua perannya.",
+  "access.membersHint": "Orang bergabung dengan tautan undangan. Untuk mengeluarkan seseorang, hapus semua perannya dan cabut token API yang dibuatnya.",
   "access.newApiToken": "Token API baru",
   "access.newToken": "Token baru",
   "access.newUser": "Pengguna lokal baru",

@@ -15,26 +15,40 @@ alter table projects add column organization text not null default 'default'
     references organizations on delete cascade;
 alter table projects add unique (organization, key);
 
+-- The previous version knows no organizations: for it, an administrator of any
+-- of them would be one of the installation. It keeps running during an upgrade
+-- and after a rollback, so the old names show it only the roles and tokens of
+-- `default`, and it can write only those.
+alter table role_bindings rename to organization_roles;
+alter table api_tokens rename to organization_tokens;
 -- A role or token of one organization cannot name a project of another one.
-alter table role_bindings add column organization text not null default 'default'
+alter table organization_roles add column organization text not null default 'default'
     references organizations on delete cascade;
-alter table role_bindings add foreign key (organization, project)
+alter table organization_roles add foreign key (organization, project)
     references projects (organization, key) on delete cascade;
 do $$
 declare old_constraint text;
 begin
     select conname into strict old_constraint from pg_constraint
-    where conrelid = 'role_bindings'::regclass and contype = 'u';
-    execute format('alter table role_bindings drop constraint %I', old_constraint);
+    where conrelid = 'organization_roles'::regclass and contype = 'u';
+    execute format('alter table organization_roles drop constraint %I', old_constraint);
 end $$;
-alter table role_bindings add unique nulls not distinct
+alter table organization_roles add unique nulls not distinct
     (organization, user_id, group_name, role, project, environment);
-create index role_bindings_by_user on role_bindings (user_id);
+create index role_bindings_by_user on organization_roles (user_id);
 
-alter table api_tokens add column organization text not null default 'default'
+alter table organization_tokens add column organization text not null default 'default'
     references organizations on delete cascade;
-alter table api_tokens add foreign key (organization, project)
+alter table organization_tokens add foreign key (organization, project)
     references projects (organization, key) on delete cascade;
+
+-- What the previous version sees.
+create view role_bindings as
+    select id, user_id, group_name, role, project, environment, created_at
+    from organization_roles where organization = 'default';
+create view api_tokens as
+    select id, name, hash, hint, role, project, environment, created_by, created_at, expires_at
+    from organization_tokens where organization = 'default';
 
 -- The organization that a person works in. Null means the first one.
 alter table sessions add column organization text references organizations on delete set null;
@@ -62,6 +76,9 @@ create table invitations (
     role text not null check (role in ('viewer', 'editor', 'approver', 'admin')),
     project text,
     created_by text not null,
+    -- Identity of the creator. The invitation is valid only as long as they are
+    -- an administrator.
+    creator text not null,
     created_at timestamptz not null default now(),
     expires_at timestamptz not null default now() + interval '7 days',
     foreign key (organization, project) references projects (organization, key) on delete cascade
@@ -70,7 +87,7 @@ create table invitations (
 -- Where a person is a member. Directory groups count only in `default`, and
 -- never for local accounts.
 create function organization_of(person uuid) returns setof text language sql stable as $$
-    select distinct b.organization from role_bindings b join users u on u.id = person
+    select distinct b.organization from organization_roles b join users u on u.id = person
     where b.user_id = person
        or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
            and b.group_name = any (u.groups))

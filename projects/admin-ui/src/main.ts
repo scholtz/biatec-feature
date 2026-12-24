@@ -1,6 +1,6 @@
 import { createApp } from 'vue';
 import App from './App.vue';
-import { handleUnauthorized } from './api';
+import { actIn, handleUnauthorized } from './api';
 import { startLanguage } from './i18n';
 import { router } from './router';
 import { keepInvitation, loadShared, openInvitation, state } from './state';
@@ -9,6 +9,7 @@ import './styles.css';
 
 handleUnauthorized(() => {
   state.me = null;
+  actIn(undefined);
   const from = router.currentRoute.value;
   // Nothing is matched during the first navigation, its guard redirects.
   if (from.matched.length && !from.meta.public) void router.push({ path: '/login', query: { next: from.fullPath } });

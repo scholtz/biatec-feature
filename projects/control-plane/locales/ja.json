@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "キーが現在の組織と一致しないか、この組織は削除できません",
   "InvitationInvalid": "この招待は使用済み、取り消し済み、または期限切れです。新しい招待を依頼してください",
   "LimitReached": "この組織は上限の{limit}に達しました",
+  "DailyLimitReached": "この組織は24時間あたりの変更数の上限({limit})に達しました。フラグをオフにすることは引き続き可能です",
+  "NotInOrganization": "このページに表示されている組織のメンバーではなくなりました。ページを再読み込みしてください",
   "InvalidKey": "キーに使用できるのは英小文字、数字、ハイフンです",
   "ProjectNotFound": "プロジェクト'{project}'が見つかりませんでした",
   "EnvironmentNotFound": "環境'{environment}'が見つかりませんでした",

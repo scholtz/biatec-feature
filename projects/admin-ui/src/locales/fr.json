@@ -18,7 +18,7 @@
   "access.groupName": "Nom du groupe",
   "access.groups": "Groupes",
   "access.lastSignIn": "Dernière connexion",
-  "access.membersHint": "Les personnes rejoignent l’organisation avec un lien d’invitation. Pour retirer quelqu’un, retirez tous ses rôles.",
+  "access.membersHint": "Les personnes rejoignent l’organisation avec un lien d’invitation. Pour retirer quelqu’un, retirez tous ses rôles et révoquez les jetons d’API que cette personne a créés.",
   "access.newApiToken": "Nouveau jeton d’API",
   "access.newToken": "Nouveau jeton",
   "access.newUser": "Nouvel utilisateur local",

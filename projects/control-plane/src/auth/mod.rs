@@ -29,6 +29,10 @@ pub const SESSION_COOKIE: &str = "biatec_session";
 /// Browsers send this header only after a CORS check, which stops other
 /// sites from using the session cookie.
 pub const CLIENT_HEADER: &str = "x-biatec-client";
+/// Names the organization that a page shows, as other tabs of the browser can
+/// have chosen another one in the meantime. Without it the choice of the
+/// session counts.
+pub const ORGANIZATION_HEADER: &str = "x-biatec-organization";
 /// The organization of those who run the installation, and the only one of a
 /// self-hosted installation.
 pub const OPERATOR: &str = "default";
@@ -146,17 +150,39 @@ impl FromRequestParts<App> for Principal {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        if let Some(value) = parts.headers.get(header::AUTHORIZATION) {
-            let value = value.to_str().map_err(|_| Error::Unauthorized)?;
-            return from_token(&app.db, biatec_proto::auth::strip_scheme(value)).await;
+        let principal = authenticate(parts, app).await?;
+        if principal.works_for_operator() {
+            parts.extensions.insert(Unlimited);
         }
-        let session = cookie(&parts.headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
-        let changes = !matches!(parts.method, Method::GET | Method::HEAD);
-        if changes && !parts.headers.contains_key(CLIENT_HEADER) {
-            return Err(Error::Forbidden(Message::HeaderMissing { header: CLIENT_HEADER.into() }));
-        }
-        from_session(&app.db, session).await
+        Ok(principal)
     }
+}
+
+/// Lets the caller send large requests. Read by `api::Body`, which comes after
+/// the principal in every handler.
+#[derive(Clone, Copy)]
+pub struct Unlimited;
+
+async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
+    if let Some(value) = parts.headers.get(header::AUTHORIZATION) {
+        let value = value.to_str().map_err(|_| Error::Unauthorized)?;
+        return from_token(&app.db, biatec_proto::auth::strip_scheme(value)).await;
+    }
+    let session = cookie(&parts.headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
+    let changes = !matches!(parts.method, Method::GET | Method::HEAD);
+    if changes && !parts.headers.contains_key(CLIENT_HEADER) {
+        return Err(Error::Forbidden(Message::HeaderMissing { header: CLIENT_HEADER.into() }));
+    }
+    let wanted = match parts.headers.get(ORGANIZATION_HEADER) {
+        Some(key) => Some(key.to_str().map_err(|_| Error::NotFound(Message::ItemNotFound))?),
+        None => None,
+    };
+    let principal = from_session(&app.db, session, wanted).await?;
+    // Never do in one organization what was meant for another one.
+    if wanted.is_some_and(|wanted| wanted != principal.organization) {
+        return Err(Error::Conflict(Message::NotInOrganization));
+    }
+    Ok(principal)
 }
 
 type GrantRow = (String, Option<String>, Option<String>);
@@ -175,7 +201,7 @@ async fn projects_of(db: &PgPool, organization: &str) -> Result<Vec<String>> {
 async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
     type Row = (Uuid, String, String, String, Option<String>, Option<String>);
     let row: Option<Row> = sqlx::query_as(
-        "select id, name, organization, role, project, environment from api_tokens
+        "select id, name, organization, role, project, environment from organization_tokens
          where hash = $1 and (expires_at is null or expires_at > now())",
     )
     .bind(sha256(token))
@@ -191,23 +217,24 @@ async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
     })
 }
 
-async fn from_session(db: &PgPool, session: &str) -> Result<Principal> {
+async fn from_session(db: &PgPool, session: &str, wanted: Option<&str>) -> Result<Principal> {
     // The chosen organization counts only as long as the person is a member.
     let row: Option<(Uuid, String, String, Option<String>)> = sqlx::query_as(
         "select u.id, u.username, u.provider, (
              select o from organization_of(u.id) o
-             order by o is distinct from s.organization, o <> 'default', o limit 1)
+             order by o is distinct from coalesce($2, s.organization), o <> 'default', o limit 1)
          from sessions s join users u on u.id = s.user_id
          where s.hash = $1 and s.expires_at > now() and not u.disabled",
     )
     .bind(sha256(session))
+    .bind(wanted)
     .fetch_optional(db)
     .await?;
     let (id, username, provider, organization) = row.ok_or(Error::Unauthorized)?;
     // Without any membership there are no grants either.
     let organization = organization.unwrap_or_else(|| OPERATOR.into());
     let grants: Vec<GrantRow> = sqlx::query_as(
-        "select b.role, b.project, b.environment from role_bindings b, users u
+        "select b.role, b.project, b.environment from organization_roles b, users u
          where u.id = $1 and b.organization = $2 and (b.user_id = u.id
              -- Directory groups never apply to other accounts or organizations.
              or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
@@ -370,13 +397,21 @@ pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     .bind(user)
     .fetch_one(&mut *tx)
     .await?;
-    let entry = crate::change::AuditEntry {
-        actor: &name,
-        action: "auth.login",
-        target: &name,
-        ..Default::default()
-    };
-    crate::change::audit(&mut tx, entry).await?;
+    // The log of the operator is kept for good, so it holds only their people.
+    let works_for_operator: bool = sqlx::query_scalar("select $2 in (select organization_of($1))")
+        .bind(user)
+        .bind(OPERATOR)
+        .fetch_one(&mut *tx)
+        .await?;
+    if works_for_operator {
+        let entry = crate::change::AuditEntry {
+            actor: &name,
+            action: "auth.login",
+            target: &name,
+            ..Default::default()
+        };
+        crate::change::audit(&mut tx, entry).await?;
+    }
     tx.commit().await?;
     Ok(set_cookie(app, SESSION_COOKIE, &session, SESSION_HOURS * 3600, "Strict"))
 }

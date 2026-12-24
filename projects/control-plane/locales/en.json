@@ -33,6 +33,8 @@
   "OrganizationNotConfirmed": "the key does not match the current organization, or it cannot be deleted",
   "InvitationInvalid": "this invitation was used, revoked or has expired; ask for a new one",
   "LimitReached": "this organization has reached its limit of {limit}",
+  "DailyLimitReached": "this organization has reached its limit of {limit} changes in 24 hours; flags can still be turned off",
+  "NotInOrganization": "you are no longer a member of the organization that this page shows; reload the page",
   "InvalidKey": "keys have lowercase letters, digits and dashes",
   "ProjectNotFound": "project '{project}' was not found",
   "EnvironmentNotFound": "environment '{environment}' was not found",
