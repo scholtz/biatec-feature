@@ -208,7 +208,7 @@
   "compare.lead": "Kami menginstal Biatec Feature dan tujuh produk lain, membuat flag yang sama di masing-masing produk, lalu memintanya melalui OpenFeature. Tabel berikut juga menunjukkan di mana produk lain lebih baik.",
   "compare.tested": "Diuji dengan OpenFeature",
   "compare.testedText": "Diuji pada {date} dengan SDK OpenFeature untuk Node.js dan provider yang didokumentasikan setiap produk. “Berbeda” adalah apa yang kami lihat, bukan penilaian: standar tidak mengatur beberapa hal ini. [Pengujiannya](https://github.com/scholtz/biatec-feature/tree/main/projects/comparison) bersifat publik, dan koreksi dari Anda kami terima dengan senang hati.",
-  "compare.settings": "Jika provider OpenFeature sebuah produk dapat mengevaluasi flag di dalam aplikasi atau mengirimkan perubahan kepadanya, kami mengaktifkannya. Selebihnya memakai pengaturan default. Provider Flipt bertanya kepada server untuk setiap flag. Biatec Feature melacak event dengan pustaka kecilnya sendiri, `@biatec/feature-events`.",
+  "compare.settings": "Jika provider OpenFeature sebuah produk dapat mengevaluasi flag di dalam aplikasi atau mengirimkan perubahan kepadanya, kami mengaktifkannya. Selebihnya memakai pengaturan default. Provider Flipt bertanya kepada server untuk setiap flag. Server open source Unleash tidak dapat mengirimkan perubahan, jadi pustakanya bertanya setiap 15 detik. Biatec Feature melacak event dengan pustaka kecilnya sendiri, `@biatec/feature-events`.",
   "compare.checkColumn": "Pemeriksaan",
   "compare.mark.pass": "Ya",
   "compare.mark.differs": "Berbeda",

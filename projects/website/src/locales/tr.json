@@ -208,7 +208,7 @@
   "compare.lead": "Biatec Feature'ı ve yedi ürünü daha kurduk, her birinde aynı bayrakları oluşturduk ve bunları OpenFeature üzerinden sorguladık. Tablolar, diğerlerinin nerede daha iyi olduğunu da gösterir.",
   "compare.tested": "OpenFeature ile test edildi",
   "compare.testedText": "Test tarihi: {date}. Node.js için OpenFeature SDK'sını ve her ürünün kendi belgelerinde yer alan sağlayıcıyı kullandık. “Farklı” bir yargı değil, gördüğümüz şeydir: Standart bu noktaların bazılarını açık bırakır. [Testler](https://github.com/scholtz/biatec-feature/tree/main/projects/comparison) herkese açıktır, düzeltmelerinizi bekleriz.",
-  "compare.settings": "Bir ürünün OpenFeature sağlayıcısı bayrakları uygulamanın içinde değerlendirebiliyor veya değişiklikleri uygulamaya gönderebiliyorsa bunu açtık. Geri kalan her şey varsayılan ayarlardadır. Flipt sağlayıcısı her bayrak için sunucuya sorar. Biatec Feature, olayları kendi küçük kitaplığı `@biatec/feature-events` ile izler.",
+  "compare.settings": "Bir ürünün OpenFeature sağlayıcısı bayrakları uygulamanın içinde değerlendirebiliyor veya değişiklikleri uygulamaya gönderebiliyorsa bunu açtık. Geri kalan her şey varsayılan ayarlardadır. Flipt sağlayıcısı her bayrak için sunucuya sorar. Unleash'in açık kaynaklı sunucusu değişiklikleri gönderemez, bu yüzden kitaplığı her 15 saniyede bir sorar. Biatec Feature, olayları kendi küçük kitaplığı `@biatec/feature-events` ile izler.",
   "compare.checkColumn": "Denetim",
   "compare.mark.pass": "Evet",
   "compare.mark.differs": "Farklı",

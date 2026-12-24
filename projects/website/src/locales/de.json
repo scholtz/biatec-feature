@@ -208,7 +208,7 @@
   "compare.lead": "Wir haben Biatec Feature und sieben andere Produkte installiert, in jedem dieselben Flags angelegt und sie über OpenFeature abgefragt. Die Tabellen zeigen auch, wo die anderen besser sind.",
   "compare.tested": "Mit OpenFeature getestet",
   "compare.testedText": "Getestet am {date} mit dem OpenFeature-SDK für Node.js und dem Provider aus der Dokumentation des jeweiligen Produkts. „Anders“ beschreibt, was wir gesehen haben, und ist kein Urteil: Der Standard lässt einige dieser Punkte offen. Die [Tests](https://github.com/scholtz/biatec-feature/tree/main/projects/comparison) sind öffentlich, Korrekturen sind willkommen.",
-  "compare.settings": "Wo der OpenFeature-Provider eines Produkts Flags in der Anwendung auswerten oder Änderungen an sie senden kann, haben wir das eingeschaltet. Alles andere hat Standardeinstellungen. Der Provider von Flipt fragt für jedes Flag den Server. Biatec Feature erfasst Ereignisse mit einer eigenen kleinen Bibliothek, `@biatec/feature-events`.",
+  "compare.settings": "Wo der OpenFeature-Provider eines Produkts Flags in der Anwendung auswerten oder Änderungen an sie senden kann, haben wir das eingeschaltet. Alles andere hat Standardeinstellungen. Der Provider von Flipt fragt für jedes Flag den Server. Der Open-Source-Server von Unleash kann Änderungen nicht senden, deshalb fragt die Bibliothek alle 15 Sekunden. Biatec Feature erfasst Ereignisse mit einer eigenen kleinen Bibliothek, `@biatec/feature-events`.",
   "compare.checkColumn": "Prüfung",
   "compare.mark.pass": "Ja",
   "compare.mark.differs": "Anders",

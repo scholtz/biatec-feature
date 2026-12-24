@@ -26,7 +26,7 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 
 ## What we saw behind the results
 
-- **Unleash**: the Node.js SDK saves the flags to disk and reads them at the start. The OpenFeature provider 1.0.1 refuses to use them until the server has answered once.
+- **Unleash**: the Node.js SDK saves the flags to disk and reads them at the start. The OpenFeature provider 1.0.1 refuses to use them until the server has answered once. The library can also receive changes as a stream, but the open source server 8.4.0 has no address for it (`/api/client/streaming` answers 404), so the library asks every 15 seconds. The adapter stops when a newer server has one.
 - **GrowthBook**: a self-hosted installation sends changes to running applications only through the GrowthBook Proxy, so the test includes it. Node.js has no `EventSource`, so the adapter adds the one that the library asks for, to the CommonJS copy of the library that the provider loads.
 - **Unleash and Flagsmith**: a true/false flag is the switch itself. Switched off it is `false`, whatever the default in the code is.
 - **FeatBit**: a disabled flag serves a variation that is configured on the server, by design.

@@ -61,7 +61,7 @@ const ecosystem: Cell = { mark: 'notFound', href: 'https://openfeature.dev/ecosy
 export const hosted: { name: string; provider: Cell; ofrep: Cell }[] = [
   { name: 'LaunchDarkly', provider: npm('@launchdarkly/openfeature-node-server'), ofrep: { mark: 'notFound' } },
   { name: 'ConfigCat', provider: npm('@openfeature/config-cat-provider'), ofrep: { mark: 'proxy', href: 'https://configcat.com/docs/advanced/proxy/endpoints/' } },
-  { name: 'DevCycle', provider: npm('@devcycle/openfeature-nodejs-provider'), ofrep: { mark: 'pass', href: 'https://docs.devcycle.com/bucketing-api/' } },
+  { name: 'DevCycle', provider: npm('@devcycle/nodejs-server-sdk'), ofrep: { mark: 'pass', href: 'https://docs.devcycle.com/bucketing-api/' } },
   { name: 'Harness FME (Split)', provider: npm('@splitsoftware/openfeature-js-split-provider'), ofrep: { mark: 'notFound' } },
   { name: 'Datadog Feature Flags (Eppo)', provider: npm('@datadog/openfeature-node-server'), ofrep: { mark: 'notFound' } },
   { name: 'CloudBees', provider: npm('cloudbees-openfeature-provider-node'), ofrep: { mark: 'notFound' } },

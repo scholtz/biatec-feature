@@ -48,6 +48,9 @@ export default {
     });
     const url = `http://127.0.0.1:${ports[4242]}`;
     await until('Unleash', async () => (await fetch(`${url}/health`)).ok);
+    // Then changes could be pushed, and this test would have to turn it on.
+    const stream = await fetch(`${url}/api/client/streaming`, { headers: { Authorization: token } });
+    if (stream.status !== 404) throw new Error(`the server can stream changes now: status ${stream.status}`);
     const call = (method, path, body) => send(method, `${url}/api/admin/${path}`, body, { Authorization: adminToken });
     const features = 'projects/default/features';
     let live;
