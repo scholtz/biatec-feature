@@ -33,9 +33,9 @@ export default {
   packages: ['@unleash/openfeature-node-provider', 'unleash-client'],
 
   async start(containers) {
-    containers.run('db', { image: this.images[1], env: { POSTGRES_PASSWORD: 'local-only', POSTGRES_DB: 'unleash' } });
+    await containers.postgres({ image: this.images[1], env: { POSTGRES_DB: 'unleash' } });
     const ports = containers.run('server', {
-      image: this.images[0], ports: [4242], options: ['--restart', 'on-failure'],
+      image: this.images[0], ports: [4242],
       env: {
         DATABASE_URL: 'postgres://postgres:local-only@db/unleash', DATABASE_SSL: 'false',
         INIT_BACKEND_API_TOKENS: token, INIT_ADMIN_API_TOKENS: adminToken, CHECK_VERSION: 'false', SEND_TELEMETRY: 'false',

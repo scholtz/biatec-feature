@@ -101,7 +101,7 @@ export async function runChecks(product, { target, change, outage, again }) {
     if (typeof provider.track !== 'function') throw new Differs('the provider has no track function');
   });
 
-  // With the default settings of the provider, because these are what most people run.
+  // Pushed changes are turned on where the product has them. Intervals are the ones of the provider.
   let events = 0;
   client.addHandler(ProviderEvents.ConfigurationChanged, () => { events++; });
   await change();

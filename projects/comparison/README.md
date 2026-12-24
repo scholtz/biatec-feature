@@ -4,7 +4,7 @@ Runs the same OpenFeature checks against Biatec Feature and seven other products
 
 ```sh
 docker compose -f ../../compose.yaml build control-plane-1 edge-1 admin-ui
-node ../../scripts/fetch-conformance.mjs
+(cd ../.. && node scripts/fetch-conformance.mjs)
 (cd ../events-js && npm ci) && (cd ../e2e && npm ci && npm run up)
 npm ci && npm start               # everything, about 20 minutes
 npm start -- flagd flipt          # only some products
@@ -17,7 +17,8 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 ## Rules
 
 - Each adapter in `products/` creates the flags that are listed in `checks.mjs` in the way its product is made for, through its API or file, without the GUI.
-- The checks only use the OpenFeature SDK for Node.js and the provider that the product documents. Where a provider can evaluate inside the application, it does. Refresh intervals are the ones of the provider.
+- The checks only use the OpenFeature SDK for Node.js and the provider that the product documents. Where a provider can evaluate inside the application or receive changes, this is turned on. Refresh intervals are the ones of the provider.
+- The page names every extra library, such as our own `@biatec/feature-events` for tracking.
 - `differs` is an observation with the value that was seen. It is not a verdict: the standard leaves some of these points open. `unsupported` needs a link to the documentation of the product.
 - If the setup of a product fails, the program fails. It never writes a failed setup as a result.
 - “Starts during an outage” runs in a new process, because some libraries keep flags in memory.

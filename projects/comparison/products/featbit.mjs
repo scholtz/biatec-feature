@@ -1,6 +1,6 @@
 import { FbProvider } from '@featbit/openfeature-provider-node-server';
 import { randomUUID } from 'node:crypto';
-import { docker, send, until } from '../docker.mjs';
+import { send, until } from '../docker.mjs';
 
 // The database is prepared with the scripts of the repository, in this order.
 const scripts = 'https://raw.githubusercontent.com/featbit/featbit/6.1.5/infra/postgresql/docker-entrypoint-initdb.d';
@@ -34,9 +34,7 @@ export default {
       if (!response.ok) throw new Error(`FeatBit script ${version}: ${response.status}`);
       files[`/docker-entrypoint-initdb.d/v${version}.sql`] = await response.text();
     }
-    containers.run('db', { image: this.images[3], env: { POSTGRES_PASSWORD: 'local-only' }, files });
-    // PostgreSQL listens on TCP only after the scripts.
-    await until('database', () => docker('exec', 'bf-compare-featbit-db', 'pg_isready', '-h', '127.0.0.1'), 60_000);
+    await containers.postgres({ image: this.images[3], files });
     const env = {
       DbProvider: 'Postgres', MqProvider: 'Postgres', CacheProvider: 'None',
       Postgres__ConnectionString: 'Host=db;Port=5432;Username=postgres;Password=local-only;Database=featbit',

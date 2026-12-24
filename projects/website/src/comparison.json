@@ -12,6 +12,7 @@
       ],
       "packages": {
         "@openfeature/flagd-provider": "0.18.0",
+        "@biatec/feature-events": "0.1.0",
         "@openfeature/ofrep-provider": "0.2.5"
       },
       "download": {
@@ -57,7 +58,7 @@
         },
         "reasonSplit": {
           "result": "differs",
-          "observed": "\"TARGETING_MATCH\""
+          "observed": "\"TARGETING_MATCH\" ≠ \"SPLIT\""
         },
         "reasonDisabled": {
           "result": "pass"
@@ -89,7 +90,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       },
       "ofrep": {
@@ -170,7 +171,7 @@
         },
         "reasonSplit": {
           "result": "differs",
-          "observed": "\"TARGETING_MATCH\""
+          "observed": "\"TARGETING_MATCH\" ≠ \"SPLIT\""
         },
         "reasonDisabled": {
           "result": "pass"
@@ -203,7 +204,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       },
       "ofrep": {
@@ -306,7 +307,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 118
+          "seconds": 119
         },
         "liveEvent": {
           "result": "pass"
@@ -316,7 +317,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       },
       "ofrep": {
@@ -402,7 +403,7 @@
         },
         "reasonSplit": {
           "result": "differs",
-          "observed": "\"TARGETING_MATCH\""
+          "observed": "\"TARGETING_MATCH\" ≠ \"SPLIT\""
         },
         "reasonDisabled": {
           "result": "pass"
@@ -413,11 +414,11 @@
         },
         "metadata": {
           "result": "differs",
-          "observed": "undefined"
+          "observed": "undefined ≠ \"pay\""
         },
         "notFound": {
           "result": "differs",
-          "observed": "{\"value\":\"code\",\"reason\":\"ERROR\",\"errorCode\":\"GENERAL\"}"
+          "observed": "{\"value\":\"code\",\"reason\":\"ERROR\",\"errorCode\":\"GENERAL\"} ≠ {\"value\":\"code\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\"}"
         },
         "typeMismatch": {
           "result": "pass"
@@ -436,11 +437,11 @@
         },
         "outageRunning": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       },
       "ofrep": {
@@ -523,7 +524,7 @@
         },
         "reasonTarget": {
           "result": "differs",
-          "observed": "\"UNKNOWN\""
+          "observed": "\"UNKNOWN\" ≠ \"TARGETING_MATCH\""
         },
         "reasonSplit": {
           "result": "pass"
@@ -536,11 +537,11 @@
         },
         "metadata": {
           "result": "differs",
-          "observed": "undefined"
+          "observed": "undefined ≠ \"pay\""
         },
         "notFound": {
           "result": "differs",
-          "observed": "{\"value\":\"code\",\"reason\":\"DISABLED\"}"
+          "observed": "{\"value\":\"code\",\"reason\":\"DISABLED\"} ≠ {\"value\":\"code\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\"}"
         },
         "typeMismatch": {
           "result": "pass"
@@ -561,7 +562,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       }
     },
@@ -620,11 +621,11 @@
         },
         "reasonSplit": {
           "result": "differs",
-          "observed": "\"TARGETING_MATCH\""
+          "observed": "\"TARGETING_MATCH\" ≠ \"SPLIT\""
         },
         "reasonDisabled": {
           "result": "differs",
-          "observed": "\"ERROR\""
+          "observed": "\"ERROR\" ≠ \"DISABLED\""
         },
         "variant": {
           "result": "differs",
@@ -632,7 +633,7 @@
         },
         "metadata": {
           "result": "differs",
-          "observed": "undefined"
+          "observed": "undefined ≠ \"pay\""
         },
         "notFound": {
           "result": "pass"
@@ -657,7 +658,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       }
     },
@@ -714,22 +715,22 @@
         },
         "reasonTarget": {
           "result": "differs",
-          "observed": "\"force\""
+          "observed": "\"force\" ≠ \"TARGETING_MATCH\""
         },
         "reasonSplit": {
           "result": "differs",
-          "observed": "\"experiment\""
+          "observed": "\"experiment\" ≠ \"SPLIT\""
         },
         "reasonDisabled": {
           "result": "differs",
-          "observed": "\"ERROR\""
+          "observed": "\"ERROR\" ≠ \"DISABLED\""
         },
         "variant": {
           "result": "pass"
         },
         "metadata": {
           "result": "differs",
-          "observed": "undefined"
+          "observed": "undefined ≠ \"pay\""
         },
         "notFound": {
           "result": "pass"
@@ -753,7 +754,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       }
     },
@@ -790,7 +791,7 @@
         },
         "noKey": {
           "result": "differs",
-          "observed": "\"code\""
+          "observed": "\"code\" ≠ \"hello\""
         },
         "ruleText": {
           "result": "pass"
@@ -809,19 +810,19 @@
         },
         "disabled": {
           "result": "differs",
-          "observed": "\"hello\""
+          "observed": "\"hello\" ≠ \"code\""
         },
         "reasonTarget": {
           "result": "differs",
-          "observed": "\"RuleMatch\""
+          "observed": "\"RuleMatch\" ≠ \"TARGETING_MATCH\""
         },
         "reasonSplit": {
           "result": "differs",
-          "observed": "\"FallThrough\""
+          "observed": "\"FallThrough\" ≠ \"SPLIT\""
         },
         "reasonDisabled": {
           "result": "differs",
-          "observed": "\"Off\""
+          "observed": "\"Off\" ≠ \"DISABLED\""
         },
         "variant": {
           "result": "differs",
@@ -829,7 +830,7 @@
         },
         "metadata": {
           "result": "differs",
-          "observed": "undefined"
+          "observed": "undefined ≠ \"pay\""
         },
         "notFound": {
           "result": "pass"
@@ -852,7 +853,7 @@
         },
         "outageStart": {
           "result": "differs",
-          "observed": "[\"code\",false,true]"
+          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
         }
       }
     }

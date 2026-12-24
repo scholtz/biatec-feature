@@ -31,9 +31,9 @@ export default {
   packages: ['@openfeature/flagsmith-provider', 'flagsmith-nodejs'],
 
   async start(containers) {
-    containers.run('db', { image: this.images[1], env: { POSTGRES_PASSWORD: 'local-only', POSTGRES_DB: 'flagsmith' } });
+    await containers.postgres({ image: this.images[1], env: { POSTGRES_DB: 'flagsmith' } });
     const ports = containers.run('api', {
-      image: this.images[0], ports: [8000], options: ['--restart', 'on-failure'],
+      image: this.images[0], ports: [8000],
       env: {
         DATABASE_URL: 'postgresql://postgres:local-only@db:5432/flagsmith', DJANGO_SECRET_KEY: 'local-only', DJANGO_ALLOWED_HOSTS: '*',
         // Without a task processor, tasks run in the process of the API.

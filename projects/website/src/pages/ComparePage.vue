@@ -51,6 +51,7 @@ const seen = all.map(([id, p]) => ({
 
     <h2 id="tested">{{ t('compare.tested') }}</h2>
     <p><RichText :text="t('compare.testedText').replace('{date}', date)" /></p>
+    <p><RichText :text="t('compare.settings')" /></p>
     <CompareTable :first="t('compare.checkColumn')" :columns="names" :groups="tested" />
 
     <h2 id="ofrep">{{ t('compare.ofrepHeading') }}</h2>

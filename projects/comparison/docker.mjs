@@ -50,15 +50,22 @@ export class Containers {
   }
 
   /** `files`: path in the container → content. Copied, because file events do not pass through mounts on every system. */
-  run(role, { image, env = {}, ports = [], files = {}, args = [], options = [] }) {
+  run(role, { image, env = {}, ports = [], files = {}, args = [] }) {
     const name = `${this.prefix}-${role}`;
     docker('create', '--name', name, '--network', this.network, '--network-alias', role,
       ...Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
-      ...ports.flatMap((port) => ['-p', `127.0.0.1::${port}`]), ...options, image, ...args);
+      ...ports.flatMap((port) => ['-p', `127.0.0.1::${port}`]), image, ...args);
     this.names.push(name);
     for (const [path, content] of Object.entries(files)) this.write(role, path, content);
     docker('start', name);
     return Object.fromEntries(ports.map((port) => [port, Number(docker('port', name, String(port)).split('\n')[0].split(':').pop())]));
+  }
+
+  /** A database that accepts connections. A server that has to restart would get another port. */
+  async postgres({ image, env = {}, files }) {
+    this.run('db', { image, files, env: { POSTGRES_PASSWORD: 'local-only', ...env } });
+    // It listens on TCP only after its scripts for the first start.
+    await until('database', () => docker('exec', `${this.prefix}-db`, 'pg_isready', '-h', '127.0.0.1'), 60_000);
   }
 
   write(role, path, content) {

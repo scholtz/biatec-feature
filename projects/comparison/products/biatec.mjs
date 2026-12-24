@@ -14,7 +14,7 @@ export default {
   version: 'main',
   // What an installation needs at least.
   images: [...['control-plane', 'edge', 'admin-ui'].map((name) => `ghcr.io/scholtz/biatec-feature/${name}:0.1.0`), 'postgres:17-alpine'],
-  packages: ['@openfeature/flagd-provider', '@openfeature/ofrep-provider'],
+  packages: ['@openfeature/flagd-provider', '@biatec/feature-events', '@openfeature/ofrep-provider'],
   network: 'biatec-feature_default',
 
   // The control plane is the one of ../e2e, the edge is started here.
