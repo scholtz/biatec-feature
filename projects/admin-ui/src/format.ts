@@ -56,5 +56,10 @@ const letters: Record<string, string> = { ı: 'i', ł: 'l', ß: 'ss', đ: 'd', �
 export const plain = (text: string) =>
   text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[ıłßđøæœ]/g, (c) => letters[c]);
 export const toKey = (name: string) => plain(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-/** The items between commas, also the Arabic, Chinese and Japanese ones. */
-export const parseTags = (text: string) => text.split(/[,،、，]/).map((tag) => tag.trim()).filter(Boolean);
+/** The items between commas, also the Arabic, Chinese and Japanese ones, unless they are a part of a known tag. */
+export const parseTags = (text: string, known: string[] = []) =>
+  text
+    .split(',')
+    .flatMap((part) => (known.includes(part.trim()) ? part : part.split(/[،、，]/)))
+    .map((tag) => tag.trim())
+    .filter(Boolean);

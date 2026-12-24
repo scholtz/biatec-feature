@@ -181,6 +181,15 @@ test('import, archive and delete', async () => {
   await page.reload();
   await tab('Variants and settings');
   assert.equal(await page.getByLabel('Tags').inputValue(), 'shop, cart');
+  // A tag from the API stays whole when another one is added.
+  const admin = await Session.login('admin', adminPassword);
+  const { version } = await admin.call('GET', `/projects/${project}/flags/imported`);
+  await admin.call('PATCH', `/projects/${project}/flags/imported?version=${version}`, { tags: ['寿司、天ぷら'] });
+  await page.reload();
+  await tab('Variants and settings');
+  await page.getByLabel('Tags').fill('寿司、天ぷら, shop');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('both tags', async () => (await admin.call('GET', `/projects/${project}/flags/imported`)).tags.join('|') === '寿司、天ぷら|shop');
   await page.getByRole('button', { name: 'Archive' }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByText('Flag deleted').waitFor();
