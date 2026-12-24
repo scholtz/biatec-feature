@@ -71,7 +71,7 @@
   "ValueNotNumber": "wartość atrybutu '{attribute}' musi być liczbą",
   "NotANumber": "'{value}' nie jest liczbą",
   "NotATime": "'{value}' nie jest czasem. Użyj 2027-01-31 lub 2027-01-31T12:00:00Z",
-  "MetadataLimits": "flaga może mieć najwyżej 50 wpisów metadanych o nazwach od 1 do 100 znaków",
+  "MetadataLimits": "flaga może mieć najwyżej 50 wpisów metadanych o nazwach od 1 do 100 znaków i tekstach do 1000 znaków",
   "MetadataValue": "metadane '{name}' muszą być tekstem, liczbą, true lub false",
   "MetadataReserved": "nazwa metadanych '{name}' jest zastrzeżona",
   "SegmentInSegment": "segment nie może odwoływać się do innego segmentu",

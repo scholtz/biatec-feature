@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use biatec_engine::FlagSet;
+use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -264,6 +264,10 @@ pub async fn import_flagd(
     Ok(created(out))
 }
 
+/// Bytes in all flags of an import. Metadata of disabled flags are not in a
+/// snapshot, but would be in the way when somebody switches the flags on.
+const MAX_IMPORTED_METADATA: usize = MAX_DEFINITION_BYTES / 4;
+
 async fn import_flags(
     tx: &mut PgConnection,
     actor: &str,
@@ -299,6 +303,7 @@ async fn import_flags(
         }
         keep
     });
+    let mut size = 0;
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
             .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
@@ -321,6 +326,11 @@ async fn import_flags(
                 metadata.remove(&name);
                 ignored.insert((key, name));
             }
+        }
+        size += json!(metadata).to_string().len();
+        if with_metadata && size > MAX_IMPORTED_METADATA {
+            let (size, limit) = (size.to_string().into(), MAX_IMPORTED_METADATA.to_string().into());
+            return Err(Error::Invalid(Message::DefinitionTooLarge { size, limit }));
         }
         let config = FlagConfig {
             enabled: flag["state"] == "ENABLED",

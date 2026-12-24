@@ -396,13 +396,21 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", many).await;
     let ignored = json!([{"flag": "many", "name": "a59"}]);
     assert_eq!(result["ignored_metadata"], ignored, "the metadata of the flag come first");
-    // What does not fit into a snapshot.
-    let flag = json!({"state": "ENABLED", "variants": {"a": "x"}, "defaultVariant": "a"});
-    let big = json!({"environments": ["development"], "definition":
-        {"metadata": {"note": "x".repeat(1_100_000)}, "flags": {"big1": flag, "big2": flag}}});
-    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
-    let ignored = json!([{"flag": "*", "name": "note"}]);
-    assert_eq!(result, json!({"imported": ["big1", "big2"], "ignored_metadata": ignored}));
+    // What does not fit into a snapshot, now or when the flags are switched on.
+    let full: serde_json::Map<_, _> =
+        (0..50).map(|i| (format!("n{i}"), json!("x".repeat(1_000)))).collect();
+    let flag = |text: usize| json!({"state": "ENABLED", "variants": {"a": "x".repeat(text)}, "defaultVariant": "a"});
+    let import = |environments: Value, flags: Value| json!({"environments": environments, "definition": {"metadata": full, "flags": flags}});
+    let twelve: serde_json::Map<_, _> = (0..12).map(|i| (format!("off{i}"), flag(1))).collect();
+    for body in [
+        import(json!([]), json!(twelve)),
+        import(json!(["development"]), json!({"big": flag(2_000_000), "small": flag(1)})),
+    ] {
+        let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", body).await;
+        let ignored = result["ignored_metadata"].as_array().unwrap();
+        assert_eq!(ignored.len(), 50);
+        assert!(ignored.iter().all(|i| i["flag"] == "*"));
+    }
     let trial = json!({"environment": "development", "flag": "color",
                        "context": {"email": "x@a.io"}});
     let result = test.ok(&admin, "POST", "/projects/shop/evaluate", trial).await;

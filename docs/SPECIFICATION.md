@@ -103,7 +103,7 @@ SDK key revocation and kill switches do not reach an edge that is disconnected f
 
 - **Project**: owns flags, segments and experiments.
 - **Environment**: installation-wide; can be *protected*.
-- **Flag**: key, type (`boolean`, `string`, `number`, `object`), kind (`release`, `experiment`, `ops`, `permission`), variants, owner, tags, metadata, `client_visible`. Metadata are up to 50 names with text, numbers or booleans, and applications receive them with each value. The names `flagSetId`, `revision`, `experiment` and `reason` belong to the edge.
+- **Flag**: key, type (`boolean`, `string`, `number`, `object`), kind (`release`, `experiment`, `ops`, `permission`), variants, owner, tags, metadata, `client_visible`. Metadata are up to 50 names with text of up to 1000 characters, numbers or booleans, and applications receive them with each value. The names `flagSetId`, `revision`, `experiment` and `reason` belong to the edge.
 - **Flag configuration**, one per environment: enabled, off variant, targeting rules, fallthrough, or custom JsonLogic. Has a version for optimistic locking.
 - **Segment**: reusable named conditions.
 - **Experiment**: flag and environment, control variant, metrics, status.

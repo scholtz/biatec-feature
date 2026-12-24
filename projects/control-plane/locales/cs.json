@@ -71,7 +71,7 @@
   "ValueNotNumber": "hodnota pro '{attribute}' musí být číslo",
   "NotANumber": "'{value}' není číslo",
   "NotATime": "'{value}' není čas. Použijte 2027-01-31 nebo 2027-01-31T12:00:00Z",
-  "MetadataLimits": "flag může mít nejvýše 50 položek metadat s názvy o délce 1 až 100 znaků",
+  "MetadataLimits": "flag může mít nejvýše 50 položek metadat s názvy o délce 1 až 100 znaků a s texty do 1000 znaků",
   "MetadataValue": "metadata '{name}' musí být text, číslo, true nebo false",
   "MetadataReserved": "název metadat '{name}' je vyhrazený",
   "SegmentInSegment": "segment nemůže odkazovat na jiný segment",

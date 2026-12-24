@@ -71,7 +71,7 @@
   "ValueNotNumber": "'{attribute}'の値は数値にしてください",
   "NotANumber": "'{value}'は数値ではありません",
   "NotATime": "'{value}' は日時ではありません。2027-01-31 または 2027-01-31T12:00:00Z を使用してください",
-  "MetadataLimits": "フラグに設定できるメタデータは最大 50 件で、名前は 1～100 文字です",
+  "MetadataLimits": "フラグに設定できるメタデータは最大 50 件で、名前は 1～100 文字です。テキストは最大 1000 文字です",
   "MetadataValue": "メタデータ '{name}' はテキスト、数値、true、false のいずれかにしてください",
   "MetadataReserved": "メタデータ名 '{name}' は予約されています",
   "SegmentInSegment": "セグメントから別のセグメントを参照することはできません",

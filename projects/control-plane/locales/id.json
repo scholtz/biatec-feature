@@ -71,7 +71,7 @@
   "ValueNotNumber": "nilai untuk '{attribute}' harus berupa angka",
   "NotANumber": "'{value}' bukan angka",
   "NotATime": "'{value}' bukan waktu. Gunakan 2027-01-31 atau 2027-01-31T12:00:00Z",
-  "MetadataLimits": "sebuah flag dapat memiliki paling banyak 50 entri metadata, dengan nama 1 sampai 100 karakter",
+  "MetadataLimits": "sebuah flag dapat memiliki paling banyak 50 entri metadata, dengan nama 1 sampai 100 karakter dan teks paling banyak 1000 karakter",
   "MetadataValue": "metadata '{name}' harus berupa teks, angka, true atau false",
   "MetadataReserved": "nama metadata '{name}' sudah dicadangkan",
   "SegmentInSegment": "segmen tidak dapat merujuk ke segmen lain",

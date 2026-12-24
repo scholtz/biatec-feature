@@ -71,7 +71,7 @@
   "ValueNotNumber": "o valor de '{attribute}' deve ser um número",
   "NotANumber": "'{value}' não é um número",
   "NotATime": "'{value}' não é uma data ou hora. Use 2027-01-31 ou 2027-01-31T12:00:00Z",
-  "MetadataLimits": "uma flag pode ter no máximo 50 metadados, com nomes de 1 a 100 caracteres",
+  "MetadataLimits": "uma flag pode ter no máximo 50 metadados, com nomes de 1 a 100 caracteres e textos de até 1000 caracteres",
   "MetadataValue": "o metadado '{name}' deve ser texto, número, true ou false",
   "MetadataReserved": "o nome de metadado '{name}' é reservado",
   "SegmentInSegment": "um segmento não pode fazer referência a outro segmento",

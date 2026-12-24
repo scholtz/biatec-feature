@@ -40,6 +40,7 @@ export class FeatureEvents {
   private exposures: Exposure[] = [];
   private metrics: Metric[] = [];
   private readonly seen = new Set<string>();
+  private readonly tracked = new WeakSet<object>();
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(private readonly options: EventsOptions) {
@@ -79,6 +80,8 @@ export class FeatureEvents {
    * that has its own tracking keeps it.
    */
   withTracking<T extends object>(provider: T): T {
+    if (this.tracked.has(provider)) return provider;
+    this.tracked.add(provider);
     const original = (provider as { track?: (...args: unknown[]) => void }).track?.bind(provider);
     return Object.assign(provider, {
       track: (name: string, context: EvaluationContext, details?: TrackingEventDetails) => {

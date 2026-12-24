@@ -124,7 +124,11 @@ const RESERVED_METADATA: &[&str] = &["flagSetId", "revision", "experiment", "rea
 const MAX_METADATA: usize = 50;
 
 pub fn validate_metadata(metadata: &BTreeMap<String, Value>) -> Result<()> {
-    if metadata.len() > MAX_METADATA || metadata.keys().any(|k| k.is_empty() || k.len() > 100) {
+    let long = |text: &str, limit: usize| text.chars().count() > limit;
+    if metadata.len() > MAX_METADATA
+        || metadata.keys().any(|name| name.is_empty() || long(name, 100))
+        || metadata.values().filter_map(Value::as_str).any(|text| long(text, 1_000))
+    {
         return Err(Message::MetadataLimits);
     }
     for (name, value) in metadata {
@@ -690,6 +694,8 @@ mod tests {
         assert!(matches!(check(json!({"a": null})), Err(Message::MetadataValue { .. })));
         assert!(matches!(check(json!({"revision": 1})), Err(Message::MetadataReserved { .. })));
         assert_eq!(check(json!({"": 1})), Err(Message::MetadataLimits));
+        assert_eq!(check(json!({"a": "ж".repeat(1_000)})), Ok(()));
+        assert_eq!(check(json!({"a": "x".repeat(1_001)})), Err(Message::MetadataLimits));
         let many: BTreeMap<_, _> = (0..51).map(|i| (i.to_string(), json!(i))).collect();
         assert_eq!(validate_metadata(&many), Err(Message::MetadataLimits));
 

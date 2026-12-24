@@ -71,7 +71,7 @@
   "ValueNotNumber": "'{attribute}'의 값은 숫자여야 합니다",
   "NotANumber": "'{value}' 값은 숫자가 아닙니다",
   "NotATime": "'{value}' 값은 시간이 아닙니다. 2027-01-31 또는 2027-01-31T12:00:00Z를 사용하세요",
-  "MetadataLimits": "플래그의 메타데이터는 최대 50개이며 이름은 1~100자여야 합니다",
+  "MetadataLimits": "플래그의 메타데이터는 최대 50개이며 이름은 1~100자여야 합니다. 텍스트는 최대 1000자입니다",
   "MetadataValue": "메타데이터 '{name}' 값은 텍스트, 숫자, true 또는 false여야 합니다",
   "MetadataReserved": "예약된 메타데이터 이름입니다: '{name}'",
   "SegmentInSegment": "세그먼트는 다른 세그먼트를 참조할 수 없습니다",
