@@ -218,6 +218,7 @@
   "compare.mark.unclear": "Tidak disebutkan",
   "compare.mark.defaults": "Yang default",
   "compare.mark.proxy": "Dengan proxy-nya",
+  "compare.mark.oldSdk": "Hanya untuk SDK lama",
   "compare.mark.notFound": "Tidak ditemukan",
   "compare.group.values": "Nilai",
   "compare.group.rules": "Aturan",

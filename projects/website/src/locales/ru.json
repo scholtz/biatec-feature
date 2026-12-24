@@ -218,6 +218,7 @@
   "compare.mark.unclear": "Не указано",
   "compare.mark.defaults": "Только стандартные",
   "compare.mark.proxy": "Через свой прокси",
+  "compare.mark.oldSdk": "Только для старого SDK",
   "compare.mark.notFound": "Не найдено",
   "compare.group.values": "Значения",
   "compare.group.rules": "Правила",

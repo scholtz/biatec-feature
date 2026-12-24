@@ -218,6 +218,7 @@
   "compare.mark.unclear": "Não informado",
   "compare.mark.defaults": "Os padrão",
   "compare.mark.proxy": "Com o proxy dele",
+  "compare.mark.oldSdk": "Só para o SDK antigo",
   "compare.mark.notFound": "Não encontrado",
   "compare.group.values": "Valores",
   "compare.group.rules": "Regras",

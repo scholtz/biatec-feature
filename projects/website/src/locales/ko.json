@@ -218,6 +218,7 @@
   "compare.mark.unclear": "명시 안 됨",
   "compare.mark.defaults": "기본 환경만",
   "compare.mark.proxy": "자체 프록시 사용",
+  "compare.mark.oldSdk": "이전 SDK만 지원",
   "compare.mark.notFound": "찾지 못함",
   "compare.group.values": "값",
   "compare.group.rules": "규칙",

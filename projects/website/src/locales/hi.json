@@ -218,6 +218,7 @@
   "compare.mark.unclear": "नहीं बताया गया",
   "compare.mark.defaults": "सिर्फ़ डिफ़ॉल्ट",
   "compare.mark.proxy": "अपने प्रॉक्सी के साथ",
+  "compare.mark.oldSdk": "केवल पुराने SDK के लिए",
   "compare.mark.notFound": "नहीं मिला",
   "compare.group.values": "वैल्यू",
   "compare.group.rules": "नियम",

@@ -218,6 +218,7 @@
   "compare.mark.unclear": "記載なし",
   "compare.mark.defaults": "既定の環境のみ",
   "compare.mark.proxy": "専用プロキシで対応",
+  "compare.mark.oldSdk": "旧SDKのみ",
   "compare.mark.notFound": "見つからず",
   "compare.group.values": "値",
   "compare.group.rules": "ルール",

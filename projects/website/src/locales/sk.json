@@ -218,6 +218,7 @@
   "compare.mark.unclear": "Neuvedené",
   "compare.mark.defaults": "Len predvolené",
   "compare.mark.proxy": "S vlastnou proxy",
+  "compare.mark.oldSdk": "Len pre staré SDK",
   "compare.mark.notFound": "Nenájdené",
   "compare.group.values": "Hodnoty",
   "compare.group.rules": "Pravidlá",

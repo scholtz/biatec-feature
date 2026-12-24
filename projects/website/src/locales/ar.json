@@ -218,6 +218,7 @@
   "compare.mark.unclear": "غير مذكور",
   "compare.mark.defaults": "الافتراضية",
   "compare.mark.proxy": "مع الوكيل الخاص به",
+  "compare.mark.oldSdk": "لحزمة SDK القديمة فقط",
   "compare.mark.notFound": "لم نجد",
   "compare.group.values": "القيم",
   "compare.group.rules": "القواعد",

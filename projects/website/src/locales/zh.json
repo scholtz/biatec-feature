@@ -218,6 +218,7 @@
   "compare.mark.unclear": "未说明",
   "compare.mark.defaults": "仅默认环境",
   "compare.mark.proxy": "通过其代理",
+  "compare.mark.oldSdk": "仅适用于旧版 SDK",
   "compare.mark.notFound": "未找到",
   "compare.group.values": "值",
   "compare.group.rules": "规则",

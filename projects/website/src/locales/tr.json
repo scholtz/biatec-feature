@@ -218,6 +218,7 @@
   "compare.mark.unclear": "Belirtilmemiş",
   "compare.mark.defaults": "Varsayılanlar",
   "compare.mark.proxy": "Kendi proxy'siyle",
+  "compare.mark.oldSdk": "Yalnızca eski SDK için",
   "compare.mark.notFound": "Bulunamadı",
   "compare.group.values": "Değerler",
   "compare.group.rules": "Kurallar",
