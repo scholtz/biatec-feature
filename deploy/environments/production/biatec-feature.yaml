@@ -5,7 +5,7 @@ controlPlane:
   selfEnvironment: production
 ingress:
   enabled: true
-  className: nginx
+  className: cilium
   host: app.features.biatec.io
   tlsSecret: biatec-feature-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }

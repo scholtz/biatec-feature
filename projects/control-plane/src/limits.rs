@@ -8,10 +8,15 @@ use crate::messages::Message;
 
 /// Compiled flags of one project and environment.
 pub const SNAPSHOT_BYTES: usize = 256 * 1024;
+/// Memory for the rules of one snapshot, in which segments are copied to every
+/// place that uses them.
+pub const EXPANDED_BYTES: usize = 32 * 1024 * 1024;
 /// One request. Bounds every text and every entry of the audit log.
 pub const BODY_BYTES: usize = 128 * 1024;
 /// Changes in 24 hours, so that the audit log cannot grow without an end.
 pub const CHANGES_PER_DAY: i64 = 1000;
+/// On top of that, for proposals to turn something off.
+pub const URGENT_PER_DAY: i64 = 200;
 /// Stored exposures and metrics of one project in a day. More are dropped.
 pub const EVENTS_PER_DAY: i64 = 100_000;
 /// Organizations that one person may create.
@@ -86,7 +91,7 @@ pub async fn lock_organization(tx: &mut PgConnection, organization: &str) -> Res
 }
 
 /// Call this after an entry in the audit log.
-pub async fn changes_per_day(tx: &mut PgConnection, organization: &str) -> Result<()> {
+pub async fn changes_per_day(tx: &mut PgConnection, organization: &str, limit: i64) -> Result<()> {
     if organization == OPERATOR {
         return Ok(());
     }
@@ -95,11 +100,11 @@ pub async fn changes_per_day(tx: &mut PgConnection, organization: &str) -> Resul
          order by id desc offset $2 limit 1",
     )
     .bind(organization)
-    .bind(CHANGES_PER_DAY)
+    .bind(limit)
     .fetch_optional(tx)
     .await?;
     if reached == Some(true) {
-        let limit = CHANGES_PER_DAY.to_string().into();
+        let limit = limit.to_string().into();
         return Err(Error::Conflict(Message::DailyLimitReached { limit }));
     }
     Ok(())

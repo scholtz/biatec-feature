@@ -496,6 +496,7 @@ async fn collect(
     let project = &caller.project.snapshot.project;
     for event in batch.exposures {
         if caller.may_see(&event.flag)
+            && caller.project.flags.has_variant(&event.flag, &event.variant)
             && let Some(experiment) = caller.project.experiment(&event.flag)
         {
             let unit = unit(project, &event.targeting_key);
@@ -785,7 +786,9 @@ mod tests {
             assert_eq!(all["flags"][0]["metadata"]["experiment"], experiment);
         }
         let event = |flag: &str| json!({"flag": flag, "variant": "on", "targetingKey": "web"});
-        let body = json!({"exposures": [event("public"), event("secret")]}).to_string();
+        let mut invented = event("public");
+        invented["variant"] = "x".repeat(100_000).into();
+        let body = json!({"exposures": [event("public"), event("secret"), invented]}).to_string();
         post(&app, "/v1/events", "client-shop", &body).await;
         let batch = app.events.next_batch().unwrap();
         assert_eq!(batch.exposures.len(), 2, "the evaluation of `u` and the event of `web`");

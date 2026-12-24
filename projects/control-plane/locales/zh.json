@@ -91,6 +91,8 @@
   "InvalidJson": "定义无效：{detail}",
   "DefaultVariantNotFound": "默认变体 '{variant}' 不存在",
   "RuleTooDeep": "定向的嵌套层级超过了 {limit} 层",
+  "RuleTooLarge": "展开分群和求值器后，定向规则过大",
+  "TooManySteps": "标志 '{flag}' 的定向规则需要的步骤过多",
   "UnknownEvaluator": "未知的求值器 '{name}'",
   "OneOperatorRequired": "一条规则必须有且仅有一个运算符",
   "UnknownOperator": "未知的运算符 '{operator}'"

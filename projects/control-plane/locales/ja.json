@@ -91,6 +91,8 @@
   "InvalidJson": "定義が無効です: {detail}",
   "DefaultVariantNotFound": "既定のバリアント'{variant}'は存在しません",
   "RuleTooDeep": "ターゲティングのネストが{limit}階層を超えています",
+  "RuleTooLarge": "セグメントとエバリュエーターを展開すると、ターゲティングが大きすぎます",
+  "TooManySteps": "フラグ '{flag}' のターゲティングに必要なステップが多すぎます",
   "UnknownEvaluator": "不明なエバリュエーター'{name}'です",
   "OneOperatorRequired": "ルールの演算子は1つだけにしてください",
   "UnknownOperator": "不明な演算子'{operator}'です"

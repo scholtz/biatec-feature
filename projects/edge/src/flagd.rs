@@ -202,7 +202,9 @@ fn to_status(error: EvaluationError) -> Status {
     match error {
         EvaluationError::FlagNotFound(_) => Status::not_found(message),
         EvaluationError::InvalidFlag { .. } => Status::data_loss(message),
-        EvaluationError::UnknownVariant { .. } => Status::unknown(message),
+        EvaluationError::UnknownVariant { .. } | EvaluationError::TooManySteps(_) => {
+            Status::unknown(message)
+        }
     }
 }
 

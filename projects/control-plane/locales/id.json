@@ -91,6 +91,8 @@
   "InvalidJson": "definisi tidak valid: {detail}",
   "DefaultVariantNotFound": "varian default '{variant}' tidak ada",
   "RuleTooDeep": "penargetan bersarang lebih dalam dari {limit} tingkat",
+  "RuleTooLarge": "penargetan terlalu besar setelah segmen dan evaluatornya dijabarkan",
+  "TooManySteps": "penargetan flag '{flag}' memerlukan terlalu banyak langkah",
   "UnknownEvaluator": "evaluator '{name}' tidak dikenal",
   "OneOperatorRequired": "aturan harus memiliki tepat satu operator",
   "UnknownOperator": "operator '{operator}' tidak dikenal"

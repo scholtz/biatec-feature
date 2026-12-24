@@ -91,6 +91,8 @@
   "InvalidJson": "अमान्य डेफ़िनिशन: {detail}",
   "DefaultVariantNotFound": "डिफ़ॉल्ट वेरिएंट '{variant}' मौजूद नहीं है",
   "RuleTooDeep": "टारगेटिंग की नेस्टिंग {limit} लेवल से ज़्यादा गहरी है",
+  "RuleTooLarge": "सेगमेंट और इवैल्युएटर पूरे लिखने पर टारगेटिंग बहुत बड़ी हो जाती है",
+  "TooManySteps": "फ़्लैग '{flag}' की टारगेटिंग को बहुत अधिक चरणों की ज़रूरत है",
   "UnknownEvaluator": "अज्ञात इवैल्युएटर '{name}'",
   "OneOperatorRequired": "नियम में ठीक एक ऑपरेटर होना चाहिए",
   "UnknownOperator": "अज्ञात ऑपरेटर '{operator}'"

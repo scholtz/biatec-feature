@@ -91,6 +91,8 @@
   "InvalidJson": "geçersiz tanım: {detail}",
   "DefaultVariantNotFound": "varsayılan varyant '{variant}' mevcut değil",
   "RuleTooDeep": "hedefleme {limit} düzeyden daha derin iç içe geçmiş",
+  "RuleTooLarge": "segmentleri ve değerlendiricileri açıldığında hedefleme çok büyük oluyor",
+  "TooManySteps": "'{flag}' bayrağının hedeflemesi çok fazla adım gerektiriyor",
   "UnknownEvaluator": "bilinmeyen değerlendirici '{name}'",
   "OneOperatorRequired": "bir kuralda tam olarak bir operatör olmalıdır",
   "UnknownOperator": "bilinmeyen operatör '{operator}'"

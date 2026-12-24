@@ -5,7 +5,7 @@ replicas: 2
 rateLimitPerSecond: 200
 ingress:
   enabled: true
-  className: nginx
+  className: cilium
   host: development.flags.features.biatec.io
   tlsSecret: biatec-feature-edge-development-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }

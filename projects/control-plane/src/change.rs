@@ -5,8 +5,9 @@
 
 use std::collections::BTreeMap;
 
+use biatec_engine::MAX_EXPANDED_BYTES;
 use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
-use biatec_proto::{SCHEMA_VERSION, sha256};
+use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION, sha256};
 use prost::Message as _;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -25,6 +26,8 @@ use crate::model::{
 };
 
 const KEPT_SNAPSHOTS: i64 = 50;
+/// The rest of a message is for the names around the content.
+const MAX_SNAPSHOT_BYTES: usize = MAX_MESSAGE_BYTES - 64 * 1024;
 
 /// Whether the caller may alter protected environments.
 #[derive(Clone, Copy, PartialEq)]
@@ -107,6 +110,10 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
     .fetch_all(&mut *tx)
     .await?;
 
+    let max_expanded = match limits::is_limited(tx, project).await? {
+        true => limits::EXPANDED_BYTES,
+        false => MAX_EXPANDED_BYTES,
+    };
     let mut out = Vec::new();
     for (key, protected) in environments {
         let mut compiled = Vec::new();
@@ -123,6 +130,7 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
             });
         }
         let source = Source {
+            max_expanded,
             project: project.to_owned(),
             flags: compiled,
             segments: segments.clone(),
@@ -172,24 +180,44 @@ fn initial_config(variants: &BTreeMap<String, Value>) -> FlagConfig {
     }
 }
 
-async fn publish(tx: &mut PgConnection, project: &str, state: Project) -> Result<()> {
+/// `limited` refuses snapshots that are too large for the free service.
+async fn publish(
+    tx: &mut PgConnection,
+    project: &str,
+    state: Project,
+    limited: bool,
+) -> Result<()> {
     let mut published = false;
     for (environment, content) in state.environments {
         let content = content.encode_to_vec();
         let checksum = sha256(&content);
-        let last: Option<(i64, Vec<u8>)> = sqlx::query_as(
-            "select revision, checksum from snapshots where project = $1 and environment = $2
+        let last: Option<(i64, Vec<u8>, i32)> = sqlx::query_as(
+            "select revision, checksum, octet_length(content) from snapshots where project = $1 and environment = $2
              order by revision desc limit 1",
         )
         .bind(project)
         .bind(&environment.key)
         .fetch_optional(&mut *tx)
         .await?;
-        let revision = match last {
-            Some((_, current)) if current == checksum => continue,
-            Some((revision, _)) => revision + 1,
-            None => 1,
+        let (revision, last_size) = match last {
+            Some((_, current, _)) if current == checksum => continue,
+            Some((revision, _, size)) => (revision + 1, size as usize),
+            None => (1, 0),
         };
+        let too_large = |limit: usize| {
+            Error::Invalid(Message::DefinitionTooLarge {
+                size: content.len().to_string().into(),
+                limit: limit.to_string().into(),
+            })
+        };
+        // An edge could not receive it, nor anything that comes after it.
+        if content.len() > MAX_SNAPSHOT_BYTES {
+            return Err(too_large(MAX_SNAPSHOT_BYTES));
+        }
+        // A project that is over the limit can still become smaller.
+        if limited && content.len() > limits::SNAPSHOT_BYTES && content.len() > last_size {
+            return Err(too_large(limits::SNAPSHOT_BYTES));
+        }
         sqlx::query(
             "insert into snapshots (project, environment, revision, schema_version, checksum, content)
              values ($1, $2, $3, $4, $5, $6)",
@@ -228,7 +256,14 @@ pub async fn notify(tx: &mut PgConnection) -> Result<()> {
 /// such as new keys. Does nothing for environments without a difference.
 pub async fn republish(tx: &mut PgConnection, project: &str) -> Result<()> {
     let state = load(tx, project).await?;
-    publish(tx, project, state).await
+    publish(tx, project, state, false).await
+}
+
+/// Like `republish`, for changes that can make a snapshot much larger.
+pub async fn republish_within_limits(tx: &mut PgConnection, project: &str) -> Result<()> {
+    let state = load(tx, project).await?;
+    let limited = limits::is_limited(tx, project).await?;
+    publish(tx, project, state, limited).await
 }
 
 pub async fn republish_all(tx: &mut PgConnection) -> Result<()> {
@@ -252,6 +287,8 @@ pub struct AuditEntry<'a> {
     pub target: &'a str,
     pub before: Option<Value>,
     pub after: Option<Value>,
+    /// Only turns something off, so it has to work also at the limit of a day.
+    pub urgent: bool,
 }
 
 pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
@@ -272,22 +309,29 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     .fetch_one(&mut *tx)
     .await?;
     // Turning something off or taking it away has to work at any time. There
-    // cannot be more of that than of what was added before.
+    // cannot be more of that than of what was added before. The changes of an
+    // approved request have entries of their own.
     let verb = entry.action.rsplit('.').next().unwrap_or_default();
-    if ["disable", "stop", "archive", "delete", "revoke", "reject"].contains(&verb) {
+    if ["disable", "stop", "archive", "delete", "revoke", "approve", "reject"].contains(&verb) {
         return Ok(());
     }
-    limits::changes_per_day(tx, &organization).await
+    let limit = limits::CHANGES_PER_DAY + if entry.urgent { limits::URGENT_PER_DAY } else { 0 };
+    limits::changes_per_day(tx, &organization, limit).await
 }
 
-/// Whether the change does nothing but turn a flag off.
-async fn turns_off(tx: &mut PgConnection, project: &str, changes: &[Change]) -> Result<bool> {
-    let [Change::FlagConfig { flag, environment, config, .. }] = changes else {
-        return Ok(false);
-    };
-    let (mut current, _) = current_config(tx, project, flag, environment).await?;
-    current.enabled = false;
-    Ok(current == *config)
+/// Whether the changes do nothing but turn flags off.
+pub async fn turns_off(tx: &mut PgConnection, project: &str, changes: &[Change]) -> Result<bool> {
+    for change in changes {
+        let Change::FlagConfig { flag, environment, config, .. } = change else {
+            return Ok(false);
+        };
+        let (mut current, _) = current_config(tx, project, flag, environment).await?;
+        current.enabled = false;
+        if current != *config {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Applies changes, checks protection and publishes, all in one transaction.
@@ -327,20 +371,7 @@ async fn finish(
     if protected_change && approval == Approval::Missing {
         return Err(Error::ApprovalRequired);
     }
-    // A project that is over the limit can still become smaller.
-    if limited {
-        for ((_, old), (_, new)) in before.environments.iter().zip(&after.environments) {
-            let size = new.encoded_len();
-            if size > limits::SNAPSHOT_BYTES && size > old.encoded_len() {
-                let (size, limit) = (size.to_string(), limits::SNAPSHOT_BYTES.to_string());
-                return Err(Error::Invalid(Message::DefinitionTooLarge {
-                    size: size.into(),
-                    limit: limit.into(),
-                }));
-            }
-        }
-    }
-    publish(tx, project, after).await
+    publish(tx, project, after, limited).await
 }
 
 async fn apply(tx: &mut PgConnection, actor: &str, project: &str, change: Change) -> Result<()> {
@@ -432,6 +463,7 @@ async fn apply_config(
         target: flag,
         before: Some(serde_json::to_value(&before)?),
         after: Some(serde_json::to_value(&config)?),
+        urgent: false,
     };
     audit(tx, entry).await
 }

@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
+use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES, MAX_EXPANDED_BYTES};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -17,6 +17,7 @@ use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
+    turns_off,
 };
 use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
@@ -284,6 +285,10 @@ async fn import_flags(
         .ok_or(Error::Invalid(Message::DefinitionNeedsFlags))?;
     let none = Map::new();
     let evaluators = body.definition["$evaluators"].as_object().unwrap_or(&none);
+    let mut budget = match limits::is_limited(tx, project).await? {
+        true => limits::EXPANDED_BYTES,
+        false => MAX_EXPANDED_BYTES,
+    };
     let mut imported = Vec::new();
     let mut ignored = BTreeSet::new();
     let usable = |name: &String, value: &Value| {
@@ -313,7 +318,7 @@ async fn import_flags(
         let targeting =
             flag.get("targeting").filter(|t| t.as_object().is_some_and(|t| !t.is_empty()));
         let custom = targeting
-            .map(|t| biatec_engine::inline_references(t, evaluators))
+            .map(|t| biatec_engine::inline_references(t, evaluators, &mut budget))
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
         // The metadata of the flag itself wins.
@@ -451,6 +456,7 @@ pub async fn propose(
 
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
+    let urgent = turns_off(&mut tx, &project, &body.changes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ($1, $2, $3, $4, $5) returning id",
@@ -469,6 +475,7 @@ pub async fn propose(
         project: Some(&project),
         target: body.title.trim(),
         after: Some(serde_json::to_value(&body.changes)?),
+        urgent,
         ..Default::default()
     };
     audit(&mut tx, entry).await?;

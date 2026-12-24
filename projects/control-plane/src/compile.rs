@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use biatec_engine::FlagSet;
+use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
 use biatec_proto::sync::SnapshotContent;
 use serde_json::{Map, Value, json};
 
@@ -33,13 +33,22 @@ pub struct Source {
     pub segments: BTreeMap<String, Matcher>,
     pub experiments: Vec<RunningExperiment>,
     pub sdk_keys: Vec<biatec_proto::sync::SdkKey>,
+    /// Memory for the rules after every reference was replaced by a copy.
+    pub max_expanded: usize,
 }
 
 type Result<T> = std::result::Result<T, Message>;
 
 pub fn compile(source: &Source) -> Result<SnapshotContent> {
+    let mut evaluators = Map::new();
+    for (key, matcher) in &source.segments {
+        let rule = matcher_logic(matcher, None)
+            .map_err(|e| Message::InSegment { segment: key.into(), problem: e.into() })?;
+        evaluators.insert(segment_ref(key), rule);
+    }
     let mut flags = Map::new();
     let mut experiments = Vec::new();
+    let mut budget = source.max_expanded;
     for flag in &source.flags {
         let compiled = flag_definition(flag, &source.segments)
             .map_err(|e| Message::InFlag { flag: (&flag.key).into(), problem: e.into() })?;
@@ -49,15 +58,10 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
                 id: experiment.id.clone(),
                 key: experiment.key.clone(),
                 flag_key: flag.key.clone(),
-                eligibility: eligibility(&flag.config, &source.segments)?.to_string(),
+                eligibility: eligibility(&flag.config, source, &evaluators, &mut budget)?
+                    .to_string(),
             });
         }
-    }
-    let mut evaluators = Map::new();
-    for (key, matcher) in &source.segments {
-        let rule = matcher_logic(matcher, None)
-            .map_err(|e| Message::InSegment { segment: key.into(), problem: e.into() })?;
-        evaluators.insert(segment_ref(key), rule);
     }
     let mut document = json!({
         "$schema": "https://flagd.dev/schema/v0/flags.json",
@@ -69,7 +73,7 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     }
     let flag_configuration = document.to_string();
     // The edge loads snapshots with the same code. What passes here is served.
-    FlagSet::parse(&flag_configuration)?;
+    FlagSet::parse_within(&flag_configuration, source.max_expanded)?;
     Ok(SnapshotContent {
         flag_configuration,
         client_visible_flags: source
@@ -215,6 +219,7 @@ fn targeting(
         return Ok(Some(custom.clone()));
     }
     let mut branches = Vec::new();
+    fits(config.rules.iter().map(|rule| &rule.when))?;
     for rule in &config.rules {
         branches.push(matcher_logic(&rule.when, Some(segments))?);
         branches.push(serve_logic(flag, &rule.serve));
@@ -248,13 +253,20 @@ fn serve_logic(flag: &str, serve: &Serve) -> Value {
 }
 
 /// True for units that no rule catches, so that they reach the split.
-fn eligibility(config: &FlagConfig, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
+/// It lives outside the document, so it has no references.
+fn eligibility(
+    config: &FlagConfig,
+    source: &Source,
+    evaluators: &Map<String, Value>,
+    budget: &mut usize,
+) -> Result<Value> {
     if !config.enabled || config.custom.is_some() {
         return Ok(json!(false));
     }
     let mut rules = Vec::new();
     for rule in &config.rules {
-        rules.push(inline(matcher_logic(&rule.when, Some(segments))?, segments)?);
+        let rule = matcher_logic(&rule.when, Some(&source.segments))?;
+        rules.push(biatec_engine::inline_references(&rule, evaluators, budget)?);
     }
     Ok(match rules.is_empty() {
         true => json!(true),
@@ -262,33 +274,33 @@ fn eligibility(config: &FlagConfig, segments: &BTreeMap<String, Matcher>) -> Res
     })
 }
 
-/// Replaces segment references, for rules that live outside the document.
-fn inline(rule: Value, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
-    Ok(match rule {
-        Value::Object(map) => {
-            if let Some(name) = map.get("$ref").and_then(Value::as_str) {
-                let found = segments.iter().find(|(key, _)| segment_ref(key) == name);
-                let (_, matcher) =
-                    found.ok_or_else(|| Message::SegmentNotFound { segment: name.into() })?;
-                return matcher_logic(matcher, None);
-            }
-            let mut out = Map::new();
-            for (key, value) in map {
-                out.insert(key, inline(value, segments)?);
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => {
-            items.into_iter().map(|i| inline(i, segments)).collect::<Result<_>>()?
-        }
-        literal => literal,
-    })
-}
-
 /// flagd accepts only word characters in references. Segment keys have no
 /// underscore, so names stay unique.
 fn segment_ref(key: &str) -> String {
     format!("segment_{}", key.replace('-', "_"))
+}
+
+/// Refuses lists of values that cannot fit into a definition, before the rules
+/// are built for them: a date of 10 characters becomes more than 1,000.
+fn fits<'a>(matchers: impl Iterator<Item = &'a Matcher>) -> Result<()> {
+    use Operator as Op;
+    let least = |c: &Condition| {
+        c.values.len()
+            * match c.operator {
+                Op::OneOf | Op::NotOneOf => 2,
+                Op::Before | Op::After => 1_000,
+                Op::GreaterThan | Op::GreaterOrEqual | Op::LessThan | Op::LessOrEqual => 50,
+                _ => 20,
+            }
+    };
+    let size: usize = matchers.flat_map(|m| &m.conditions).map(least).sum();
+    match size > MAX_DEFINITION_BYTES {
+        true => Err(Message::DefinitionTooLarge {
+            size: size.to_string().into(),
+            limit: MAX_DEFINITION_BYTES.to_string().into(),
+        }),
+        false => Ok(()),
+    }
 }
 
 /// `segments` is `None` inside a segment, which cannot refer to others.
@@ -299,6 +311,7 @@ pub fn matcher_logic(
     if matcher.conditions.is_empty() {
         return Err(Message::ConditionRequired);
     }
+    fits(std::iter::once(matcher))?;
     let mut conditions = Vec::new();
     for condition in &matcher.conditions {
         conditions.push(condition_logic(condition, segments)?);
@@ -499,6 +512,7 @@ mod tests {
 
     fn source(config: FlagConfig) -> Source {
         Source {
+            max_expanded: MAX_DEFINITION_BYTES * 16,
             project: "shop".into(),
             flags: vec![Flag {
                 key: "f".into(),

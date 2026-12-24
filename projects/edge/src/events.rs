@@ -16,8 +16,9 @@ use crate::store::lock;
 
 const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
-/// Keeps one report well below the gRPC message limit.
-const BATCH: usize = 20_000;
+/// Of each kind in one report. An entry has a few names of at most 100 bytes
+/// each, so a report stays below the limit of a gRPC message.
+const BATCH: usize = 8_000;
 
 /// Entries of all projects. When it is full, the project with the most entries
 /// loses one for each new entry of another project, so nobody can push out the
@@ -164,8 +165,10 @@ impl Events {
                 .collect();
             let metrics: Vec<_> =
                 buffer.metrics.take(BATCH).into_iter().map(|(_, _, metric)| metric).collect();
-            let evaluations: Vec<_> = std::mem::take(&mut buffer.counts)
+            let counted: Vec<_> = buffer.counts.keys().take(BATCH).cloned().collect();
+            let evaluations: Vec<_> = counted
                 .into_iter()
+                .filter_map(|key| buffer.counts.remove_entry(&key))
                 .map(|((project, flag_key, variant), count)| EvaluationCount {
                     project,
                     flag_key,

@@ -56,26 +56,55 @@ const OPERATORS: &[&str] = &[
     "ends_with",
 ];
 
+/// Steps of one evaluation. A small rule can otherwise repeat work without an
+/// end, for example with loops in loops.
+const MAX_STEPS: u64 = 500_000;
+/// Deepest value that a loop may build. Dropping a value uses the stack.
+const MAX_VALUE_DEPTH: usize = 256;
+
 /// Inlines `$ref`s and rejects rules that could not be evaluated safely.
-pub fn prepare(rule: &Value, evaluators: &Map<String, Value>) -> Result<Value, RuleError> {
-    prepare_at(rule, evaluators, 0)
+///
+/// Every reference copies its target. `budget` is the memory in bytes that is
+/// left for the result.
+pub fn prepare(
+    rule: &Value,
+    evaluators: &Map<String, Value>,
+    budget: &mut usize,
+) -> Result<Value, RuleError> {
+    prepare_at(rule, evaluators, 0, budget)
 }
 
-fn prepare_at(rule: &Value, refs: &Map<String, Value>, depth: usize) -> Result<Value, RuleError> {
+/// Rough memory of a value without its children.
+fn memory(value: &Value) -> usize {
+    match value {
+        Value::String(text) => 32 + text.len(),
+        // A map allocates room for several entries.
+        Value::Object(_) => 700,
+        _ => 32,
+    }
+}
+
+fn prepare_at(
+    rule: &Value,
+    refs: &Map<String, Value>,
+    depth: usize,
+    budget: &mut usize,
+) -> Result<Value, RuleError> {
     if depth > MAX_DEPTH {
         return Err(RuleError::TooDeep);
     }
+    *budget = budget.checked_sub(memory(rule)).ok_or(RuleError::TooLarge)?;
     match rule {
         Value::Array(items) => items
             .iter()
-            .map(|i| prepare_at(i, refs, depth + 1))
+            .map(|i| prepare_at(i, refs, depth + 1, budget))
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array),
         Value::Object(map) => {
             if let Some(name) = map.get("$ref").and_then(Value::as_str) {
                 let target =
                     refs.get(name).ok_or_else(|| RuleError::UnknownEvaluator(name.to_owned()))?;
-                return prepare_at(target, refs, depth + 1);
+                return prepare_at(target, refs, depth + 1, budget);
             }
             let mut entries = map.iter();
             let (Some((op, args)), None) = (entries.next(), entries.next()) else {
@@ -85,7 +114,7 @@ fn prepare_at(rule: &Value, refs: &Map<String, Value>, depth: usize) -> Result<V
                 return Err(RuleError::UnknownOperator(op.clone()));
             }
             let mut out = Map::new();
-            out.insert(op.clone(), prepare_at(args, refs, depth + 1)?);
+            out.insert(op.clone(), prepare_at(args, refs, depth + 1, budget)?);
             Ok(Value::Object(out))
         }
         literal => Ok(literal.clone()),
@@ -98,10 +127,13 @@ struct Scope<'a> {
     now: i64,
     /// Set when a percentage split put the user into a group.
     split: &'a Cell<bool>,
+    /// Steps that are left. Without any, everything is null.
+    steps: &'a Cell<u64>,
 }
 
-pub fn evaluate(rule: &Value, context: &Value, flag_key: &str, now: i64) -> Value {
-    evaluate_with_split(rule, context, flag_key, now).0
+/// `None` if the rule needs too many steps.
+pub fn evaluate(rule: &Value, context: &Value, flag_key: &str, now: i64) -> Option<Value> {
+    evaluate_with_split(rule, context, flag_key, now).map(|(value, _)| value)
 }
 
 /// Also tells whether a percentage split took part in the result.
@@ -110,10 +142,28 @@ pub fn evaluate_with_split(
     context: &Value,
     flag_key: &str,
     now: i64,
-) -> (Value, bool) {
-    let split = Cell::new(false);
-    let value = Scope { data: context, flag_key, now, split: &split }.eval(rule).into_owned();
-    (value, split.get())
+) -> Option<(Value, bool)> {
+    let (split, steps) = (Cell::new(false), Cell::new(MAX_STEPS));
+    let scope = Scope { data: context, flag_key, now, split: &split, steps: &steps };
+    let value = scope.take(scope.eval(rule));
+    (steps.get() > 0).then(|| (value, split.get()))
+}
+
+/// Steps to copy a value. `None` if it is nested too deep.
+fn weight(value: &Value, depth: usize) -> Option<u64> {
+    if depth > MAX_VALUE_DEPTH {
+        return None;
+    }
+    Some(match value {
+        Value::String(text) => 1 + text.len() as u64 / 16,
+        Value::Array(items) => {
+            items.iter().try_fold(1, |sum, i| Some(sum + weight(i, depth + 1)?))?
+        }
+        Value::Object(map) => map.iter().try_fold(1, |sum, (key, v)| {
+            Some(sum + 1 + key.len() as u64 / 16 + weight(v, depth + 1)?)
+        })?,
+        _ => 1,
+    })
 }
 
 type Out<'a> = Cow<'a, Value>;
@@ -131,14 +181,37 @@ fn num<'a>(n: f64) -> Out<'a> {
 }
 
 impl<'a> Scope<'a> {
+    /// False if there are not enough steps left.
+    fn spend(&self, steps: u64) -> bool {
+        self.steps.set(self.steps.get().saturating_sub(steps));
+        self.steps.get() > 0
+    }
+
+    /// An own copy of the value, if there are enough steps left for it.
+    fn take(&self, value: Out<'_>) -> Value {
+        match value {
+            Cow::Owned(value) => value,
+            Cow::Borrowed(value) => match weight(value, 0) {
+                Some(steps) if self.spend(steps) => value.clone(),
+                _ => {
+                    self.steps.set(0);
+                    Value::Null
+                }
+            },
+        }
+    }
+
     fn eval(&self, rule: &'a Value) -> Out<'a> {
+        if !self.spend(1) {
+            return own(Value::Null);
+        }
         match rule {
             Value::Array(items) => {
                 // Large literal lists are common in `in`; do not copy them.
                 if items.iter().all(|i| !i.is_object() && !i.is_array()) {
                     return Cow::Borrowed(rule);
                 }
-                own(items.iter().map(|i| self.eval(i).into_owned()).collect::<Vec<_>>())
+                own(items.iter().map(|i| self.take(self.eval(i))).collect::<Vec<_>>())
             }
             Value::Object(map) => match map.iter().next() {
                 Some((op, args)) => self.apply(op, args),
@@ -187,14 +260,20 @@ impl<'a> Scope<'a> {
             "var" => self.var(args),
             "missing" => {
                 let keys = match arg(0) {
-                    Value::Array(keys) => keys.clone(),
-                    _ => args.iter().map(|a| a.as_ref().clone()).collect(),
+                    Value::Array(_) => match self.take(Cow::Borrowed(arg(0))) {
+                        Value::Array(keys) => keys,
+                        _ => vec![],
+                    },
+                    _ => args.iter().map(|a| self.take(Cow::Borrowed(a.as_ref()))).collect(),
                 };
                 own(self.missing(&keys))
             }
             "missing_some" => {
                 let needed = arg(0).as_u64().unwrap_or(1) as usize;
-                let keys = arg(1).as_array().cloned().unwrap_or_default();
+                let keys = match self.take(Cow::Borrowed(arg(1))) {
+                    Value::Array(keys) => keys,
+                    _ => vec![],
+                };
                 let missing = self.missing(&keys);
                 own(if keys.len() - missing.len() >= needed { vec![] } else { missing })
             }
@@ -226,7 +305,7 @@ impl<'a> Scope<'a> {
             "merge" => {
                 let mut out = Vec::new();
                 for item in args {
-                    match item.into_owned() {
+                    match self.take(item) {
                         Value::Array(items) => out.extend(items),
                         other => out.push(other),
                     }
@@ -237,13 +316,21 @@ impl<'a> Scope<'a> {
                 own(out)
             }
             "in" => own(match (arg(0), arg(1)) {
-                (needle, Value::Array(items)) => items.iter().any(|i| strict_eq(i, needle)),
+                (needle, Value::Array(items)) => {
+                    self.spend(items.len() as u64 / 16)
+                        && items.iter().any(|i| strict_eq(i, needle))
+                }
                 (Value::String(needle), Value::String(text)) => text.contains(needle.as_str()),
                 _ => false,
             }),
             "cat" => {
                 let mut out = String::new();
                 for item in &args {
+                    // A list can be much longer than the limit of the result.
+                    if !weight(item, 0).is_some_and(|steps| self.spend(steps)) {
+                        self.steps.set(0);
+                        return own(Value::Null);
+                    }
                     push_text(&mut out, item);
                     if out.len() > MAX_RESULT_LEN {
                         return own(Value::Null);
@@ -251,6 +338,7 @@ impl<'a> Scope<'a> {
                 }
                 own(out)
             }
+            "substr" if !self.spend(weight(arg(0), 0).unwrap_or(MAX_STEPS)) => own(Value::Null),
             "substr" => own(substr(arg(0), arg(1), args.get(2).map(|a| a.as_ref()))),
             "starts_with" | "ends_with" => match (args.len(), arg(0), arg(1)) {
                 (2, Value::String(text), Value::String(part)) if op == "starts_with" => {
@@ -261,7 +349,7 @@ impl<'a> Scope<'a> {
             },
             "sem_ver" => own(sem_ver(&args).map_or(Value::Null, Value::Bool)),
             "fractional" => {
-                let args: Vec<Value> = args.into_iter().map(Cow::into_owned).collect();
+                let args: Vec<Value> = args.into_iter().map(|a| self.take(a)).collect();
                 let group = fractional(&args, self.flag_key, self.data.get("targetingKey"));
                 self.split.set(self.split.get() || group.is_some());
                 own(group.unwrap_or(Value::Null))
@@ -288,21 +376,30 @@ impl<'a> Scope<'a> {
         let source = self.eval(source);
         let items = source.as_array().map_or(&[][..], Vec::as_slice);
         let run = |item: &Value| {
-            let (value, split) = evaluate_with_split(rule, item, self.flag_key, self.now);
-            self.split.set(self.split.get() || split);
-            value
+            let scope = Scope { data: item, ..*self };
+            scope.take(scope.eval(rule))
         };
         match op {
             "map" => own(items.iter().map(run).collect::<Vec<_>>()),
-            "filter" => own(items.iter().filter(|i| truthy(&run(i))).cloned().collect::<Vec<_>>()),
+            "filter" => own(items
+                .iter()
+                .filter(|i| truthy(&run(i)))
+                .map(|i| self.take(Cow::Borrowed(i)))
+                .collect::<Vec<_>>()),
             "all" => own(!items.is_empty() && items.iter().all(|i| truthy(&run(i)))),
             "some" => own(items.iter().any(|i| truthy(&run(i)))),
             "none" => own(!items.iter().any(|i| truthy(&run(i)))),
             _ => {
-                let mut acc = list.get(2).map_or(Value::Null, |i| self.eval(i).into_owned());
+                let mut acc = list.get(2).map_or(Value::Null, |i| self.take(self.eval(i)));
                 for item in items {
-                    let data = serde_json::json!({ "current": item, "accumulator": acc });
+                    let current = self.take(Cow::Borrowed(item));
+                    let data = serde_json::json!({ "current": current, "accumulator": acc });
                     acc = run(&data);
+                    // Each round can wrap the value of the one before.
+                    if !weight(&acc, 0).is_some_and(|steps| self.spend(steps)) {
+                        self.steps.set(0);
+                        return own(Value::Null);
+                    }
                 }
                 Cow::Owned(acc)
             }
@@ -490,7 +587,15 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn prepare(rule: &Value, refs: &Map<String, Value>) -> Result<Value, RuleError> {
+        super::prepare(rule, refs, &mut 100_000_000)
+    }
+
     fn run(rule: Value, data: Value) -> Value {
+        try_run(rule, data).unwrap()
+    }
+
+    fn try_run(rule: Value, data: Value) -> Option<Value> {
         let rule = prepare(&rule, &Map::new()).unwrap();
         evaluate(&rule, &data, "flag", 1_700_000_000)
     }
@@ -535,6 +640,48 @@ mod tests {
         let items = vec![1; 64];
         let double = json!({"reduce": [items, {"cat": [{"var": "accumulator"}, {"var": "accumulator"}]}, "x"]});
         assert_eq!(run(double, json!({})), "");
+    }
+
+    #[test]
+    fn references_cannot_grow_without_an_end() {
+        // Each evaluator uses the next one twice.
+        let mut refs = Map::new();
+        for i in 0..20 {
+            let next = json!({ "$ref": format!("e{}", i + 1) });
+            refs.insert(format!("e{i}"), json!({ "or": [next, next] }));
+        }
+        refs.insert("e20".into(), json!(true));
+        let rule = json!({ "$ref": "e0" });
+        assert_eq!(super::prepare(&rule, &refs, &mut 10_000_000), Err(RuleError::TooLarge));
+        // The budget covers several rules.
+        let (rule, mut budget) = (json!({ "$ref": "e16" }), 50_000);
+        assert!(super::prepare(&rule, &refs, &mut budget).is_ok());
+        assert!((0..10).any(|_| super::prepare(&rule, &refs, &mut budget).is_err()));
+    }
+
+    #[test]
+    fn evaluation_has_a_limited_number_of_steps() {
+        let list = |n: usize| vec![1; n];
+        let twice = json!([{"var": "accumulator"}, {"var": "accumulator"}]);
+        let nested = json!([{"var": "accumulator"}, 1]);
+        let whole = json!({"map": [{"var": "items"}, {"var": ""}]});
+        let mut loops = json!(1);
+        for _ in 0..20 {
+            loops = json!({"map": [list(100), loops]});
+        }
+        for rule in [
+            json!({"reduce": [list(64), twice, 1]}),
+            json!({"reduce": [list(100_000), nested, 1]}),
+            json!({"reduce": [list(1_000), {"cat": [{"var": "accumulator"}, "x".repeat(60)]}, ""]}),
+            json!({"map": [list(100_000), {"in": [2, list(10_000)]}]}),
+            loops,
+        ] {
+            assert_eq!(try_run(rule, json!({})), None);
+        }
+        let data = json!({"items": list(1_000), "text": "x".repeat(200_000)});
+        assert!(try_run(whole, data).is_some());
+        // Long lists of a segment are fine.
+        assert_eq!(run(json!({"in": [7, (0..200_000).collect::<Vec<_>>()]}), json!({})), true);
     }
 
     #[test]

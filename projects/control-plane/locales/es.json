@@ -91,6 +91,8 @@
   "InvalidJson": "definición no válida: {detail}",
   "DefaultVariantNotFound": "la variante predeterminada '{variant}' no existe",
   "RuleTooDeep": "la segmentación supera los {limit} niveles de anidamiento",
+  "RuleTooLarge": "con sus segmentos y evaluadores desarrollados, la segmentación es demasiado grande",
+  "TooManySteps": "la segmentación del flag '{flag}' necesita demasiados pasos",
   "UnknownEvaluator": "evaluador '{name}' desconocido",
   "OneOperatorRequired": "una regla debe tener exactamente un operador",
   "UnknownOperator": "operador '{operator}' desconocido"

@@ -119,7 +119,7 @@ Splits hash `[flagKey, targetingKey]`, or another attribute with *bucket by*. We
 
 The operators *before* and *after* compare points in time. The attribute is ISO 8601 text in UTC, `2027-01-31` or `2027-01-31T12:00:00Z`; the condition does not hold for another offset, or without seconds. Applications send dates as text, in JavaScript with `date.toISOString()`: the OFREP provider converts a `Date`, but the flagd providers do not, and the condition does not hold then. They compile to standard JsonLogic that compares numbers, because the JsonLogic libraries of some languages do not compare text. In-process providers therefore understand them too. Fractions of a second are ignored. *Greater than* and *less than* need a number: in-process providers of some languages report an error for other text.
 
-Limits: 2 MiB per snapshot source, 64 levels of rule nesting, 5,000 flags per project.
+Limits: 2 MiB per snapshot source, 256 MiB of memory for its rules with all segments and evaluators written out, 64 levels of rule nesting, 5,000 flags per project, and 500,000 steps for one evaluation. A flag that needs more steps answers `GENERAL`, and the application uses its default.
 
 ### 4.3 Keys
 
@@ -208,7 +208,7 @@ One installation can serve many organizations. A self-hosted installation has on
 - **Accounts** belong to a person, not to an organization. Membership is a role binding. Directory groups give roles only in `default`.
 - **Sign-up** (`SIGN_UP=true`): sign-in with GitHub, then the person creates an organization or follows an invitation. The server asks GitHub only for the public profile. Invitations are links with a secret, valid once, for seven days, and only as long as their author is an administrator. No mail is sent.
 - **Approval by a second person** is a setting of each organization, off for a new one: a person alone could otherwise never change production.
-- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment; 128 KiB per request, 1,000 changes in 24 hours, and 100,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit. One person can create 3 organizations. Edges limit requests per key, and share their buffer for events fairly between projects.
+- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment, or 32 MiB of memory with all segments written out; 128 KiB per request, 1,000 changes in 24 hours, and 100,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit, and proposals to do so have 200 changes of their own. One person can create 3 organizations. Edges limit requests per key, and share their buffer for events fairly between projects.
 - **Leaving**: an administrator can delete the organization with everything in it, including its audit entries.
 
 Every route of the management API is tested with a member of another organization. The list comes from the route table, so a new route without a case fails the test.

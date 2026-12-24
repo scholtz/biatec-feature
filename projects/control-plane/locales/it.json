@@ -91,6 +91,8 @@
   "InvalidJson": "definizione non valida: {detail}",
   "DefaultVariantNotFound": "la variante predefinita '{variant}' non esiste",
   "RuleTooDeep": "il targeting ha più di {limit} livelli di annidamento",
+  "RuleTooLarge": "con segmenti ed evaluator scritti per esteso, il targeting è troppo grande",
+  "TooManySteps": "il targeting del flag '{flag}' richiede troppi passaggi",
   "UnknownEvaluator": "evaluator '{name}' sconosciuto",
   "OneOperatorRequired": "una regola deve avere esattamente un operatore",
   "UnknownOperator": "operatore '{operator}' sconosciuto"

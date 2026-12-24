@@ -91,6 +91,8 @@
   "InvalidJson": "définition non valide : {detail}",
   "DefaultVariantNotFound": "la variante par défaut '{variant}' n’existe pas",
   "RuleTooDeep": "le ciblage dépasse {limit} niveaux d’imbrication",
+  "RuleTooLarge": "une fois ses segments et évaluateurs développés, le ciblage est trop volumineux",
+  "TooManySteps": "le ciblage du flag '{flag}' demande trop d’étapes",
   "UnknownEvaluator": "évaluateur inconnu '{name}'",
   "OneOperatorRequired": "une règle doit avoir exactement un opérateur",
   "UnknownOperator": "opérateur inconnu '{operator}'"

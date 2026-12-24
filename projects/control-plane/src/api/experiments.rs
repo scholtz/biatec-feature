@@ -12,7 +12,7 @@ use super::installation::own_flag;
 use super::{Body, created};
 use crate::App;
 use crate::auth::{Principal, Role};
-use crate::change::{AuditEntry, audit, current_config, lock_project, republish};
+use crate::change::{AuditEntry, audit, current_config, lock_project, republish_within_limits};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
@@ -207,7 +207,8 @@ async fn finish(
         ..Default::default()
     };
     audit(&mut tx, entry).await?;
-    republish(&mut tx, project).await?;
+    // A running experiment adds its rules with all segments written out.
+    republish_within_limits(&mut tx, project).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

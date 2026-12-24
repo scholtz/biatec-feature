@@ -91,6 +91,8 @@
   "InvalidJson": "التعريف غير صالح: {detail}",
   "DefaultVariantNotFound": "الصيغة الافتراضية '{variant}' غير موجودة",
   "RuleTooDeep": "يتجاوز تداخل الاستهداف الحد الأقصى لعدد المستويات، وهو {limit}",
+  "RuleTooLarge": "يصبح الاستهداف كبيرًا جدًا بعد إدراج محتوى شرائحه ومقيّماته",
+  "TooManySteps": "يحتاج استهداف العلامة '{flag}' إلى خطوات كثيرة جدًا",
   "UnknownEvaluator": "المقيّم '{name}' غير معروف",
   "OneOperatorRequired": "يجب أن تحتوي القاعدة على معامل واحد بالضبط",
   "UnknownOperator": "المعامل '{operator}' غير معروف"

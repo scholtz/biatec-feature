@@ -168,7 +168,10 @@ impl Upstream {
             match timeout(Duration::from_secs(10), client.report_events(batch)).await {
                 Ok(Ok(_)) => self.events.confirm(),
                 // The upstream will never accept this batch.
-                Ok(Err(status)) if status.code() == tonic::Code::InvalidArgument => {
+                Ok(Err(status))
+                    if [tonic::Code::InvalidArgument, tonic::Code::OutOfRange]
+                        .contains(&status.code()) =>
+                {
                     warn!(%status, "event batch rejected");
                     self.events.dropped.fetch_add(1, Ordering::Relaxed);
                     self.events.confirm();

@@ -91,6 +91,8 @@
   "InvalidJson": "invalid definition: {detail}",
   "DefaultVariantNotFound": "default variant '{variant}' does not exist",
   "RuleTooDeep": "targeting is nested deeper than {limit} levels",
+  "RuleTooLarge": "with its segments and evaluators written out, the targeting is too large",
+  "TooManySteps": "the targeting of flag '{flag}' needs too many steps",
   "UnknownEvaluator": "unknown evaluator '{name}'",
   "OneOperatorRequired": "a rule must have exactly one operator",
   "UnknownOperator": "unknown operator '{operator}'"

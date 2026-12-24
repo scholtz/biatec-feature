@@ -91,6 +91,8 @@
   "InvalidJson": "neplatná definice: {detail}",
   "DefaultVariantNotFound": "výchozí varianta '{variant}' neexistuje",
   "RuleTooDeep": "cílení je vnořené hlouběji, než je povolený počet úrovní ({limit})",
+  "RuleTooLarge": "cílení je po rozepsání svých segmentů a evaluátorů příliš velké",
+  "TooManySteps": "cílení flagu '{flag}' potřebuje příliš mnoho kroků",
   "UnknownEvaluator": "neznámý evaluátor '{name}'",
   "OneOperatorRequired": "pravidlo musí mít právě jeden operátor",
   "UnknownOperator": "neznámý operátor '{operator}'"

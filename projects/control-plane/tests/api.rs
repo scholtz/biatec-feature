@@ -1444,3 +1444,93 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
         .unwrap();
     assert_eq!(stored, 80);
 }
+
+/// Small requests that would need a lot of memory in every edge.
+#[sqlx::test]
+async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let base = "/projects/acme.web";
+    let values: Vec<String> = (0..9_000).map(|n| format!("user-{n}")).collect();
+    let segment = json!({"key": "big", "name": "x", "rule": {"match": "all",
+        "conditions": [{"attribute": "a", "operator": "one_of", "values": values}]}});
+    test.ok(&acme, "PUT", &format!("{base}/segments/big?version=0"), segment).await;
+    test.ok(&acme, "POST", &format!("{base}/flags"), json!({"key": "f", "type": "boolean"})).await;
+    let path = format!("{base}/flags/f/environments/development?version=0");
+    let config = |times: usize| {
+        json!({"enabled": true, "rules": [{"name": "r", "match": "all", "conditions": [
+                {"attribute": "", "operator": "in_segment", "values": vec!["big"; times]}],
+                "serve": {"variant": "on"}}],
+            "fallthrough": {"split": [
+                {"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]}})
+    };
+    test.fails(&acme, "PUT", &path, config(4_000), "invalid").await;
+    test.ok(&acme, "PUT", &path, config(5)).await;
+
+    // An experiment writes the segments out.
+    let experiment = json!({"key": "e", "name": "e", "environment": "development", "flag": "f",
+        "control_variant": "off", "metrics": [{"event": "buy", "kind": "conversion"}]});
+    test.ok(&acme, "POST", &format!("{base}/experiments"), experiment).await;
+    let start = format!("{base}/experiments/e/start");
+    test.fails(&acme, "POST", &start, json!({}), "invalid").await;
+    let listed = test.ok(&acme, "GET", &format!("{base}/experiments"), json!({})).await;
+    assert_eq!(listed[0]["status"], "draft");
+
+    // A date is short, but the rule for it is not.
+    let segment = json!({"key": "dates", "name": "x", "rule": {"match": "any",
+        "conditions": [{"attribute": "a", "operator": "before", "values": vec!["2027-01-31"; 9_000]}]}});
+    test.fails(&acme, "PUT", &format!("{base}/segments/dates?version=0"), segment, "invalid").await;
+
+    let mut evaluators = serde_json::Map::new();
+    for n in 0..18 {
+        let next = json!({"$ref": format!("e{}", n + 1)});
+        evaluators.insert(format!("e{n}"), json!({"or": [next, next]}));
+    }
+    evaluators.insert("e18".into(), json!(true));
+    let import = json!({"environments": ["development"], "definition": {
+        "$evaluators": evaluators, "flags": {"x": {"state": "ENABLED",
+            "variants": {"on": true}, "defaultVariant": "on",
+            "targeting": {"if": [{"$ref": "e0"}, "on"]}}}}});
+    test.fails(&acme, "POST", &format!("{base}/import/flagd"), import, "invalid").await;
+}
+
+#[sqlx::test]
+async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let flag = json!({"key": "f", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+    let path = "/projects/acme.web/flags/f/environments/production";
+    test.ok(&acme, "PUT", &format!("{path}?version=0"), on()).await;
+    test.ok(&acme, "PATCH", "/organization", json!({"approvals": true})).await;
+    let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "approver"})).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.ok(&bob, "POST", "/invitations/accept", accept).await;
+    sqlx::query(
+        "insert into audit (actor, action, target, organization)
+         select 'x', 'x', 'x', 'acme' from generate_series(1, 1000)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+
+    let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;
+    let mut config = current["environments"]["production"]["config"].clone();
+    let propose = |config: &Value| {
+        json!({"title": "off", "changes": [{"kind": "flag_config", "flag": "f",
+            "environment": "production", "config": config, "version": 1}]})
+    };
+    let requests = "/projects/acme.web/change-requests";
+    config["off_variant"] = "off".into();
+    test.fails(&acme, "POST", requests, propose(&config), "conflict").await;
+    config["off_variant"] = Value::Null;
+    config["enabled"] = false.into();
+    let direct = format!("{path}?version=1");
+    test.fails(&acme, "PUT", &direct, config.clone(), "approval_required").await;
+    let request = test.ok(&acme, "POST", requests, propose(&config)).await;
+    let approve = format!("{requests}/{}/approve", request["id"].as_str().unwrap());
+    test.ok(&bob, "POST", &approve, json!({})).await;
+    let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;
+    assert_eq!(current["environments"]["production"]["config"]["enabled"], false);
+}

@@ -91,6 +91,8 @@
   "InvalidJson": "nieprawidłowa definicja: {detail}",
   "DefaultVariantNotFound": "wariant domyślny '{variant}' nie istnieje",
   "RuleTooDeep": "liczba poziomów zagnieżdżenia targetowania przekracza {limit}",
+  "RuleTooLarge": "po rozwinięciu segmentów i ewaluatorów targetowanie jest zbyt duże",
+  "TooManySteps": "targetowanie flagi '{flag}' wymaga zbyt wielu kroków",
   "UnknownEvaluator": "nieznany ewaluator '{name}'",
   "OneOperatorRequired": "reguła musi mieć dokładnie jeden operator",
   "UnknownOperator": "nieznany operator '{operator}'"
