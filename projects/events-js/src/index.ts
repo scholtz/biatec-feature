@@ -75,11 +75,14 @@ export class FeatureEvents {
   /**
    * Lets `client.track()` of OpenFeature reach the edge. The providers for
    * OFREP and flagd do not implement it, so the SDK would ignore the call.
-   * Events without a targeting key belong to nobody and are left out.
+   * Events without a targeting key belong to nobody and are left out. A provider
+   * that has its own tracking keeps it.
    */
   withTracking<T extends object>(provider: T): T {
+    const original = (provider as { track?: (...args: unknown[]) => void }).track?.bind(provider);
     return Object.assign(provider, {
       track: (name: string, context: EvaluationContext, details?: TrackingEventDetails) => {
+        original?.(name, context, details);
         if (context.targetingKey) this.track(name, context.targetingKey, details?.value);
       },
     });

@@ -364,12 +364,26 @@ fn condition_logic(
                 .map(|(start, length)| json!({ "substr": [full, start, length] }))
                 .collect();
             let is = |at: usize, c: &str| json!({ "==": [{ "substr": [text, at, 1] }, c] });
-            // Some libraries fail on comparing other text with a number.
-            let numeric: Vec<Value> = PARTS
-                .iter()
-                .flat_map(|(start, length)| *start..start + length)
-                .map(|at| json!({ "in": [{ "substr": [full, at, 1] }, "0123456789"] }))
-                .collect();
+            // Some libraries fail on comparing other text with a number, and
+            // placeholders such as 0000-00-00 are not dates.
+            let part = |at: usize, length: usize, allowed: Value| json!({ "in": [{ "substr": [full, at, length] }, allowed] });
+            let two = |range: std::ops::RangeInclusive<u8>| -> Value {
+                range.map(|n| format!("{n:02}")).collect()
+            };
+            let digit = |at: usize| part(at, 1, "0123456789".into());
+            let possible = json!([
+                digit(0),
+                digit(1),
+                digit(2),
+                digit(3),
+                part(5, 2, two(1..=12)),
+                part(8, 2, two(1..=31)),
+                part(11, 2, two(0..=23)),
+                part(14, 1, "012345".into()),
+                digit(15),
+                part(17, 1, "0123456".into()),
+                digit(18),
+            ]);
             Ok(json!({ "and": [
                 is(4, "-"),
                 is(7, "-"),
@@ -380,7 +394,7 @@ fn condition_logic(
                         { "ends_with": [text, "+00:00"] },
                     ] }] },
                 ] },
-                { "and": numeric },
+                { "and": possible },
                 { op: [{ "cat": digits }, moment] },
             ] }))
         })
@@ -584,6 +598,10 @@ mod tests {
             ("2027-01-31T14:00+00:00", false, false),
             ("2027-01-31T14:00Z", false, false),
             ("YYYY-MM-DD", false, false),
+            ("0000-00-00", false, false),
+            ("2026-99-99", false, false),
+            ("2026-12-24T24:00:00Z", false, false),
+            ("2026-12-24T10:60:00Z", false, false),
             ("2026-1a-01", false, false),
             ("2028-01-31T14:00:00+02:00", false, false),
             ("2028-01", false, false),

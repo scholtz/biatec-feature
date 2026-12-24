@@ -48,6 +48,15 @@ test('a provider gets the tracking function of OpenFeature', async () => {
   assert.deepEqual(requests[0].metrics.map((m) => [m.name, m.value]), [['purchase', 49.9], ['visit', 1], ['visit', 1]]);
 });
 
+test('a provider keeps its own tracking', async () => {
+  const events = create();
+  const provider = { seen: [], track(...args) { this.seen.push(args); } };
+  events.withTracking(provider).track('purchase', { targetingKey: 'u' }, { value: 2 });
+  await events.close();
+  assert.deepEqual(provider.seen, [['purchase', { targetingKey: 'u' }, { value: 2 }]]);
+  assert.equal(requests[0].metrics.length, 1);
+});
+
 test('one unreadable event does not spoil the others', async () => {
   const events = create();
   events.track('m', 'u', NaN);

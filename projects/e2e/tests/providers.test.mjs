@@ -138,7 +138,7 @@ for (const name of ['ofrep', 'flagd-rpc', 'flagd-in-process']) {
 
 test('an attribute of another type does not break a date rule', async () => {
   for (const [name, client] of Object.entries(servers)) {
-    for (const joined of [1766570400, true, 'soon', 'YYYY-MM-DD', '2026-1a-01', { a: 1 }]) {
+    for (const joined of [1766570400, true, 'soon', 'YYYY-MM-DD', '2026-1a-01', '0000-00-00', { a: 1 }]) {
       const { value, errorCode } = await client.getStringDetails('context', '-', { joined, edgeRegion: 'local' });
       assert.deepEqual([value, errorCode], ['no', undefined], `${name} ${JSON.stringify(joined)}`);
     }
