@@ -282,7 +282,7 @@
   "flags.imported": "Flag diimpor",
   "flags.keyHint": "Nama di dalam kode Anda. Tidak dapat diubah.",
   "flags.lastEvaluated": "Terakhir dievaluasi",
-  "flags.metadataIgnored": "Metadata ini dilewati, karena aplikasi hanya dapat menerima teks, angka, dan boolean, dan beberapa nama sudah dicadangkan: {names}",
+  "flags.metadataIgnored": "Sebagian metadata dilewati. Aplikasi hanya dapat menerima teks, angka, dan boolean, beberapa nama sudah dicadangkan, serta jumlah dan ukurannya terbatas: {names}",
   "flags.new": "Flag baru",
   "flags.noMatch": "Tidak ada flag yang cocok dengan filter.",
   "flags.number": "Angka",

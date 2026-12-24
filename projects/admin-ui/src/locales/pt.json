@@ -283,7 +283,7 @@
   "flags.imported": "Flags importadas",
   "flags.keyHint": "O nome no seu código. Não pode ser alterado.",
   "flags.lastEvaluated": "Última avaliação",
-  "flags.metadataIgnored": "Estes metadados foram omitidos, porque as aplicações só podem receber texto, números e booleanos, e alguns nomes são reservados: {names}",
+  "flags.metadataIgnored": "Alguns metadados foram omitidos. As aplicações só podem receber texto, números e booleanos, alguns nomes são reservados, e a quantidade e o tamanho são limitados: {names}",
   "flags.new": "Nova flag",
   "flags.noMatch": "Nenhuma flag corresponde ao filtro.",
   "flags.number": "Número",

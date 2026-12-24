@@ -1,14 +1,15 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
+use biatec_engine::FlagSet;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::types::Json as Jsonb;
+use sqlx::{Acquire, PgConnection};
 use uuid::Uuid;
 
 use super::{Body, created};
@@ -241,10 +242,6 @@ pub struct FlagdImport {
     definition: Value,
 }
 
-/// Bytes in all flags together, for the metadata of the document and again for
-/// that of the flags. A quarter of a snapshot, or less if there is less space.
-const MAX_IMPORTED_METADATA: usize = MAX_DEFINITION_BYTES / 4;
-
 pub async fn import_flagd(
     State(app): State<App>,
     principal: Principal,
@@ -252,6 +249,28 @@ pub async fn import_flagd(
     Body(body): Body<FlagdImport>,
 ) -> Result<Response> {
     principal.require(Role::Editor, Some(&project), None)?;
+    let mut tx = app.db.begin().await?;
+    let mut attempt = tx.begin().await?;
+    let mut result = import_flags(&mut attempt, &principal.name, &project, &body, true).await;
+    if matches!(&result, Err(Error::Invalid(message)) if message.is_too_large()) {
+        // Metadata must not stop the import.
+        attempt.rollback().await?;
+        attempt = tx.begin().await?;
+        result = import_flags(&mut attempt, &principal.name, &project, &body, false).await;
+    }
+    let out = result?;
+    attempt.commit().await?;
+    tx.commit().await?;
+    Ok(created(out))
+}
+
+async fn import_flags(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    body: &FlagdImport,
+    with_metadata: bool,
+) -> Result<Value> {
     let invalid = |key: &str, problem: Message| {
         Error::Invalid(Message::InFlag { flag: key.into(), problem: problem.into() })
     };
@@ -260,30 +279,26 @@ pub async fn import_flagd(
         .ok_or(Error::Invalid(Message::DefinitionNeedsFlags))?;
     let none = Map::new();
     let evaluators = body.definition["$evaluators"].as_object().unwrap_or(&none);
-    let mut tx = app.db.begin().await?;
     let mut imported = Vec::new();
-    let mut ignored = Vec::new();
-    // Metadata of the whole document applies to every flag in it. A lot of it
-    // in many flags would not fit into a snapshot.
-    let mut shared = body.definition["metadata"].as_object().cloned().unwrap_or_default();
-    let used: i64 = sqlx::query_scalar(
-        "select coalesce(max(octet_length(content)), 0)::int8 from snapshots where project = $1",
-    )
-    .bind(&project)
-    .fetch_one(&mut *tx)
-    .await?;
-    let without_metadata = flags.values().map(|flag| {
-        let size = |value: &Value| value.to_string().len();
-        size(flag).saturating_sub(size(&flag["metadata"]))
+    let mut ignored = BTreeSet::new();
+    let usable = |name: &String, value: &Value| {
+        with_metadata && validate_metadata(&[(name.clone(), value.clone())].into()).is_ok()
+    };
+    // The edge adds the name of the project itself.
+    let metadata_of = |object: &Value| {
+        let mut metadata = object["metadata"].as_object().cloned().unwrap_or_default();
+        metadata.remove("flagSetId");
+        metadata
+    };
+    // Metadata of the whole document applies to every flag in it.
+    let mut shared = metadata_of(&body.definition);
+    shared.retain(|name, value| {
+        let keep = usable(name, value);
+        if !keep {
+            ignored.insert(("*", name.clone()));
+        }
+        keep
     });
-    let free = MAX_DEFINITION_BYTES
-        .saturating_sub(usize::try_from(used).unwrap_or(usize::MAX))
-        .saturating_sub(without_metadata.sum());
-    let mut space = MAX_IMPORTED_METADATA.min(free / 2);
-    if json!(shared).to_string().len() * flags.len() > space {
-        let names = std::mem::take(&mut shared).into_iter().map(|(name, _)| name);
-        ignored.extend(names.map(|name| json!({ "flag": "*", "name": name })));
-    }
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
             .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
@@ -295,20 +310,16 @@ pub async fn import_flagd(
             .map(|t| biatec_engine::inline_references(t, evaluators))
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
-        // What applications cannot get, or is too much, does not stop the import.
+        // The metadata of the flag itself wins.
+        let own = metadata_of(flag);
+        let inherited = shared.clone().into_iter().filter(|(name, _)| !own.contains_key(name));
         let mut metadata = BTreeMap::new();
-        let own = flag["metadata"].as_object().unwrap_or(&none);
-        let inherited = shared.iter().filter(|(name, _)| !own.contains_key(*name));
-        // The edge adds the name of the project itself.
-        for (name, value) in own.iter().chain(inherited).filter(|(n, _)| *n != "flagSetId") {
-            let size =
-                if own.contains_key(name) { value.to_string().len() + name.len() } else { 0 };
+        for (name, value) in own.clone().into_iter().chain(inherited) {
             metadata.insert(name.clone(), value.clone());
-            if size > space || validate_metadata(&metadata).is_err() {
-                metadata.remove(name);
-                ignored.push(json!({ "flag": key, "name": name }));
-            } else {
-                space -= size;
+            // Alone, or together with the others.
+            if !usable(&name, &value) || validate_metadata(&metadata).is_err() {
+                metadata.remove(&name);
+                ignored.insert((key, name));
             }
         }
         let config = FlagConfig {
@@ -332,12 +343,12 @@ pub async fn import_flagd(
             client_visible: false,
         };
         let configs = body.environments.iter().map(|e| (e.clone(), config.clone())).collect();
-        create_flag(&mut tx, &principal.name, &project, new, configs, Approval::Missing).await?;
+        create_flag(tx, actor, project, new, configs, Approval::Missing).await?;
         imported.push(key);
     }
-    let out = json!({ "imported": imported, "ignored_metadata": ignored });
-    tx.commit().await?;
-    Ok(created(out))
+    let ignored: Vec<Value> =
+        ignored.iter().map(|(flag, name)| json!({ "flag": flag, "name": name })).collect();
+    Ok(json!({ "imported": imported, "ignored_metadata": ignored }))
 }
 
 pub async fn segments(

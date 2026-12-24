@@ -282,7 +282,7 @@
   "flags.imported": "フラグをインポートしました",
   "flags.keyHint": "コード内で使用する名前です。後から変更できません。",
   "flags.lastEvaluated": "最終評価",
-  "flags.metadataIgnored": "アプリケーションが受け取れるのはテキスト、数値、真偽値のみで、一部の名前は予約されているため、次のメタデータは除外されました: {names}",
+  "flags.metadataIgnored": "一部のメタデータは除外されました。アプリケーションが受け取れるのはテキスト、数値、真偽値のみで、一部の名前は予約されており、数とサイズにも上限があります: {names}",
   "flags.new": "新しいフラグ",
   "flags.noMatch": "条件に一致するフラグはありません。",
   "flags.number": "数値",

@@ -382,48 +382,27 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let long = "x".repeat(101);
     body["definition"]["metadata"][&long] = json!(1);
     let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", body.clone()).await;
-    let ignored =
-        ["links", "none", "reason", &long].map(|name| json!({"flag": "color", "name": name}));
+    let color = ["links", "none", "reason"].map(|name| ("color", name));
+    let ignored: Vec<_> = [("*", "tier"), ("*", &long)]
+        .into_iter()
+        .chain(color)
+        .map(|(flag, name)| json!({"flag": flag, "name": name}))
+        .collect();
     assert_eq!(result, json!({"imported": ["color"], "ignored_metadata": ignored}));
-    // Many flags with a lot of shared metadata would not fit into a snapshot.
-    let many: serde_json::Map<_, _> = (0..60)
-        .map(|i| (format!("f{i}"), json!({"variants": {"a": "x"}, "defaultVariant": "a"})))
-        .collect();
-    let big = json!({"environments": [], "definition":
-        {"metadata": {"note": "x".repeat(10_000)}, "flags": many}});
-    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
-    let own: serde_json::Map<_, _> = (0..3)
-        .map(|i| {
-            let metadata = json!({"note": "x".repeat(200_000), "z": 1});
-            let flag = json!({"variants": {"a": "x"}, "defaultVariant": "a", "metadata": metadata});
-            (format!("own{i}"), flag)
-        })
-        .collect();
     let shared: serde_json::Map<_, _> = (10..60).map(|i| (format!("a{i}"), json!(i))).collect();
-    let big = json!({"environments": [], "definition": {"metadata": shared, "flags": own}});
-    let own = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
-    let names = |flag: &str| -> Vec<&str> {
-        let ignored = own["ignored_metadata"].as_array().unwrap();
-        let of_flag = ignored.iter().filter(|i| i["flag"] == flag);
-        of_flag.map(|i| i["name"].as_str().unwrap()).collect()
-    };
-    assert_eq!(names("own0"), ["a58", "a59"], "the metadata of the flag come first");
-    assert_eq!(names("own2"), ["note", "a59"], "no space");
-    // The space in the snapshot also depends on what is there already.
-    let full = |i: i32| {
-        let metadata = json!({"note": "x".repeat(400_000)});
-        let flag = json!({"state": "ENABLED", "variants": {"a": "x"}, "defaultVariant": "a",
-                          "metadata": metadata});
-        json!({"environments": ["development"], "definition": {"flags": {format!("full{i}"): flag}}})
-    };
-    let mut left_out = 0;
-    for i in 0..6 {
-        let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", full(i)).await;
-        left_out += result["ignored_metadata"].as_array().unwrap().len();
-    }
-    assert!((1..6).contains(&left_out), "{left_out}");
-    assert_eq!(result["imported"].as_array().unwrap().len(), 60);
-    assert_eq!(result["ignored_metadata"], json!([{"flag": "*", "name": "note"}]));
+    let flag = json!({"variants": {"a": "x"}, "defaultVariant": "a", "metadata": {"z": 1}});
+    let many = json!({"environments": [], "definition":
+        {"metadata": shared, "flags": {"many": flag}}});
+    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", many).await;
+    let ignored = json!([{"flag": "many", "name": "a59"}]);
+    assert_eq!(result["ignored_metadata"], ignored, "the metadata of the flag come first");
+    // What does not fit into a snapshot.
+    let flag = json!({"state": "ENABLED", "variants": {"a": "x"}, "defaultVariant": "a"});
+    let big = json!({"environments": ["development"], "definition":
+        {"metadata": {"note": "x".repeat(1_100_000)}, "flags": {"big1": flag, "big2": flag}}});
+    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
+    let ignored = json!([{"flag": "*", "name": "note"}]);
+    assert_eq!(result, json!({"imported": ["big1", "big2"], "ignored_metadata": ignored}));
     let trial = json!({"environment": "development", "flag": "color",
                        "context": {"email": "x@a.io"}});
     let result = test.ok(&admin, "POST", "/projects/shop/evaluate", trial).await;

@@ -283,7 +283,7 @@
   "flags.imported": "Bayraklar içe aktarıldı",
   "flags.keyHint": "Kodunuzdaki ad. Değiştirilemez.",
   "flags.lastEvaluated": "Son değerlendirme",
-  "flags.metadataIgnored": "Bu meta veriler atlandı, çünkü uygulamalar yalnızca metin, sayı ve mantıksal değer alabilir ve bazı adlar ayrılmıştır: {names}",
+  "flags.metadataIgnored": "Bazı meta veriler atlandı. Uygulamalar yalnızca metin, sayı ve mantıksal değer alabilir, bazı adlar ayrılmıştır, sayı ve boyut da sınırlıdır: {names}",
   "flags.new": "Yeni bayrak",
   "flags.noMatch": "Filtreyle eşleşen bayrak yok.",
   "flags.number": "Sayı",

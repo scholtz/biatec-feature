@@ -284,7 +284,7 @@
   "flags.imported": "Flagy boli importované",
   "flags.keyHint": "Názov vo vašom kóde. Neskôr sa nedá zmeniť.",
   "flags.lastEvaluated": "Naposledy vyhodnotený",
-  "flags.metadataIgnored": "Tieto metadáta boli vynechané, pretože aplikácie môžu dostať len text, čísla a logické hodnoty a niektoré názvy sú vyhradené: {names}",
+  "flags.metadataIgnored": "Niektoré metadáta boli vynechané. Aplikácie môžu dostať len text, čísla a logické hodnoty, niektoré názvy sú vyhradené a počet aj veľkosť sú obmedzené: {names}",
   "flags.new": "Nový flag",
   "flags.noMatch": "Filtru nezodpovedá žiadny flag.",
   "flags.number": "Číslo",

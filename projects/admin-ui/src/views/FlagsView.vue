@@ -75,7 +75,8 @@ async function importFlags() {
     ignored = result.ignored_metadata ?? [];
   }, t('flags.imported'));
   if (ignored.length) {
-    const names = ignored.map((i) => `${i.flag}: ${i.name}`).join(', ');
+    const first = ignored.slice(0, 5).map((i) => (i.flag === '*' ? i.name : `${i.flag}: ${i.name}`));
+    const names = [...first, ...(ignored.length > 5 ? ['…'] : [])].map((n) => (n.length > 80 ? `${n.slice(0, 80)}…` : n)).join(', ');
     notify(t('flags.metadataIgnored', { names }), true);
   }
   if (ok) {
