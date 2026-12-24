@@ -60,7 +60,7 @@ async function remove(segment: Segment) {
   <ModalDialog v-if="editing" class="wide" :title="editing.version ? t('segments.editTitle', { segment: editing.name }) : t('segments.new')" @close="editing = null">
     <form class="stack" @submit.prevent="save">
       <label class="field">{{ t('common.name') }}<input v-model="editing.name" required autofocus /></label>
-      <label v-if="!editing.version" class="field">{{ t('common.key') }}<input v-model="editing.key" class="mono" :placeholder="toKey(editing.name)" :pattern="keyPattern" /></label>
+      <label v-if="!editing.version" class="field">{{ t('common.key') }}<input v-model="editing.key" class="mono" :placeholder="toKey(editing.name)" :required="!toKey(editing.name)" :pattern="keyPattern" /></label>
       <label class="field">{{ t('common.description') }}<input v-model="editing.description" /></label>
       <h3>{{ t('segments.if') }}</h3>
       <ConditionsEditor v-model="editing.rule" />

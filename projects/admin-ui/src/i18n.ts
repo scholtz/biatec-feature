@@ -48,16 +48,29 @@ export async function setLanguage(code: Language) {
   document.documentElement.dir = code === 'ar' ? 'rtl' : 'ltr';
 }
 
+/** The browser throws when it blocks the storage; then the choice lasts until the page is closed. */
+function stored(): string | null {
+  try {
+    return localStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
+}
+
 /** The language that the user chose, or the first known one of the browser. */
 export async function startLanguage() {
-  const wanted = supported(localStorage.getItem(storageKey)) ?? navigator.languages.map(supported).find(Boolean) ?? 'en';
+  const wanted = supported(stored()) ?? navigator.languages.map(supported).find(Boolean) ?? 'en';
   // English is always there, also when the file cannot be loaded.
   await setLanguage(wanted).catch(() => setLanguage('en'));
 }
 
 export async function chooseLanguage(code: Language) {
   await setLanguage(code);
-  localStorage.setItem(storageKey, code);
+  try {
+    localStorage.setItem(storageKey, code);
+  } catch {
+    // See `stored`.
+  }
 }
 
 /** British date order, as an international default for English. */

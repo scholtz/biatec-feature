@@ -44,7 +44,7 @@ async function create() {
   <ModalDialog v-if="creating" :title="t('projects.new')" @close="creating = false">
     <form class="stack" @submit.prevent="create">
       <label class="field">{{ t('common.name') }}<input v-model="form.name" required autofocus /></label>
-      <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :pattern="keyPattern" /><small>{{ t('projects.keyHint') }}</small></label>
+      <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :required="!toKey(form.name)" :pattern="keyPattern" /><small>{{ t('projects.keyHint') }}</small></label>
       <label class="field">{{ t('common.description') }}<input v-model="form.description" /></label>
       <div class="row"><button class="primary">{{ t('projects.create') }}</button></div>
     </form>

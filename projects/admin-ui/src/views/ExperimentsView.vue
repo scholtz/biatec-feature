@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { get, request } from '../api';
 import type { Experiment, FlagSummary, Metric } from '../api';
-import { toKey } from '../format';
+import { keyPattern, toKey } from '../format';
 import { attempt, can, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import { number, t, time } from '../i18n';
@@ -14,7 +14,7 @@ const experiments = ref<Experiment[] | null>(null);
 const flags = ref<FlagSummary[]>([]);
 const creating = ref(false);
 const metric = (): Metric => ({ event: '', kind: 'conversion', guardrail: false, lower_is_better: false });
-const form = reactive({ name: '', hypothesis: '', environment: '', flag: '', control_variant: '', metrics: [metric()] });
+const form = reactive({ name: '', key: '', hypothesis: '', environment: '', flag: '', control_variant: '', metrics: [metric()] });
 const variants = computed(() => Object.keys(flags.value.find((f) => f.key === form.flag)?.variants ?? {}));
 
 onMounted(() =>
@@ -27,7 +27,7 @@ onMounted(() =>
 );
 
 async function create() {
-  const key = toKey(form.name);
+  const key = form.key || toKey(form.name);
   if (await attempt(() => request('POST', `/projects/${props.project}/experiments`, { ...form, key }), t('experiments.draftCreated'))) {
     await router.push(`/projects/${props.project}/experiments/${key}`);
   }
@@ -57,6 +57,7 @@ async function create() {
   <ModalDialog v-if="creating" :title="t('experiments.new')" @close="creating = false">
     <form class="stack" @submit.prevent="create">
       <label class="field">{{ t('common.name') }}<input v-model="form.name" required autofocus /></label>
+      <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :required="!toKey(form.name)" :pattern="keyPattern" /></label>
       <label class="field">{{ t('experiments.hypothesis') }}<textarea v-model="form.hypothesis" rows="2" :placeholder="t('experiments.hypothesisExample')" /></label>
       <div class="grid-2">
         <label class="field">{{ t('common.environment') }}<select v-model="form.environment" required><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>

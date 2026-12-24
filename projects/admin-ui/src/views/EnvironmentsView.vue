@@ -94,7 +94,7 @@ async function revoke(k: Key) {
   <ModalDialog v-if="creating === 'environment'" :title="t('environments.new')" @close="creating = null">
     <form class="stack" @submit.prevent="create">
       <label class="field">{{ t('common.name') }}<input v-model="form.name" required autofocus /></label>
-      <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :pattern="keyPattern" /></label>
+      <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :required="!toKey(form.name)" :pattern="keyPattern" /></label>
       <label class="check"><input v-model="form.protected" type="checkbox" /> {{ t('environments.needsApproval') }}</label>
       <div class="row"><button class="primary">{{ t('environments.create') }}</button></div>
     </form>

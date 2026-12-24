@@ -105,6 +105,11 @@ td.actions { text-align: end; white-space: nowrap; }
 .switch:checked::after { transform: translateX(16px); background: var(--surface); }
 [dir='rtl'] .switch:checked::after { transform: translateX(-16px); }
 .switch:disabled { opacity: 0.5; cursor: default; }
+/* Long words of some languages need a second line on a phone. */
+@media (max-width: 500px) {
+  button, .button, .tag { white-space: normal; overflow-wrap: anywhere; }
+  .tabs button { white-space: nowrap; }
+}
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
 
 /* Code and keys are left to right in every language. */

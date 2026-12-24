@@ -91,7 +91,7 @@ nav a { color: inherit; text-decoration: none; padding: 7px 10px; border-radius:
 nav a:hover { background: #ffffff10; }
 nav a.router-link-active:not(.plain), nav a.exact { background: #7fb51c38; color: #fff; }
 nav select { background: #ffffff0f; border-color: #ffffff2b; color: #fff; margin-bottom: 8px; }
-nav option { color: #000; background: #fff; }
+nav :deep(option) { color: #000; background: #fff; }
 nav hr { border: 0; border-top: 1px solid #ffffff1f; width: 100%; margin: 10px 0; }
 .me { margin-top: auto; padding: 14px 10px 0; font-size: 0.85rem; display: grid; gap: 8px; justify-items: start; overflow-wrap: anywhere; }
 .me button { background: none; color: inherit; border-color: #ffffff2b; padding: 4px 10px; }

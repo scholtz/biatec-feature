@@ -51,6 +51,8 @@ fn sample(threads: usize, count: u64, evaluate: &(dyn Fn() + Sync)) -> f64 {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
+                    // Builds the evaluator of this thread, which must not count.
+                    evaluate();
                     ready.wait();
                     run();
                 })

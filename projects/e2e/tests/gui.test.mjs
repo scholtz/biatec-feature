@@ -121,6 +121,9 @@ test('emergency off, JsonLogic and history', async () => {
 test('experiment from draft to results', async () => {
   await page.goto(`${base}/projects/${project}/experiments`);
   await page.getByRole('button', { name: 'New experiment' }).click();
+  // No key can be made of this name, so the form asks for one.
+  await page.getByLabel('Name', { exact: true }).fill('短いフォーム');
+  assert.ok(await page.getByLabel('Key', { exact: true }).evaluate((input) => input.validity.valueMissing));
   await page.getByLabel('Name', { exact: true }).fill('Shorter form');
   await page.getByLabel('Environment').selectOption('development');
   await page.getByRole('combobox', { name: 'Flag', exact: true }).selectOption('new-checkout');
@@ -234,7 +237,7 @@ test('segments, keys and all other pages', async () => {
     await picture(heading.toLowerCase().replace(' ', '-'));
   }
   // Narrow screens must not scroll sideways.
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(`${base}/projects/${project}/flags/new-checkout`);
   await page.getByRole('heading', { name: 'new-checkout' }).waitFor();
   await picture('phone');
@@ -256,6 +259,21 @@ test('every language, with errors of the server', async () => {
   await guest.getByRole('button', { name: slovak['signIn.submit'], exact: true }).click();
   await guest.getByText(read('control-plane/locales/sk').InvalidCredentials, { exact: false }).waitFor();
   await context.close();
+
+  // A browser that blocks the storage still shows the GUI and can change the language.
+  const strict = await browser.newContext({ locale: 'en-US' });
+  await strict.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } }));
+  const blocked = await strict.newPage();
+  blocked.setDefaultTimeout(8000);
+  blocked.on('pageerror', (e) => problems.push(e.message));
+  await blocked.goto(`${base}/login`);
+  await blocked.getByLabel('Language').selectOption('sk');
+  await blocked.getByRole('button', { name: slovak['signIn.submit'], exact: true }).waitFor();
+  await strict.close();
+
+  // The list of the browser is white, also where the select itself is dark.
+  const colours = await page.locator('nav select option').evaluateAll((options) => options.map((o) => getComputedStyle(o).color));
+  assert.deepEqual([...new Set(colours)], ['rgb(0, 0, 0)']);
 
   // The choice of the user stays after a reload, and fits on a phone.
   for (const file of readdirSync(new URL('../../admin-ui/src/locales/', import.meta.url))) {

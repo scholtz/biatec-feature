@@ -188,7 +188,7 @@ The product controls its own features with a seeded `biatec-feature` project. Th
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through PostgreSQL (`LISTEN/NOTIFY` with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
 - **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
 - **Observability**: `/livez`, `/readyz`, Prometheus `/metrics`, structured JSON logs.
-- **Languages**: the GUI, the website and the error messages of the management API exist in 17 languages: Arabic, Chinese (simplified), Czech, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Slovak, Spanish and Turkish. The API follows `Accept-Language`; error codes do not change. Logs, stored audit entries, the API description and messages of the edge stay English.
+- **Languages**: the GUI, the website and the error messages of the management API exist in 17 languages: Arabic, Chinese (simplified), Czech, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Slovak, Spanish and Turkish. The API follows `Accept-Language`; error codes do not change. Logs, the actions in the audit log, the API description and messages of the edge stay English. The suggested title of a change request is in the language of the person who proposes it. The person can change it, and it is stored as written, also in the audit log.
 - **Compatibility**: PostgreSQL 15+, Kubernetes 1.30+.
 
 ## 6. Delivery

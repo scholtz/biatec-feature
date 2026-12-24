@@ -20,7 +20,7 @@ cd benchmarks/go && taskset -c 0-15 go test -run '^$' -bench '^BenchmarkU[1-7]$/
 For a fair result:
 
 - Run one program at a time on a quiet computer, on cores of the same speed (`taskset`, `serverCores` in `servers/run.mjs`).
-- Compare the best samples, because other programs only make a sample slower. Run everything at least twice, because a whole run can be twice as slow on a busy computer. Do not call an engine faster for a difference below 25 %.
+- Compare the best samples, because other programs only make a sample slower. Run everything at least twice, because a whole run can be twice as slow on a busy computer. Do not call an engine faster for a difference below 25 %. The published results are from the two runs of each program with the least disturbance.
 - `servers/run.mjs` gives every server two cores, its default settings (only less logging for GO Feature Flag and Flipt), the same flag and the same request.
 - Use the long samples of the Go suite. With samples of 0.2 s, flagd/core reached only half of its speed with several threads.
 
