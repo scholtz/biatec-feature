@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State as Shared};
@@ -19,6 +19,7 @@ use biatec_proto::{auth, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 
@@ -162,7 +163,8 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
 
 #[allow(clippy::result_large_err)]
 fn within(limit: &RateLimit, caller: &Caller) -> Result<(), Response> {
-    limit.check(&caller.key, Instant::now()).map_err(|seconds| {
+    // The clock of tokio stands still in tests.
+    limit.check(&caller.key, Instant::now().into_std()).map_err(|seconds| {
         refused(StatusCode::TOO_MANY_REQUESTS, seconds, "too many requests with this key")
     })
 }
@@ -571,7 +573,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn too_many_requests_are_refused_per_key() {
         let app = app(1, json!({}));
         app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();

@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use tracing::{info, warn};
 
 use crate::auth::hash_password;
-use crate::change::{Approval, create_flag};
+use crate::change::{Approval, create_flag, lock_project, republish};
 use crate::config::Config;
 use crate::error::Result;
 use crate::model::{FlagConfig, FlagKind, FlagType, NewFlag, Serve};
@@ -136,6 +136,29 @@ pub async fn housekeeping(db: PgPool) {
                 warn!(%error, "housekeeping failed");
             }
         }
+        republish_projects(&db).await;
         tokio::time::sleep(Duration::from_secs(3600)).await;
+    }
+}
+
+/// During an upgrade a replica of the previous version may publish a project
+/// without what it does not know yet. Does nothing for unchanged projects.
+pub async fn republish_projects(db: &PgPool) {
+    let projects = sqlx::query_scalar("select key from projects order by key").fetch_all(db).await;
+    let projects: Vec<String> = projects.unwrap_or_else(|error| {
+        warn!(%error, "projects could not be checked");
+        vec![]
+    });
+    for project in projects {
+        let result: Result<()> = async {
+            let mut tx = db.begin().await?;
+            lock_project(&mut tx, &project).await?;
+            republish(&mut tx, &project).await?;
+            Ok(tx.commit().await?)
+        }
+        .await;
+        if let Err(error) = result {
+            warn!(%error, project, "project could not be published again");
+        }
     }
 }

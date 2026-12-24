@@ -434,6 +434,18 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let content = SnapshotContent::decode(snapshot.as_slice()).unwrap();
     let definition: Value = serde_json::from_str(&content.flag_configuration).unwrap();
     assert_eq!(definition["flags"]["color"]["metadata"], json!({"owner": "eva"}));
+
+    // A replica of the previous version published something else.
+    let revisions = "select revision from snapshots where project = 'shop'
+        and environment = 'development' order by revision desc limit 1";
+    let last = async || sqlx::query_scalar::<_, i64>(revisions).fetch_one(&test.db).await.unwrap();
+    let before = last().await;
+    setup::republish_projects(&test.db).await;
+    assert_eq!(last().await, before, "nothing to do");
+    let spoil = "update snapshots set content = '', checksum = '' where revision = $1";
+    sqlx::query(spoil).bind(before).execute(&test.db).await.unwrap();
+    setup::republish_projects(&test.db).await;
+    assert_eq!(last().await, before + 1);
 }
 
 #[sqlx::test]
