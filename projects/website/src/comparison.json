@@ -1,0 +1,860 @@
+{
+  "products": {
+    "biatec": {
+      "name": "Biatec Feature",
+      "version": "main",
+      "date": "2026-12-24",
+      "images": [
+        "ghcr.io/scholtz/biatec-feature/control-plane:0.1.0",
+        "ghcr.io/scholtz/biatec-feature/edge:0.1.0",
+        "ghcr.io/scholtz/biatec-feature/admin-ui:0.1.0",
+        "postgres:17-alpine"
+      ],
+      "packages": {
+        "@openfeature/flagd-provider": "0.18.0",
+        "@openfeature/ofrep-provider": "0.2.5"
+      },
+      "download": {
+        "containers": 4,
+        "megabytes": 163
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "pass"
+        },
+        "reasonSplit": {
+          "result": "differs",
+          "observed": "\"TARGETING_MATCH\""
+        },
+        "reasonDisabled": {
+          "result": "pass"
+        },
+        "variant": {
+          "result": "pass"
+        },
+        "metadata": {
+          "result": "pass"
+        },
+        "notFound": {
+          "result": "pass"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "pass"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 1
+        },
+        "liveEvent": {
+          "result": "pass"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      },
+      "ofrep": {
+        "values": {
+          "result": "pass"
+        },
+        "single": {
+          "result": "pass"
+        },
+        "bulk": {
+          "result": "pass"
+        },
+        "unchanged": {
+          "result": "pass"
+        },
+        "missing": {
+          "result": "pass"
+        },
+        "broken": {
+          "result": "pass"
+        },
+        "stream": {
+          "result": "pass"
+        }
+      }
+    },
+    "flagd": {
+      "name": "flagd",
+      "version": "0.19.0",
+      "date": "2026-12-24",
+      "images": [
+        "ghcr.io/open-feature/flagd:v0.19.0"
+      ],
+      "packages": {
+        "@openfeature/flagd-provider": "0.18.0",
+        "@openfeature/ofrep-provider": "0.2.5"
+      },
+      "download": {
+        "containers": 1,
+        "megabytes": 50
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "pass"
+        },
+        "reasonSplit": {
+          "result": "differs",
+          "observed": "\"TARGETING_MATCH\""
+        },
+        "reasonDisabled": {
+          "result": "pass"
+        },
+        "variant": {
+          "result": "pass"
+        },
+        "metadata": {
+          "result": "pass"
+        },
+        "notFound": {
+          "result": "pass"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "differs",
+          "observed": "the provider has no track function"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 1
+        },
+        "liveEvent": {
+          "result": "pass"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      },
+      "ofrep": {
+        "values": {
+          "result": "pass"
+        },
+        "single": {
+          "result": "pass"
+        },
+        "bulk": {
+          "result": "pass"
+        },
+        "unchanged": {
+          "result": "pass"
+        },
+        "missing": {
+          "result": "pass"
+        },
+        "broken": {
+          "result": "differs",
+          "observed": "data/metadata must be object"
+        },
+        "stream": {
+          "result": "pass"
+        }
+      }
+    },
+    "goff": {
+      "name": "GO Feature Flag",
+      "version": "1.60.0",
+      "date": "2026-12-24",
+      "images": [
+        "gofeatureflag/go-feature-flag:v1.60.0"
+      ],
+      "packages": {
+        "@openfeature/go-feature-flag-provider": "2.3.1",
+        "@openfeature/ofrep-provider": "0.2.5"
+      },
+      "download": {
+        "containers": 1,
+        "megabytes": 41
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "pass"
+        },
+        "reasonSplit": {
+          "result": "pass"
+        },
+        "reasonDisabled": {
+          "result": "pass"
+        },
+        "variant": {
+          "result": "pass"
+        },
+        "metadata": {
+          "result": "pass"
+        },
+        "notFound": {
+          "result": "pass"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "pass"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 118
+        },
+        "liveEvent": {
+          "result": "pass"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      },
+      "ofrep": {
+        "values": {
+          "result": "pass"
+        },
+        "single": {
+          "result": "differs",
+          "observed": "off: data/value must be boolean, data/value must be string, data/value must be integer"
+        },
+        "bulk": {
+          "result": "differs",
+          "observed": "data/flags/0/reason must be equal to one of the allowed values, data/flags/0 must have required property 'errorCode', data/flags/0 must match exactly one schema in oneOf"
+        },
+        "unchanged": {
+          "result": "pass"
+        },
+        "missing": {
+          "result": "pass"
+        },
+        "broken": {
+          "result": "pass"
+        },
+        "stream": {
+          "result": "differs",
+          "observed": "no event stream in the answer"
+        }
+      }
+    },
+    "flipt": {
+      "name": "Flipt",
+      "version": "2.14.3",
+      "date": "2026-12-24",
+      "images": [
+        "docker.flipt.io/flipt/flipt:v2.14.3"
+      ],
+      "packages": {
+        "@openfeature/flipt-provider": "0.1.5",
+        "@flipt-io/flipt": "1.5.1",
+        "@openfeature/ofrep-provider": "0.2.5"
+      },
+      "download": {
+        "containers": 1,
+        "megabytes": 40
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "unsupported",
+          "source": "https://docs.flipt.io/v2/concepts#constraints"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "pass"
+        },
+        "reasonSplit": {
+          "result": "differs",
+          "observed": "\"TARGETING_MATCH\""
+        },
+        "reasonDisabled": {
+          "result": "pass"
+        },
+        "variant": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "metadata": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "notFound": {
+          "result": "differs",
+          "observed": "{\"value\":\"code\",\"reason\":\"ERROR\",\"errorCode\":\"GENERAL\"}"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "differs",
+          "observed": "the provider has no track function"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 1
+        },
+        "liveEvent": {
+          "result": "differs",
+          "observed": "no event"
+        },
+        "outageRunning": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      },
+      "ofrep": {
+        "values": {
+          "result": "differs",
+          "observed": "integer: \"42\"; decimal: \"0.5\"; object: \"object\""
+        },
+        "single": {
+          "result": "differs",
+          "observed": "on: data/reason must be equal to one of the allowed values; text: data/reason must be equal to one of the allowed values; integer: data/reason must be equal to one of the allowed values; decimal: data/reason must be equal to one of the allowed values; object: data/reason must be equal to one of the allowed values"
+        },
+        "bulk": {
+          "result": "differs",
+          "observed": "data/flags/0/reason must be equal to one of the allowed values, data/flags/0 must have required property 'errorCode', data/flags/0 must match exactly one schema in oneOf"
+        },
+        "unchanged": {
+          "result": "pass"
+        },
+        "missing": {
+          "result": "pass"
+        },
+        "broken": {
+          "result": "differs",
+          "observed": "data must have required property 'key'"
+        },
+        "stream": {
+          "result": "pass"
+        }
+      }
+    },
+    "unleash": {
+      "name": "Unleash Open Source",
+      "version": "8.4.0",
+      "date": "2026-12-24",
+      "images": [
+        "unleashorg/unleash-server:8.4.0",
+        "postgres:17-alpine"
+      ],
+      "packages": {
+        "@unleash/openfeature-node-provider": "1.0.1",
+        "unleash-client": "6.12.2"
+      },
+      "download": {
+        "containers": 2,
+        "megabytes": 222
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "differs",
+          "observed": "\"UNKNOWN\""
+        },
+        "reasonSplit": {
+          "result": "pass"
+        },
+        "reasonDisabled": {
+          "result": "pass"
+        },
+        "variant": {
+          "result": "pass"
+        },
+        "metadata": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "notFound": {
+          "result": "differs",
+          "observed": "{\"value\":\"code\",\"reason\":\"DISABLED\"}"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "differs",
+          "observed": "the provider has no track function"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 15
+        },
+        "liveEvent": {
+          "result": "pass"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      }
+    },
+    "flagsmith": {
+      "name": "Flagsmith",
+      "version": "2.301.2",
+      "date": "2026-12-24",
+      "images": [
+        "flagsmith/flagsmith:2.301.2",
+        "postgres:17-alpine"
+      ],
+      "packages": {
+        "@openfeature/flagsmith-provider": "0.1.2",
+        "flagsmith-nodejs": "6.2.0"
+      },
+      "download": {
+        "containers": 2,
+        "megabytes": 237
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "pass"
+        },
+        "reasonSplit": {
+          "result": "differs",
+          "observed": "\"TARGETING_MATCH\""
+        },
+        "reasonDisabled": {
+          "result": "differs",
+          "observed": "\"ERROR\""
+        },
+        "variant": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "metadata": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "notFound": {
+          "result": "pass"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "differs",
+          "observed": "the provider has no track function"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 60
+        },
+        "liveEvent": {
+          "result": "differs",
+          "observed": "no event"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      }
+    },
+    "growthbook": {
+      "name": "GrowthBook",
+      "version": "5.2.2",
+      "date": "2026-12-24",
+      "images": [
+        "growthbook/growthbook:5.2.2",
+        "growthbook/proxy:v1.8.1",
+        "mongo:7"
+      ],
+      "packages": {
+        "@openfeature/growthbook-provider": "0.1.2",
+        "@growthbook/growthbook": "1.8.0"
+      },
+      "download": {
+        "containers": 3,
+        "megabytes": 837
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "pass"
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "pass"
+        },
+        "reasonTarget": {
+          "result": "differs",
+          "observed": "\"force\""
+        },
+        "reasonSplit": {
+          "result": "differs",
+          "observed": "\"experiment\""
+        },
+        "reasonDisabled": {
+          "result": "differs",
+          "observed": "\"ERROR\""
+        },
+        "variant": {
+          "result": "pass"
+        },
+        "metadata": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "notFound": {
+          "result": "pass"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "differs",
+          "observed": "the provider has no track function"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 1
+        },
+        "liveEvent": {
+          "result": "pass"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      }
+    },
+    "featbit": {
+      "name": "FeatBit",
+      "version": "6.1.5",
+      "date": "2026-12-24",
+      "images": [
+        "featbit/featbit-api-server:6.1.5",
+        "featbit/featbit-evaluation-server:6.1.5",
+        "featbit/featbit-ui:6.1.5",
+        "postgres:17-alpine"
+      ],
+      "packages": {
+        "@featbit/openfeature-provider-node-server": "1.5.0",
+        "@featbit/node-server-sdk": "1.5.0"
+      },
+      "download": {
+        "containers": 4,
+        "megabytes": 414
+      },
+      "checks": {
+        "boolean": {
+          "result": "pass"
+        },
+        "string": {
+          "result": "pass"
+        },
+        "number": {
+          "result": "pass"
+        },
+        "object": {
+          "result": "pass"
+        },
+        "noKey": {
+          "result": "differs",
+          "observed": "\"code\""
+        },
+        "ruleText": {
+          "result": "pass"
+        },
+        "ruleNumber": {
+          "result": "pass"
+        },
+        "ruleVersion": {
+          "result": "pass"
+        },
+        "splitSticky": {
+          "result": "pass"
+        },
+        "splitShare": {
+          "result": "pass"
+        },
+        "disabled": {
+          "result": "differs",
+          "observed": "\"hello\""
+        },
+        "reasonTarget": {
+          "result": "differs",
+          "observed": "\"RuleMatch\""
+        },
+        "reasonSplit": {
+          "result": "differs",
+          "observed": "\"FallThrough\""
+        },
+        "reasonDisabled": {
+          "result": "differs",
+          "observed": "\"Off\""
+        },
+        "variant": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "metadata": {
+          "result": "differs",
+          "observed": "undefined"
+        },
+        "notFound": {
+          "result": "pass"
+        },
+        "typeMismatch": {
+          "result": "pass"
+        },
+        "tracking": {
+          "result": "pass"
+        },
+        "liveChange": {
+          "result": "pass",
+          "seconds": 1
+        },
+        "liveEvent": {
+          "result": "pass"
+        },
+        "outageRunning": {
+          "result": "pass"
+        },
+        "outageStart": {
+          "result": "differs",
+          "observed": "[\"code\",false,true]"
+        }
+      }
+    }
+  }
+}

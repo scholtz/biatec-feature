@@ -241,4 +241,4 @@ This table is the source of truth for claims on the website.
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |
 
-The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code.
+The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code. The comparison with other products comes from the tests in `projects/comparison`, which write `projects/website/src/comparison.json`.

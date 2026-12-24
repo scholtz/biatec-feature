@@ -1,0 +1,31 @@
+{
+  "name": "biatec-feature-comparison",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node run.mjs"
+  },
+  "dependencies": {
+    "@biatec/feature-events": "file:../events-js",
+    "@featbit/node-server-sdk": "^1.5.0",
+    "@featbit/openfeature-provider-node-server": "^1.5.0",
+    "@flipt-io/flipt": "^1.5.1",
+    "@growthbook/growthbook": "^1.8.0",
+    "@openfeature/core": "^1.12.0",
+    "@openfeature/flagd-provider": "^0.18.0",
+    "@openfeature/flagsmith-provider": "^0.1.2",
+    "@openfeature/flipt-provider": "^0.1.5",
+    "@openfeature/go-feature-flag-provider": "^2.3.1",
+    "@openfeature/growthbook-provider": "^0.1.2",
+    "@openfeature/ofrep-provider": "^0.2.5",
+    "@openfeature/server-sdk": "^1.23.0",
+    "@unleash/openfeature-node-provider": "^1.0.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "eventsource": "^5.1.7",
+    "flagsmith-nodejs": "^6.2.0",
+    "unleash-client": "^6.12.2",
+    "yaml": "^2.9.1"
+  }
+}

@@ -40,6 +40,7 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/helm](projects/helm) | Helm charts |
 | [projects/e2e](projects/e2e) | Tests of the whole system |
 | [projects/benchmarks](projects/benchmarks) | Speed compared with other OpenFeature engines |
+| [projects/comparison](projects/comparison) | The same OpenFeature checks against seven other products |
 
 ## Languages
 
