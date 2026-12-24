@@ -54,5 +54,10 @@ summary { cursor: pointer; color: #d9e3c4; }
 summary:hover { color: #fff; }
 details div { position: absolute; z-index: 5; inset-inline-end: 0; top: calc(100% + 10px); display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: max-content; max-width: calc(100vw - 40px); padding: 10px; background: #222e09; border: 1px solid var(--deep-line); border-radius: 10px; box-shadow: 0 12px 32px #0006; }
 details a { padding: 6px 12px; border-radius: 6px; }
-@media (max-width: 860px) { details div { inset-inline: auto 0; } }
+/* The links can wrap, so the menu belongs to the header and not to its button. */
+@media (max-width: 860px) {
+  header .wrap { position: relative; }
+  details { position: static; }
+  details div { top: calc(100% - 4px); }
+}
 </style>
