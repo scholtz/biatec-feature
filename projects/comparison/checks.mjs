@@ -49,8 +49,16 @@ const checks = {
   },
   disabled: async (c, at) => same(await c.getStringValue('off', 'code', at()), 'code'),
 
-  reasonTarget: async (c, at) => same((await c.getBooleanDetails('plan', false, at({ plan: 'pro' }))).reason, 'TARGETING_MATCH'),
-  reasonSplit: async (c, at) => same((await c.getStringDetails('split', 'code', at())).reason, 'SPLIT'),
+  // A reason says something only if the other answers have another one.
+  reasonTarget: async (c, at) => {
+    same((await c.getBooleanDetails('plan', false, at({ plan: 'pro' }))).reason, 'TARGETING_MATCH');
+    const { reason } = await c.getBooleanDetails('plan', false, at({ plan: 'free' }));
+    if (reason === 'TARGETING_MATCH') throw new Differs('"TARGETING_MATCH", also when no rule matches');
+  },
+  reasonSplit: async (c, at) => {
+    same((await c.getStringDetails('split', 'code', at())).reason, 'SPLIT');
+    if ((await c.getStringDetails('text', 'code', at())).reason === 'SPLIT') throw new Differs('"SPLIT", also without a split');
+  },
   reasonDisabled: async (c, at) => same((await c.getStringDetails('off', 'code', at())).reason, 'DISABLED'),
   variant: async (c, at) => {
     const { variant } = await c.getStringDetails('split', 'code', at());
@@ -82,7 +90,7 @@ const works = async (client, at) => same([
 ], ['hello', true, false]);
 
 /**
- * `product.unsupported`: check → link to the documentation that says so.
+ * `product.unsupported`: check → link to the documentation or code that says so.
  * `outage()` stops the servers, `again()` runs `runAgain` in a new process.
  */
 export async function runChecks(product, { target, change, outage, again }) {
@@ -119,8 +127,13 @@ export async function runChecks(product, { target, change, outage, again }) {
 
   // All servers of the product stop. The application runs on, and then another one starts.
   await outage();
-  await new Promise((resolve) => setTimeout(resolve, 5_000));
-  results.outageRunning = await attempt(() => works(client, at));
+  // Longer than the slowest provider takes to look for changes (GO Feature Flag, two minutes).
+  results.outageRunning = await attempt(async () => {
+    for (const end = Date.now() + 150_000; Date.now() < end;) {
+      await works(client, at);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  });
   results.outageStart = await again();
   return results;
 }

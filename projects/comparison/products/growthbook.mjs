@@ -29,6 +29,10 @@ export default {
   // Without the proxy, a self-hosted GrowthBook sends no changes to running applications.
   images: ['growthbook/growthbook:5.2.2', 'growthbook/proxy:v1.8.1', 'mongo:7'],
   packages: ['@openfeature/growthbook-provider', '@growthbook/growthbook'],
+  unsupported: {
+    // The metadata of an answer are its source and its rule, in the released provider there are none.
+    metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/growthbook/src/lib/translate-result.ts',
+  },
 
   async start(containers) {
     containers.run('db', { image: this.images[2] });

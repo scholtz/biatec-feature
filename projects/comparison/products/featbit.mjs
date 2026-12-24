@@ -26,6 +26,10 @@ export default {
   version: '6.1.5',
   images: ['featbit/featbit-api-server:6.1.5', 'featbit/featbit-evaluation-server:6.1.5', 'featbit/featbit-ui:6.1.5', 'postgres:17-alpine'],
   packages: ['@featbit/openfeature-provider-node-server', '@featbit/node-server-sdk'],
+  unsupported: {
+    // The provider returns no metadata.
+    metadata: 'https://github.com/featbit/openfeature-provider-node-server/blob/main/src/translateResult.ts',
+  },
 
   async start(containers) {
     const files = {};

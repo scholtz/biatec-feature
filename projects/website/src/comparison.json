@@ -215,7 +215,8 @@
           "result": "pass"
         },
         "bulk": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "data/flags/0/reason must be equal to one of the allowed values, data/flags/0 must have required property 'errorCode', data/flags/0 must match exactly one schema in oneOf"
         },
         "unchanged": {
           "result": "pass"
@@ -307,7 +308,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 119
+          "seconds": 123
         },
         "liveEvent": {
           "result": "pass"
@@ -399,7 +400,8 @@
           "result": "pass"
         },
         "reasonTarget": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "\"TARGETING_MATCH\", also when no rule matches"
         },
         "reasonSplit": {
           "result": "differs",
@@ -527,7 +529,8 @@
           "observed": "\"UNKNOWN\" ≠ \"TARGETING_MATCH\""
         },
         "reasonSplit": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "\"SPLIT\", also without a split"
         },
         "reasonDisabled": {
           "result": "pass"
@@ -536,8 +539,8 @@
           "result": "pass"
         },
         "metadata": {
-          "result": "differs",
-          "observed": "undefined ≠ \"pay\""
+          "result": "unsupported",
+          "source": "https://github.com/Unleash/unleash-openfeature-node-provider#flag-evaluation"
         },
         "notFound": {
           "result": "differs",
@@ -632,8 +635,8 @@
           "observed": "undefined"
         },
         "metadata": {
-          "result": "differs",
-          "observed": "undefined ≠ \"pay\""
+          "result": "unsupported",
+          "source": "https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/flagsmith/src/lib/flagsmith-provider.ts"
         },
         "notFound": {
           "result": "pass"
@@ -729,8 +732,8 @@
           "result": "pass"
         },
         "metadata": {
-          "result": "differs",
-          "observed": "undefined ≠ \"pay\""
+          "result": "unsupported",
+          "source": "https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/growthbook/src/lib/translate-result.ts"
         },
         "notFound": {
           "result": "pass"
@@ -744,7 +747,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 1
+          "seconds": 7
         },
         "liveEvent": {
           "result": "pass"
@@ -829,8 +832,8 @@
           "observed": "undefined"
         },
         "metadata": {
-          "result": "differs",
-          "observed": "undefined ≠ \"pay\""
+          "result": "unsupported",
+          "source": "https://github.com/featbit/openfeature-provider-node-server/blob/main/src/translateResult.ts"
         },
         "notFound": {
           "result": "pass"

@@ -2,7 +2,7 @@ import { FlagdProvider } from '@openfeature/flagd-provider';
 
 const flag = (variants, defaultVariant, more = {}) => ({ state: 'ENABLED', variants, defaultVariant, ...more });
 const bool = { on: true, off: false };
-const when = (condition) => flag(bool, 'off', { targeting: { if: [condition, 'on', 'off'] } });
+const when = (condition) => flag(bool, 'off', { targeting: { if: [condition, 'on', null] } });
 const flags = {
   on: flag(bool, 'on'),
   text: flag({ hello: 'hello' }, 'hello', { metadata: { team: 'pay' } }),

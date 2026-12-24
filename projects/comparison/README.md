@@ -6,7 +6,7 @@ Runs the same OpenFeature checks against Biatec Feature and seven other products
 docker compose -f ../../compose.yaml build control-plane-1 edge-1 admin-ui
 (cd ../.. && node scripts/fetch-conformance.mjs)
 (cd ../events-js && npm ci) && (cd ../e2e && npm ci && npm run up)
-npm ci && npm start               # everything, about 20 minutes
+npm ci && npm start               # everything, about 45 minutes
 npm start -- flagd flipt          # only some products
 RAW=1 node product.mjs flagd      # shows every OFREP answer
 KEEP=1 node product.mjs unleash   # leaves the containers for a look inside
@@ -19,7 +19,7 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 - Each adapter in `products/` creates the flags that are listed in `checks.mjs` in the way its product is made for, through its API or file, without the GUI.
 - The checks only use the OpenFeature SDK for Node.js and the provider that the product documents. Where a provider can evaluate inside the application or receive changes, this is turned on. Refresh intervals are the ones of the provider.
 - The page names every extra library, such as our own `@biatec/feature-events` for tracking.
-- `differs` is an observation with the value that was seen. It is not a verdict: the standard leaves some of these points open. `unsupported` needs a link to the documentation of the product.
+- `differs` is an observation with the value that was seen. It is not a verdict: the standard leaves some of these points open. `unsupported` needs a link to the documentation or the code of the product.
 - If the setup of a product fails, the program fails. It never writes a failed setup as a result.
 - “Starts during an outage” runs in a new process, because some libraries keep flags in memory.
 - Before you publish a new `differs`, look at the raw answer and at the code of the provider.
@@ -30,5 +30,5 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 - **GrowthBook**: a self-hosted installation sends changes to running applications only through the GrowthBook Proxy, so the test includes it. Node.js has no `EventSource`, so the adapter adds the one that the library asks for, to the CommonJS copy of the library that the provider loads.
 - **FeatBit**: a disabled flag serves a variation that is configured on the server, by design.
 - **Flagsmith**: a flag without a type is both a switch and a text. A boolean evaluation returns the switch, which is the default of the provider.
-- **Flipt and GO Feature Flag**: both send the reason `DEFAULT` over OFREP. The published description of OFREP does not list this reason, although the OpenFeature specification knows it.
+- **flagd, Flipt and GO Feature Flag**: all three send the reason `DEFAULT` over OFREP. The published description of OFREP does not list this reason, although the OpenFeature specification knows it.
 - **Biatec Feature and flagd**: the in-process provider of flagd says `TARGETING_MATCH` for a percentage split. Over OFREP, Biatec Feature says `SPLIT`.

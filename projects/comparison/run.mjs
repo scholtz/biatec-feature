@@ -3,7 +3,7 @@
 // Writes ../website/src/comparison.json. A product whose setup fails is not
 // a finding about the product: the program ends with an error.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const all = ['biatec', 'flagd', 'goff', 'flipt', 'unleash', 'flagsmith', 'growthbook', 'featbit'];
 const target = new URL('../website/src/comparison.json', import.meta.url);
@@ -11,7 +11,7 @@ const chosen = process.argv.length > 2 ? process.argv.slice(2) : all;
 /** Results are saved one by one, so an interrupted run loses only one product. */
 function save(id, result) {
   let saved = {};
-  try { saved = JSON.parse(readFileSync(target, 'utf8')).products; } catch { /* the first run */ }
+  if (existsSync(target)) saved = JSON.parse(readFileSync(target, 'utf8')).products;
   saved[id] = result;
   const products = Object.fromEntries(all.filter((name) => saved[name]).map((name) => [name, saved[name]]));
   writeFileSync(target, `${JSON.stringify({ products }, null, 2)}\n`);

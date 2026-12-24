@@ -31,6 +31,10 @@ export default {
   version: '8.4.0',
   images: ['unleashorg/unleash-server:8.4.0', 'postgres:17-alpine'],
   packages: ['@unleash/openfeature-node-provider', 'unleash-client'],
+  unsupported: {
+    // The metadata of an answer are the state of the flag and the type of the value.
+    metadata: 'https://github.com/Unleash/unleash-openfeature-node-provider#flag-evaluation',
+  },
 
   async start(containers) {
     await containers.postgres({ image: this.images[1], env: { POSTGRES_DB: 'unleash' } });

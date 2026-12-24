@@ -29,6 +29,10 @@ export default {
   version: '2.301.2',
   images: ['flagsmith/flagsmith:2.301.2', 'postgres:17-alpine'],
   packages: ['@openfeature/flagsmith-provider', 'flagsmith-nodejs'],
+  unsupported: {
+    // The provider returns no metadata.
+    metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/main/libs/providers/flagsmith/src/lib/flagsmith-provider.ts',
+  },
 
   async start(containers) {
     await containers.postgres({ image: this.images[1], env: { POSTGRES_DB: 'flagsmith' } });
