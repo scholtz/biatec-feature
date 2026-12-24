@@ -17,9 +17,9 @@ import { until } from './docker.mjs';
 
 const user = 'user-1';
 class Differs extends Error {}
-/** A difference is an observation, not a failure of the test: the value is kept. */
+/** A difference is an observation, not a failure of the test: the value is kept, next to the expected one. */
 const same = (actual, expected) => {
-  if (!isDeepStrictEqual(actual, expected)) throw new Differs(JSON.stringify(actual) ?? 'undefined');
+  if (!isDeepStrictEqual(actual, expected)) throw new Differs(`${JSON.stringify(actual)} ≠ ${JSON.stringify(expected)}`);
 };
 const outcome = ({ value, reason, errorCode }) => ({ value, ...(reason && { reason }), ...(errorCode && { errorCode }) });
 
