@@ -20,6 +20,7 @@ use crate::change::{
 };
 use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
+use crate::limits::{self, Limit};
 use crate::messages::Message;
 use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
 
@@ -449,6 +450,7 @@ pub async fn propose(
     trial.rollback().await?;
 
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ($1, $2, $3, $4, $5) returning id",
@@ -460,6 +462,7 @@ pub async fn propose(
     .bind(&principal.name)
     .fetch_one(&mut *tx)
     .await?;
+    limits::in_project(&mut tx, &project, Limit::ChangeRequests).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.create",

@@ -20,12 +20,16 @@ use crate::messages::Message;
 use crate::model::valid_key;
 use crate::setup::OWN_PROJECT;
 
-pub async fn environments(State(app): State<App>, _: Principal) -> Result<Json<Value>> {
+/// Everybody uses the same environments, but organizations decide whether the
+/// protected ones need a second person.
+pub async fn environments(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     Ok(Json(
         sqlx::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(e) order by position, key), '[]')
-             from environments e",
+            "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object(
+                 'protected', e.protected and o.approvals) order by position, e.key), '[]')
+             from environments e, organizations o where o.key = $1",
         )
+        .bind(&principal.organization)
         .fetch_one(&app.db)
         .await?,
     ))
@@ -48,7 +52,7 @@ pub async fn create_environment(
     principal: Principal,
     Body(body): Body<NewEnvironment>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_operator()?;
     if !valid_key(&body.key) {
         return Err(Error::Invalid(Message::InvalidKey));
     }
@@ -91,7 +95,7 @@ pub async fn update_environment(
     Path(key): Path<String>,
     Body(body): Body<EnvironmentUpdate>,
 ) -> Result<Json<Value>> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     let (before, after): (Value, Value) = sqlx::query_as(
         "with old as (select * from environments where key = $1 for update)
@@ -124,7 +128,7 @@ pub async fn delete_environment(
     principal: Principal,
     Path(key): Path<String>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     let before: Value =
         sqlx::query_scalar("select to_jsonb(e) from environments e where key = $1 for update")
@@ -149,7 +153,11 @@ pub async fn delete_environment(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn edges(State(app): State<App>, _: Principal) -> Result<Json<Value>> {
+pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+    // They name all projects of the installation.
+    if !principal.works_for_operator() {
+        return Ok(Json(json!([])));
+    }
     Ok(Json(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(t) order by environment, instance_id), '[]') from (
@@ -165,7 +173,7 @@ pub async fn edges(State(app): State<App>, _: Principal) -> Result<Json<Value>> 
 }
 
 pub async fn edge_keys(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_operator()?;
     Ok(Json(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(k) - 'hash' order by created_at), '[]')
@@ -188,7 +196,7 @@ pub async fn create_edge_key(
     principal: Principal,
     Body(body): Body<NewEdgeKey>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_operator()?;
     let key = secret("bfe_");
     let mut tx = app.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
@@ -220,7 +228,7 @@ pub async fn delete_edge_key(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     let (environment, name): (String, String) =
         sqlx::query_as("delete from edge_keys where id = $1 returning environment, name")
@@ -263,7 +271,7 @@ pub async fn audit_log(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(t) order by id desc), '[]') from (
                  select * from audit
-                 where ($1::text is null or project = $1) and ($2::text is null or target = $2)
+                 where organization = $6 and ($1::text is null or project = $1) and ($2::text is null or target = $2)
                    and ($3::text is null or environment = $3) and ($4::bigint is null or id < $4)
                  order by id desc limit $5) t",
         )
@@ -272,6 +280,7 @@ pub async fn audit_log(
         .bind(query.environment)
         .bind(query.before)
         .bind(query.limit.unwrap_or(50).clamp(1, 200))
+        .bind(&principal.organization)
         .fetch_one(&app.db)
         .await?,
     ))

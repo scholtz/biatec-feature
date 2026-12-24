@@ -1,5 +1,6 @@
 //! Identities, sessions and permissions.
 
+pub mod github;
 pub mod ldap;
 pub mod oidc;
 
@@ -28,6 +29,9 @@ pub const SESSION_COOKIE: &str = "biatec_session";
 /// Browsers send this header only after a CORS check, which stops other
 /// sites from using the session cookie.
 pub const CLIENT_HEADER: &str = "x-biatec-client";
+/// The organization of those who run the installation, and the only one of a
+/// self-hosted installation.
+pub const OPERATOR: &str = "default";
 const SESSION_HOURS: i32 = 12;
 const MAX_FAILURES: i64 = 10;
 
@@ -42,7 +46,7 @@ pub enum Role {
     Admin,
 }
 
-/// A role in a scope. `None` covers everything.
+/// A role in a scope. `None` covers everything in the organization.
 #[derive(Debug, Clone, Serialize)]
 pub struct Grant {
     pub role: Role,
@@ -56,12 +60,39 @@ pub struct Principal {
     pub id: String,
     /// Shown in the audit log.
     pub name: String,
+    /// Every request acts in one organization.
+    pub organization: String,
+    /// Only the ones in this organization.
     pub grants: Vec<Grant>,
+    /// Projects of this organization. Others do not exist for the caller.
+    #[serde(skip)]
+    pub projects: Vec<String>,
 }
 
 impl Principal {
-    /// `None` asks for the permission in every project or environment.
+    fn owns(&self, project: &str) -> bool {
+        self.projects.iter().any(|p| p == project)
+    }
+
+    /// Whether the caller belongs to those who run the installation, in any role.
+    pub fn works_for_operator(&self) -> bool {
+        self.organization == OPERATOR && !self.grants.is_empty()
+    }
+
+    /// For settings that all organizations share.
+    pub fn require_operator(&self) -> Result<()> {
+        if self.organization != OPERATOR {
+            return Err(Error::Forbidden(Message::OperatorRequired));
+        }
+        self.require(Role::Admin, None, None)
+    }
+
+    /// `None` asks for the permission in every project or environment of the
+    /// organization.
     pub fn can(&self, role: Role, project: Option<&str>, environment: Option<&str>) -> bool {
+        if project.is_some_and(|p| !self.owns(p)) {
+            return false;
+        }
         let covers = |scope: &Option<String>, wanted: Option<&str>| match scope {
             None => true,
             Some(scope) => Some(scope.as_str()) == wanted,
@@ -79,6 +110,9 @@ impl Principal {
     ) -> Result<()> {
         if self.can(role, project, environment) {
             return Ok(());
+        }
+        if let Some(project) = project.filter(|p| !self.owns(p)) {
+            return Err(Error::NotFound(Message::ProjectNotFound { project: project.into() }));
         }
         let role = Part::from(match role {
             Role::Viewer => Message::RoleViewer,
@@ -99,7 +133,8 @@ impl Principal {
 
     /// Reading needs any role that touches the project.
     pub fn require_view(&self, project: &str) -> Result<()> {
-        let visible = self.grants.iter().any(|g| g.project.as_deref().is_none_or(|p| p == project));
+        let visible = self.owns(project)
+            && self.grants.iter().any(|g| g.project.as_deref().is_none_or(|p| p == project));
         // Do not reveal whether the project exists.
         visible
             .then_some(())
@@ -130,45 +165,64 @@ fn grant((role, project, environment): GrantRow) -> Result<Grant> {
     Ok(Grant { role: serde_json::from_value(role.into())?, project, environment })
 }
 
+async fn projects_of(db: &PgPool, organization: &str) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar("select key from projects where organization = $1")
+        .bind(organization)
+        .fetch_all(db)
+        .await?)
+}
+
 async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
-    type Row = (Uuid, String, String, Option<String>, Option<String>);
+    type Row = (Uuid, String, String, String, Option<String>, Option<String>);
     let row: Option<Row> = sqlx::query_as(
-        "select id, name, role, project, environment from api_tokens
+        "select id, name, organization, role, project, environment from api_tokens
          where hash = $1 and (expires_at is null or expires_at > now())",
     )
     .bind(sha256(token))
     .fetch_optional(db)
     .await?;
-    let (id, name, role, project, environment) = row.ok_or(Error::Unauthorized)?;
+    let (id, name, organization, role, project, environment) = row.ok_or(Error::Unauthorized)?;
     Ok(Principal {
         id: format!("token:{id}"),
         name: format!("{name} (token)"),
         grants: vec![grant((role, project, environment))?],
+        projects: projects_of(db, &organization).await?,
+        organization,
     })
 }
 
 async fn from_session(db: &PgPool, session: &str) -> Result<Principal> {
-    let row: Option<(Uuid, String, String)> = sqlx::query_as(
-        "select u.id, u.username, u.provider from sessions s join users u on u.id = s.user_id
+    // The chosen organization counts only as long as the person is a member.
+    let row: Option<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+        "select u.id, u.username, u.provider, (
+             select o from organization_of(u.id) o
+             order by o is distinct from s.organization, o <> 'default', o limit 1)
+         from sessions s join users u on u.id = s.user_id
          where s.hash = $1 and s.expires_at > now() and not u.disabled",
     )
     .bind(sha256(session))
     .fetch_optional(db)
     .await?;
-    let (id, username, provider) = row.ok_or(Error::Unauthorized)?;
+    let (id, username, provider, organization) = row.ok_or(Error::Unauthorized)?;
+    // Without any membership there are no grants either.
+    let organization = organization.unwrap_or_else(|| OPERATOR.into());
     let grants: Vec<GrantRow> = sqlx::query_as(
         "select b.role, b.project, b.environment from role_bindings b, users u
-         where u.id = $1 and (b.user_id = u.id
-             -- Directory groups never apply to local accounts.
-             or (u.provider <> 'local' and b.group_name = any(u.groups)))",
+         where u.id = $1 and b.organization = $2 and (b.user_id = u.id
+             -- Directory groups never apply to other accounts or organizations.
+             or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
+                 and b.group_name = any(u.groups)))",
     )
     .bind(id)
+    .bind(&organization)
     .fetch_all(db)
     .await?;
     Ok(Principal {
         id: format!("user:{id}"),
         name: format!("{username} ({provider})"),
         grants: grants.into_iter().map(grant).collect::<Result<_>>()?,
+        projects: projects_of(db, &organization).await?,
+        organization,
     })
 }
 
@@ -342,7 +396,13 @@ mod tests {
             project: project.map(Into::into),
             environment: environment.map(Into::into),
         };
-        Principal { id: String::new(), name: String::new(), grants: vec![grant] }
+        Principal {
+            id: String::new(),
+            name: String::new(),
+            organization: "acme".into(),
+            grants: vec![grant],
+            projects: vec!["a".into(), "b".into()],
+        }
     }
 
     #[test]
@@ -368,6 +428,9 @@ mod tests {
             );
         }
         assert!(scoped.require_view("a").is_ok() && scoped.require_view("b").is_err());
+        // The project of another organization, for an administrator.
+        assert!(!admin.can(Role::Viewer, Some("c"), None) && admin.require_view("c").is_err());
+        assert!(admin.require_operator().is_err());
     }
 
     #[test]

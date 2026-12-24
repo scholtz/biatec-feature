@@ -14,6 +14,7 @@ use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{AuditEntry, audit, current_config, lock_project, republish};
 use crate::error::{Error, Result};
+use crate::limits::{self, Limit};
 use crate::messages::Message;
 use crate::model::{Metric, MetricKind, NewExperiment, Serve, valid_key};
 use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
@@ -57,6 +58,7 @@ pub async fn create(
         return Err(Error::Invalid(Message::MetricEventLength));
     }
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
     let row: Value = sqlx::query_scalar(
         "insert into experiments as e (project, key, name, hypothesis, environment, flag,
              control_variant, metrics)
@@ -72,6 +74,7 @@ pub async fn create(
     .bind(Jsonb(&body.metrics))
     .fetch_one(&mut *tx)
     .await?;
+    limits::in_project(&mut tx, &project, Limit::Experiments).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "experiment.create",

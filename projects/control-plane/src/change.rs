@@ -17,6 +17,7 @@ use sqlx::{PgConnection, PgPool};
 use crate::compile::{self, Flag, RunningExperiment, Source, compile, matcher_logic, observable};
 use crate::error::{Error, Result};
 use crate::hub::CHANNEL;
+use crate::limits::{self, Limit};
 use crate::messages::{Message, Part};
 use crate::model::{
     Change, FlagConfig, FlagType, FlagUpdate, Matcher, NewFlag, Segment, Serve, valid_flag_key,
@@ -97,10 +98,14 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
     .bind(project)
     .fetch_all(&mut *tx)
     .await?;
-    let environments: Vec<(String, bool)> =
-        sqlx::query_as("select key, protected from environments order by position, key")
-            .fetch_all(&mut *tx)
-            .await?;
+    let environments: Vec<(String, bool)> = sqlx::query_as(
+        "select e.key, e.protected and o.approvals
+             from environments e, projects p join organizations o on o.key = p.organization
+             where p.key = $1 order by e.position, e.key",
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?;
 
     let mut out = Vec::new();
     for (key, protected) in environments {
@@ -238,6 +243,8 @@ pub async fn republish_all(tx: &mut PgConnection) -> Result<()> {
 
 #[derive(Default)]
 pub struct AuditEntry<'a> {
+    /// Needed only without an existing project, which knows its organization.
+    pub organization: Option<&'a str>,
     pub actor: &'a str,
     pub action: &'a str,
     pub project: Option<&'a str>,
@@ -249,8 +256,9 @@ pub struct AuditEntry<'a> {
 
 pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     sqlx::query(
-        "insert into audit (actor, action, project, environment, target, before, after)
-         values ($1, $2, $3, $4, $5, $6, $7)",
+        "insert into audit (actor, action, project, environment, target, before, after, organization)
+         values ($1, $2, $3, $4, $5, $6, $7, coalesce(
+             $8, (select organization from projects where key = $3), 'default'))",
     )
     .bind(entry.actor)
     .bind(entry.action)
@@ -259,6 +267,7 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     .bind(entry.target)
     .bind(entry.before)
     .bind(entry.after)
+    .bind(entry.organization)
     .execute(tx)
     .await?;
     Ok(())
@@ -296,6 +305,19 @@ async fn finish(
     );
     if protected_change && approval == Approval::Missing {
         return Err(Error::ApprovalRequired);
+    }
+    // A project that is over the limit can still become smaller.
+    if limits::is_limited(tx, project).await? {
+        for ((_, old), (_, new)) in before.environments.iter().zip(&after.environments) {
+            let size = new.encoded_len();
+            if size > limits::SNAPSHOT_BYTES && size > old.encoded_len() {
+                let (size, limit) = (size.to_string(), limits::SNAPSHOT_BYTES.to_string());
+                return Err(Error::Invalid(Message::DefinitionTooLarge {
+                    size: size.into(),
+                    limit: limit.into(),
+                }));
+            }
+        }
     }
     publish(tx, project, after).await
 }
@@ -377,6 +399,7 @@ async fn apply_config(
     .execute(&mut *tx)
     .await?;
     let entry = AuditEntry {
+        organization: None,
         actor,
         action: match (before.enabled, config.enabled) {
             (false, true) => "flag.enable",
@@ -544,6 +567,9 @@ async fn apply_segment(
     .bind(Json(&segment.rule))
     .execute(&mut *tx)
     .await?;
+    if before.is_none() {
+        limits::in_project(tx, project, Limit::Segments).await?;
+    }
     let entry = AuditEntry {
         actor,
         action: if before.is_some() { "segment.update" } else { "segment.create" },
@@ -595,6 +621,7 @@ pub async fn create_flag(
     .await?;
     let created =
         created.ok_or_else(|| Error::Conflict(Message::FlagExists { flag: (&flag.key).into() }))?;
+    limits::in_project(tx, project, Limit::Flags).await?;
     let entry = AuditEntry {
         actor,
         action: "flag.create",

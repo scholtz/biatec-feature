@@ -122,13 +122,18 @@ fn own_flags() -> Vec<NewFlag> {
 
 /// Removes data that is no longer needed. Safe to run on every replica.
 pub async fn housekeeping(db: PgPool) {
-    const TASKS: [&str; 6] = [
+    const TASKS: [&str; 8] = [
         "delete from sessions where expires_at < now()",
         "delete from oidc_flows where expires_at < now()",
         "delete from login_failures where at < now() - interval '1 day'",
         "delete from event_batches where at < now() - interval '2 days'",
         "delete from edges where seen_at < now() - interval '1 day'",
         "delete from usage where day < current_date - 400",
+        "delete from invitations where expires_at < now()",
+        // The operator's own experiments may run longer.
+        "delete from metric_events m using projects p
+         where p.key = m.project and p.organization <> 'default'
+           and m.at < now() - interval '90 days'",
     ];
     // The second run comes soon, after an upgrade has stopped the old replicas.
     let mut pause = Duration::from_secs(300);

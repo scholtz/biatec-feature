@@ -7,6 +7,7 @@ mod access;
 mod experiments;
 mod flags;
 mod installation;
+mod organizations;
 mod projects;
 mod sign_in;
 
@@ -93,8 +94,27 @@ routes! {
     post "/auth/login" sign_in::login, public, "Sign in with a password", sign_in::Login;
     get "/auth/oidc/start" sign_in::oidc_start, public, "Redirect to the identity provider";
     get "/auth/oidc/callback" sign_in::oidc_callback, public, "Return from the identity provider";
+    get "/auth/github/start" sign_in::github_start, public, "Redirect to GitHub";
+    get "/auth/github/callback" sign_in::github_callback, public, "Return from GitHub";
     post "/auth/logout" sign_in::logout, private, "Sign out";
     get "/auth/me" sign_in::me, private, "Current identity and permissions";
+
+    get "/organizations" organizations::list, private, "Organizations of the caller";
+    post "/organizations" organizations::create, private,
+        "Create an organization, and work in it", organizations::NewOrganization;
+    post "/auth/organization" organizations::select, private,
+        "Work in another organization", organizations::Selection;
+    patch "/organization" organizations::update, private,
+        "Rename the current organization, or change whether it needs approvals",
+        organizations::OrganizationUpdate;
+    delete "/organization" organizations::delete, private,
+        "Delete the current organization with everything in it", organizations::Selection;
+    get "/invitations" organizations::invitations, private, "List open invitations";
+    post "/invitations" organizations::invite, private,
+        "Invite a person. The secret is returned once", organizations::NewInvitation;
+    delete "/invitations/{id}" organizations::revoke_invitation, private, "Revoke an invitation";
+    post "/invitations/accept" organizations::accept, private,
+        "Join an organization", organizations::Acceptance;
 
     get "/environments" installation::environments, private, "List environments";
     post "/environments" installation::create_environment, private, "Create an environment",

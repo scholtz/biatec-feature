@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::Body;
 use crate::App;
-use crate::auth::{self, Principal, SESSION_COOKIE, oidc};
+use crate::auth::{self, Identity, Principal, SESSION_COOKIE, github, oidc};
 use crate::error::{Error, Result};
 use crate::messages::Message;
 
@@ -22,6 +22,8 @@ pub async fn methods(State(app): State<App>) -> Json<Value> {
         "local": true,
         "ldap": app.auth.ldap.is_some(),
         "oidc": app.auth.oidc.is_some(),
+        "github": app.auth.github.is_some(),
+        "sign_up": app.auth.sign_up,
     }))
 }
 
@@ -66,9 +68,19 @@ pub async fn me(principal: Principal) -> Json<Principal> {
 pub async fn oidc_start(State(app): State<App>) -> Result<Response> {
     let config = app.auth.oidc.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
     let (url, state) = oidc::start(&app.db, config).await?;
+    Ok(redirect(&app, &url, &state))
+}
+
+pub async fn github_start(State(app): State<App>) -> Result<Response> {
+    let config = app.auth.github.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
+    let (url, state) = github::start(&app.db, config).await?;
+    Ok(redirect(&app, &url, &state))
+}
+
+fn redirect(app: &App, url: &str, state: &str) -> Response {
     // Lax, because the provider returns with a cross-site navigation.
-    let cookie = auth::set_cookie(&app, STATE_COOKIE, &state, 600, "Lax");
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response())
+    let cookie = auth::set_cookie(app, STATE_COOKIE, state, 600, "Lax");
+    ([(header::SET_COOKIE, cookie)], Redirect::to(url)).into_response()
 }
 
 pub async fn oidc_callback(
@@ -77,16 +89,35 @@ pub async fn oidc_callback(
     headers: HeaderMap,
 ) -> Result<Response> {
     let config = app.auth.oidc.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
+    returned(&app, &query, &headers, |state, code| oidc::finish(&app.db, config, state, code)).await
+}
+
+pub async fn github_callback(
+    State(app): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let config = app.auth.github.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
+    returned(&app, &query, &headers, |state, code| github::finish(&app.db, config, state, code))
+        .await
+}
+
+async fn returned<'a, F: Future<Output = Result<Identity>>>(
+    app: &App,
+    query: &'a HashMap<String, String>,
+    headers: &HeaderMap,
+    finish: impl FnOnce(&'a str, &'a str) -> F,
+) -> Result<Response> {
     let sign_in = async {
         let (Some(state), Some(code)) = (query.get("state"), query.get("code")) else {
             return Err(Error::InvalidCredentials);
         };
         // Binds the answer to the browser that started the flow.
-        if auth::cookie(&headers, STATE_COOKIE) != Some(state) {
+        if auth::cookie(headers, STATE_COOKIE) != Some(state) {
             return Err(Error::InvalidCredentials);
         }
-        let identity = oidc::finish(&app.db, config, state, code).await?;
-        auth::start_session(&app, auth::register(&app.db, identity).await?).await
+        let identity = finish(state, code).await?;
+        auth::start_session(app, auth::register(&app.db, identity).await?).await
     };
     match sign_in.await {
         // The page load after a cross-site redirect would not send a strict
@@ -97,7 +128,7 @@ pub async fn oidc_callback(
         )
             .into_response()),
         Err(error) => {
-            tracing::warn!(?error, "OpenID Connect sign-in failed");
+            tracing::warn!(?error, "sign-in with a provider failed");
             Ok(Redirect::to("/login?error=oidc").into_response())
         }
     }

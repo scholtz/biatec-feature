@@ -108,6 +108,14 @@ messages! {
     CannotDisableYourself,
     UserOrGroupRequired,
     LastAdministrator,
+    // Organizations
+    OperatorRequired,
+    PersonRequired,
+    SignUpClosed,
+    OrganizationNameLength,
+    OrganizationNotConfirmed,
+    InvitationInvalid,
+    LimitReached { limit },
     // Projects and environments
     InvalidKey,
     ProjectNotFound { project },
