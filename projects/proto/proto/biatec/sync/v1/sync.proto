@@ -28,6 +28,8 @@ message WatchRequest {
   // Revisions already held, by project key. After a change and its reversal the
   // content is the same, but clients compare revision numbers.
   map<string, uint64> held_revisions = 5;
+  // Whether the client knows `SyncComplete.incomplete`.
+  bool accepts_incomplete = 6;
 }
 
 message WatchResponse {

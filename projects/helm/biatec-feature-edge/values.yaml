@@ -40,7 +40,8 @@ flagd:
 corsOrigins: ["*"]
 
 # OFREP and event requests per second for each SDK key, counted in each replica.
-# More are answered with 429 and Retry-After. 0 means no limit.
+# More are answered with 429 and Retry-After. All browsers share one key, so set
+# it well above the highest expected load. 0 means no limit.
 rateLimitPerSecond: 0
 
 # Added to the context of every evaluation, for example { region: eu }. Wins over

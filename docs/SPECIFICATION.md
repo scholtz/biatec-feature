@@ -149,7 +149,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 ### 4.5 Governance
 
-- In a *protected* environment changes need a change request approved by a different person with the approver role. This covers flag configuration, variants, client visibility and segments that are used there.
+- In a *protected* environment changes need a change request approved by a different person with the approver role. This covers flag configuration, variants, metadata, client visibility and segments that are used there.
 - **Kill switch**: an approver may switch a flag off immediately in a protected environment. It is audited.
 - **Audit log**: append-only record of every change with before and after values.
 
@@ -177,7 +177,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 **Re-fetch after a change.** A change event carries the revision as `etag` and the time as `lastModified`. When a client sends them back as `flagConfigEtag` and `flagConfigLastModified`, a replica that is still behind waits up to two seconds for that state, and then answers with the newest one it has.
 
-**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. Bulk requests that answer a change event (they carry its revision, and it is newer than the edge or the edge changed within the last minute) have a separate limit, 100 times as high: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. The default is no limit.
+**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. Bulk requests that answer a change event (they carry its revision, and it is newer than the edge or the edge changed within the last minute) have a separate limit, 100 times as high: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. A page that loads, or a tab that was hidden for long, sends the same request without a revision. It counts for the ordinary limit, and after a `429` it keeps the state that it has until the next change. The limit therefore protects against abuse and has to be well above the highest expected load. The default is no limit.
 
 **Context values of the edge.** `CONTEXT_VALUES`, a JSON object, is added to the context of every evaluation, for example the region. As in flagd, it wins over values with the same name from the application. In-process providers receive it as the sync context.
 

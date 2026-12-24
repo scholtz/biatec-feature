@@ -91,6 +91,7 @@ impl Upstream {
             max_schema_version: SCHEMA_VERSION,
             held: self.store.projects().into_iter().map(held).collect(),
             held_revisions: self.revisions(),
+            accepts_incomplete: true,
         }
     }
 
@@ -207,7 +208,9 @@ impl Upstream {
                     // The upstream may have answered in the meantime. Its state
                     // is at least as recent.
                     if self.store.project(&snapshot.project).is_none() {
-                        self.store.install(snapshot, true)?;
+                        // The store records the error, and other projects
+                        // are not affected.
+                        let _ = self.store.install(snapshot, true);
                     }
                 }
                 Message::SyncComplete(_) => {
@@ -235,6 +238,7 @@ pub mod tests {
     use crate::store::tests::{FLAGS, snapshot};
     use biatec_proto::sha256;
     use biatec_proto::sync::sync_service_server::SyncServiceServer;
+    use biatec_proto::watch;
     use tokio::net::TcpListener;
     use tokio_stream::wrappers::TcpListenerStream;
 
@@ -339,5 +343,38 @@ pub mod tests {
         assert!(!replica.store.is_ready());
         replica.clone().bootstrap_from_peers(address, KEY.into()).await;
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
+    }
+
+    #[tokio::test]
+    async fn only_clients_that_understand_it_hear_of_an_unknown_state() {
+        use futures::StreamExt;
+        for (accepts_incomplete, expected) in [(true, vec![true, false]), (false, vec![false])] {
+            let known = Arc::new(AtomicBool::new(false));
+            let (changes, receiver) = tokio::sync::watch::channel(0);
+            let state = known.clone();
+            let current = move || {
+                let projects = state.load(Ordering::Relaxed).then(|| ["a".into()].into());
+                let snapshots = vec![snapshot("a", 1, FLAGS).into()];
+                // Not even a sender that says so is complete without a list.
+                std::future::ready(Ok(watch::Current { snapshots, projects, complete: true }))
+            };
+            let request =
+                WatchRequest { accepts_incomplete, max_schema_version: 1, ..Default::default() };
+            let mut stream = watch::serve(request, receiver, current);
+            let mut next = async || stream.next().await.unwrap().unwrap().message.unwrap();
+            assert!(matches!(next().await, Message::Snapshot(_)));
+            let mut incomplete = vec![];
+            for _ in &expected {
+                if incomplete.len() + 1 == expected.len() {
+                    known.store(true, Ordering::Relaxed);
+                    changes.send_replace(1);
+                }
+                match next().await {
+                    Message::SyncComplete(state) => incomplete.push(state.incomplete),
+                    other => panic!("{other:?}"),
+                }
+            }
+            assert_eq!(incomplete, expected);
+        }
     }
 }

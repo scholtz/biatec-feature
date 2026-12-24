@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 
-use crate::compile::{self, Flag, RunningExperiment, Source, compile, matcher_logic, observable};
+use crate::compile::{
+    self, Flag, RunningExperiment, Source, compile, matcher_logic, observably_different,
+};
 use crate::error::{Error, Result};
 use crate::hub::CHANNEL;
 use crate::messages::{Message, Part};
@@ -290,9 +292,7 @@ async fn finish(
     // Comparing results instead of listing sensitive operations also covers
     // indirect effects, such as a segment that is used by a flag.
     let protected_change = before.environments.iter().zip(&after.environments).any(
-        |((environment, old), (_, new))| {
-            environment.protected && observable(old) != observable(new)
-        },
+        |((environment, old), (_, new))| environment.protected && observably_different(old, new),
     );
     if protected_change && approval == Approval::Missing {
         return Err(Error::ApprovalRequired);

@@ -69,8 +69,12 @@ where
             }
             held.retain(|project, _| present.contains(project));
             revisions.retain(|project, _| present.contains(project));
+            // Without a list, nobody can say that the state is complete.
+            let complete = complete && projects.is_some();
+            // Older clients take an empty list for a broken server.
+            let understood = projects.is_some() || request.accepts_incomplete;
             let state = (projects.unwrap_or_default(), complete);
-            if announced.as_ref() != Some(&state) {
+            if understood && announced.as_ref() != Some(&state) {
                 let names = state.0.iter().cloned().collect();
                 let message = SyncComplete { projects: names, incomplete: !complete };
                 if send(&tx, Message::SyncComplete(message)).await.is_err() {

@@ -83,9 +83,27 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     })
 }
 
-/// The part of a snapshot that applications can observe. Disabled flags are
-/// left out, because applications use their own default for them.
-pub fn observable(content: &SnapshotContent) -> Value {
+/// Whether applications can notice the difference between two snapshots.
+pub fn observably_different(old: &SnapshotContent, new: &SnapshotContent) -> bool {
+    // The answer for a disabled flag has no value, but its metadata. Creating
+    // or deleting a disabled flag does not matter.
+    let disabled = |content: &SnapshotContent| -> BTreeMap<String, Value> {
+        let document: Value =
+            serde_json::from_str(&content.flag_configuration).unwrap_or(Value::Null);
+        let flags = document["flags"].as_object().into_iter().flatten();
+        flags
+            .filter(|(_, flag)| flag["state"] != "ENABLED")
+            .map(|(key, flag)| (key.clone(), flag["metadata"].clone()))
+            .collect()
+    };
+    let (before, after) = (disabled(old), disabled(new));
+    let metadata = before.iter().any(|(key, m)| after.get(key).is_some_and(|other| other != m));
+    metadata || observable(old) != observable(new)
+}
+
+/// Everything except disabled flags. Applications use their own default for
+/// them.
+fn observable(content: &SnapshotContent) -> Value {
     let mut document: Value =
         serde_json::from_str(&content.flag_configuration).unwrap_or(Value::Null);
     let visible = &content.client_visible_flags;
@@ -679,6 +697,13 @@ mod tests {
         let baseline = observable(&compile(&before).unwrap());
         before.flags[0].variants.insert("extra".into(), json!(true));
         assert_eq!(observable(&compile(&before).unwrap()), baseline);
+        let old = compile(&before).unwrap();
+        before.flags[0].metadata = [("critical".into(), json!(true))].into();
+        let new = compile(&before).unwrap();
+        assert_eq!(observable(&new), baseline);
+        assert!(observably_different(&old, &new) && !observably_different(&new, &new));
+        before.flags[0].key = "other".into();
+        assert!(!observably_different(&old, &compile(&before).unwrap()), "a new disabled flag");
         before.flags[0].config.off_variant = Some("off".into());
         assert_ne!(observable(&compile(&before).unwrap()), baseline);
     }

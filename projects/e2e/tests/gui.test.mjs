@@ -141,6 +141,14 @@ test('dates in rules, and metadata for applications', async () => {
   await page.getByText("the metadata name 'revision' is reserved").waitFor();
   await page.getByLabel('Metadata (JSON)').fill('{ "team": "checkout" }');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // Applications in production see the metadata, although the flag is off there.
+  await page.getByRole('button', { name: 'Create change request' }).click();
+  await page.getByText('Change request created').waitFor();
+  const requests = `/projects/${project}/change-requests`;
+  const rita = await Session.login(reviewer.username, reviewer.password);
+  const open = (await rita.call('GET', requests)).filter((r) => r.status === 'open');
+  assert.equal(open.length, 1);
+  await rita.call('POST', `${requests}/${open[0].id}/approve`, {});
   const admin = await Session.login('admin', adminPassword);
   await until('metadata', async () =>
     (await admin.call('GET', `/projects/${project}/flags/new-checkout`)).metadata.team === 'checkout');
