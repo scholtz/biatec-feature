@@ -91,7 +91,7 @@ The GitHub environments `Stage` and `Production` have these settings:
 | Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. Ours: `biatec-feature-website` for `Production`. The namespace has to exist, and each stage needs its own |
 | Variable `DEPLOY_CHARTS` | default: `biatec-feature-website`. Set it for the repository, not for one environment, so that staging tests everything that production gets. All charts: `biatec-feature biatec-feature-edge biatec-feature-website` |
 
-The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`.
+The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
 
 Before you add the control plane and the edge to `DEPLOY_CHARTS`:
 
