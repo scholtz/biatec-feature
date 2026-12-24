@@ -81,7 +81,7 @@ Create the new key, update the applications or the secret of the edge, restart t
 
 The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: the older one does not start then, unless you also restore the backup of the database. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything; then change the setting on `main` first. Both workflows fail if the public address of the website does not serve the new version.
 
-Everybody with write access can start the production workflow. To ask a second person, add required reviewers to the environment `Production`.
+Everybody with write access can start the production workflow. To ask a second person, add required reviewers to the environment `Production`, and protect `main`: the cluster gives every workflow of this repository the same rights to both stages.
 
 The GitHub environments `Stage` and `Production` have these settings:
 
