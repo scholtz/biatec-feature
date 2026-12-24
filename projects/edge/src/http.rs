@@ -164,10 +164,13 @@ fn within(limit: &RateLimit, caller: &Caller) -> Result<(), Response> {
     })
 }
 
-/// Whether the request is the answer to a recent change event.
-fn announced(caller: &Caller, query: &HashMap<String, String>) -> bool {
-    let project = &caller.project;
-    revision(query) == project.snapshot.revision && project.installed.elapsed() < REFETCH_PERIOD
+/// Whether the request is the answer to a change event. The revision in it may
+/// be older than the current one, when changes follow each other quickly, or
+/// newer, when this replica is behind. An invented one cannot be told apart, so
+/// the budget for refetches is the upper limit for everybody.
+fn is_refetch(project: &Project, query: &HashMap<String, String>) -> bool {
+    let recent = project.installed.elapsed() < REFETCH_PERIOD;
+    behind(project, query) || (recent && revision(query) > 0)
 }
 
 fn revision(query: &HashMap<String, String>) -> u64 {
@@ -233,17 +236,12 @@ async fn bulk_caller(
     query: &HashMap<String, String>,
 ) -> Result<Caller, Response> {
     let caller = authenticate(app, headers)?;
-    if !behind(&caller.project, query) && !announced(&caller, query) {
+    if !is_refetch(&caller.project, query) {
         within(&app.limit, &caller)?;
         return Ok(caller);
     }
     within(&app.refetches, &caller)?;
-    let caller = caught_up(app, caller, query).await?;
-    // Nobody announced that revision.
-    if !announced(&caller, query) {
-        within(&app.limit, &caller)?;
-    }
-    Ok(caller)
+    caught_up(app, caller, query).await
 }
 
 #[derive(Deserialize)]
@@ -587,17 +585,20 @@ mod tests {
         }
         assert_eq!(post(&app, ONE, "client-shop", "{}").await.0, StatusCode::OK);
 
-        // Everybody may fetch a change that was just announced, but only that.
+        // Everybody may fetch a recent change, also when the next one followed
+        // it at once or has not arrived here yet.
         app.store.install(snapshot("shop", 2, FLAGS), false).unwrap();
         for (query, status) in [
             ("flagConfigEtag=2", StatusCode::OK),
-            ("flagConfigEtag=1", StatusCode::TOO_MANY_REQUESTS),
+            ("flagConfigEtag=1", StatusCode::OK),
             ("flagConfigEtag=", StatusCode::TOO_MANY_REQUESTS),
+            // Last, because it waits, and the budgets fill up again.
+            ("flagConfigEtag=3", StatusCode::OK),
         ] {
             let path = format!("{ALL}?{query}");
             assert_eq!(post(&app, &path, "server-shop", "{}").await.0, status, "{query}");
         }
-        // The number in every answer does not switch the limit off.
+        // An invented number does not switch the limit off.
         let path = format!("{ALL}?flagConfigEtag=2");
         let mut allowed = 0;
         while post(&app, &path, "client-shop", "{}").await.0 == StatusCode::OK {
@@ -605,16 +606,6 @@ mod tests {
             assert!(allowed < 5_000);
         }
         assert!(allowed >= 2 * REFETCH_FACTOR);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn invented_revisions_count_for_the_limit() {
-        let app = app(1, json!({}));
-        app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
-        let path = format!("{ALL}?flagConfigEtag=99");
-        let statuses = [(); 3].map(|()| post(&app, &path, "client-shop", "{}"));
-        let statuses = futures::future::join_all(statuses).await;
-        assert_eq!(statuses.iter().filter(|r| r.0 == StatusCode::OK).count(), 2);
     }
 
     #[tokio::test]
