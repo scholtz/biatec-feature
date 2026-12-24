@@ -27,18 +27,36 @@ host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }
 # Both stages use the same names, so in one namespace they would replace each other.
 other=staging
 [ "$stage" = production ] || other=production
-installed=$(kubectl -n "$namespace" get ingress -o jsonpath='{.items[*].spec.rules[*].host}')
+installed=$(kubectl -n "$namespace" get ingress \
+  -o jsonpath='{range .items[*]}{.spec.rules[0].host} {.metadata.annotations.meta\.helm\.sh/release-name}{"\n"}{end}')
 for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-website); do
-  if [[ " $installed " == *" $host "* ]]; then
+  if grep -q "^$host " <<< "$installed"; then
     echo "The namespace $namespace has the $other installation ($host). Every stage needs its own namespace." >&2
     exit 1
   fi
 done
+
+# True if no website uses the address: no DNS record, no server, or an ingress that does not know it.
+free() {
+  local code status=0
+  code=$(curl -sk -m 10 -o /dev/null -w '%{http_code}' "https://$1/") || status=$?
+  case $status in
+    0) [ "$code" = 404 ] ;;
+    6 | 7 | 35) true ;;
+    *) false ;;
+  esac
+}
 # A second copy with the same address would compete with the one that visitors use.
 for chart in $charts; do
   for host in $(host "$stage" "$chart"); do
-    if [[ " $installed " != *" $host "* ]] && curl -fsS -m 10 -o /dev/null "https://$host/" 2> /dev/null; then
-      echo "https://$host already answers, but not from the namespace $namespace. Set the variable NAMESPACE to the one of this installation, or remove it first." >&2
+    owner=$(sed -n "s/^$host //p" <<< "$installed")
+    if grep -q "^$host " <<< "$installed"; then
+      [ "$owner" = "$chart" ] && continue
+      echo "The ingress of $host in $namespace belongs to '${owner:-no Helm release}', not to the release $chart. Remove that installation first." >&2
+      exit 1
+    fi
+    if ! free "$host"; then
+      echo "https://$host is in use, but not from the namespace $namespace. Set the variable NAMESPACE to the one of this installation, or remove it first." >&2
       exit 1
     fi
   done

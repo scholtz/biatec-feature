@@ -53,14 +53,19 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
           commit="$image:sha-$GITHUB_SHA"
+          stop() { echo "::error::$1"; exit 1; }
           exists=false
           if answer=$(docker buildx imagetools inspect "$commit" 2>&1); then
-            # Without a valid provenance, for example after an error in the last step, it is built again.
-            if gh attestation verify "oci://$commit" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"; then exists=true; fi
-          elif [[ $answer != *"not found"* ]]; then
-            echo "::error::$answer"
-            exit 1
+            # Without a provenance for this commit, for example after an error in the last step, it is built again.
+            if answer=$(gh attestation verify "oci://$commit" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" 2>&1); then
+              exists=true
+            elif ! grep -qE "HTTP 404|no attestations|expected SourceRepositoryDigest" <<< "$answer"; then
+              stop "$answer"
+            fi
+          # GHCR also answers 403 for a package that does not exist yet.
+          elif ! grep -qE "not found|403" <<< "$answer"; then
+            stop "$answer"
           fi
           {
             echo "image=$image"
