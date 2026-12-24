@@ -341,23 +341,35 @@ fn condition_logic(
             Ok(json!({ "and": [{ "!=": [var, null] }, { op: [var, n] }] }))
         })
     };
-    // JsonLogic has no dates, but ISO 8601 text sorts by time. Only UTC is
-    // compared: with another offset the condition does not hold. Whole seconds
-    // make `before` and `after` exact opposites.
+    // JsonLogic has no dates. The digits of an ISO 8601 text, read as a number
+    // such as 20270131120000, sort by time. Numbers and not text, because the
+    // libraries of some languages only compare numbers. Only UTC is accepted:
+    // with another offset the condition does not hold. Whole seconds make
+    // `before` and `after` exact opposites.
     let time = |op: &'static str| {
         any(&|value| {
             let moment = utc(value).ok_or_else(|| Message::NotATime {
                 value: value.as_str().map_or_else(|| value.to_string(), str::to_owned).into(),
             })?;
-            let seconds = json!({ "substr": [{ "cat": [var, "T00:00:00"] }, 0, 19] });
+            // A date alone means its first second.
+            let full = json!({ "cat": [var, "T00:00:00"] });
+            let digits: Vec<Value> = [(0, 4), (5, 2), (8, 2), (11, 2), (14, 2), (17, 2)]
+                .iter()
+                .map(|(start, length)| json!({ "substr": [full, start, length] }))
+                .collect();
+            let is = |at: usize, c: &str| json!({ "==": [{ "substr": [var, at, 1] }, c] });
             Ok(json!({ "and": [
-                { "===": [{ "substr": [var, 4, 1] }, "-"] },
+                { "!=": [var, null] },
+                is(4, "-"),
+                is(7, "-"),
                 { "or": [
-                    { "===": [{ "substr": [var, 10] }, ""] },
-                    { "ends_with": [var, "Z"] },
-                    { "ends_with": [var, "+00:00"] },
+                    is(10, ""),
+                    { "and": [is(16, ":"), { "or": [
+                        { "ends_with": [var, "Z"] },
+                        { "ends_with": [var, "+00:00"] },
+                    ] }] },
                 ] },
-                { op: [seconds, moment] },
+                { op: [{ "cat": digits }, moment] },
             ] }))
         })
     };
@@ -396,19 +408,20 @@ fn condition_logic(
     })
 }
 
-/// `2027-01-31` or a time with an offset, as whole seconds in UTC.
-fn utc(value: &Value) -> Option<String> {
+/// `2027-01-31` or a time with an offset, as the number 20270131000000 in UTC.
+fn utc(value: &Value) -> Option<i64> {
     let text = value.as_str()?.trim();
     let text = match text.len() {
         10 => format!("{text}T00:00:00Z"),
         _ => text.to_owned(),
     };
     let format = &time::format_description::well_known::Rfc3339;
-    let t = time::OffsetDateTime::parse(&text, format).ok()?.to_offset(time::UtcOffset::UTC);
+    let t = time::OffsetDateTime::parse(&text, format).ok()?;
+    let t = t.checked_to_offset(time::UtcOffset::UTC)?;
     let (year, month, day) = t.to_calendar_date();
     let (hour, minute, second) = t.to_hms();
-    let month = u8::from(month);
-    Some(format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}"))
+    let parts = [u8::from(month), day, hour, minute, second];
+    Some(parts.iter().fold(i64::from(year), |n, part| n * 100 + i64::from(*part)))
 }
 
 /// List membership compares types strictly. People enter `5` without knowing
@@ -546,6 +559,34 @@ mod tests {
                 assert_eq!(served.as_deref(), Some(expected), "{value} {operator:?} {values}");
             }
         }
+    }
+
+    #[test]
+    fn only_complete_times_are_compared() {
+        for (value, before, after) in [
+            ("2027-01-31T13:59:59.999Z", true, false),
+            ("2027-01-31T14:00:00Z", false, true),
+            ("2027-01-31T14:00:00.5+00:00", false, true),
+            ("2027-01-31", true, false),
+            ("2027-02-01", false, true),
+            ("2027-01-31T14:00+00:00", false, false),
+            ("2027-01-31T14:00Z", false, false),
+            ("2028-01-31T14:00:00+02:00", false, false),
+            ("2028-01", false, false),
+            ("2028", false, false),
+            ("soon-ish", false, false),
+            ("abcd-ef-gh", false, false),
+            ("", false, false),
+        ] {
+            for (operator, expected) in [(Operator::Before, before), (Operator::After, after)] {
+                let when = vec![condition("a", operator, json!(["2027-01-31T14:00:00Z"]))];
+                let config = config(vec![rule(when, variant("on"))], variant("off"));
+                let served = eval(config, json!({ "a": value })).0;
+                assert_eq!(served.as_deref() == Some("on"), expected, "{operator:?} {value}");
+            }
+        }
+        assert_eq!(utc(&json!("2027-01-31T14:00:00+02:00")), Some(20_270_131_120_000));
+        assert_eq!(utc(&json!("9999-12-31T23:59:59-05:00")), None);
     }
 
     #[test]

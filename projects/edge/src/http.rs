@@ -31,6 +31,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 const MAX_EVENTS_PER_REQUEST: usize = 1_000;
 /// How long a request waits for a revision that another replica announced.
 const REFETCH_WAIT: Duration = Duration::from_secs(2);
+/// Seconds after a change in which fetching it does not count for the limit.
+const REFETCH_PERIOD: i64 = 60;
 
 #[derive(Clone)]
 pub struct App {
@@ -141,20 +143,37 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
     let key = header("authorization").map(auth::strip_scheme).or_else(|| header("x-api-key"));
     let key = key.ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
     let (project, kind) = app.store.authenticate(key).ok_or_else(|| unknown_key(app))?;
-    app.limit.check(key, Instant::now()).map_err(|seconds| {
-        refused(StatusCode::TOO_MANY_REQUESTS, seconds, "too many requests with this key")
-    })?;
     Ok(Caller { project, kind, key: key.to_owned() })
+}
+
+#[allow(clippy::result_large_err)]
+fn within_limit(app: &App, caller: &Caller) -> Result<(), Response> {
+    app.limit.check(&caller.key, Instant::now()).map_err(|seconds| {
+        refused(StatusCode::TOO_MANY_REQUESTS, seconds, "too many requests with this key")
+    })
+}
+
+/// Whether the request is the answer to a recent change event. All browsers
+/// share one key and fetch at the same time after a change. They do not try
+/// again after a 429 and would keep the old flags, even after an emergency.
+fn announced(caller: &Caller, query: &HashMap<String, String>) -> bool {
+    let snapshot = &caller.project.snapshot;
+    revision(query) == snapshot.revision && unix_now() - snapshot.published_at < REFETCH_PERIOD
+}
+
+fn revision(query: &HashMap<String, String>) -> u64 {
+    number(query, "flagConfigEtag")
+}
+
+fn number(query: &HashMap<String, String>, name: &str) -> u64 {
+    query.get(name).and_then(|v| v.trim_matches('"').parse().ok()).unwrap_or(0)
 }
 
 /// After a change event, a client may reach a replica that does not have the
 /// change yet. The client sends what the event told it, and the replica waits
 /// a moment for that revision instead of serving the old state.
 async fn caught_up(app: &App, mut caller: Caller, query: &HashMap<String, String>) -> Caller {
-    let number = |name: &str| {
-        query.get(name).and_then(|v| v.trim_matches('"').parse::<u64>().ok()).unwrap_or(0)
-    };
-    let (revision, modified) = (number("flagConfigEtag"), number("flagConfigLastModified"));
+    let (revision, modified) = (revision(query), number(query, "flagConfigLastModified"));
     let behind = |project: &Project| {
         let published = u64::try_from(project.snapshot.published_at).unwrap_or(0);
         project.snapshot.revision < revision || (published != 0 && published < modified)
@@ -239,6 +258,9 @@ async fn evaluate_one(
         Ok(caller) => caller,
         Err(response) => return response,
     };
+    if let Err(response) = within_limit(&app, &caller) {
+        return response;
+    }
     let context = match context(&app, body) {
         Ok(context) => context,
         Err((code, details)) => {
@@ -284,6 +306,11 @@ async fn evaluate_all(
         Ok(caller) => caught_up(&app, caller, &query).await,
         Err(response) => return response,
     };
+    if !announced(&caller, &query)
+        && let Err(response) = within_limit(&app, &caller)
+    {
+        return response;
+    }
     let context = match context(&app, body) {
         Ok(context) => context,
         Err((code, details)) => {
@@ -400,6 +427,7 @@ async fn collect(
     body: Result<Json<EventBatch>, JsonRejection>,
 ) -> Result<StatusCode, Response> {
     let caller = authenticate(&app, &headers)?;
+    within_limit(&app, &caller)?;
     let invalid =
         |message: &str| Err((StatusCode::BAD_REQUEST, message.to_owned()).into_response());
     let Json(batch) = match body {
@@ -506,6 +534,24 @@ mod tests {
             assert!(body["errorDetails"].is_string());
         }
         assert_eq!(post(&app, ONE, "client-shop", "{}").await.0, StatusCode::OK);
+
+        // Everybody may fetch a change that was just announced, but only that.
+        let mut change = snapshot("shop", 2, FLAGS);
+        change.published_at = unix_now();
+        app.store.install(change, false).unwrap();
+        for (query, status) in [
+            ("flagConfigEtag=2", StatusCode::OK),
+            ("flagConfigEtag=1", StatusCode::TOO_MANY_REQUESTS),
+            ("flagConfigEtag=", StatusCode::TOO_MANY_REQUESTS),
+        ] {
+            let path = format!("{ALL}?{query}");
+            assert_eq!(post(&app, &path, "server-shop", "{}").await.0, status, "{query}");
+        }
+        let mut old = snapshot("shop", 3, FLAGS);
+        old.published_at = unix_now() - REFETCH_PERIOD;
+        app.store.install(old, false).unwrap();
+        let path = format!("{ALL}?flagConfigEtag=3");
+        assert_eq!(post(&app, &path, "server-shop", "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[tokio::test]

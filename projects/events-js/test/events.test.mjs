@@ -48,6 +48,18 @@ test('a provider gets the tracking function of OpenFeature', async () => {
   assert.deepEqual(requests[0].metrics.map((m) => [m.name, m.value]), [['purchase', 49.9], ['visit', 1], ['visit', 1]]);
 });
 
+test('one unreadable event does not spoil the others', async () => {
+  const events = create();
+  events.track('m', 'u', NaN);
+  events.track('m', 5);
+  events.track('', 'u');
+  events.track('m'.repeat(101), 'u');
+  evaluated(events, 5);
+  events.track('good', 'u', 2);
+  await events.close();
+  assert.deepEqual(requests.map((r) => [r.exposures.length, r.metrics]), [[0, [{ name: 'good', targetingKey: 'u', value: 2 }]]]);
+});
+
 test('large queues are split, nothing is sent without events', async () => {
   const events = create();
   await events.flush();

@@ -51,7 +51,7 @@ export class FeatureEvents {
   readonly hook: BaseHook<FlagValue, Record<string, unknown>, void, void> = {
     after: (context: Readonly<HookContext>, details: EvaluationDetails<FlagValue>) => {
       const { targetingKey } = context.context;
-      if (!details.flagMetadata?.experiment || !details.variant || !targetingKey) return;
+      if (!details.flagMetadata?.experiment || !details.variant || !targetingKey || typeof targetingKey !== 'string') return;
       const id = JSON.stringify([details.flagKey, details.variant, targetingKey]);
       if (this.seen.has(id)) return;
       if (this.seen.size >= MAX_QUEUE) this.seen.clear();
@@ -66,6 +66,8 @@ export class FeatureEvents {
 
   /** Records something that an experiment measures, such as a purchase. */
   track(name: string, targetingKey: string, value = 1): void {
+    // The edge refuses a whole batch for one unreadable event.
+    if (typeof targetingKey !== 'string' || !name || name.length > 100 || !Number.isFinite(value)) return;
     this.push(this.metrics, { name, targetingKey, value });
   }
 

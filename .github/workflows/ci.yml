@@ -42,6 +42,7 @@ jobs:
       # The rest of the lines, above all the start of the programs and the
       # sign-in through directories, runs in the end-to-end tests.
       - name: Tests with coverage
+        shell: bash # with pipefail, so that the limit below counts
         run: |
           source <(cargo llvm-cov show-env --sh)
           bash scripts/test-rust.sh --locked
