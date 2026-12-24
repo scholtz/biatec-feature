@@ -1,0 +1,6 @@
+targeted-access:
+  variations: { granted: true, denied: false }
+  targeting:
+    - query: (role eq "admin") and (tier in ["premium", "enterprise"])
+      variation: granted
+  defaultRule: { variation: denied }

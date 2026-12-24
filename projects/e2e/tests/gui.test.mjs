@@ -1,5 +1,6 @@
 // Uses the GUI in Chrome like a person. SCREENSHOTS=<directory> keeps pictures.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Session, adminPassword, edge, evaluate, unique, until } from '../lib.mjs';
@@ -11,7 +12,7 @@ const problems = [];
 let browser, page;
 
 async function signIn(username, password) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'en-US' });
   const opened = await context.newPage();
   opened.setDefaultTimeout(8000);
   opened.on('dialog', (dialog) => dialog.accept());
@@ -120,6 +121,11 @@ test('emergency off, JsonLogic and history', async () => {
 test('experiment from draft to results', async () => {
   await page.goto(`${base}/projects/${project}/experiments`);
   await page.getByRole('button', { name: 'New experiment' }).click();
+  // No key can be made of this name, so the form asks for one.
+  await page.getByLabel('Name', { exact: true }).fill('短いフォーム');
+  assert.ok(await page.getByLabel('Key', { exact: true }).evaluate((input) => input.validity.valueMissing));
+  await page.getByLabel('Name', { exact: true }).fill('Košík Łódź');
+  assert.equal(await page.getByLabel('Key', { exact: true }).getAttribute('placeholder'), 'kosik-lodz');
   await page.getByLabel('Name', { exact: true }).fill('Shorter form');
   await page.getByLabel('Environment').selectOption('development');
   await page.getByRole('combobox', { name: 'Flag', exact: true }).selectOption('new-checkout');
@@ -162,11 +168,28 @@ test('import, archive and delete', async () => {
   }));
   await page.getByLabel('Development').last().check();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await search.fill('NO-SUCH-FLAG');
+  await page.getByRole('link', { name: 'imported' }).waitFor({ state: 'detached' });
+  await search.fill('rélease');
   await page.getByRole('link', { name: 'imported' }).click();
   await tab('Variants and settings');
   await page.getByLabel('Owner').fill('Team shop');
+  await page.getByLabel('Tags').fill('shop，cart');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('Saved and published').first().waitFor();
+  await page.reload();
+  await tab('Variants and settings');
+  assert.equal(await page.getByLabel('Tags').inputValue(), 'shop, cart');
+  // A tag from the API stays whole when another one is added.
+  const admin = await Session.login('admin', adminPassword);
+  const { version } = await admin.call('GET', `/projects/${project}/flags/imported`);
+  await admin.call('PATCH', `/projects/${project}/flags/imported?version=${version}`, { tags: ['寿司、天ぷら'] });
+  await page.reload();
+  await tab('Variants and settings');
+  await page.getByLabel('Tags').fill('寿司、天ぷら, shop');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('both tags', async () => (await admin.call('GET', `/projects/${project}/flags/imported`)).tags.join('|') === '寿司、天ぷら|shop');
   await page.getByRole('button', { name: 'Archive' }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByText('Flag deleted').waitFor();
@@ -216,6 +239,14 @@ test('segments, keys and all other pages', async () => {
   await picture('segment');
   await page.getByRole('button', { name: 'Save segment' }).click();
   await page.getByText('plan is one of beta, preview').waitFor();
+  // During an update, a newer server can send an operator that this GUI does not know.
+  await page.route('**/segments', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/"operator":"\w+"/g, '"operator":"new_operator"') });
+  });
+  await page.reload();
+  await page.getByText('new_operator').waitFor();
+  await page.unroute('**/segments');
 
   await page.getByRole('link', { name: 'Connect' }).click();
   await page.getByRole('button', { name: 'New SDK key' }).click();
@@ -233,11 +264,71 @@ test('segments, keys and all other pages', async () => {
     await picture(heading.toLowerCase().replace(' ', '-'));
   }
   // Narrow screens must not scroll sideways.
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(`${base}/projects/${project}/flags/new-checkout`);
   await page.getByRole('heading', { name: 'new-checkout' }).waitFor();
   await picture('phone');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page is wider than the screen');
+});
+
+test('every language, with errors of the server', async () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(`../../${path}.json`, import.meta.url), 'utf8'));
+  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'sk-SK' });
+  const guest = await context.newPage();
+  guest.setDefaultTimeout(8000);
+  guest.on('pageerror', (e) => problems.push(e.message));
+  await guest.goto(`${base}/login`);
+  const slovak = read('admin-ui/src/locales/sk');
+  await guest.getByRole('button', { name: slovak['signIn.submit'], exact: true }).waitFor();
+  if (await guest.getByText(slovak['signIn.local']).isVisible()) await guest.getByText(slovak['signIn.local']).click();
+  await guest.getByLabel(slovak['signIn.userName']).fill(unique('nobody'));
+  await guest.getByLabel(slovak['signIn.password']).fill('wrong');
+  await guest.getByRole('button', { name: slovak['signIn.submit'], exact: true }).click();
+  await guest.getByText(read('control-plane/locales/sk').InvalidCredentials, { exact: false }).waitFor();
+  await context.close();
+
+  // A browser that blocks the storage still shows the GUI and can change the language.
+  const strict = await browser.newContext({ locale: 'en-US' });
+  await strict.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } }));
+  const blocked = await strict.newPage();
+  blocked.setDefaultTimeout(8000);
+  blocked.on('pageerror', (e) => problems.push(e.message));
+  await blocked.goto(`${base}/login`);
+  await blocked.getByLabel('Language').selectOption('sk');
+  await blocked.getByRole('button', { name: slovak['signIn.submit'], exact: true }).waitFor();
+  // The last choice wins over a slower one, and a file that is missing changes nothing.
+  await blocked.route(/\/assets\/ja-.*\.js/, (route) => setTimeout(() => route.continue(), 700));
+  await blocked.route(/\/assets\/de-.*\.js/, (route) => route.abort());
+  const select = blocked.locator('select[aria-label]').first();
+  const late = blocked.waitForResponse(/\/assets\/ja-/);
+  await select.selectOption('ja');
+  await select.selectOption('en');
+  await late;
+  await blocked.waitForTimeout(200);
+  assert.equal(await blocked.evaluate(() => document.documentElement.lang), 'en');
+  await select.selectOption('de');
+  await blocked.getByText('This language cannot be loaded').waitFor();
+  assert.equal(await select.inputValue(), 'en');
+  await strict.close();
+
+  // The list of the browser is white, also where the select itself is dark.
+  const colours = await page.locator('nav select option').evaluateAll((options) => options.map((o) => getComputedStyle(o).color));
+  assert.deepEqual([...new Set(colours)], ['rgb(0, 0, 0)']);
+
+  // The choice of the user stays after a reload, and fits on a phone.
+  for (const file of readdirSync(new URL('../../admin-ui/src/locales/', import.meta.url))) {
+    const code = file.replace('.json', '');
+    await page.evaluate((value) => localStorage.setItem('biatec-language', value), code);
+    for (const path of ['flags', 'flags/new-checkout?tab=development']) {
+      await page.goto(`${base}/projects/${project}/${path}`);
+      await page.getByRole('switch').first().waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.lang), code);
+      assert.equal(await page.evaluate(() => document.documentElement.dir), code === 'ar' ? 'rtl' : 'ltr');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${code} ${path} is wider than the screen`);
+    }
+    await picture(`phone-${code}`);
+  }
+  await page.evaluate(() => localStorage.removeItem('biatec-language'));
 });
 
 test('the browser reported no errors', () => assert.deepEqual(problems, []));

@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import { attempt, proposal, propose } from '../state';
 import ModalDialog from './ModalDialog.vue';
+import { t } from '../i18n';
 
 const title = ref('');
 const busy = ref(false);
@@ -15,22 +16,22 @@ function close(ok: boolean) {
 async function send() {
   const p = proposal.value!;
   busy.value = true;
-  const ok = await attempt(() => propose(p.project, title.value, p.changes), 'Change request created');
+  const ok = await attempt(() => propose(p.project, title.value, p.changes), t('requests.created'));
   busy.value = false;
   if (ok) close(true);
 }
 </script>
 
 <template>
-  <ModalDialog v-if="proposal" title="Approval required" @close="close(false)">
-    <p>This change affects a protected environment. A second person with the approver role has to confirm it before it is published.</p>
+  <ModalDialog v-if="proposal" :title="t('proposal.title')" @close="close(false)">
+    <p>{{ t('proposal.explanation') }}</p>
     <form class="stack" @submit.prevent="send">
-      <label class="field">What does this change do?
+      <label class="field">{{ t('proposal.question') }}
         <input v-model="title" required maxlength="200" autofocus />
       </label>
       <div class="row">
-        <button class="primary" :disabled="busy">Create change request</button>
-        <button type="button" @click="close(false)">Discard</button>
+        <button class="primary" :disabled="busy">{{ t('proposal.create') }}</button>
+        <button type="button" @click="close(false)">{{ t('common.discard') }}</button>
       </div>
     </form>
   </ModalDialog>

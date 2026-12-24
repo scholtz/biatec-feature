@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { get } from '../api';
+import { number, t } from '../i18n';
 
 const props = defineProps<{ path: string; environment: string }>();
 interface Row { environment: string; variant: string; day: string; count: number }
@@ -20,11 +21,11 @@ const totals = computed(() => {
 
 <template>
   <section class="panel pad stack">
-    <h2>Evaluations, last 30 days</h2>
-    <p v-if="!totals.length" class="muted">None reported yet. Bulk requests from browsers and in-process providers are not counted.</p>
-    <div v-for="t in totals" :key="t.variant" class="line">
-      <span class="mono">{{ t.variant || 'default' }}</span><span class="number">{{ t.count.toLocaleString('en') }}</span>
-      <div><i :style="{ width: `${t.share}%` }" /></div>
+    <h2>{{ t('usage.title') }}</h2>
+    <p v-if="!totals.length" class="muted">{{ t('usage.empty') }}</p>
+    <div v-for="row in totals" :key="row.variant" class="line">
+      <span class="mono">{{ row.variant || t('usage.default') }}</span><span class="number">{{ number(row.count) }}</span>
+      <div><i :style="{ width: `${row.share}%` }" /></div>
     </div>
   </section>
 </template>

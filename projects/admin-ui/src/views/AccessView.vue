@@ -1,23 +1,23 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Binding, Role, Token, User } from '../api';
-import { time } from '../format';
 import { attempt, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
+import { t, time } from '../i18n';
 
 const users = ref<User[]>([]);
 const bindings = ref<Binding[]>([]);
 const tokens = ref<Token[]>([]);
 const dialog = ref<'user' | 'binding' | 'token' | null>(null);
 const secret = ref('');
-const roles: { value: Role; label: string }[] = [
-  { value: 'viewer', label: 'Viewer: read' },
-  { value: 'editor', label: 'Editor: change flags' },
-  { value: 'approver', label: 'Approver: change, approve, emergency off' },
-  { value: 'admin', label: 'Admin: everything' },
-];
+const roles = computed((): { value: Role; label: string }[] => [
+  { value: 'viewer', label: t('role.viewerHelp') },
+  { value: 'editor', label: t('role.editorHelp') },
+  { value: 'approver', label: t('role.approverHelp') },
+  { value: 'admin', label: t('role.adminHelp') },
+]);
 const user = reactive({ username: '', display_name: '', password: '' });
 const scope = { role: 'editor' as Role, project: null as string | null, environment: null as string | null };
 const binding = reactive({ kind: 'group', group_name: '', user_id: '', ...scope });
@@ -32,82 +32,82 @@ async function run(action: () => Promise<unknown>, message: string) {
   if (await attempt(action, message)) dialog.value = null;
   await attempt(load);
 }
-const createUser = () => run(() => request('POST', '/users', user), 'User created. Give them a role next.');
+const createUser = () => run(() => request('POST', '/users', user), t('access.userCreated'));
 function createBinding() {
   const { kind, group_name, user_id, ...rest } = binding;
-  return run(() => request('POST', '/role-bindings', { ...rest, ...(kind === 'group' ? { group_name } : { user_id }) }), 'Role assigned');
+  return run(() => request('POST', '/role-bindings', { ...rest, ...(kind === 'group' ? { group_name } : { user_id }) }), t('access.roleAssigned'));
 }
 const createToken = () =>
   run(async () => {
     const body = { ...token, expires_in_days: token.expires_in_days || null };
     secret.value = (await request<{ token: string }>('POST', '/tokens', body)).token;
-  }, 'Token created');
-const toggle = (u: User) => run(() => request('PATCH', `/users/${u.id}`, { disabled: !u.disabled }), u.disabled ? 'User enabled' : 'User disabled');
+  }, t('access.tokenCreated'));
+const toggle = (u: User) => run(() => request('PATCH', `/users/${u.id}`, { disabled: !u.disabled }), u.disabled ? t('access.userEnabled') : t('access.userDisabled'));
 function remove(path: string, text: string) {
-  if (confirm(text)) void run(() => request('DELETE', path), 'Removed');
+  if (confirm(text)) void run(() => request('DELETE', path), t('common.removed'));
 }
-const where = (x: { project: string | null; environment: string | null }) => `${x.project ?? 'all projects'} / ${x.environment ?? 'all environments'}`;
+const where = (x: { project: string | null; environment: string | null }) => `${x.project ?? t('common.allProjects')} / ${x.environment ?? t('common.allEnvironments')}`;
 </script>
 
 <template>
-  <h1>Access</h1>
+  <h1>{{ t('access.title') }}</h1>
   <section class="panel">
-    <div class="pad spread"><div><h2>Roles</h2><p class="hint">Assign roles to directory groups, so that access follows your Active Directory.</p></div><button class="primary" @click="dialog = 'binding'">Assign role</button></div>
+    <div class="pad spread"><div><h2>{{ t('access.roles') }}</h2><p class="hint">{{ t('access.rolesHint') }}</p></div><button class="primary" @click="dialog = 'binding'">{{ t('access.assign') }}</button></div>
     <div class="scroll"><table>
-      <thead><tr><th>Who</th><th>Role</th><th>Where</th><th /></tr></thead>
-      <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">group</span> {{ b.group_name ?? b.username }}</td><td>{{ b.role }}</td><td>{{ where(b) }}</td><td class="actions"><button class="quiet" @click="remove(`/role-bindings/${b.id}`, 'Remove this role?')">Remove</button></td></tr></tbody>
+      <thead><tr><th>{{ t('common.who') }}</th><th>{{ t('common.role') }}</th><th>{{ t('common.where') }}</th><th /></tr></thead>
+      <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">{{ t('access.group') }}</span> {{ b.group_name ?? b.username }}</td><td>{{ t(`role.${b.role}`) }}</td><td>{{ where(b) }}</td><td class="actions"><button class="quiet" @click="remove(`/role-bindings/${b.id}`, t('access.confirmRemoveRole'))">{{ t('common.remove') }}</button></td></tr></tbody>
     </table></div>
   </section>
   <section class="panel">
-    <div class="pad spread"><div><h2>Users</h2><p class="hint">People from your directory appear after their first sign-in.</p></div><button @click="dialog = 'user'">New local user</button></div>
+    <div class="pad spread"><div><h2>{{ t('access.users') }}</h2><p class="hint">{{ t('access.usersHint') }}</p></div><button @click="dialog = 'user'">{{ t('access.newUser') }}</button></div>
     <div class="scroll"><table>
-      <thead><tr><th>User</th><th>Source</th><th>Groups</th><th>Last sign-in</th><th /></tr></thead>
-      <tbody><tr v-for="u in users" :key="u.id"><td>{{ u.display_name || u.username }}<div class="hint">{{ u.username }}</div></td><td>{{ { local: 'Local', ldap: 'Active Directory', oidc: 'Single sign-on' }[u.provider] }}</td><td>{{ u.groups.join(', ') || '–' }}</td><td>{{ time(u.last_login_at) }}</td><td class="actions"><span v-if="u.disabled" class="tag bad">disabled</span> <button class="quiet" :disabled="state.me?.id === `user:${u.id}`" @click="toggle(u)">{{ u.disabled ? 'Enable' : 'Disable' }}</button></td></tr></tbody>
+      <thead><tr><th>{{ t('access.user') }}</th><th>{{ t('access.source') }}</th><th>{{ t('access.groups') }}</th><th>{{ t('access.lastSignIn') }}</th><th /></tr></thead>
+      <tbody><tr v-for="u in users" :key="u.id"><td>{{ u.display_name || u.username }}<div class="hint">{{ u.username }}</div></td><td>{{ { local: t('provider.local'), ldap: 'Active Directory', oidc: t('provider.oidc') }[u.provider] }}</td><td>{{ u.groups.join(', ') || '–' }}</td><td>{{ time(u.last_login_at) }}</td><td class="actions"><span v-if="u.disabled" class="tag bad">{{ t('access.disabled') }}</span> <button class="quiet" :disabled="state.me?.id === `user:${u.id}`" @click="toggle(u)">{{ u.disabled ? t('access.enable') : t('access.disable') }}</button></td></tr></tbody>
     </table></div>
   </section>
   <section class="panel">
-    <div class="pad spread"><div><h2>API tokens</h2><p class="hint">For pipelines and scripts.</p></div><button @click="dialog = 'token'">New token</button></div>
+    <div class="pad spread"><div><h2>{{ t('access.tokens') }}</h2><p class="hint">{{ t('access.tokensHint') }}</p></div><button @click="dialog = 'token'">{{ t('access.newToken') }}</button></div>
     <div class="scroll"><table>
-      <thead><tr><th>Name</th><th>Token</th><th>Role</th><th>Where</th><th>Expires</th><th /></tr></thead>
+      <thead><tr><th>{{ t('common.name') }}</th><th>{{ t('access.token') }}</th><th>{{ t('common.role') }}</th><th>{{ t('common.where') }}</th><th>{{ t('access.expires') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="t in tokens" :key="t.id"><td>{{ t.name }}<div class="hint">{{ t.created_by }}</div></td><td class="mono">{{ t.hint }}</td><td>{{ t.role }}</td><td>{{ where(t) }}</td><td>{{ t.expires_at ? time(t.expires_at) : 'never' }}</td><td class="actions"><button class="quiet" @click="remove(`/tokens/${t.id}`, `Revoke ${t.name}?`)">Revoke</button></td></tr>
-        <tr v-if="!tokens.length"><td colspan="6" class="muted">No tokens.</td></tr>
+        <tr v-for="x in tokens" :key="x.id"><td>{{ x.name }}<div class="hint">{{ x.created_by }}</div></td><td class="mono">{{ x.hint }}</td><td>{{ t(`role.${x.role}`) }}</td><td>{{ where(x) }}</td><td>{{ x.expires_at ? time(x.expires_at) : t('common.never') }}</td><td class="actions"><button class="quiet" @click="remove(`/tokens/${x.id}`, t('access.confirmRevoke', { name: x.name }))">{{ t('common.revoke') }}</button></td></tr>
+        <tr v-if="!tokens.length"><td colspan="6" class="muted">{{ t('access.noTokens') }}</td></tr>
       </tbody>
     </table></div>
   </section>
 
-  <ModalDialog v-if="dialog === 'user'" title="New local user" @close="dialog = null">
+  <ModalDialog v-if="dialog === 'user'" :title="t('access.newUser')" @close="dialog = null">
     <form class="stack" @submit.prevent="createUser">
-      <label class="field">User name<input v-model="user.username" required autofocus autocomplete="off" /></label>
-      <label class="field">Full name<input v-model="user.display_name" /></label>
-      <label class="field">Password<input v-model="user.password" type="password" minlength="12" required autocomplete="new-password" /><small>At least 12 characters.</small></label>
-      <div class="row"><button class="primary">Create user</button></div>
+      <label class="field">{{ t('signIn.userName') }}<input v-model="user.username" required autofocus autocomplete="off" /></label>
+      <label class="field">{{ t('access.fullName') }}<input v-model="user.display_name" /></label>
+      <label class="field">{{ t('signIn.password') }}<input v-model="user.password" type="password" minlength="12" required autocomplete="new-password" /><small>{{ t('access.passwordHint') }}</small></label>
+      <div class="row"><button class="primary">{{ t('access.createUser') }}</button></div>
     </form>
   </ModalDialog>
-  <ModalDialog v-if="dialog === 'binding'" title="Assign role" @close="dialog = null">
+  <ModalDialog v-if="dialog === 'binding'" :title="t('access.assign')" @close="dialog = null">
     <form class="stack" @submit.prevent="createBinding">
-      <div class="row"><label class="check"><input v-model="binding.kind" type="radio" value="group" /> Directory group</label><label class="check"><input v-model="binding.kind" type="radio" value="user" /> User</label></div>
-      <label v-if="binding.kind === 'group'" class="field">Group name<input v-model="binding.group_name" required /><small>The sAMAccountName, or the value that your identity provider sends.</small></label>
-      <label v-else class="field">User<select v-model="binding.user_id" required><option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }} ({{ u.provider }})</option></select></label>
-      <label class="field">Role<select v-model="binding.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option></select></label>
+      <div class="row"><label class="check"><input v-model="binding.kind" type="radio" value="group" /> {{ t('access.directoryGroup') }}</label><label class="check"><input v-model="binding.kind" type="radio" value="user" /> {{ t('access.user') }}</label></div>
+      <label v-if="binding.kind === 'group'" class="field">{{ t('access.groupName') }}<input v-model="binding.group_name" required /><small>{{ t('access.groupHint') }}</small></label>
+      <label v-else class="field">{{ t('access.user') }}<select v-model="binding.user_id" required><option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }} ({{ u.provider }})</option></select></label>
+      <label class="field">{{ t('common.role') }}<select v-model="binding.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option></select></label>
       <div class="grid-2">
-        <label class="field">Project<select v-model="binding.project"><option :value="null">All projects</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
-        <label class="field">Environment<select v-model="binding.environment"><option :value="null">All environments</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
+        <label class="field">{{ t('common.project') }}<select v-model="binding.project"><option :value="null">{{ t('common.allProjects') }}</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
+        <label class="field">{{ t('common.environment') }}<select v-model="binding.environment"><option :value="null">{{ t('common.allEnvironments') }}</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
       </div>
-      <div class="row"><button class="primary">Assign role</button></div>
+      <div class="row"><button class="primary">{{ t('access.assign') }}</button></div>
     </form>
   </ModalDialog>
-  <ModalDialog v-if="dialog === 'token'" title="New API token" @close="dialog = null">
+  <ModalDialog v-if="dialog === 'token'" :title="t('access.newApiToken')" @close="dialog = null">
     <form class="stack" @submit.prevent="createToken">
-      <label class="field">Name<input v-model="token.name" required autofocus /></label>
-      <label class="field">Role<select v-model="token.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option></select></label>
+      <label class="field">{{ t('common.name') }}<input v-model="token.name" required autofocus /></label>
+      <label class="field">{{ t('common.role') }}<select v-model="token.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option></select></label>
       <div class="grid-2">
-        <label class="field">Project<select v-model="token.project"><option :value="null">All projects</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
-        <label class="field">Environment<select v-model="token.environment"><option :value="null">All environments</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
+        <label class="field">{{ t('common.project') }}<select v-model="token.project"><option :value="null">{{ t('common.allProjects') }}</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
+        <label class="field">{{ t('common.environment') }}<select v-model="token.environment"><option :value="null">{{ t('common.allEnvironments') }}</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
       </div>
-      <label class="field">Days until it expires<input v-model.number="token.expires_in_days" type="number" min="1" max="3650" /><small>Leave empty for a token that does not expire.</small></label>
-      <div class="row"><button class="primary">Create token</button></div>
+      <label class="field">{{ t('access.days') }}<input v-model.number="token.expires_in_days" type="number" min="1" max="3650" /><small>{{ t('access.daysHint') }}</small></label>
+      <div class="row"><button class="primary">{{ t('access.createToken') }}</button></div>
     </form>
   </ModalDialog>
-  <SecretDialog v-if="secret" title="API token" :secret="secret" @close="secret = ''" />
+  <SecretDialog v-if="secret" :title="t('access.apiToken')" :secret="secret" @close="secret = ''" />
 </template>

@@ -13,6 +13,7 @@ use crate::App;
 use crate::auth::{Principal, Role, hash_password, hint, secret};
 use crate::change::{AuditEntry, audit, name};
 use crate::error::{Error, Result};
+use crate::messages::Message;
 
 pub async fn users(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require(Role::Admin, None, None)?;
@@ -44,7 +45,7 @@ pub async fn create_user(
     principal.require(Role::Admin, None, None)?;
     let username = body.username.trim().to_lowercase();
     if username.is_empty() {
-        return Err(Error::invalid("a user name is required"));
+        return Err(Error::Invalid(Message::UserNameRequired));
     }
     let hash = hash_password(&body.password)?;
     let mut tx = app.db.begin().await?;
@@ -84,7 +85,7 @@ pub async fn update_user(
 ) -> Result<StatusCode> {
     principal.require(Role::Admin, None, None)?;
     if body.disabled == Some(true) && principal.id == format!("user:{id}") {
-        return Err(Error::Conflict("you cannot disable yourself".into()));
+        return Err(Error::Conflict(Message::CannotDisableYourself));
     }
     let hash = body.password.as_deref().map(hash_password).transpose()?;
     let mut tx = app.db.begin().await?;
@@ -99,7 +100,7 @@ pub async fn update_user(
     .fetch_one(&mut *tx)
     .await?;
     if hash.is_some() && provider != "local" {
-        return Err(Error::invalid("the directory manages the password of this user"));
+        return Err(Error::Invalid(Message::PasswordInDirectory));
     }
     if hash.is_some() || body.disabled == Some(true) {
         sqlx::query("delete from sessions where user_id = $1").bind(id).execute(&mut *tx).await?;
@@ -152,7 +153,7 @@ pub async fn create_binding(
     principal.require(Role::Admin, None, None)?;
     let group = body.group_name.map(|g| g.trim().to_lowercase()).filter(|g| !g.is_empty());
     if body.user_id.is_some() == group.is_some() {
-        return Err(Error::invalid("either a user or a group is required"));
+        return Err(Error::Invalid(Message::UserOrGroupRequired));
     }
     let mut tx = app.db.begin().await?;
     let row: Value = sqlx::query_scalar(
@@ -200,7 +201,7 @@ pub async fn delete_binding(
     .fetch_one(&mut *tx)
     .await?;
     if admins == 0 {
-        return Err(Error::Conflict("this is the last administrator".into()));
+        return Err(Error::Conflict(Message::LastAdministrator));
     }
     let entry = AuditEntry {
         actor: &principal.name,

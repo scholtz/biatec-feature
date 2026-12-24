@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
 use biatec_proto::{SCHEMA_VERSION, sha256};
-use prost::Message;
+use prost::Message as _;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ use sqlx::{PgConnection, PgPool};
 use crate::compile::{self, Flag, RunningExperiment, Source, compile, matcher_logic, observable};
 use crate::error::{Error, Result};
 use crate::hub::CHANNEL;
+use crate::messages::{Message, Part};
 use crate::model::{
     Change, FlagConfig, FlagType, FlagUpdate, Matcher, NewFlag, Segment, Serve, valid_flag_key,
     valid_key,
@@ -57,7 +58,7 @@ pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
         .fetch_optional(tx)
         .await?
         .map(|_| ())
-        .ok_or_else(|| Error::NotFound(format!("project '{project}'")))
+        .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: project.into() }))
 }
 
 async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
@@ -140,8 +141,10 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
                 })
                 .collect(),
         };
-        let content =
-            compile(&source).map_err(|e| Error::Invalid(format!("environment '{key}': {e}")))?;
+        let content = compile(&source).map_err(|problem| {
+            let environment = Part::from(&key);
+            Error::Invalid(Message::InEnvironment { environment, problem: problem.into() })
+        })?;
         out.push((Environment { key, protected }, content));
     }
     Ok(Project { environments: out })
@@ -314,7 +317,9 @@ async fn apply(tx: &mut PgConnection, actor: &str, project: &str, change: Change
             .bind(&segment)
             .fetch_optional(&mut *tx)
             .await?;
-            let before = before.ok_or_else(|| Error::NotFound(format!("segment '{segment}'")))?;
+            let before = before.ok_or_else(|| {
+                Error::NotFound(Message::SegmentNotFound { segment: (&segment).into() })
+            })?;
             let entry = AuditEntry {
                 actor,
                 action: "segment.delete",
@@ -351,9 +356,9 @@ async fn apply_config(
     if let Some(experiment) = running
         && (config.fallthrough != before.fallthrough || config.custom.is_some())
     {
-        return Err(Error::Conflict(format!(
-            "experiment '{experiment}' is running, stop it before changing the split"
-        )));
+        return Err(Error::Conflict(Message::ExperimentLocksSplit {
+            experiment: experiment.into(),
+        }));
     }
     sqlx::query(
         "insert into flag_configs (project, flag, environment, config, version, updated_by)
@@ -398,12 +403,15 @@ pub async fn current_config(
             .bind(flag)
             .fetch_optional(&mut *tx)
             .await?;
-    let variants = variants.ok_or_else(|| Error::NotFound(format!("flag '{flag}'")))?;
+    let variants =
+        variants.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: flag.into() }))?;
     let exists: Option<String> = sqlx::query_scalar("select key from environments where key = $1")
         .bind(environment)
         .fetch_optional(&mut *tx)
         .await?;
-    exists.ok_or_else(|| Error::NotFound(format!("environment '{environment}'")))?;
+    exists.ok_or_else(|| {
+        Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
+    })?;
     let row: Option<(Json<FlagConfig>, i64)> = sqlx::query_as(
         "select config, version from flag_configs
          where project = $1 and flag = $2 and environment = $3",
@@ -420,9 +428,10 @@ fn check_version(expected: i64, current: i64) -> Result<()> {
     if expected == current {
         return Ok(());
     }
-    Err(Error::Conflict(format!(
-        "somebody else changed this in the meantime (version {current}, not {expected})"
-    )))
+    Err(Error::Conflict(Message::ChangedMeanwhile {
+        current: current.to_string().into(),
+        expected: expected.to_string().into(),
+    }))
 }
 
 async fn apply_flag(
@@ -441,7 +450,7 @@ async fn apply_flag(
     .fetch_optional(&mut *tx)
     .await?;
     let (before, flag_type, current) =
-        row.ok_or_else(|| Error::NotFound(format!("flag '{flag}'")))?;
+        row.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: flag.into() }))?;
     check_version(version, current)?;
     let flag_type: FlagType = text(flag_type)?;
     if let Some(variants) = &update.variants {
@@ -457,7 +466,7 @@ async fn apply_flag(
         .fetch_one(&mut *tx)
         .await?;
         if running > 0 {
-            return Err(Error::Conflict("an experiment with this flag is running".into()));
+            return Err(Error::Conflict(Message::ExperimentLocksFlag));
         }
     }
     let after: Value = sqlx::query_scalar(
@@ -503,7 +512,7 @@ async fn apply_segment(
     version: i64,
 ) -> Result<()> {
     if !valid_key(&segment.key) {
-        return Err(Error::invalid("segment keys have lowercase letters, digits and dashes"));
+        return Err(Error::Invalid(Message::InvalidSegmentKey));
     }
     matcher_logic(&segment.rule, None).map_err(Error::Invalid)?;
     let row: Option<(Value, i64)> = sqlx::query_as(
@@ -550,9 +559,7 @@ pub async fn create_flag(
     approval: Approval,
 ) -> Result<()> {
     if !valid_flag_key(&flag.key) {
-        return Err(Error::invalid(
-            "flag keys have letters, digits, '-', '_', '.' and ':', and start with a letter or digit",
-        ));
+        return Err(Error::Invalid(Message::InvalidFlagKey));
     }
     if flag.variants.is_empty() && flag.flag_type == FlagType::Boolean {
         flag.variants = [("on".into(), json!(true)), ("off".into(), json!(false))].into();
@@ -578,7 +585,7 @@ pub async fn create_flag(
     .fetch_optional(&mut *tx)
     .await?;
     let created =
-        created.ok_or_else(|| Error::Conflict(format!("flag '{}' already exists", flag.key)))?;
+        created.ok_or_else(|| Error::Conflict(Message::FlagExists { flag: (&flag.key).into() }))?;
     let entry = AuditEntry {
         actor,
         action: "flag.create",
@@ -603,5 +610,7 @@ pub async fn compiled(db: &PgPool, project: &str, environment: &str) -> Result<S
         .into_iter()
         .find(|(e, _)| e.key == environment)
         .map(|(_, content)| content)
-        .ok_or_else(|| Error::NotFound(format!("environment '{environment}'")))
+        .ok_or_else(|| {
+            Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
+        })
 }

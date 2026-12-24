@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { request } from '../api';
+import { parseJson, t } from '../i18n';
 
 const props = defineProps<{ project: string; flag: string; environment: string; dirty: boolean }>();
 const context = ref('{\n  "targetingKey": "user-1",\n  "email": "eva@example.com"\n}');
@@ -15,7 +16,7 @@ async function run() {
     result.value = await request('POST', `/projects/${props.project}/evaluate`, {
       environment: props.environment,
       flag: props.flag,
-      context: JSON.parse(context.value),
+      context: parseJson(context.value),
     });
   } catch (e) {
     error.value = (e as Error).message;
@@ -25,14 +26,14 @@ async function run() {
 
 <template>
   <section class="panel pad stack">
-    <h2>Try it</h2>
-    <label class="field">Evaluation context<textarea v-model="context" class="mono" rows="5" spellcheck="false" /></label>
-    <div class="row"><button type="button" @click="run">Evaluate</button><span v-if="dirty" class="hint">Uses the published state.</span></div>
+    <h2>{{ t('trial.title') }}</h2>
+    <label class="field">{{ t('trial.context') }}<textarea v-model="context" class="mono" rows="5" spellcheck="false" /></label>
+    <div class="row"><button type="button" @click="run">{{ t('trial.evaluate') }}</button><span v-if="dirty" class="hint">{{ t('trial.published') }}</span></div>
     <p v-if="error" class="note bad">{{ error }}</p>
     <dl v-if="result" role="status">
-      <dt>Value</dt><dd class="mono">{{ result.variant === null ? 'application default' : JSON.stringify(result.value) }}</dd>
-      <dt>Variant</dt><dd class="mono">{{ result.variant ?? '–' }}</dd>
-      <dt>Reason</dt><dd class="mono">{{ result.reason }}</dd>
+      <dt>{{ t('common.value') }}</dt><dd class="mono">{{ result.variant === null ? t('common.applicationDefault') : JSON.stringify(result.value) }}</dd>
+      <dt>{{ t('common.variant') }}</dt><dd class="mono">{{ result.variant ?? '–' }}</dd>
+      <dt>{{ t('trial.reason') }}</dt><dd class="mono">{{ result.reason }}</dd>
     </dl>
   </section>
 </template>

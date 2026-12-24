@@ -188,6 +188,7 @@ The product controls its own features with a seeded `biatec-feature` project. Th
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through PostgreSQL (`LISTEN/NOTIFY` with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
 - **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
 - **Observability**: `/livez`, `/readyz`, Prometheus `/metrics`, structured JSON logs.
+- **Languages**: the GUI, the website and the error messages of the management API exist in 17 languages: Arabic, Chinese (simplified), Czech, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Slovak, Spanish and Turkish. The API follows `Accept-Language`; error codes do not change. Logs, the actions in the audit log, the API description and messages of the edge stay English. The suggested title of a change request is in the language of the person who proposes it. The person can change it, and it is stored as written, also in the audit log.
 - **Compatibility**: PostgreSQL 15+, Kubernetes 1.30+.
 
 ## 6. Delivery
@@ -198,7 +199,7 @@ Every push builds and tests. Main and version tags publish multi-arch images to 
 
 | Default | Where to change it |
 |---|---|
-| Images and charts under `ghcr.io/scholtz/biatec-feature`, repository `github.com/scholtz/biatec-feature` | `image.registry` in the charts, `src/pages.ts` and `DocsPage.vue` of the website; the pipeline uses the real repository name |
+| Images and charts under `ghcr.io/scholtz/biatec-feature`, repository `github.com/scholtz/biatec-feature` | `image.registry` in the charts, `src/site.ts` and `src/code.ts` of the website; the pipeline uses the real repository name |
 | Hosts `feature.biatec.io` and `feature-stage.biatec.io` (website), `app.features.biatec.io` and `staging.app.features.biatec.io` (GUI) | `deploy/environments` |
 | NGINX ingress and a cert-manager issuer named `letsencrypt` | `deploy/environments` |
 | Deployment is off until the repository variable `DEPLOY_ENABLED` is `true` | [Operations](OPERATIONS.md#our-own-deployment) |
@@ -218,9 +219,12 @@ This table is the source of truth for claims on the website.
 | Experiments with sequential testing and SRM | ✔ | |
 | Evaluation counts and last-seen per flag | ✔ | |
 | Helm, GitHub Actions, two deployment stages | ✔ | |
+| GUI, website and API messages in 17 languages | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout, webhooks | | ✔ |
 | Signed snapshots (Ed25519) | | ✔ |
 | Terraform provider, SCIM | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |
+
+The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code.

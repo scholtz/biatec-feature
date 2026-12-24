@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { t } from '../i18n';
 
 const values = defineModel<unknown[]>({ required: true });
 defineProps<{ options?: string[] }>();
 const text = ref('');
 
 function add() {
-  // Lists are often pasted from a spreadsheet or a query result.
+  // Lists are often pasted from a spreadsheet or a query result. Commas of other scripts
+  // stay, because they can be a part of the value, for example of a Japanese address.
   const parts = text.value.split(/[\n\t,;]+/).map((p) => p.trim()).filter(Boolean);
   values.value = [...new Set([...values.value, ...parts])];
   text.value = '';
@@ -22,14 +24,14 @@ function select(event: Event) {
   <div class="values">
     <span v-for="(value, i) in values.slice(0, 50)" :key="String(value)" class="tag">
       <span class="mono">{{ value }}</span>
-      <button type="button" :aria-label="`Remove ${value}`" @click="values = values.filter((_, n) => n !== i)">✕</button>
+      <button type="button" :aria-label="t('values.remove', { value: String(value) })" @click="values = values.filter((_, n) => n !== i)">✕</button>
     </span>
-    <span v-if="values.length > 50" class="tag">and {{ values.length - 50 }} more</span>
-    <select v-if="options" aria-label="Segment" @change="select">
-      <option value="">{{ options.length ? 'Choose a segment…' : 'No segments yet' }}</option>
+    <span v-if="values.length > 50" class="tag">{{ t('values.more', { count: values.length - 50 }) }}</span>
+    <select v-if="options" :aria-label="t('common.segment')" @change="select">
+      <option value="">{{ options.length ? t('values.chooseSegment') : t('values.noSegments') }}</option>
       <option v-for="o in options" :key="o" :value="o">{{ o }}</option>
     </select>
-    <input v-else v-model="text" aria-label="Value" :placeholder="values.length ? 'add another' : 'value, Enter to add'" :required="values.length === 0" @keydown.enter.prevent="add" @blur="add" />
+    <input v-else v-model="text" :aria-label="t('common.value')" :placeholder="values.length ? t('values.another') : t('values.first')" :required="values.length === 0" @keydown.enter.prevent="add" @blur="add" />
   </div>
 </template>
 

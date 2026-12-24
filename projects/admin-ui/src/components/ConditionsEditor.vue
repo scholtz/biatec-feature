@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { Matcher, Segment } from '../api';
-import { isSegmentOperator, needsValue, operators } from '../format';
+import { isSegmentOperator, needsValue, operatorLabel, operators } from '../format';
 import ValuesInput from './ValuesInput.vue';
+import { t } from '../i18n';
 
 const matcher = defineModel<Matcher>({ required: true });
 const props = defineProps<{ segments?: Segment[]; disabled?: boolean }>();
-const available = Object.entries(operators).filter(([o]) => props.segments || !isSegmentOperator(o));
+const available = operators.filter((o) => props.segments || !isSegmentOperator(o));
 
 function add() {
   matcher.value.conditions.push({ attribute: '', operator: 'one_of', values: [] });
@@ -24,20 +25,20 @@ function changed(index: number) {
 <template>
   <fieldset :disabled="disabled">
     <label v-if="matcher.conditions.length > 1" class="row">
-      <span>Match</span>
-      <select v-model="matcher.match" class="fit"><option value="all">all conditions</option><option value="any">any condition</option></select>
+      <span>{{ t('condition.match') }}</span>
+      <select v-model="matcher.match" class="fit"><option value="all">{{ t('condition.all') }}</option><option value="any">{{ t('condition.any') }}</option></select>
     </label>
     <div v-for="(condition, i) in matcher.conditions" :key="i" class="condition">
-      <input v-if="!isSegmentOperator(condition.operator)" v-model.trim="condition.attribute" aria-label="Attribute" placeholder="attribute, e.g. user.country" list="context-attributes" required class="mono" />
-      <span v-else class="muted user">User</span>
-      <select v-model="condition.operator" aria-label="Operator" @change="changed(i)">
-        <option v-for="[value, label] in available" :key="value" :value="value">{{ label }}</option>
+      <input v-if="!isSegmentOperator(condition.operator)" v-model.trim="condition.attribute" :aria-label="t('condition.attribute')" :placeholder="t('condition.attributeExample')" list="context-attributes" required class="mono" />
+      <span v-else class="muted user">{{ t('condition.userSubject') }}</span>
+      <select v-model="condition.operator" :aria-label="t('condition.operator')" @change="changed(i)">
+        <option v-for="value in available" :key="value" :value="value">{{ operatorLabel(value) }}</option>
       </select>
       <ValuesInput v-if="needsValue(condition.operator)" v-model="condition.values" :options="isSegmentOperator(condition.operator) ? segments?.map((s) => s.key) : undefined" />
       <span v-else />
-      <button type="button" class="quiet" aria-label="Remove condition" @click="matcher.conditions.splice(i, 1)">✕</button>
+      <button type="button" class="quiet" :aria-label="t('condition.remove')" @click="matcher.conditions.splice(i, 1)">✕</button>
     </div>
-    <button type="button" class="quiet add" @click="add">+ Add condition</button>
+    <button type="button" class="quiet add" @click="add">{{ t('condition.add') }}</button>
     <datalist id="context-attributes"><option value="targetingKey" /><option value="email" /><option value="country" /><option value="version" /><option value="plan" /></datalist>
   </fieldset>
 </template>
@@ -49,7 +50,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width:
 .user { padding: 8px 4px; }
 .add { justify-self: start; }
 @media (max-width: 760px) {
-  .condition { grid-template-columns: minmax(0, 1fr) auto; border-left: 2px solid var(--line); padding-left: 10px; }
+  .condition { grid-template-columns: minmax(0, 1fr) auto; border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
   .condition > :nth-child(1), .condition > :nth-child(2), .condition > :nth-child(3) { grid-column: 1; }
   .condition > button { grid-column: 2; grid-row: 1; }
 }

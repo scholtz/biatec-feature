@@ -1,0 +1,17 @@
+# Compares our engine with the Rust core of flagd. Outside of the main
+# workspace, so that the product never depends on another engine.
+[workspace]
+
+[package]
+name = "engine-benchmark"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+biatec-engine = { path = "../../engine" }
+flagd-evaluator = { git = "https://github.com/open-feature/flagd-evaluator", rev = "d70f3fceda7a828a6048a3362830f614eb3724c2" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+lto = "thin"

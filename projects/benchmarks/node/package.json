@@ -1,0 +1,6 @@
+{
+  "name": "engine-benchmark-node",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@openfeature/core": "^1.9.0", "@openfeature/flagd-core": "5.0.0" }
+}

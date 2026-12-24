@@ -1,4 +1,4 @@
-# Biatec Feature
+# <img src="projects/website/public/brand/feature-v2-color.svg" alt="Biatec Feature" height="64" />
 
 Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.dev). MIT licence, one edition, no limits.
 
@@ -37,6 +37,19 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/events-js](projects/events-js) | Optional: experiment data from JavaScript |
 | [projects/helm](projects/helm) | Helm charts |
 | [projects/e2e](projects/e2e) | Tests of the whole system |
+| [projects/benchmarks](projects/benchmarks) | Speed compared with other OpenFeature engines |
+
+## Languages
+
+| Texts | Files |
+|---|---|
+| GUI | [projects/admin-ui/src/locales](projects/admin-ui/src/locales) |
+| Error messages of the API | [projects/control-plane/locales](projects/control-plane/locales) |
+| Website and guides | [projects/website/src/locales](projects/website/src/locales) |
+
+`en.json` is the source. After a change, run `node scripts/check-locales.mjs`: it lists missing texts, wrong placeholders, and guides that call a button other than the GUI does. For a new language, add the three files and its code in `i18n.ts` of the GUI and the website, `messages.rs` and `deploy/nginx/website.conf.template`.
+
+The translations were made by a language model. Corrections by native speakers are welcome.
 
 ## Development
 
@@ -54,6 +67,8 @@ npm test              # OpenFeature providers, sign-in, experiments, GUI in Chro
 npm run test:outage   # stops the control planes and the database
 npm run down
 ```
+
+The pictures on the website come from `npm run screenshots`, directly after `npm run up` in a fresh environment.
 
 `npm run test:kubernetes` installs the charts in a kind cluster (`kind create cluster --name biatec-feature-test --config kind.yaml`). It needs `biatec-feature/website:dev` as well:
 

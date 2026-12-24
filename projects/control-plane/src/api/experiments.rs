@@ -14,6 +14,7 @@ use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{AuditEntry, audit, current_config, lock_project, republish};
 use crate::error::{Error, Result};
+use crate::messages::Message;
 use crate::model::{Metric, MetricKind, NewExperiment, Serve, valid_key};
 use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
 
@@ -44,16 +45,16 @@ pub async fn create(
 ) -> Result<Response> {
     principal.require(Role::Editor, Some(&project), Some(&body.environment))?;
     if !own_flag(&app, "experiments", true) {
-        return Err(Error::Forbidden("experiments are switched off".into()));
+        return Err(Error::Forbidden(Message::ExperimentsOff));
     }
     if !valid_key(&body.key) {
-        return Err(Error::invalid("keys have lowercase letters, digits and dashes"));
+        return Err(Error::Invalid(Message::InvalidKey));
     }
     if !body.metrics.iter().any(|m| !m.guardrail) {
-        return Err(Error::invalid("at least one metric that is not a guardrail is required"));
+        return Err(Error::Invalid(Message::MetricRequired));
     }
     if body.metrics.iter().any(|m| m.event.is_empty() || m.event.len() > 100) {
-        return Err(Error::invalid("metric events must have 1 to 100 characters"));
+        return Err(Error::Invalid(Message::MetricEventLength));
     }
     let mut tx = app.db.begin().await?;
     let row: Value = sqlx::query_scalar(
@@ -103,7 +104,7 @@ async fn find(tx: &mut sqlx::PgConnection, project: &str, key: &str) -> Result<E
     .fetch_optional(tx)
     .await?;
     let (id, environment, flag, control, status) =
-        row.ok_or_else(|| Error::NotFound(format!("experiment '{key}'")))?;
+        row.ok_or_else(|| Error::NotFound(Message::ExperimentNotFound { experiment: key.into() }))?;
     Ok(Experiment { id, environment, flag, control, status })
 }
 
@@ -118,17 +119,14 @@ pub async fn start(
     let experiment = find(&mut tx, &project, &key).await?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
     if experiment.status != "draft" {
-        return Err(Error::Conflict("only a draft can be started".into()));
+        return Err(Error::Conflict(Message::ExperimentNotDraft));
     }
     let (config, _) =
         current_config(&mut tx, &project, &experiment.flag, &experiment.environment).await?;
     let split = match (&config.fallthrough, &config.custom) {
         (Serve::Split { split, .. }, None) if config.enabled => split,
         _ => {
-            return Err(Error::Conflict(
-                "the flag must be enabled in this environment and end with a percentage split"
-                    .into(),
-            ));
+            return Err(Error::Conflict(Message::ExperimentNeedsSplit));
         }
     };
     let mut allocation: BTreeMap<&str, u32> = BTreeMap::new();
@@ -136,9 +134,7 @@ pub async fn start(
         *allocation.entry(&part.variant).or_default() += part.weight;
     }
     if allocation.len() < 2 || !allocation.contains_key(experiment.control.as_str()) {
-        return Err(Error::Conflict(
-            "the split must have at least two variants, one of them the control variant".into(),
-        ));
+        return Err(Error::Conflict(Message::ExperimentNeedsControl));
     }
     sqlx::query(
         "update experiments set status = 'running', started_at = now(), allocation = $2
@@ -162,7 +158,7 @@ pub async fn stop(
     let experiment = find(&mut tx, &project, &key).await?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
     if experiment.status != "running" {
-        return Err(Error::Conflict("the experiment is not running".into()));
+        return Err(Error::Conflict(Message::ExperimentNotRunning));
     }
     sqlx::query("update experiments set status = 'stopped', stopped_at = now() where id = $1")
         .bind(experiment.id)
@@ -182,7 +178,7 @@ pub async fn delete(
     let experiment = find(&mut tx, &project, &key).await?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
     if experiment.status == "running" {
-        return Err(Error::Conflict("stop the experiment first".into()));
+        return Err(Error::Conflict(Message::ExperimentRunning));
     }
     sqlx::query("delete from experiments where id = $1")
         .bind(experiment.id)
@@ -229,7 +225,7 @@ pub async fn results(
     .fetch_optional(&app.db)
     .await?;
     let (id, environment, control, metrics, allocation) =
-        row.ok_or_else(|| Error::NotFound(format!("experiment '{key}'")))?;
+        row.ok_or_else(|| Error::NotFound(Message::ExperimentNotFound { experiment: key.into() }))?;
     let allocation = allocation.map(|a| a.0).unwrap_or_default();
 
     let units: Vec<(String, i64)> = sqlx::query_as(

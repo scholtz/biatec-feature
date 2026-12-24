@@ -21,6 +21,25 @@ pub const MAX_FLAGS: usize = 5_000;
 
 pub type Context = Map<String, Value>;
 
+/// Why a single flag or rule cannot be used.
+#[derive(Debug, Clone, thiserror::Error, PartialEq)]
+pub enum RuleError {
+    #[error("{0}")]
+    Json(String),
+    #[error("at least one variant is required")]
+    NoVariants,
+    #[error("default variant '{0}' does not exist")]
+    UnknownDefault(String),
+    #[error("targeting is nested deeper than {MAX_DEPTH} levels")]
+    TooDeep,
+    #[error("unknown evaluator '{0}'")]
+    UnknownEvaluator(String),
+    #[error("a rule must have exactly one operator")]
+    NotOneOperator,
+    #[error("unknown operator '{0}'")]
+    UnknownOperator(String),
+}
+
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum DefinitionError {
     #[error("definition is {0} bytes, the limit is {MAX_DEFINITION_BYTES}")]
@@ -29,8 +48,8 @@ pub enum DefinitionError {
     TooManyFlags(usize),
     #[error("invalid definition: {0}")]
     Json(String),
-    #[error("flag '{flag}': {message}")]
-    Flag { flag: String, message: String },
+    #[error("flag '{flag}': {error}")]
+    Flag { flag: String, error: RuleError },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -66,8 +85,8 @@ pub struct Evaluation<'a> {
 pub enum EvaluationError {
     #[error("flag '{0}' was not found")]
     FlagNotFound(String),
-    #[error("flag '{flag}' has an invalid definition: {message}")]
-    InvalidFlag { flag: String, message: String },
+    #[error("flag '{flag}' has an invalid definition: {error}")]
+    InvalidFlag { flag: String, error: RuleError },
     #[error("targeting of flag '{flag}' returned unknown variant '{variant}'")]
     UnknownVariant { flag: String, variant: String },
 }
@@ -125,7 +144,7 @@ struct Flag {
 #[derive(Debug, Default)]
 pub struct FlagSet {
     /// A flag that cannot be used keeps the reason why.
-    flags: BTreeMap<String, Result<Flag, String>>,
+    flags: BTreeMap<String, Result<Flag, RuleError>>,
     pub metadata: Map<String, Value>,
 }
 
@@ -146,7 +165,7 @@ impl FlagSet {
             .into_iter()
             .map(|(key, flag)| {
                 let flag = serde_json::from_value(flag)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| RuleError::Json(e.to_string()))
                     .and_then(|flag| Flag::new(flag, &raw.evaluators, &raw.metadata));
                 (key, flag)
             })
@@ -159,8 +178,8 @@ impl FlagSet {
     pub fn parse(json: &str) -> Result<Self, DefinitionError> {
         let set = Self::load(json)?;
         match set.flags.iter().find_map(|(key, flag)| Some((key, flag.as_ref().err()?))) {
-            Some((flag, message)) => {
-                Err(DefinitionError::Flag { flag: flag.clone(), message: message.clone() })
+            Some((flag, error)) => {
+                Err(DefinitionError::Flag { flag: flag.clone(), error: error.clone() })
             }
             None => Ok(set),
         }
@@ -187,9 +206,9 @@ impl FlagSet {
     ) -> Result<Evaluation<'_>, EvaluationError> {
         let flag =
             self.flags.get(key).ok_or_else(|| EvaluationError::FlagNotFound(key.to_owned()))?;
-        let flag = flag.as_ref().map_err(|message| EvaluationError::InvalidFlag {
+        let flag = flag.as_ref().map_err(|error| EvaluationError::InvalidFlag {
             flag: key.to_owned(),
-            message: message.clone(),
+            error: error.clone(),
         })?;
         if !flag.enabled {
             return Ok(flag.fallback(Reason::Disabled));
@@ -222,14 +241,14 @@ impl Flag {
         raw: RawFlag,
         evaluators: &Map<String, Value>,
         set_metadata: &Map<String, Value>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RuleError> {
         if raw.variants.is_empty() {
-            return Err("at least one variant is required".into());
+            return Err(RuleError::NoVariants);
         }
         if let Some(default) = &raw.default_variant
             && !raw.variants.contains_key(default)
         {
-            return Err(format!("default variant '{default}' does not exist"));
+            return Err(RuleError::UnknownDefault(default.clone()));
         }
         let targeting = match raw.targeting {
             Some(Value::Object(rule)) if rule.is_empty() => None,
@@ -263,7 +282,10 @@ impl Flag {
 }
 
 /// Replaces `$ref`s by the rules they point to, and validates the result.
-pub fn inline_references(rule: &Value, evaluators: &Map<String, Value>) -> Result<Value, String> {
+pub fn inline_references(
+    rule: &Value,
+    evaluators: &Map<String, Value>,
+) -> Result<Value, RuleError> {
     logic::prepare(rule, evaluators)
 }
 
@@ -272,8 +294,8 @@ pub fn inline_references(rule: &Value, evaluators: &Map<String, Value>) -> Resul
 pub struct Condition(Value);
 
 impl Condition {
-    pub fn parse(json: &str) -> Result<Self, String> {
-        let rule = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    pub fn parse(json: &str) -> Result<Self, RuleError> {
+        let rule = serde_json::from_str(json).map_err(|e| RuleError::Json(e.to_string()))?;
         logic::prepare(&rule, &Map::new()).map(Self)
     }
 

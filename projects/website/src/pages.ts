@@ -1,27 +1,35 @@
 import type { Component } from 'vue';
+import type { ArticleKey, TextKey } from './i18n';
 import ComparePage from './pages/ComparePage.vue';
 import DocsPage from './pages/DocsPage.vue';
 import HomePage from './pages/HomePage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
+import OpenFeaturePage from './pages/OpenFeaturePage.vue';
 
-export const site = 'https://feature.biatec.io';
-export const repository = 'https://github.com/scholtz/biatec-feature';
+interface Page {
+  title: TextKey;
+  description: TextKey;
+  component: Component;
+}
 
-export const pages: Record<string, { title: string; description: string; component: Component }> = {
-  '/': {
-    title: 'Biatec Feature: open source feature flags for enterprises',
-    description: 'Self-hosted feature flags and A/B tests for OpenFeature. Applications keep their flags when the management server is down. MIT licence, one edition, no limits.',
-    component: HomePage,
-  },
-  '/docs': {
-    title: 'Get started with Biatec Feature',
-    description: 'Install Biatec Feature on Kubernetes with Helm, connect Active Directory, and evaluate the first flag with an OpenFeature provider.',
-    component: DocsPage,
-  },
-  '/compare': {
-    title: 'Biatec Feature and other feature flag platforms',
-    description: 'What is included in the free edition, and when another product is the better choice.',
-    component: ComparePage,
-  },
-  '/404': { title: 'Page not found', description: 'This page does not exist.', component: NotFoundPage },
+/** Guides in the order of the menu. */
+export const guides: Record<string, { article: ArticleKey } & Omit<Page, 'component'>> = {
+  '/docs': { article: 'docs.start', title: 'docs.start.title', description: 'docs.start.description' },
+  '/docs/first-flag': { article: 'docs.flag', title: 'docs.flag.title', description: 'docs.flag.description' },
+  '/docs/targeting': { article: 'docs.targeting', title: 'docs.targeting.title', description: 'docs.targeting.description' },
+  '/docs/connect': { article: 'docs.connect', title: 'docs.connect.title', description: 'docs.connect.description' },
+  '/docs/approvals': { article: 'docs.approvals', title: 'docs.approvals.title', description: 'docs.approvals.description' },
+  '/docs/experiments': { article: 'docs.experiments', title: 'docs.experiments.title', description: 'docs.experiments.description' },
+  '/docs/access': { article: 'docs.access', title: 'docs.access.title', description: 'docs.access.description' },
+  '/docs/benchmarks': { article: 'docs.benchmarks', title: 'docs.benchmarks.title', description: 'docs.benchmarks.description' },
+};
+
+export const pages: Record<string, Page> = {
+  '/': { title: 'home.title', description: 'home.description', component: HomePage },
+  ...Object.fromEntries(
+    Object.entries(guides).map(([path, { title, description }]) => [path, { title, description, component: DocsPage }]),
+  ),
+  '/openfeature': { title: 'openfeature.title', description: 'openfeature.description', component: OpenFeaturePage },
+  '/compare': { title: 'compare.title', description: 'compare.description', component: ComparePage },
+  '/404': { title: 'notFound.title', description: 'notFound.description', component: NotFoundPage },
 };

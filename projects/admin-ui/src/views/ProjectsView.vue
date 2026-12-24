@@ -5,6 +5,7 @@ import { request } from '../api';
 import { keyPattern, toKey } from '../format';
 import { attempt, can, loadShared, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
+import { t } from '../i18n';
 
 const router = useRouter();
 const creating = ref(false);
@@ -13,7 +14,7 @@ onMounted(() => attempt(loadShared));
 
 async function create() {
   const key = form.key || toKey(form.name);
-  if (await attempt(() => request('POST', '/projects', { ...form, key }), 'Project created')) {
+  if (await attempt(() => request('POST', '/projects', { ...form, key }), t('projects.created'))) {
     await loadShared();
     await router.push(`/projects/${key}/flags`);
   }
@@ -22,30 +23,30 @@ async function create() {
 
 <template>
   <div class="spread">
-    <h1>Projects</h1>
-    <button v-if="can('admin')" class="primary" @click="creating = true">New project</button>
+    <h1>{{ t('projects.title') }}</h1>
+    <button v-if="can('admin')" class="primary" @click="creating = true">{{ t('projects.new') }}</button>
   </div>
   <div v-if="state.projects.length" class="projects">
     <RouterLink v-for="p in state.projects" :key="p.key" :to="`/projects/${p.key}/flags`" class="panel pad">
       <h2>{{ p.name }}</h2>
       <p class="muted">{{ p.description || p.key }}</p>
       <div class="row">
-        <span class="tag">{{ p.flags }} {{ p.flags === 1 ? 'flag' : 'flags' }}</span>
-        <span v-if="p.running_experiments" class="tag on">{{ p.running_experiments }} running experiments</span>
-        <span v-if="p.open_change_requests" class="tag warn">{{ p.open_change_requests }} waiting for approval</span>
+        <span class="tag">{{ t('projects.flags', { count: p.flags }) }}</span>
+        <span v-if="p.running_experiments" class="tag on">{{ t('projects.experiments', { count: p.running_experiments }) }}</span>
+        <span v-if="p.open_change_requests" class="tag warn">{{ t('projects.requests', { count: p.open_change_requests }) }}</span>
       </div>
     </RouterLink>
   </div>
   <div v-else class="panel empty">
-    <p>You do not have access to a project yet. Ask an administrator for a role.</p>
+    <p>{{ t('projects.none') }}</p>
   </div>
 
-  <ModalDialog v-if="creating" title="New project" @close="creating = false">
+  <ModalDialog v-if="creating" :title="t('projects.new')" @close="creating = false">
     <form class="stack" @submit.prevent="create">
-      <label class="field">Name<input v-model="form.name" required autofocus /></label>
-      <label class="field">Key<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :pattern="keyPattern" /><small>Used in the API and by flagd selectors. Cannot be changed.</small></label>
-      <label class="field">Description<input v-model="form.description" /></label>
-      <div class="row"><button class="primary">Create project</button></div>
+      <label class="field">{{ t('common.name') }}<input v-model="form.name" required autofocus /></label>
+      <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :required="!toKey(form.name)" :pattern="keyPattern" /><small>{{ t('projects.keyHint') }}</small></label>
+      <label class="field">{{ t('common.description') }}<input v-model="form.description" /></label>
+      <div class="row"><button class="primary">{{ t('projects.create') }}</button></div>
     </form>
   </ModalDialog>
 </template>

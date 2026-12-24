@@ -2,9 +2,9 @@
 import { computed, onMounted, ref } from 'vue';
 import { flagPath, get, request } from '../api';
 import type { Change, ChangeRequest, Flag } from '../api';
-import { time } from '../format';
 import { attempt, can, loadShared, state } from '../state';
 import ChangeDiff from '../components/ChangeDiff.vue';
+import { t, time } from '../i18n';
 
 const props = defineProps<{ project: string }>();
 const requests = ref<ChangeRequest[] | null>(null);
@@ -44,29 +44,39 @@ async function resolve(r: ChangeRequest, action: 'approve' | 'reject', message: 
     await loadShared();
   });
 }
-const subject = (c: Change) =>
-  ({ flag_config: () => `${(c as any).flag} in ${(c as any).environment}`, flag: () => `${(c as any).flag}, variants or settings`, segment: () => `Segment ${(c as any).segment.name}`, delete_segment: () => `Delete segment ${(c as any).segment}` })[c.kind]();
+function subject(c: Change) {
+  switch (c.kind) {
+    case 'flag_config':
+      return t('requests.flagIn', { flag: c.flag, environment: c.environment });
+    case 'flag':
+      return t('requests.flagProperties', { flag: c.flag });
+    case 'segment':
+      return t('requests.segment', { segment: c.segment.name });
+    case 'delete_segment':
+      return t('proposal.deleteSegment', { segment: c.segment });
+  }
+}
 const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'flag' ? c.update : c.kind === 'segment' ? c.segment : null);
 </script>
 
 <template>
-  <div><h1>Change requests</h1><p class="muted">Changes to protected environments that wait for a second person.</p></div>
+  <div><h1>{{ t('requests.title') }}</h1><p class="muted">{{ t('requests.subtitle') }}</p></div>
   <article v-for="r in open" :key="r.id" class="panel pad stack">
     <div><h2>{{ r.title }}</h2><p class="hint">{{ r.author }}, {{ time(r.created_at) }}</p></div>
     <div v-for="(c, i) in r.change" :key="i" class="stack tight"><h3>{{ subject(c) }}</h3><ChangeDiff :before="current[id(c)]" :after="next(c)" /></div>
     <div v-if="mayApprove(r)" class="row">
-      <input v-model="comments[r.id]" class="comment" placeholder="Comment (optional)" aria-label="Comment" />
-      <button class="primary" @click="resolve(r, 'approve', 'Approved and published')">Approve and publish</button>
-      <button class="danger" @click="resolve(r, 'reject', 'Rejected')">Reject</button>
+      <input v-model="comments[r.id]" class="comment" :placeholder="t('requests.commentOptional')" :aria-label="t('requests.comment')" />
+      <button class="primary" @click="resolve(r, 'approve', t('requests.approved'))">{{ t('requests.approve') }}</button>
+      <button class="danger" @click="resolve(r, 'reject', t('requests.rejected'))">{{ t('requests.reject') }}</button>
     </div>
-    <div v-else-if="r.author_id === state.me?.id" class="row"><span class="muted">Somebody else has to approve this.</span><button @click="resolve(r, 'reject', 'Withdrawn')">Withdraw</button></div>
+    <div v-else-if="r.author_id === state.me?.id" class="row"><span class="muted">{{ t('requests.somebodyElse') }}</span><button @click="resolve(r, 'reject', t('requests.withdrawn'))">{{ t('requests.withdraw') }}</button></div>
   </article>
-  <p v-if="requests && !open.length" class="panel empty">Nothing is waiting for approval.</p>
+  <p v-if="requests && !open.length" class="panel empty">{{ t('requests.empty') }}</p>
   <div v-if="closed.length" class="panel scroll">
     <table>
-      <thead><tr><th>Closed</th><th>Status</th><th>Author</th><th>Reviewer</th><th>Time</th></tr></thead>
+      <thead><tr><th>{{ t('requests.closed') }}</th><th>{{ t('common.status') }}</th><th>{{ t('requests.author') }}</th><th>{{ t('requests.reviewer') }}</th><th>{{ t('common.time') }}</th></tr></thead>
       <tbody>
-        <tr v-for="r in closed" :key="r.id"><td>{{ r.title }}<p v-if="r.comment" class="hint">“{{ r.comment }}”</p></td><td><span class="tag" :class="{ on: r.status === 'applied' }">{{ r.status }}</span></td><td>{{ r.author }}</td><td>{{ r.reviewer }}</td><td>{{ time(r.resolved_at) }}</td></tr>
+        <tr v-for="r in closed" :key="r.id"><td>{{ r.title }}<p v-if="r.comment" class="hint">“{{ r.comment }}”</p></td><td><span class="tag" :class="{ on: r.status === 'applied' }">{{ t(`requestStatus.${r.status}`) }}</span></td><td>{{ r.author }}</td><td>{{ r.reviewer }}</td><td>{{ time(r.resolved_at) }}</td></tr>
       </tbody>
     </table>
   </div>
