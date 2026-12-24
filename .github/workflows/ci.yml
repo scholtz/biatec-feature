@@ -45,6 +45,8 @@ jobs:
         shell: bash # with pipefail, so that the limit below counts
         run: |
           source <(cargo llvm-cov show-env --sh)
+          # The cache brings the measurements of an earlier run.
+          cargo llvm-cov clean --workspace --profraw-only
           bash scripts/test-rust.sh --locked
           { echo '```'; cargo llvm-cov report --summary-only --fail-under-lines 80; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 

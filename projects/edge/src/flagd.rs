@@ -115,10 +115,11 @@ impl Flagd {
         } else {
             Some(self.project(metadata, "")?.snapshot.project.clone())
         };
+        let key = auth::bearer(metadata).map(str::to_owned);
         let store = self.store.clone();
         let start = (self.store.changes(), versions(&store, scope.as_deref()), true);
         let stream = futures::stream::unfold(start, move |(mut rx, known, first)| {
-            let (store, scope) = (store.clone(), scope.clone());
+            let (store, scope, key) = (store.clone(), scope.clone(), key.clone());
             async move {
                 if first {
                     let event = ("provider_ready".to_owned(), Struct::default());
@@ -126,6 +127,9 @@ impl Flagd {
                 }
                 loop {
                     rx.changed().await.ok()?;
+                    if revoked(&store, key.as_deref()) {
+                        return None;
+                    }
                     let current = versions(&store, scope.as_deref());
                     let changed = changed_keys(&known, &current);
                     if changed.is_empty() {
@@ -144,6 +148,11 @@ impl Flagd {
         });
         Ok(Box::pin(stream))
     }
+}
+
+/// Whether a stream has to end, because its key is not valid any more.
+fn revoked(store: &Store, key: Option<&str>) -> bool {
+    key.is_some_and(|k| !matches!(store.authenticate(k), Some((_, SdkKeyKind::Server))))
 }
 
 /// Revision and flag keys of each project.
@@ -250,13 +259,18 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
     ) -> Result<Response<Self::SyncFlagsStream>, Status> {
         let project = self.project(request.metadata(), &request.get_ref().selector)?;
         let name = project.snapshot.project.clone();
+        let key = auth::bearer(request.metadata()).map(str::to_owned);
         let store = self.store.clone();
         let values = self.context_values.clone();
         let start = (self.store.changes(), None);
         let stream = futures::stream::unfold(start, move |(mut rx, sent)| {
             let (store, name, values) = (store.clone(), name.clone(), values.clone());
+            let key = key.clone();
             async move {
                 loop {
+                    if revoked(&store, key.as_deref()) {
+                        return None;
+                    }
                     let project = store.project(&name)?;
                     let revision = Some(project.snapshot.revision);
                     if revision != sent {
@@ -286,8 +300,11 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
     #[allow(deprecated)]
     async fn get_metadata(
         &self,
-        _: Request<sync::GetMetadataRequest>,
+        request: Request<sync::GetMetadataRequest>,
     ) -> Result<Response<sync::GetMetadataResponse>, Status> {
+        if self.require_key {
+            self.project(request.metadata(), "")?;
+        }
         Ok(Response::new(sync::GetMetadataResponse {
             metadata: Some(to_struct(&self.context_values)),
         }))
@@ -575,6 +592,36 @@ mod tests {
         assert_eq!(event.r#type, "configuration_change");
         let changed = to_map(event.data.unwrap());
         assert!(changed["flags"].get("new").is_some() && changed["flags"].get("bool").is_some());
+    }
+
+    #[tokio::test]
+    async fn streams_end_when_their_key_is_revoked() {
+        use v2::service_server::Service;
+        let flagd = flagd(&["shop", "other"], true);
+        let key = "Bearer server-shop";
+        let sync = flagd.sync_flags(with("authorization", key, Default::default())).await;
+        let mut sync = sync.unwrap().into_inner();
+        let events = flagd.event_stream(with("authorization", key, Default::default())).await;
+        let mut events = events.unwrap().into_inner();
+        assert!(sync.next().await.is_some() && events.next().await.is_some());
+
+        let mut rotated = snapshot("renamed", 2, FLAGS);
+        rotated.project = "shop".into();
+        flagd.store.install(rotated, false).unwrap();
+        assert!(sync.next().await.is_none() && events.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn values_of_the_edge_need_a_key_when_one_is_required() {
+        for (require_key, request, allowed) in [
+            (false, Request::new(Default::default()), true),
+            (true, Request::new(Default::default()), false),
+            (true, with("authorization", "Bearer server-a", Default::default()), true),
+            (true, with("authorization", "Bearer client-a", Default::default()), false),
+        ] {
+            let answer = flagd(&["a", "b"], require_key).get_metadata(request).await;
+            assert_eq!(answer.is_ok(), allowed);
+        }
     }
 
     fn version(revision: u64, keys: &[&str]) -> (u64, BTreeSet<String>) {
