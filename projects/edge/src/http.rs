@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, State as Shared};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -24,7 +24,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::events::{Events, unit};
 use crate::limit::RateLimit;
-use crate::store::{Project, Store, unix_now};
+use crate::store::{Project, State, Store, unix_now};
 use crate::upstream::Upstream;
 
 const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -136,8 +136,10 @@ impl Caller {
 
 /// An edge that has not caught up with the upstream cannot know whether a key is
 /// valid. Providers give up for good after a 401, so they must not get one.
-fn unknown_key(app: &App) -> Response {
-    match app.store.knows_all_keys() {
+///
+/// `state` has to be the one in which the key was not found.
+fn unknown_key(state: &State) -> Response {
+    match state.is_complete() {
         true => StatusCode::UNAUTHORIZED.into_response(),
         false => refused(StatusCode::SERVICE_UNAVAILABLE, 1, "the key is not known yet"),
     }
@@ -153,7 +155,8 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let key = header("authorization").map(auth::strip_scheme).or_else(|| header("x-api-key"));
     let key = key.ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
-    let (project, kind) = app.store.authenticate(key).ok_or_else(|| unknown_key(app))?;
+    let state = app.store.state();
+    let (project, kind) = state.authenticate(key).ok_or_else(|| unknown_key(&state))?;
     Ok(Caller { project, kind, key: key.to_owned() })
 }
 
@@ -207,22 +210,16 @@ async fn caught_up(
         && let Ok(_place) = project.waiting.try_acquire()
     {
         let mut changes = app.store.changes();
-        let newer = async {
-            loop {
-                // The change may also revoke the key.
-                let (project, _) = app.store.authenticate(&caller.key)?;
-                if !behind(&project, query) {
-                    return Some(project);
-                }
-                changes.changed().await.ok()?;
-            }
-        };
         // Without the announced revision, the newest one that arrived.
-        let project = match tokio::time::timeout(REFETCH_WAIT, newer).await {
-            Ok(project) => project,
-            Err(_) => app.store.authenticate(&caller.key).map(|(project, _)| project),
-        };
-        caller.project = project.ok_or_else(|| unknown_key(app))?;
+        let _ = tokio::time::timeout(REFETCH_WAIT, async {
+            while app.store.authenticate(&caller.key).is_some_and(|(p, _)| behind(&p, query))
+                && changes.changed().await.is_ok()
+            {}
+        })
+        .await;
+        // The change may also have revoked the key.
+        let state = app.store.state();
+        (caller.project, _) = state.authenticate(&caller.key).ok_or_else(|| unknown_key(&state))?;
     }
     Ok(caller)
 }
@@ -297,7 +294,7 @@ fn failure(flag: &str, code: &str, details: &str) -> Value {
 }
 
 async fn evaluate_one(
-    State(app): State<App>,
+    Shared(app): Shared<App>,
     Path(flag): Path<String>,
     headers: HeaderMap,
     body: Body,
@@ -345,7 +342,7 @@ async fn evaluate_one(
 }
 
 async fn evaluate_all(
-    State(app): State<App>,
+    Shared(app): Shared<App>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
     body: Body,
@@ -402,12 +399,14 @@ async fn evaluate_all(
 
 /// Tells clients to fetch again after a change.
 async fn stream(
-    State(app): State<App>,
+    Shared(app): Shared<App>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Response> {
     let key = query.get("key").cloned().unwrap_or_default();
-    let (project, _) = app.store.authenticate(&key).ok_or_else(|| unknown_key(&app))?;
-    let start = (app.store.changes(), project.snapshot.revision);
+    let changes = app.store.changes();
+    let state = app.store.state();
+    let (project, _) = state.authenticate(&key).ok_or_else(|| unknown_key(&state))?;
+    let start = (changes, project.snapshot.revision);
     let events = futures::stream::unfold(start, move |(mut changes, seen)| {
         let (store, key) = (app.store.clone(), key.clone());
         async move {
@@ -465,7 +464,7 @@ fn one() -> f64 {
 }
 
 async fn collect(
-    State(app): State<App>,
+    Shared(app): Shared<App>,
     headers: HeaderMap,
     body: Result<Json<EventBatch>, JsonRejection>,
 ) -> Result<StatusCode, Response> {

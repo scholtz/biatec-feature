@@ -83,31 +83,53 @@ impl Project {
     }
 }
 
-#[derive(Default)]
-struct State {
+/// Everything that this edge knows. Readers take one state and get consistent
+/// answers from it, because it never changes.
+#[derive(Clone, Default)]
+pub struct State {
     projects: BTreeMap<String, Arc<Project>>,
     keys: HashMap<Vec<u8>, (String, SdkKeyKind)>,
-}
-
-impl State {
-    fn new(projects: BTreeMap<String, Arc<Project>>) -> Self {
-        let keys = projects
-            .iter()
-            .flat_map(|(name, p)| p.keys.iter().map(|(h, k)| (h.clone(), (name.clone(), *k))))
-            .collect();
-        Self { projects, keys }
-    }
-}
-
-/// How far this edge has caught up with the upstream.
-#[derive(Default)]
-struct Progress {
+    /// There is something to serve: from the disk, a peer or the upstream.
+    ready: bool,
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
     /// The upstream itself may be out of date.
     uncertain: bool,
-    /// Projects whose last snapshot was not usable.
+    /// Projects whose last snapshot from the upstream was not usable.
     rejected: HashSet<String>,
+}
+
+impl State {
+    pub fn projects(&self) -> impl Iterator<Item = &Arc<Project>> {
+        self.projects.values()
+    }
+
+    pub fn project(&self, name: &str) -> Option<Arc<Project>> {
+        self.projects.get(name).cloned()
+    }
+
+    /// Finds the project and permissions of an SDK key.
+    pub fn authenticate(&self, key: &str) -> Option<(Arc<Project>, SdkKeyKind)> {
+        let (project, kind) = self.keys.get(&sha256(key))?;
+        Some((self.project(project)?, *kind))
+    }
+
+    /// Whether a key or project that is not in this state certainly does not
+    /// exist. Otherwise the state may be old, or a project is missing.
+    pub fn is_complete(&self) -> bool {
+        !self.uncertain
+            && self.rejected.is_empty()
+            && self
+                .expected
+                .as_ref()
+                .is_some_and(|names| names.iter().all(|n| self.projects.contains_key(n)))
+    }
+
+    /// Names of all projects that exist, also of those without a usable state.
+    pub fn known_projects(&self) -> Option<BTreeSet<String>> {
+        let expected = self.expected.as_ref()?;
+        Some(expected.iter().chain(self.projects.keys()).cloned().collect())
+    }
 }
 
 pub struct Store {
@@ -115,8 +137,6 @@ pub struct Store {
     /// Serialises writers; readers never wait.
     write: Mutex<()>,
     changes: watch::Sender<u64>,
-    ready: watch::Sender<bool>,
-    progress: Mutex<Progress>,
     dir: Option<PathBuf>,
     last_error: Mutex<String>,
 }
@@ -127,8 +147,6 @@ impl Store {
             state: ArcSwap::default(),
             write: Mutex::new(()),
             changes: watch::Sender::new(0),
-            ready: watch::Sender::new(false),
-            progress: Mutex::default(),
             dir,
             last_error: Mutex::default(),
         };
@@ -159,6 +177,27 @@ impl Store {
         info!(projects, "loaded snapshots from disk");
     }
 
+    pub fn state(&self) -> Arc<State> {
+        self.state.load_full()
+    }
+
+    /// Replaces the state, unless the update fails, and wakes everybody who
+    /// follows it.
+    fn update(&self, change: impl FnOnce(&mut State) -> Result<()>) -> Result<()> {
+        let guard = lock(&self.write);
+        let mut state = State::clone(&self.state.load());
+        change(&mut state)?;
+        state.keys = state
+            .projects
+            .iter()
+            .flat_map(|(name, p)| p.keys.iter().map(|(h, k)| (h.clone(), (name.clone(), *k))))
+            .collect();
+        self.state.store(Arc::new(state));
+        drop(guard);
+        self.changes.send_modify(|n| *n += 1);
+        Ok(())
+    }
+
     /// Validates and activates a snapshot. On error the previous one stays.
     pub fn install(&self, snapshot: Snapshot, persist: bool) -> Result<()> {
         let (name, revision) = (snapshot.project.clone(), snapshot.revision);
@@ -167,25 +206,40 @@ impl Store {
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
-                self.progress(|p| _ = p.rejected.insert(name));
                 *lock(&self.last_error) = message;
+                self.update(|state| {
+                    state.rejected.insert(name);
+                    Ok(())
+                })?;
                 return Err(error);
             }
         };
-        {
-            let _guard = lock(&self.write);
-            let mut projects = self.state.load().projects.clone();
-            projects.insert(name.clone(), project.clone());
-            self.state.store(Arc::new(State::new(projects)));
+        self.update(|state| {
+            state.rejected.remove(&name);
             if persist {
                 self.persist(&project.snapshot);
             }
-        }
+            state.projects.insert(name.clone(), project);
+            Ok(())
+        })?;
         lock(&self.last_error).clear();
-        self.progress(|p| _ = p.rejected.remove(&name));
         info!(project = name, revision, "snapshot active");
-        self.changes.send_modify(|n| *n += 1);
         Ok(())
+    }
+
+    /// Uses a snapshot of a peer, unless the upstream has already sent the
+    /// project or a list without it. Its state is at least as recent.
+    pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
+        let project = Arc::new(Project::load(snapshot)?);
+        let name = project.snapshot.project.clone();
+        self.update(|state| {
+            let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
+            if !deleted && !state.projects.contains_key(&name) {
+                self.persist(&project.snapshot);
+                state.projects.insert(name, project);
+            }
+            Ok(())
+        })
     }
 
     #[cfg(test)]
@@ -196,35 +250,26 @@ impl Store {
     /// Drops projects that no longer exist upstream.
     /// `certain` is false when the upstream may be out of date itself.
     pub fn retain_from(&self, names: &[String], certain: bool) -> Result<()> {
-        let guard = lock(&self.write);
-        let mut projects = self.state.load().projects.clone();
-        if names.is_empty() && !projects.is_empty() {
-            // More likely a broken or empty upstream database than the
-            // deletion of every project.
-            bail!("upstream reports no projects, keeping the current ones");
-        }
-        let before = projects.len();
-        projects.retain(|name, _| {
-            let keep = names.contains(name);
-            if !keep && let Some(path) = self.path(name) {
-                info!(project = name, "project removed");
-                let _ = std::fs::remove_file(path);
+        self.update(|state| {
+            if names.is_empty() && !state.projects.is_empty() {
+                // More likely a broken or empty upstream database than the
+                // deletion of every project.
+                bail!("upstream reports no projects, keeping the current ones");
             }
-            keep
-        });
-        let removed = projects.len() != before;
-        self.state.store(Arc::new(State::new(projects)));
-        drop(guard);
-        self.progress(|p| {
-            p.rejected.retain(|name| names.contains(name));
-            p.expected = Some(names.to_vec());
-            p.uncertain = !certain;
-        });
-        self.set_ready();
-        if removed {
-            self.changes.send_modify(|n| *n += 1);
-        }
-        Ok(())
+            state.projects.retain(|name, _| {
+                let keep = names.contains(name);
+                if !keep && let Some(path) = self.path(name) {
+                    info!(project = name, "project removed");
+                    let _ = std::fs::remove_file(path);
+                }
+                keep
+            });
+            state.rejected.retain(|name| names.contains(name));
+            state.expected = Some(names.to_vec());
+            state.uncertain = !certain;
+            state.ready = true;
+            Ok(())
+        })
     }
 
     fn path(&self, project: &str) -> Option<PathBuf> {
@@ -240,47 +285,23 @@ impl Store {
         }
     }
 
-    /// There is a state to serve: from the disk, a peer or the upstream.
     pub fn set_ready(&self) {
-        self.ready.send_replace(true);
-    }
-
-    /// Whether a key that is not known here is certainly not valid. Otherwise
-    /// the state may be old, or a project is missing.
-    pub fn knows_all_keys(&self) -> bool {
-        let progress = lock(&self.progress);
-        let state = self.state.load();
-        !progress.uncertain
-            && progress.rejected.is_empty()
-            && progress
-                .expected
-                .as_ref()
-                .is_some_and(|names| names.iter().all(|n| state.projects.contains_key(n)))
-    }
-
-    /// Names of all projects that exist, also of those without a usable state.
-    pub fn known_projects(&self) -> Option<BTreeSet<String>> {
-        let mut names = BTreeSet::from_iter(lock(&self.progress).expected.clone()?);
-        names.extend(self.state.load().projects.keys().cloned());
-        Some(names)
+        let _ = self.update(|state| {
+            state.ready = true;
+            Ok(())
+        });
     }
 
     /// The upstream may have changed without this edge noticing it.
     pub fn disconnected(&self) {
-        self.progress(|p| p.expected = None);
-    }
-
-    /// Child edges need to know when the answer of `knows_all_keys` changes.
-    fn progress(&self, update: impl FnOnce(&mut Progress)) {
-        let before = self.knows_all_keys();
-        update(&mut lock(&self.progress));
-        if self.knows_all_keys() != before {
-            self.changes.send_modify(|n| *n += 1);
-        }
+        let _ = self.update(|state| {
+            state.expected = None;
+            Ok(())
+        });
     }
 
     pub fn is_ready(&self) -> bool {
-        *self.ready.borrow()
+        self.state.load().ready
     }
 
     pub fn changes(&self) -> watch::Receiver<u64> {
@@ -296,18 +317,15 @@ impl Store {
     }
 
     pub fn projects(&self) -> Vec<Arc<Project>> {
-        self.state.load().projects.values().cloned().collect()
+        self.state.load().projects().cloned().collect()
     }
 
     pub fn project(&self, name: &str) -> Option<Arc<Project>> {
-        self.state.load().projects.get(name).cloned()
+        self.state.load().project(name)
     }
 
-    /// Finds the project and permissions of an SDK key.
     pub fn authenticate(&self, key: &str) -> Option<(Arc<Project>, SdkKeyKind)> {
-        let state = self.state.load();
-        let (project, kind) = state.keys.get(&sha256(key))?;
-        Some((state.projects.get(project)?.clone(), *kind))
+        self.state.load().authenticate(key)
     }
 }
 
@@ -381,20 +399,35 @@ pub mod tests {
         let store = Store::open(None);
         store.install(snapshot("a", 1, FLAGS), false).unwrap();
         store.set_ready();
-        assert!(!store.knows_all_keys(), "from the disk or a peer");
+        assert!(!store.state().is_complete(), "from the disk or a peer");
         store.install(snapshot("b", 1, "{"), false).unwrap_err();
         let both = ["a".into(), "b".into()];
         store.retain(&both).unwrap();
-        assert!(!store.knows_all_keys(), "b is missing");
+        assert!(!store.state().is_complete(), "b is missing");
         store.install(snapshot("b", 2, FLAGS), false).unwrap();
-        assert!(store.knows_all_keys());
+        assert!(store.state().is_complete());
         store.install(snapshot("b", 3, "{"), false).unwrap_err();
-        assert!(!store.knows_all_keys(), "b is old");
+        assert!(!store.state().is_complete(), "b is old");
         store.retain(&["a".into()]).unwrap();
-        assert!(store.knows_all_keys());
+        assert!(store.state().is_complete());
         store.disconnected();
-        assert!(!store.knows_all_keys());
+        assert!(!store.state().is_complete());
         assert!(store.is_ready());
+    }
+
+    #[test]
+    fn a_peer_only_fills_gaps() {
+        let store = Store::open(None);
+        store.install(snapshot("a", 5, FLAGS), false).unwrap();
+        store.install_missing(snapshot("a", 4, FLAGS)).unwrap();
+        assert_eq!(store.project("a").unwrap().snapshot.revision, 5);
+        store.install(snapshot("b", 2, "{"), false).unwrap_err();
+        store.retain(&["a".into(), "b".into()]).unwrap();
+        store.install_missing(snapshot("deleted", 1, FLAGS)).unwrap();
+        store.install_missing(snapshot("b", 1, FLAGS)).unwrap();
+        assert!(store.project("deleted").is_none() && store.project("b").is_some());
+        assert!(!store.state().is_complete(), "b is old");
+        assert_eq!(store.state().known_projects().unwrap().len(), 2);
     }
 
     #[test]

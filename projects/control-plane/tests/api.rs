@@ -394,17 +394,7 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let update = |metadata| json!({"metadata": metadata});
     let path = format!("{path}?version={}", flag["version"]);
     test.fails(&admin, "PATCH", &path, update(json!({"revision": 1})), "invalid").await;
-    // Applications in production see it, although the flag is off there.
-    let owner = update(json!({"owner": "eva"}));
-    test.fails(&admin, "PATCH", &path, owner.clone(), "approval_required").await;
-    let change =
-        json!({"kind": "flag", "flag": "color", "update": owner, "version": flag["version"]});
-    let requests = "/projects/shop/change-requests";
-    let proposal = json!({"title": "Owner", "changes": [change]});
-    let id = test.ok(&admin, "POST", requests, proposal).await["id"].clone();
-    let approver = test.user(&admin, "adam", "approver", json!({"project": "shop"})).await;
-    let approve = format!("{requests}/{}/approve", id.as_str().unwrap());
-    test.ok(&approver, "POST", &approve, json!({})).await;
+    test.ok(&admin, "PATCH", &path, update(json!({"owner": "eva"}))).await;
     let snapshot: Vec<u8> = sqlx::query_scalar(
         "select content from snapshots where project = 'shop' and environment = 'development'
          order by revision desc limit 1",

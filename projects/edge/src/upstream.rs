@@ -205,12 +205,9 @@ impl Upstream {
         while let Some(message) = next(&mut stream).await? {
             match message {
                 Message::Snapshot(snapshot) => {
-                    // The upstream may have answered in the meantime. Its state
-                    // is at least as recent.
-                    if self.store.project(&snapshot.project).is_none() {
-                        // The store records the error, and other projects
-                        // are not affected.
-                        let _ = self.store.install(snapshot, true);
+                    let name = snapshot.project.clone();
+                    if let Err(error) = self.store.install_missing(snapshot) {
+                        warn!("peer sent an unusable snapshot of {name}: {error:#}");
                     }
                 }
                 Message::SyncComplete(_) => {
@@ -308,12 +305,12 @@ pub mod tests {
         until("a removed project", || child.store.projects().len() == 1).await;
 
         // The parent lost its own upstream and may miss a new key.
-        assert!(child.store.knows_all_keys());
+        assert!(child.store.state().is_complete());
         store.disconnected();
-        until("an uncertain parent", || !child.store.knows_all_keys()).await;
+        until("an uncertain parent", || !child.store.state().is_complete()).await;
         assert!(child.store.is_ready() && child.store.projects().len() == 1);
         store.retain(&["a".into()]).unwrap();
-        until("a certain parent", || child.store.knows_all_keys()).await;
+        until("a certain parent", || child.store.state().is_complete()).await;
 
         // A project without a usable state does not keep a deleted one alive.
         store.install(snapshot("c", 1, FLAGS), false).unwrap();
@@ -322,7 +319,7 @@ pub mod tests {
         until("another project", || child.store.project("c").is_some()).await;
         store.retain(&["c".into()]).unwrap();
         until("a removed project", || child.store.project("a").is_none()).await;
-        assert!(child.store.project("c").is_some() && !child.store.knows_all_keys());
+        assert!(child.store.project("c").is_some() && !child.store.state().is_complete());
 
         // The parent cannot deliver the events, so they are kept.
         child.events.count("a", "f", None);

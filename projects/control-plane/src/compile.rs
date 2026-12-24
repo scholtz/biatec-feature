@@ -83,27 +83,9 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     })
 }
 
-/// Whether applications can notice the difference between two snapshots.
-pub fn observably_different(old: &SnapshotContent, new: &SnapshotContent) -> bool {
-    // The answer for a disabled flag has no value, but its metadata. Creating
-    // or deleting a disabled flag does not matter.
-    let disabled = |content: &SnapshotContent| -> BTreeMap<String, Value> {
-        let document: Value =
-            serde_json::from_str(&content.flag_configuration).unwrap_or(Value::Null);
-        let flags = document["flags"].as_object().into_iter().flatten();
-        flags
-            .filter(|(_, flag)| flag["state"] != "ENABLED")
-            .map(|(key, flag)| (key.clone(), flag["metadata"].clone()))
-            .collect()
-    };
-    let (before, after) = (disabled(old), disabled(new));
-    let metadata = before.iter().any(|(key, m)| after.get(key).is_some_and(|other| other != m));
-    metadata || observable(old) != observable(new)
-}
-
-/// Everything except disabled flags. Applications use their own default for
-/// them.
-fn observable(content: &SnapshotContent) -> Value {
+/// The part of a snapshot that applications can observe. Disabled flags are
+/// left out, because applications use their own default for them.
+pub fn observable(content: &SnapshotContent) -> Value {
     let mut document: Value =
         serde_json::from_str(&content.flag_configuration).unwrap_or(Value::Null);
     let visible = &content.client_visible_flags;
@@ -181,9 +163,6 @@ fn flag_definition(flag: &Flag, segments: &BTreeMap<String, Matcher>) -> Result<
     };
 
     let mut out = json!({ "state": "ENABLED", "variants": flag.variants });
-    if !flag.metadata.is_empty() {
-        out["metadata"] = json!(flag.metadata);
-    }
     match (config.enabled, &config.off_variant) {
         (true, _) => {
             out["defaultVariant"] = default.into();
@@ -193,6 +172,11 @@ fn flag_definition(flag: &Flag, segments: &BTreeMap<String, Matcher>) -> Result<
         }
         (false, Some(off)) => out["defaultVariant"] = off.clone().into(),
         (false, None) => out["state"] = "DISABLED".into(),
+    }
+    // Nothing about a disabled flag may reach applications, because changes to
+    // it do not need approval in protected environments.
+    if !flag.metadata.is_empty() && out["state"] == "ENABLED" {
+        out["metadata"] = json!(flag.metadata);
     }
     Ok(out)
 }
@@ -687,6 +671,10 @@ mod tests {
         let flags = FlagSet::parse(&content.flag_configuration).unwrap();
         let expected = json!({"flagSetId": "shop", "team": "pay"});
         assert_eq!(json!(flags.evaluate("f", &json!({}), 0).unwrap().metadata), expected);
+
+        source.flags[0].config.enabled = false;
+        let content = compile(&source).unwrap();
+        assert!(!content.flag_configuration.contains("team"), "disabled flags are not observable");
     }
 
     #[test]
@@ -697,13 +685,6 @@ mod tests {
         let baseline = observable(&compile(&before).unwrap());
         before.flags[0].variants.insert("extra".into(), json!(true));
         assert_eq!(observable(&compile(&before).unwrap()), baseline);
-        let old = compile(&before).unwrap();
-        before.flags[0].metadata = [("critical".into(), json!(true))].into();
-        let new = compile(&before).unwrap();
-        assert_eq!(observable(&new), baseline);
-        assert!(observably_different(&old, &new) && !observably_different(&new, &new));
-        before.flags[0].key = "other".into();
-        assert!(!observably_different(&old, &compile(&before).unwrap()), "a new disabled flag");
         before.flags[0].config.off_variant = Some("off".into());
         assert_ne!(observable(&compile(&before).unwrap()), baseline);
     }

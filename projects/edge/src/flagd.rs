@@ -41,10 +41,11 @@ impl Flagd {
         if !self.store.is_ready() {
             return Err(Status::unavailable("no state yet"));
         }
+        let state = self.store.state();
         if let Some(key) = auth::bearer(metadata) {
-            return match self.store.authenticate(key) {
+            return match state.authenticate(key) {
                 Some((project, SdkKeyKind::Server)) => Ok(project),
-                None if !self.store.knows_all_keys() => {
+                None if !state.is_complete() => {
                     Err(Status::unavailable("the key is not known yet"))
                 }
                 _ => Err(Status::unauthenticated("a server SDK key is required")),
@@ -64,7 +65,7 @@ impl Flagd {
             };
         }
         let name = selector.strip_prefix("flagSetId=").unwrap_or(selector);
-        self.store.project(name).ok_or_else(|| match self.store.knows_all_keys() {
+        state.project(name).ok_or_else(|| match state.is_complete() {
             true => Status::not_found(format!("no project '{name}'")),
             false => Status::unavailable(format!("no project '{name}' yet")),
         })
