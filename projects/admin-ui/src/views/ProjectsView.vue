@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { FolderKanban } from '@lucide/vue';
 import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { request } from '../api';
 import { keyPattern, toKey } from '../format';
 import { attempt, can, loadShared, state } from '../state';
+import PersonBadge from '../components/PersonBadge.vue';
 import ModalDialog from '../components/ModalDialog.vue';
 import { t } from '../i18n';
 
@@ -28,6 +30,7 @@ async function create() {
   </div>
   <div v-if="state.projects.length" class="projects">
     <RouterLink v-for="p in state.projects" :key="p.key" :to="`/projects/${p.key}/flags`" class="panel pad">
+      <PersonBadge :name="p.name" square />
       <h2>{{ p.name }}</h2>
       <p class="muted">{{ p.description || p.key }}</p>
       <div class="row">
@@ -38,6 +41,7 @@ async function create() {
     </RouterLink>
   </div>
   <div v-else class="panel empty">
+    <FolderKanban />
     <p>{{ t('projects.none') }}</p>
   </div>
 
@@ -53,6 +57,6 @@ async function create() {
 
 <style scoped>
 .projects { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
-.projects a { color: inherit; text-decoration: none; display: grid; gap: 8px; align-content: start; }
-.projects a:hover { border-color: var(--on); }
+.projects a { color: inherit; text-decoration: none; display: grid; gap: 8px; align-content: start; transition: border-color 0.15s, box-shadow 0.15s; }
+.projects a:hover { border-color: var(--on); box-shadow: 0 8px 24px -12px #0005; }
 </style>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { Boxes, Braces, FlaskConical, Flag, FolderKanban, GitPullRequest, History, LogOut, Plug, ScrollText, Server, UsersRound } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
 import { attempt, can, dismiss, state, toasts } from './state';
 import { own } from './own-flags';
+import PersonBadge from './components/PersonBadge.vue';
 import LanguageSelect from './components/LanguageSelect.vue';
 import SponsorLink from './components/SponsorLink.vue';
 import ProposalDialog from './components/ProposalDialog.vue';
@@ -17,13 +19,13 @@ watch(() => route.fullPath, () => (open.value = false));
 const project = computed(() => route.params.project as string | undefined);
 const links = computed(() =>
   [
-    ['flags', t('flags.title')],
-    ['segments', t('segments.title')],
-    ...(own.experiments ? [['experiments', t('experiments.title')]] : []),
-    ['change-requests', t('requests.title')],
-    ['connect', t('connect.title')],
-    ['audit', t('audit.history')],
-  ].map(([path, label]) => ({ to: `/projects/${project.value}/${path}`, label })),
+    { path: 'flags', label: t('flags.title'), icon: Flag },
+    { path: 'segments', label: t('segments.title'), icon: Boxes },
+    ...(own.experiments ? [{ path: 'experiments', label: t('experiments.title'), icon: FlaskConical }] : []),
+    { path: 'change-requests', label: t('requests.title'), icon: GitPullRequest },
+    { path: 'connect', label: t('connect.title'), icon: Plug },
+    { path: 'audit', label: t('audit.history'), icon: History },
+  ].map((link) => ({ ...link, to: `/projects/${project.value}/${link.path}` })),
 );
 
 function select(event: Event) {
@@ -50,20 +52,20 @@ async function logout() {
           <select :value="project" :aria-label="t('common.project')" @change="select">
             <option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option>
           </select>
-          <RouterLink v-for="link in links" :key="link.to" :to="link.to" :class="{ exact: route.path.startsWith(link.to) }">{{ link.label }}</RouterLink>
+          <RouterLink v-for="link in links" :key="link.to" :to="link.to" :class="{ exact: route.path.startsWith(link.to) }"><component :is="link.icon" />{{ link.label }}</RouterLink>
           <hr />
         </template>
-        <RouterLink to="/" :class="{ exact: route.path === '/' }" class="plain">{{ t('projects.title') }}</RouterLink>
-        <RouterLink to="/environments">{{ t('environments.title') }}</RouterLink>
+        <RouterLink to="/" :class="{ exact: route.path === '/' }" class="plain"><FolderKanban />{{ t('projects.title') }}</RouterLink>
+        <RouterLink to="/environments"><Server />{{ t('environments.title') }}</RouterLink>
         <template v-if="can('admin')">
-          <RouterLink to="/access">{{ t('access.title') }}</RouterLink>
-          <RouterLink to="/audit">{{ t('audit.title') }}</RouterLink>
+          <RouterLink to="/access"><UsersRound />{{ t('access.title') }}</RouterLink>
+          <RouterLink to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
         </template>
-        <a href="/api/v1/openapi.json" target="_blank" rel="noopener">{{ t('nav.api') }}</a>
+        <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>
         <div class="me">
-          <span>{{ state.me?.name }}</span>
+          <span class="person"><PersonBadge :name="state.me?.name ?? ''" />{{ state.me?.name }}</span>
           <LanguageSelect />
-          <button @click="logout">{{ t('nav.signOut') }}</button>
+          <button @click="logout"><LogOut :size="15" />{{ t('nav.signOut') }}</button>
           <SponsorLink />
         </div>
       </nav>
@@ -90,10 +92,14 @@ async function logout() {
 .brand img { display: block; }
 .menu { display: none; background: none; color: inherit; border-color: #4d5f2a80; }
 nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; }
-nav a { color: inherit; text-decoration: none; padding: 7px 10px; border-radius: 6px; }
+nav a { color: inherit; text-decoration: none; padding: 7px 10px; border-radius: 6px; display: flex; align-items: center; gap: 10px; transition: background 0.12s; }
+nav > a svg { flex: none; width: 17px; height: 17px; opacity: 0.75; }
+nav > a:is(.router-link-active:not(.plain), .exact) svg { opacity: 1; color: #c3e87a; }
+.person { display: flex; align-items: center; gap: 9px; }
 nav a:hover { background: #ffffff10; }
 nav a.router-link-active:not(.plain), nav a.exact { background: #7fb51c38; color: #fff; }
-nav select { background: #ffffff0f; border-color: #ffffff2b; color: #fff; margin-bottom: 8px; }
+nav :deep(select) { background: #ffffff0f; border-color: #ffffff2b; color: #fff; }
+nav > select { margin-bottom: 8px; }
 nav :deep(option) { color: #000; background: #fff; }
 nav hr { border: 0; border-top: 1px solid #ffffff1f; width: 100%; margin: 10px 0; }
 .me { margin-top: auto; padding: 14px 10px 0; font-size: 0.85rem; display: grid; gap: 8px; justify-items: start; overflow-wrap: anywhere; }
@@ -101,6 +107,11 @@ nav hr { border: 0; border-top: 1px solid #ffffff1f; width: 100%; margin: 10px 0
 .me button { background: none; color: inherit; border-color: #ffffff2b; padding: 4px 10px; }
 main { padding: 28px clamp(16px, 4vw, 44px) 64px; max-width: 1240px; width: 100%; display: grid; gap: 18px; align-content: start; }
 main > * { min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  main > :not(.note) { animation: enter 0.2s ease-out; }
+  @keyframes enter { from { opacity: 0; translate: 0 6px; } }
+  .toasts > div { animation: enter 0.2s ease-out; }
+}
 .toasts { position: fixed; inset-inline-end: 18px; bottom: 18px; display: grid; gap: 8px; z-index: 30; max-width: min(420px, calc(100vw - 36px)); }
 .toasts > div { background: var(--rail); color: #fff; padding-block: 10px; padding-inline: 16px 8px; border-radius: var(--radius); display: flex; justify-content: space-between; gap: 10px; box-shadow: 0 6px 24px #0004; }
 .toasts > div.error { background: #8f1f16; }

@@ -10,9 +10,11 @@
     "build": "vue-tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@lucide/vue": "^1.96.0",
     "@openfeature/core": "^1.9.0",
     "@openfeature/ofrep-web-provider": "^0.4.3",
     "@openfeature/web-sdk": "^1.10.0",
+    "flag-icons": "^7.9.0",
     "vue": "^3.5.0",
     "vue-router": "^4.6.0"
   },
