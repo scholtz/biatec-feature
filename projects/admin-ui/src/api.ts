@@ -183,12 +183,13 @@ export interface Edge {
 
 export interface User {
   id: string;
-  provider: 'local' | 'ldap' | 'oidc';
+  provider: 'local' | 'ldap' | 'oidc' | 'github';
   username: string;
   display_name: string;
   groups: string[];
   disabled: boolean;
-  last_login_at: string | null;
+  /** Only for the operator of the installation. */
+  last_login_at?: string | null;
 }
 
 export interface Binding {
@@ -212,9 +213,34 @@ export interface Token {
   expires_at: string | null;
 }
 
+export interface Organization {
+  key: string;
+  name: string;
+  approvals: boolean;
+  current: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  role: Role;
+  project: string | null;
+  created_by: string;
+  expires_at: string;
+}
+
+export interface Methods {
+  local: boolean;
+  ldap: boolean;
+  oidc: boolean;
+  github: boolean;
+  sign_up: boolean;
+  links: { edge_url: string | null; terms_url: string | null; privacy_url: string | null };
+}
+
 export interface Principal {
   id: string;
   name: string;
+  organization: string;
   grants: { role: Role; project: string | null; environment: string | null }[];
 }
 

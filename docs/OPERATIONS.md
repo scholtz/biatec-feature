@@ -33,8 +33,15 @@ For an edge in another cluster, enable `syncIngress` in the first chart. The ing
 |---|---|---|
 | Active Directory | `ldap.url`, `ldap.bindDN`, `ldap.baseDN`, `ldap.caConfigMap` for a private CA | `LDAP_BIND_PASSWORD` |
 | Entra ID, Keycloak and others | `oidc.issuer`, `oidc.clientId`; redirect address `https://<host>/api/v1/auth/oidc/callback` | `OIDC_CLIENT_SECRET` |
+| GitHub | `github.clientId` of an OAuth app; callback address `https://<host>/api/v1/auth/github/callback` | `GITHUB_CLIENT_SECRET` |
 
 Members of `controlPlane.adminGroup` are administrators. Assign other groups under *Access*. For Entra ID, the name is what the token contains: usually an object ID, or a role when `oidc.groupsClaim` is `roles`. Groups are read at sign-in, so a removed member keeps access until the session ends. Disable the user under *Access* to end it at once.
+
+### Several organizations
+
+An installation has one organization. With `signUp.enabled=true`, everybody who can sign in may create more, each with its own projects, members, tokens and audit log. Set `signUp.termsUrl` and `signUp.privacyUrl` when you offer this to the public, and `publicEdgeUrl`, so that the examples in the GUI work.
+
+You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `rateLimitPerSecond` in the edge chart. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
 
 ### Access to flagd ports
 
@@ -93,10 +100,13 @@ The GitHub environments `Stage` and `Production` have these settings:
 
 The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
 
-Before you add the control plane and the edge to `DEPLOY_CHARTS`:
+`DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage.
 
-1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace. The edge key comes from the GUI, so install the chart `biatec-feature` first, create a key for the environment named after the stage, and store it.
-2. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
+Before you add the control plane and the edges to `DEPLOY_CHARTS`:
+
+1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace, and one with the name of the release for every other edge. The edge keys come from the GUI, so install the chart `biatec-feature` first, create the keys, and store them.
+2. For the free service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app.
+3. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 

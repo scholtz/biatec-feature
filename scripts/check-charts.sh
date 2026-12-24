@@ -2,6 +2,10 @@
 # Lints the charts and renders them with the values of both stages.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+for file in deploy/environments/*/biatec-feature-edge-*.yaml; do
+  helm lint --strict projects/helm/biatec-feature-edge -f "$file"
+  helm template test projects/helm/biatec-feature-edge -f "$file" > /dev/null
+done
 for chart in biatec-feature biatec-feature-edge biatec-feature-website; do
   for stage in staging production; do
     helm lint --strict "projects/helm/$chart" -f "deploy/environments/$stage/$chart.yaml"

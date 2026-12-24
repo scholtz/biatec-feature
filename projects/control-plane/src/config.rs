@@ -30,6 +30,18 @@ pub struct AuthConfig {
     pub github: Option<GithubConfig>,
     /// `SIGN_UP`: whether everybody who can sign in may create an organization.
     pub sign_up: bool,
+    pub links: Links,
+}
+
+/// Addresses that the GUI shows.
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Links {
+    /// `PUBLIC_EDGE_URL`: where applications reach the edges.
+    /// `{environment}` stands for the key of the environment.
+    pub edge_url: Option<String>,
+    /// `TERMS_URL` and `PRIVACY_URL`: shown before somebody signs up.
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
 }
 
 #[derive(Clone)]
@@ -163,6 +175,11 @@ impl Config {
                 oidc,
                 github,
                 sign_up: flag("SIGN_UP", false)?,
+                links: Links {
+                    edge_url: var("PUBLIC_EDGE_URL"),
+                    terms_url: var("TERMS_URL"),
+                    privacy_url: var("PRIVACY_URL"),
+                },
             },
         })
     }

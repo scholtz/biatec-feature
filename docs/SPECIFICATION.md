@@ -20,7 +20,7 @@ Applications integrate through **OpenFeature** and unmodified community provider
 
 ### Non-goals in phase 1
 
-Hosted SaaS, proprietary SDKs, session replay, product analytics, warehouse-native experiment analysis.
+Proprietary SDKs, session replay, product analytics, warehouse-native experiment analysis.
 
 ## 2. What we learned from existing products
 
@@ -197,6 +197,22 @@ The flagd protocol does not define authentication. The listener is off by defaul
 
 The product controls its own features with a seeded `biatec-feature` project. The GUI reads them through the OpenFeature web SDK and OFREP. Defaults are compiled in, so the control plane starts and works without any edge.
 
+### 4.9 Organizations and the hosted service
+
+One installation can serve many organizations. A self-hosted installation has one, `default`, and behaves as before.
+
+- **Organization**: owns projects, members, API tokens, invitations and its part of the audit log. Environments, edges and edge keys belong to the installation and are run by its operator.
+- **Operator**: an administrator of the organization `default`. Only the operator changes environments and edge keys, sees edges and disables accounts.
+- **Boundary**: every request acts in one organization: the one of the token, or the one that the session has chosen. Permissions are loaded for this organization only, and a project outside of it does not exist for the request (`404`). An administrator without a project scope is therefore an administrator of one organization, never of the installation.
+- **Project keys** are unique in the installation, because edges use them. Outside `default` the server puts the key of the organization in front, `acme.web`. Organization keys contain no dot, so nobody can take the key of somebody else.
+- **Accounts** belong to a person, not to an organization. Membership is a role binding. Directory groups give roles only in `default`.
+- **Sign-up** (`SIGN_UP=true`): sign-in with GitHub, then the person creates an organization or follows an invitation. The server asks GitHub only for the public profile. Invitations are links with a secret, valid once and for seven days. No mail is sent.
+- **Approval by a second person** is a setting of each organization, off for a new one: a person alone could otherwise never change production.
+- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment. One person can create 3 organizations. Edges limit requests per key.
+- **Leaving**: an administrator can delete the organization with everything in it, including its audit entries.
+
+Every route of the management API is tested with a member of another organization. The list comes from the route table, so a new route without a case fails the test.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through PostgreSQL (`LISTEN/NOTIFY` with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
@@ -234,6 +250,7 @@ This table is the source of truth for claims on the website.
 | Evaluation counts and last-seen per flag | ✔ | |
 | Helm, GitHub Actions, two deployment stages | ✔ | |
 | GUI, website and API messages in 17 languages | ✔ | |
+| Organizations, sign-up with GitHub, invitations, limits | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout, webhooks | | ✔ |
 | Signed snapshots (Ed25519) | | ✔ |

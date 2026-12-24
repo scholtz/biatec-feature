@@ -47,6 +47,7 @@ impl Test {
                 oidc: None,
                 github: None,
                 sign_up: true,
+                links: Default::default(),
             },
         };
         // Twice, as with two replicas.
@@ -1017,7 +1018,7 @@ async fn organizations_work_alone(db: PgPool) {
 async fn organizations_can_be_closed_to_the_public(db: PgPool) {
     let (mut test, admin) = Test::new(db).await;
     let auth =
-        AuthConfig { cookie_secure: true, ldap: None, oidc: None, github: None, sign_up: false };
+        AuthConfig { cookie_secure: true, ldap: None, oidc: None, github: None, sign_up: false, links: Default::default() };
     test.app.auth = Arc::new(auth);
     test.router = api::router(test.app.clone());
     let user = test.user(&admin, "dev", "editor", json!({})).await;
@@ -1062,6 +1063,7 @@ async fn sign_in_with_github(db: PgPool) {
             api_url: url,
         }),
         sign_up: true,
+        links: Default::default(),
     });
     test.router = api::router(test.app.clone());
     for (code, accepted) in [("good", true), ("bad", false)] {

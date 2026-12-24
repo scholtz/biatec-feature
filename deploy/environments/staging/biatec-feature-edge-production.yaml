@@ -1,0 +1,11 @@
+existingSecret: biatec-feature-edge-production
+upstream: { url: "http://biatec-feature-control-plane:9090" }
+replicas: 2
+# For each SDK key and replica, so that one application cannot slow down the others.
+rateLimitPerSecond: 200
+ingress:
+  enabled: true
+  className: nginx
+  host: production.staging.flags.features.biatec.io
+  tlsSecret: biatec-feature-edge-production-tls
+  annotations: { cert-manager.io/cluster-issuer: letsencrypt }

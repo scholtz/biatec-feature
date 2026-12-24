@@ -24,6 +24,7 @@ pub async fn methods(State(app): State<App>) -> Json<Value> {
         "oidc": app.auth.oidc.is_some(),
         "github": app.auth.github.is_some(),
         "sign_up": app.auth.sign_up,
+        "links": app.auth.links,
     }))
 }
 

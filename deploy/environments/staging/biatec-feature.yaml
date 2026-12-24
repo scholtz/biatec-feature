@@ -9,3 +9,11 @@ ingress:
   host: staging.app.features.biatec.io
   tlsSecret: biatec-feature-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
+# Free for everybody. The client ID is the one of our OAuth app on GitHub. Without it,
+# nobody new can sign in.
+github: { clientId: "" }
+signUp:
+  enabled: true
+  termsUrl: https://feature-stage.biatec.io/terms
+  privacyUrl: https://feature-stage.biatec.io/privacy
+publicEdgeUrl: "https://{environment}.staging.flags.features.biatec.io"

@@ -1,21 +1,52 @@
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { ApiError, applyChange, get, request } from './api';
-import type { Change, Environment, Principal, Project, Role } from './api';
+import type { Change, Environment, Methods, Organization, Principal, Project, Role } from './api';
 import { t } from './i18n';
 
 export const state = reactive({
   me: null as Principal | null,
   projects: [] as Project[],
   environments: [] as Environment[],
+  organizations: [] as Organization[],
+  methods: null as Methods | null,
 });
 
 export async function loadShared() {
-  const [me, projects, environments] = await Promise.all([
+  const [me, projects, environments, organizations, methods] = await Promise.all([
     get<Principal>('/auth/me'),
     get<Project[]>('/projects'),
     get<Environment[]>('/environments'),
+    get<Organization[]>('/organizations'),
+    get<Methods>('/auth/methods'),
   ]);
-  Object.assign(state, { me, projects, environments });
+  Object.assign(state, { me, projects, environments, organizations, methods });
+}
+
+export const organization = computed(() => state.organizations.find((o) => o.current));
+/** The operator of the installation manages environments, edges and accounts for everybody. */
+export const isOperator = computed(() => state.me?.organization === 'default');
+/** Installations with a single organization do not show that there could be more. */
+export const showOrganization = computed(() => !!organization.value && (!isOperator.value || state.organizations.length > 1));
+
+const invitationKey = 'biatec-invitation';
+// The browser throws when it blocks the storage.
+let pendingInvitation = '';
+/** The invitation has to survive the way to the sign-in page of GitHub and back. */
+export function keepInvitation(invitation: string) {
+  pendingInvitation = invitation;
+  try {
+    if (invitation) sessionStorage.setItem(invitationKey, invitation);
+    else sessionStorage.removeItem(invitationKey);
+  } catch {
+    // Then it lasts until the page is left.
+  }
+}
+export function openInvitation() {
+  try {
+    return pendingInvitation || sessionStorage.getItem(invitationKey) || '';
+  } catch {
+    return pendingInvitation;
+  }
 }
 
 const ranks: Role[] = ['viewer', 'editor', 'approver', 'admin'];

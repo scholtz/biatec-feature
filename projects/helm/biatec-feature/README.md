@@ -30,11 +30,14 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET` |
+| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET` |
 | `ingress.*` | disabled | GUI and REST API |
 | `syncIngress.*` | disabled | gRPC for edges in other clusters; the ingress controller must support gRPC |
 | `ldap.*` | | Sign-in with Active Directory |
 | `oidc.*` | | Sign-in with Entra ID, Keycloak or another OpenID Connect provider |
+| `github.clientId` | | Sign-in with an OAuth app of GitHub |
+| `signUp.enabled` | `false` | Everybody who can sign in may create an organization of their own |
+| `publicEdgeUrl` | | Address of the edges for applications, shown in the examples of the GUI. `{environment}` is replaced |
 | `controlPlane.adminGroup` | | Directory group whose members are administrators |
 | `controlPlane.cookieSecure` | `true` | Set to `false` only when the GUI is used without TLS |
 | `networkPolicy.syncFrom` | every source | Who may reach the gRPC port |

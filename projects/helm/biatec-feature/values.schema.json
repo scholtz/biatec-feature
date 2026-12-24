@@ -59,7 +59,7 @@
     },
     "existingSecret": {
       "type": "string",
-      "description": "Required. Secret with DATABASE_URL and, as needed, BOOTSTRAP_ADMIN_PASSWORD, LDAP_BIND_PASSWORD and OIDC_CLIENT_SECRET",
+      "description": "Required. Secret with DATABASE_URL and, as needed, BOOTSTRAP_ADMIN_PASSWORD, LDAP_BIND_PASSWORD, OIDC_CLIENT_SECRET and GITHUB_CLIENT_SECRET",
       "default": ""
     },
     "controlPlane": {
@@ -201,6 +201,48 @@
           "default": "openid profile email"
         }
       }
+    },
+    "github": {
+      "type": "object",
+      "description": "Sign-in with GitHub",
+      "additionalProperties": false,
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "description": "Client ID of an OAuth app. Empty disables it",
+          "default": ""
+        }
+      }
+    },
+    "signUp": {
+      "type": "object",
+      "description": "Organizations for everybody who can sign in",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Everybody who can sign in may create an organization",
+          "default": false
+        },
+        "termsUrl": {
+          "type": "string",
+          "description": "Terms of use, shown on the sign-in page",
+          "pattern": "^(https?://.+)?$",
+          "default": ""
+        },
+        "privacyUrl": {
+          "type": "string",
+          "description": "Privacy notice, shown on the sign-in page",
+          "pattern": "^(https?://.+)?$",
+          "default": ""
+        }
+      }
+    },
+    "publicEdgeUrl": {
+      "type": "string",
+      "description": "Address of the edges for applications, shown in the examples of the GUI. {environment} is replaced",
+      "pattern": "^(https?://.+)?$",
+      "default": ""
     },
     "adminUi": {
       "type": "object",
