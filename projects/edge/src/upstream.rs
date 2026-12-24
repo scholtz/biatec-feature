@@ -1,5 +1,6 @@
 //! Connection to the control plane (or a parent edge) and peer bootstrap.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -75,6 +76,11 @@ impl Upstream {
         })
     }
 
+    fn revisions(&self) -> HashMap<String, u64> {
+        let projects = self.store.projects();
+        projects.iter().map(|p| (p.snapshot.project.clone(), p.snapshot.revision)).collect()
+    }
+
     fn watch_request(&self) -> WatchRequest {
         let held = |p: Arc<crate::store::Project>| {
             (p.snapshot.project.clone(), p.snapshot.checksum.clone())
@@ -84,6 +90,7 @@ impl Upstream {
             client_version: env!("CARGO_PKG_VERSION").into(),
             max_schema_version: SCHEMA_VERSION,
             held: self.store.projects().into_iter().map(held).collect(),
+            held_revisions: self.revisions(),
         }
     }
 
@@ -138,12 +145,7 @@ impl Upstream {
             let status = ReportStatusRequest {
                 instance_id: self.instance_id.clone(),
                 version: env!("CARGO_PKG_VERSION").into(),
-                revisions: self
-                    .store
-                    .projects()
-                    .iter()
-                    .map(|p| (p.snapshot.project.clone(), p.snapshot.revision))
-                    .collect(),
+                revisions: self.revisions(),
                 last_error: self.store.last_error(),
             };
             let mut client = self.client.clone();
@@ -200,7 +202,10 @@ impl Upstream {
                         self.store.install(snapshot, true)?;
                     }
                 }
-                Message::SyncComplete(_) => return Ok(()),
+                Message::SyncComplete(_) => {
+                    self.store.set_ready();
+                    return Ok(());
+                }
                 Message::Heartbeat(_) => {}
             }
         }
@@ -275,13 +280,18 @@ pub mod tests {
         let store = Arc::new(Store::open(None));
         store.install(snapshot("a", 1, FLAGS), false).unwrap();
         store.install(snapshot("b", 1, FLAGS), false).unwrap();
+        store.set_ready();
         let child = upstream(&parent(store.clone()).await, KEY);
         tokio::spawn(child.clone().follow());
-        until("first state", || child.store.projects().len() == 2).await;
+        until("first state", || child.store.is_ready()).await;
+        assert_eq!(child.store.projects().len(), 2, "ready means that all projects are there");
         assert!(child.connected.load(Ordering::Relaxed));
 
         store.install(snapshot("a", 2, r#"{"flags":{}}"#), false).unwrap();
         until("a change", || child.store.project("a").unwrap().snapshot.revision == 2).await;
+        // The content is the same again, but clients wait for the revision.
+        store.install(snapshot("a", 4, r#"{"flags":{}}"#), false).unwrap();
+        until("a reversal", || child.store.project("a").unwrap().snapshot.revision == 4).await;
         store.retain(&["a".into()]).unwrap();
         until("a removed project", || child.store.projects().len() == 1).await;
 
@@ -299,6 +309,7 @@ pub mod tests {
         let url = format!("http://{address}");
         assert!(replica.copy_from(&url, KEY).await.is_err(), "the neighbour is empty itself");
         store.install(snapshot("a", 3, FLAGS), false).unwrap();
+        store.set_ready();
         assert!(replica.copy_from(&url, "wrong").await.is_err());
         assert!(!replica.store.is_ready());
         replica.clone().bootstrap_from_peers(address, KEY.into()).await;

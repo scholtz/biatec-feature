@@ -19,6 +19,7 @@ use biatec_proto::{auth, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::sync::Semaphore;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 
@@ -32,7 +33,10 @@ const MAX_EVENTS_PER_REQUEST: usize = 1_000;
 /// How long a request waits for a revision that another replica announced.
 const REFETCH_WAIT: Duration = Duration::from_secs(2);
 /// Seconds after a change in which fetching it does not count for the limit.
-const REFETCH_PERIOD: i64 = 60;
+const REFETCH_PERIOD: Duration = Duration::from_secs(60);
+/// Requests that may wait at the same time. The rest gets an answer at once, so
+/// that invented revisions cannot pile up connections.
+pub const MAX_WAITING: usize = 10_000;
 
 #[derive(Clone)]
 pub struct App {
@@ -40,6 +44,7 @@ pub struct App {
     pub events: Arc<Events>,
     pub limit: Arc<RateLimit>,
     pub context_values: Arc<Map<String, Value>>,
+    pub waiting: Arc<Semaphore>,
 }
 
 pub fn router(app: App, cors_origins: &[String]) -> Router {
@@ -157,8 +162,8 @@ fn within_limit(app: &App, caller: &Caller) -> Result<(), Response> {
 /// share one key and fetch at the same time after a change. They do not try
 /// again after a 429 and would keep the old flags, even after an emergency.
 fn announced(caller: &Caller, query: &HashMap<String, String>) -> bool {
-    let snapshot = &caller.project.snapshot;
-    revision(query) == snapshot.revision && unix_now() - snapshot.published_at < REFETCH_PERIOD
+    let project = &caller.project;
+    revision(query) == project.snapshot.revision && project.installed.elapsed() < REFETCH_PERIOD
 }
 
 fn revision(query: &HashMap<String, String>) -> u64 {
@@ -178,7 +183,9 @@ async fn caught_up(app: &App, mut caller: Caller, query: &HashMap<String, String
         let published = u64::try_from(project.snapshot.published_at).unwrap_or(0);
         project.snapshot.revision < revision || (published != 0 && published < modified)
     };
-    if behind(&caller.project) {
+    if behind(&caller.project)
+        && let Ok(_place) = app.waiting.try_acquire()
+    {
         let mut changes = app.store.changes();
         let newer = async {
             loop {
@@ -466,10 +473,15 @@ mod tests {
 
     fn app(limit: u32, context: Value) -> App {
         App {
-            store: Arc::new(Store::open(None)),
+            store: {
+                let store = Store::open(None);
+                store.set_ready();
+                Arc::new(store)
+            },
             events: Arc::default(),
             limit: Arc::new(RateLimit::new(limit)),
             context_values: Arc::new(context.as_object().unwrap().clone()),
+            waiting: Arc::new(Semaphore::new(1)),
         }
     }
 
@@ -507,7 +519,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_edge_without_flags_asks_to_try_again() {
-        let app = app(0, json!({}));
+        let app = App { store: Arc::new(Store::open(None)), ..app(0, json!({})) };
+        // Valid, but its project has not arrived yet.
+        app.store.install(snapshot("other", 1, FLAGS), false).unwrap();
         for path in [ONE, ALL, "/v1/events"] {
             let (status, headers, body) = post(&app, path, "server-shop", "{}").await;
             assert_eq!(
@@ -536,9 +550,7 @@ mod tests {
         assert_eq!(post(&app, ONE, "client-shop", "{}").await.0, StatusCode::OK);
 
         // Everybody may fetch a change that was just announced, but only that.
-        let mut change = snapshot("shop", 2, FLAGS);
-        change.published_at = unix_now();
-        app.store.install(change, false).unwrap();
+        app.store.install(snapshot("shop", 2, FLAGS), false).unwrap();
         for (query, status) in [
             ("flagConfigEtag=2", StatusCode::OK),
             ("flagConfigEtag=1", StatusCode::TOO_MANY_REQUESTS),
@@ -547,11 +559,6 @@ mod tests {
             let path = format!("{ALL}?{query}");
             assert_eq!(post(&app, &path, "server-shop", "{}").await.0, status, "{query}");
         }
-        let mut old = snapshot("shop", 3, FLAGS);
-        old.published_at = unix_now() - REFETCH_PERIOD;
-        app.store.install(old, false).unwrap();
-        let path = format!("{ALL}?flagConfigEtag=3");
-        assert_eq!(post(&app, &path, "server-shop", "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[tokio::test]
@@ -604,6 +611,12 @@ mod tests {
             post(&app, &format!("{ALL}?{query}"), "client-shop", "{}").await;
             assert_eq!(start.elapsed(), Duration::ZERO, "{query}");
         }
+        // Only a limited number of requests waits.
+        let place = app.waiting.clone().try_acquire_owned().unwrap();
+        let start = tokio::time::Instant::now();
+        post(&app, &format!("{ALL}?flagConfigEtag=8"), "client-shop", "{}").await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        drop(place);
         let store = app.store.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -673,7 +686,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_stream_announces_changes_until_the_key_is_revoked() {
         use futures::StreamExt;
-        let app = app(0, json!({}));
+        let app = App { store: Arc::new(Store::open(None)), ..app(0, json!({})) };
         let open = |key: &str| {
             let request = Request::get(format!("/ofrep/v1/stream?key={key}"));
             router(app.clone(), &["https://example.com".into()])
@@ -681,6 +694,7 @@ mod tests {
         };
         assert_eq!(open("client-shop").await.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
         app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        app.store.set_ready();
         assert_eq!(open("wrong").await.unwrap().status(), StatusCode::UNAUTHORIZED);
         let mut stream = open("client-shop").await.unwrap().into_body().into_data_stream();
         let mut next = snapshot("shop", 2, FLAGS);

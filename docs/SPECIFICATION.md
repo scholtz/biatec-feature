@@ -173,11 +173,11 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 **Reasons.** `STATIC`, `TARGETING_MATCH`, `SPLIT` when a percentage split took part, `DISABLED`, and `DEFAULT` when no rule matches. The OFREP list of reasons has no `DEFAULT`. The edge therefore answers `UNKNOWN` over OFREP and adds `"reason": "DEFAULT"` to the metadata. Over flagd RPC the reason is `DEFAULT`, as in flagd. In-process providers determine the reason in their own code.
 
-**Error codes.** `PARSE_ERROR` for a request or flag that cannot be read, `INVALID_CONTEXT`, `FLAG_NOT_FOUND`, `TYPE_MISMATCH` (flagd) and `GENERAL`. `TARGETING_KEY_MISSING` is never sent, because a missing key is not an error here (4.2). Before the edge has its first flags it answers `503`, not `401`: providers give up for good after a `401`.
+**Error codes.** `PARSE_ERROR` for a request or flag that cannot be read, `INVALID_CONTEXT`, `FLAG_NOT_FOUND`, `TYPE_MISMATCH` (flagd) and `GENERAL`. `TARGETING_KEY_MISSING` is never sent, because a missing key is not an error here (4.2). Before the edge has the flags of all projects it answers `503`, not `401`: providers give up for good after a `401`.
 
 **Re-fetch after a change.** A change event carries the revision as `etag` and the time as `lastModified`. When a client sends them back as `flagConfigEtag` and `flagConfigLastModified`, a replica that is still behind waits up to two seconds for that state, and then answers with the newest one it has.
 
-**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. A bulk request that fetches a change announced in the last minute does not count: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. The default is no limit.
+**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. A bulk request that fetches the newest revision within a minute after it reached the edge does not count: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. The default is no limit.
 
 **Context values of the edge.** `CONTEXT_VALUES`, a JSON object, is added to the context of every evaluation, for example the region. As in flagd, it wins over values with the same name from the application. In-process providers receive it as the sync context.
 

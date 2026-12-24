@@ -429,6 +429,9 @@ mod tests {
         for project in projects {
             store.install(snapshot(project, 1, FLAGS), false).unwrap();
         }
+        if !projects.is_empty() {
+            store.set_ready();
+        }
         let context_values = Map::from_iter([("region".into(), "eu".into())]);
         Flagd { store, events: Arc::default(), require_key, context_values: context_values.into() }
     }

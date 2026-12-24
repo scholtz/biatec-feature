@@ -351,13 +351,15 @@ fn condition_logic(
             let moment = utc(value).ok_or_else(|| Message::NotATime {
                 value: value.as_str().map_or_else(|| value.to_string(), str::to_owned).into(),
             })?;
+            // Some libraries fail on `substr` of something else than text.
+            let text = json!({ "cat": [var, ""] });
             // A date alone means its first second.
             let full = json!({ "cat": [var, "T00:00:00"] });
             let digits: Vec<Value> = [(0, 4), (5, 2), (8, 2), (11, 2), (14, 2), (17, 2)]
                 .iter()
                 .map(|(start, length)| json!({ "substr": [full, start, length] }))
                 .collect();
-            let is = |at: usize, c: &str| json!({ "==": [{ "substr": [var, at, 1] }, c] });
+            let is = |at: usize, c: &str| json!({ "==": [{ "substr": [text, at, 1] }, c] });
             Ok(json!({ "and": [
                 { "!=": [var, null] },
                 is(4, "-"),
@@ -365,8 +367,8 @@ fn condition_logic(
                 { "or": [
                     is(10, ""),
                     { "and": [is(16, ":"), { "or": [
-                        { "ends_with": [var, "Z"] },
-                        { "ends_with": [var, "+00:00"] },
+                        { "ends_with": [text, "Z"] },
+                        { "ends_with": [text, "+00:00"] },
                     ] }] },
                 ] },
                 { op: [{ "cat": digits }, moment] },

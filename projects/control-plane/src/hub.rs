@@ -89,7 +89,7 @@ impl Hub {
             || snapshots.len() != old.snapshots.len()
             || snapshots
                 .iter()
-                .any(|(k, s)| old.snapshots.get(k).is_none_or(|o| o.checksum != s.checksum));
+                .any(|(k, s)| old.snapshots.get(k).is_none_or(|o| o.revision != s.revision));
         self.state.store(Arc::new(State { snapshots, edge_keys }));
         if changed {
             self.changes.send_modify(|n| *n += 1);

@@ -54,6 +54,7 @@ test('one unreadable event does not spoil the others', async () => {
   events.track('m', 5);
   events.track('', 'u');
   events.track('m'.repeat(101), 'u');
+  events.track('ж'.repeat(60), 'u');
   evaluated(events, 5);
   events.track('good', 'u', 2);
   await events.close();

@@ -32,6 +32,7 @@ where
     let (tx, rx) = mpsc::channel(8);
     tokio::spawn(async move {
         let mut held: HashMap<String, Vec<u8>> = request.held;
+        let mut revisions: HashMap<String, u64> = request.held_revisions;
         let mut announced: Option<BTreeSet<String>> = None;
         loop {
             changes.borrow_and_update();
@@ -45,10 +46,13 @@ where
             let projects: BTreeSet<String> = snapshots.iter().map(|s| s.project.clone()).collect();
             for snapshot in snapshots {
                 if snapshot.schema_version > request.max_schema_version
-                    || held.get(&snapshot.project) == Some(&snapshot.checksum)
+                    || (held.get(&snapshot.project) == Some(&snapshot.checksum)
+                        // Older clients do not say which revision they hold.
+                        && revisions.get(&snapshot.project).is_none_or(|r| *r == snapshot.revision))
                 {
                     continue;
                 }
+                revisions.insert(snapshot.project.clone(), snapshot.revision);
                 held.insert(snapshot.project.clone(), snapshot.checksum.clone());
                 if send(&tx, Message::Snapshot(snapshot.as_ref().clone())).await.is_err() {
                     return;
@@ -56,6 +60,7 @@ where
             }
             if announced.as_ref() != Some(&projects) {
                 held.retain(|project, _| projects.contains(project));
+                revisions.retain(|project, _| projects.contains(project));
                 let names = projects.iter().cloned().collect();
                 if send(&tx, Message::SyncComplete(SyncComplete { projects: names })).await.is_err()
                 {

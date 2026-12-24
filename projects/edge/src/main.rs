@@ -22,7 +22,7 @@ use biatec_proto::flagd::sync::flag_sync_service_server::FlagSyncServiceServer;
 use biatec_proto::sync::sync_service_server::SyncServiceServer;
 use biatec_proto::{MAX_MESSAGE_BYTES, sha256};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tonic::codec::CompressionEncoding;
 use tonic::transport::Server;
 use tracing::info;
@@ -56,6 +56,7 @@ async fn main() -> Result<()> {
         events: events.clone(),
         limit: Arc::new(limit::RateLimit::new(config.rate_limit)),
         context_values: context_values.clone(),
+        waiting: Arc::new(Semaphore::new(http::MAX_WAITING)),
     };
     let serve = |name: &'static str, addr, router: axum::Router, stop: watch::Receiver<bool>| async move {
         let listener = TcpListener::bind(addr).await.with_context(|| format!("{name} {addr}"))?;

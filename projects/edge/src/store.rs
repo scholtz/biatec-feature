@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use arc_swap::ArcSwap;
@@ -27,6 +27,8 @@ pub struct Project {
     pub definition: String,
     pub flags: FlagSet,
     pub client_visible: HashSet<String>,
+    /// When this edge started to use it.
+    pub installed: Instant,
     experiments: HashMap<String, Experiment>,
     keys: Vec<(Vec<u8>, SdkKeyKind)>,
 }
@@ -53,6 +55,7 @@ impl Project {
             }
         }
         Ok(Self {
+            installed: Instant::now(),
             keys: content.sdk_keys.into_iter().map(|k| (k.hash.clone(), k.kind())).collect(),
             client_visible: content.client_visible_flags.into_iter().collect(),
             definition: content.flag_configuration,
@@ -129,7 +132,11 @@ impl Store {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
             }
         }
-        info!(projects = self.projects().len(), "loaded snapshots from disk");
+        let projects = self.projects().len();
+        if projects > 0 {
+            self.set_ready();
+        }
+        info!(projects, "loaded snapshots from disk");
     }
 
     /// Validates and activates a snapshot. On error the previous one stays.
@@ -155,7 +162,6 @@ impl Store {
         }
         lock(&self.last_error).clear();
         info!(project = name, revision, "snapshot active");
-        self.ready.send_replace(true);
         self.changes.send_modify(|n| *n += 1);
         Ok(())
     }
@@ -181,7 +187,7 @@ impl Store {
         let removed = projects.len() != before;
         self.state.store(Arc::new(State::new(projects)));
         drop(guard);
-        self.ready.send_replace(true);
+        self.set_ready();
         if removed {
             self.changes.send_modify(|n| *n += 1);
         }
@@ -199,6 +205,12 @@ impl Store {
         if let Err(error) = write_atomically(&path, &snapshot.encode_to_vec()) {
             error!(%error, "snapshot could not be stored on disk");
         }
+    }
+
+    /// The state is complete: from the disk, or all projects of the upstream.
+    /// Before that a key may be valid although it is not known here.
+    pub fn set_ready(&self) {
+        self.ready.send_replace(true);
     }
 
     pub fn is_ready(&self) -> bool {
