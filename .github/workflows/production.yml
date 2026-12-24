@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version (0.2.0) or commit of main. Empty = the one on staging.
+        description: Version (0.2.0) or commit of main. Empty = the last successful one on staging.
         required: false
         type: string
 permissions:
@@ -24,13 +24,16 @@ jobs:
       commit: ${{ steps.commit.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 }
+        with: { ref: main, fetch-depth: 0 }
       - id: commit
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           commit=$(bash scripts/resolve-version.sh "$VERSION")
+          if ! bash scripts/resolve-version.sh --on-staging "$commit"; then
+            echo "::warning::$commit was never deployed to staging successfully."
+          fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           git log -1 --format='Production gets %h: %s (%ci)' "$commit" | tee -a "$GITHUB_STEP_SUMMARY"
 

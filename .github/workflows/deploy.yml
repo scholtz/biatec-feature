@@ -26,14 +26,19 @@ jobs:
       COMMIT: ${{ inputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 }
+        # Not the commit of the run: a repeated run has to use the current settings too.
+        with: { ref: main, fetch-depth: 0 }
       # Inside of the queue of this stage, so that no other deployment can come in between.
       # An error, not a success: otherwise GitHub records this commit as the one on staging.
       - if: inputs.stage == 'staging'
         name: Do not go back to an older commit
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          current=$(bash scripts/resolve-version.sh) || current=$COMMIT
+          status=0
+          current=$(bash scripts/resolve-version.sh) || status=$?
+          # 3: nothing is on staging yet. Any other error stops here.
+          if [ "$status" = 3 ]; then exit 0; fi
+          [ "$status" = 0 ] || exit "$status"
           if [ "$current" != "$COMMIT" ] && git merge-base --is-ancestor "$COMMIT" "$current"; then
             echo "::error::Staging already has the newer commit $current."
             exit 1

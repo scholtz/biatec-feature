@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
+# One after another, so that staging gets the commits in their order.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 
@@ -36,18 +40,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # Staging, production and the version have to be the same image. So a commit is built
+      # once: a second run uses the image that exists, and never replaces it.
       - id: names
         env: { NAME: "${{ matrix.name }}" }
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
+          commit="$image:sha-$GITHUB_SHA"
+          target=$commit
+          if [ "$GITHUB_REF_TYPE" = tag ]; then target="$image:${GITHUB_REF_NAME#v}"; fi
+          if docker buildx imagetools inspect "$commit" > /dev/null 2>&1; then exists=true; else exists=false; fi
           {
             echo "image=$image"
-            echo "tags<<END"
-            # Only main writes sha-…: production has to get the same image as staging.
-            if [ "$GITHUB_REF_TYPE" = tag ]; then echo "$image:${GITHUB_REF_NAME#v}"; else echo "$image:sha-$GITHUB_SHA"; fi
-            echo "END"
-          } >> "$GITHUB_OUTPUT"
-      - id: build
+            echo "commit=$commit"
+            echo "target=$target"
+            echo "exists=$exists"
+          } | tee -a "$GITHUB_OUTPUT"
+      - if: steps.names.outputs.exists == 'false'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -55,15 +64,27 @@ jobs:
           build-args: ${{ matrix.arguments }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.names.outputs.tags }}
+          tags: ${{ steps.names.outputs.target }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           sbom: true
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
+      - id: published
+        env:
+          COMMIT: ${{ steps.names.outputs.commit }}
+          TARGET: ${{ steps.names.outputs.target }}
+        run: |
+          # The run of main can have finished during the build of a version. Its image wins.
+          if docker buildx imagetools inspect "$COMMIT" > /dev/null 2>&1; then
+            [ "$TARGET" = "$COMMIT" ] || docker buildx imagetools create -t "$TARGET" "$COMMIT"
+          else
+            docker buildx imagetools create -t "$COMMIT" "$TARGET"
+          fi
+          echo "digest=$(docker buildx imagetools inspect "$TARGET" --format '{{.Manifest.Digest}}')" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.names.outputs.image }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.published.outputs.digest }}
           push-to-registry: true
 
   charts:
