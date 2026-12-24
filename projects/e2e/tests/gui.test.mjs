@@ -192,10 +192,11 @@ test('import, archive and delete', async () => {
   await page.goto(`${base}/projects/${project}/flags`);
   await page.getByRole('button', { name: 'Import from flagd' }).click();
   await page.getByLabel('flagd definition').fill(JSON.stringify({
-    flags: { imported: { state: 'ENABLED', variants: { a: 'x', b: 'y' }, defaultVariant: 'a' } },
+    flags: { imported: { state: 'ENABLED', variants: { a: 'x', b: 'y' }, defaultVariant: 'a', metadata: { links: ['x'], team: 'web' } } },
   }));
   await page.getByLabel('Development').last().check();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByText('imported: links').waitFor();
   const search = page.getByRole('searchbox', { name: 'Search' });
   await search.fill('NO-SUCH-FLAG');
   await page.getByRole('link', { name: 'imported' }).waitFor({ state: 'detached' });

@@ -24,12 +24,16 @@ case $chart in
     check biatec-feature-website 18303 /docs
     ;;
   biatec-feature-edge)
-    # An unknown key is refused by an edge that has flags.
+    # An edge without a connection, or without one of the projects, serves its
+    # flags, but cannot know whether a key is valid.
     forward biatec-feature-edge 18304
-    status=$(curl -sS --retry 10 --retry-delay 1 --retry-connrefused -o /dev/null -w '%{http_code}' \
+    answer=$(curl -sS --retry 10 --retry-delay 1 --retry-connrefused -w '\n%{http_code}' \
       -X POST -H 'Authorization: Bearer invalid' -H 'Content-Type: application/json' -d '{}' \
       http://127.0.0.1:18304/ofrep/v1/evaluate/flags)
-    [ "$status" = 401 ] || { echo "edge answered $status" >&2; exit 1; }
+    case $answer in
+      *$'\n401' | *'the key is not known yet'*$'\n503') ;;
+      *) echo "edge answered $answer" >&2; exit 1 ;;
+    esac
     echo "biatec-feature-edge answers"
     ;;
   public-website)

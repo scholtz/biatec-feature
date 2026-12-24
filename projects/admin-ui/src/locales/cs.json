@@ -284,6 +284,7 @@
   "flags.imported": "Flagy byly importovány",
   "flags.keyHint": "Název ve vašem kódu. Později ho nelze změnit.",
   "flags.lastEvaluated": "Naposledy vyhodnocen",
+  "flags.metadataIgnored": "Tato metadata byla vynechána, protože aplikace mohou dostat jen text, čísla a logické hodnoty a některé názvy jsou vyhrazené: {names}",
   "flags.new": "Nový flag",
   "flags.noMatch": "Filtru neodpovídá žádný flag.",
   "flags.number": "Číslo",

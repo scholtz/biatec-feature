@@ -18,7 +18,8 @@ const form = reactive({
 });
 const original = JSON.stringify(props.flag.variants, null, 2);
 const variants = reactive({ text: original });
-const originalMetadata = JSON.stringify(props.flag.metadata, null, 2);
+// An API of the previous version does not send metadata during an upgrade.
+const originalMetadata = JSON.stringify(props.flag.metadata ?? {}, null, 2);
 const metadata = reactive({ text: originalMetadata });
 
 async function send(update: Record<string, unknown>, title: string) {

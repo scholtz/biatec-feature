@@ -276,13 +276,16 @@ pub async fn import_flagd(
             .into_iter()
             .filter_map(Value::as_object)
             .flatten()
-            .filter(|(name, _)| !RESERVED_METADATA.contains(&name.as_str()))
+            // The edge adds the name of the project itself.
+            .filter(|(name, _)| *name != "flagSetId")
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
-        let (metadata, unsupported): (BTreeMap<_, _>, BTreeMap<_, _>) = merged
-            .into_iter()
-            .partition(|(_, value)| value.is_string() || value.is_number() || value.is_boolean());
-        // OpenFeature has no metadata of other types, so nothing can use it.
+        let (metadata, unsupported): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            merged.into_iter().partition(|(name, value)| {
+                let scalar = value.is_string() || value.is_number() || value.is_boolean();
+                scalar && !RESERVED_METADATA.contains(&name.as_str())
+            });
+        // Applications cannot get these.
         ignored.extend(unsupported.into_keys().map(|name| json!({ "flag": key, "name": name })));
         validate_metadata(&metadata).map_err(|e| invalid(key, e))?;
         let config = FlagConfig {

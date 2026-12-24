@@ -282,6 +282,7 @@
   "flags.imported": "플래그를 가져왔습니다",
   "flags.keyHint": "코드에서 사용하는 이름입니다. 변경할 수 없습니다.",
   "flags.lastEvaluated": "마지막 평가",
+  "flags.metadataIgnored": "애플리케이션은 텍스트, 숫자, 불리언만 받을 수 있고 일부 이름은 예약되어 있어 다음 메타데이터를 제외했습니다: {names}",
   "flags.new": "새 플래그",
   "flags.noMatch": "필터와 일치하는 플래그가 없습니다.",
   "flags.number": "숫자",

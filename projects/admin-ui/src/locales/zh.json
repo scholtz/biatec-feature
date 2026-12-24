@@ -282,6 +282,7 @@
   "flags.imported": "标志已导入",
   "flags.keyHint": "代码中使用的名称，创建后无法更改。",
   "flags.lastEvaluated": "上次求值",
+  "flags.metadataIgnored": "以下元数据已被忽略，因为应用程序只能接收文本、数字和布尔值，并且某些名称是保留的：{names}",
   "flags.new": "新建标志",
   "flags.noMatch": "没有符合筛选条件的标志。",
   "flags.number": "数字",

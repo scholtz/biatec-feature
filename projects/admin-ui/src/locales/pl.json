@@ -284,6 +284,7 @@
   "flags.imported": "Zaimportowano flagi",
   "flags.keyHint": "Nazwa używana w kodzie. Nie można jej zmienić.",
   "flags.lastEvaluated": "Ostatnia ewaluacja",
+  "flags.metadataIgnored": "Te metadane pominięto, ponieważ aplikacje mogą otrzymywać tylko tekst, liczby i wartości logiczne, a niektóre nazwy są zastrzeżone: {names}",
   "flags.new": "Nowa flaga",
   "flags.noMatch": "Żadna flaga nie pasuje do filtra.",
   "flags.number": "Liczba",
