@@ -74,13 +74,29 @@ Create the new key, update the applications or the secret of the edge, restart t
 
 ## Our own deployment
 
-`.github/workflows/release.yml` publishes images to GHCR, deploys them to staging, tests them, and deploys the same digests to production after approval. To activate it:
+| Workflow | Starts | Does |
+|---|---|---|
+| `release.yml` | with every push to `main` | tests, publishes images to GHCR, deploys them to staging |
+| `production.yml` | by hand: *Actions, Production, Run workflow* | deploys published images to production |
 
-1. Create the GitHub environments `staging` and `production`. Add required reviewers to `production`; without them it deploys without asking.
-2. Add the secret `KUBECONFIG_BASE64` to each. Use a service account that is limited to the namespace `biatec-feature-<stage>`.
-3. Create the namespaces with the secrets `biatec-feature` and `biatec-feature-edge`. The edge key comes from the GUI, so install the chart `biatec-feature` once by hand, create a key for the environment named after the stage, and store it.
-4. Check the host names in `deploy/environments`, and make the GHCR packages public or add `image.pullSecrets`.
-5. Set the repository variable `DEPLOY_ENABLED` to `true`.
+The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: the older one does not start then, unless you also restore the backup of the database. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything; then change the setting on `main` first. Both workflows fail if the public address of the website does not serve the new version.
+
+Everybody with write access can start the production workflow. To ask a second person, add required reviewers to the environment `Production`, and protect `main`: the cluster gives every workflow of this repository the same rights to both stages.
+
+The GitHub environments `Stage` and `Production` have these settings:
+
+| Setting | Value |
+|---|---|
+| Secret `KUBE_CONFIG` (required) | base64 of a kubeconfig (`base64 -w0 kubeconfig`). Ours holds no credential: it fetches the OIDC token of the running job, which the cluster accepts for this repository only. For a cluster without OIDC, use a service account that is limited to the namespace; it also needs `pods/portforward` for the tests |
+| Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. Ours: `biatec-feature-website` for `Production`. The namespace has to exist, and each stage needs its own |
+| Variable `DEPLOY_CHARTS` | default: `biatec-feature-website`. Set it for the repository, not for one environment, so that staging tests everything that production gets. All charts: `biatec-feature biatec-feature-edge biatec-feature-website` |
+
+The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
+
+Before you add the control plane and the edge to `DEPLOY_CHARTS`:
+
+1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace. The edge key comes from the GUI, so install the chart `biatec-feature` first, create a key for the environment named after the stage, and store it.
+2. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 

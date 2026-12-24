@@ -1,41 +1,76 @@
-# Deploys the images of this commit to one stage. The GitHub environment of the
-# stage holds the secret KUBECONFIG_BASE64. Require reviewers on "production".
+# Deploys the images and charts of one commit to one stage. Settings of the GitHub
+# environments "Stage" and "Production": docs/OPERATIONS.md, "Our own deployment".
 name: Deploy
 on:
   workflow_call:
     inputs:
-      stage: { type: string, required: true }
+      stage: { type: string, required: true, description: staging or production }
+      commit: { type: string, required: true, description: Full SHA of a commit with published images }
 permissions:
+  attestations: read
   contents: read
+  deployments: read
+  # The cluster accepts the OIDC token of the job, the kubeconfig holds no credential.
+  id-token: write
 
 jobs:
   deploy:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    environment: ${{ inputs.stage }}
+    environment:
+      name: ${{ inputs.stage == 'production' && 'Production' || 'Stage' }}
+      url: ${{ inputs.stage == 'production' && 'https://feature.biatec.io' || 'https://feature-stage.biatec.io' }}
     # One deployment to a stage at a time, never interrupted.
     concurrency:
       group: deploy-${{ inputs.stage }}
       cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: read
+    env:
+      STAGE: ${{ inputs.stage }}
+      COMMIT: ${{ inputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Not the commit of the run: a repeated run has to use the current settings too.
+        with: { ref: main, fetch-depth: 0 }
+      # Also counts failed deployments, because they can be installed. An error, not a success:
+      # otherwise GitHub records this commit as the one on staging.
+      - if: inputs.stage == 'staging'
+        name: Do not go back to an older commit
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          deployed=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Stage&per_page=50" --jq '.[].sha')
+          for other in $deployed; do
+            if [ "$other" != "$COMMIT" ] && git merge-base --is-ancestor "$other" origin/main 2> /dev/null \
+              && git merge-base --is-ancestor "$COMMIT" "$other"; then
+              echo "::error::Staging already had the newer commit $other. Push a new commit to go back."
+              exit 1
+            fi
+          done
+      # Settings such as the host names are always the current ones of main.
+      - name: Use the charts of the deployed commit
+        run: git checkout --no-overlay "$COMMIT" -- projects/helm
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+        with: { version: v3.19.0 }
       - name: Deploy and test
         env:
-          STAGE: ${{ inputs.stage }}
-          KUBECONFIG_BASE64: ${{ secrets.KUBECONFIG_BASE64 }}
+          GH_TOKEN: ${{ github.token }}
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+          NAMESPACE: ${{ vars.NAMESPACE || format('biatec-feature-{0}', inputs.stage) }}
+          CHARTS: ${{ vars.DEPLOY_CHARTS || 'biatec-feature-website' }}
         run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::The secret KUBE_CONFIG is missing in the GitHub environment of $STAGE. See docs/OPERATIONS.md, \"Our own deployment\"."
+            exit 1
+          fi
           umask 077
-          echo "$KUBECONFIG_BASE64" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          echo "$KUBE_CONFIG" | base64 -d > "$RUNNER_TEMP/kubeconfig"
           export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
-          bash scripts/deploy.sh "$STAGE" "ghcr.io/${GITHUB_REPOSITORY,,}" "sha-$GITHUB_SHA"
+          # GitHub hides the secret only in its encoded form. The log is public, and kubectl and
+          # helm print the address of the cluster in their errors.
+          server=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')
+          for hidden in "$server" "${server#https://}" "${server##*:}"; do
+            if [ -n "$hidden" ]; then echo "::add-mask::$hidden"; fi
+          done
+          bash scripts/deploy.sh "$STAGE" "$GITHUB_REPOSITORY" "$COMMIT"
+          echo "Deployed \`$CHARTS\` of \`$COMMIT\` to $STAGE." >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         run: rm -f "$RUNNER_TEMP/kubeconfig"

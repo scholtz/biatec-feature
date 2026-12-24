@@ -1,10 +1,14 @@
-# main:     test, publish images, deploy to staging, then to production after approval.
-# tag v1.2: the same, and publishes the version and the Helm charts.
+# main:     test, publish images, deploy to staging. Production has its own workflow.
+# tag v1.2: test, publish images and Helm charts with this version.
 name: Release
 on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
+# One after another, so that staging gets the commits in their order.
+concurrency:
+  group: release-${{ github.ref }}
+  queue: max
 permissions:
   contents: read
 
@@ -16,12 +20,17 @@ jobs:
     needs: ci
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # A push of main and of a tag for the same commit: the second one finds the image of the first.
+    concurrency:
+      group: image-${{ matrix.name }}-${{ github.sha }}
+      queue: max
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { name: control-plane, file: rust, arguments: PACKAGE=biatec-control-plane }
@@ -36,18 +45,34 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # A commit is built once. Staging, production and the version use this image.
       - id: names
-        env: { NAME: "${{ matrix.name }}" }
+        env:
+          NAME: ${{ matrix.name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
+          commit="$image:sha-$GITHUB_SHA"
+          stop() { echo "::error::$1"; exit 1; }
+          exists=false
+          if answer=$(docker buildx imagetools inspect "$commit" 2>&1); then
+            # Without a provenance for this commit, for example after an error in the last step, it is built again.
+            if answer=$(gh attestation verify "oci://$commit" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" 2>&1); then
+              exists=true
+            elif ! grep -qE "HTTP 404|no attestations|expected SourceRepositoryDigest" <<< "$answer"; then
+              stop "$answer"
+            fi
+          # GHCR also answers 403 for a package that does not exist yet.
+          elif ! grep -qE "not found|403" <<< "$answer"; then
+            stop "$answer"
+          fi
           {
             echo "image=$image"
-            echo "tags<<END"
-            echo "$image:sha-$GITHUB_SHA"
-            if [ "$GITHUB_REF_TYPE" = tag ]; then echo "$image:${GITHUB_REF_NAME#v}"; fi
-            echo "END"
-          } >> "$GITHUB_OUTPUT"
-      - id: build
+            echo "commit=$commit"
+            echo "exists=$exists"
+          } | tee -a "$GITHUB_OUTPUT"
+      - if: steps.names.outputs.exists == 'false'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -55,15 +80,23 @@ jobs:
           build-args: ${{ matrix.arguments }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.names.outputs.tags }}
+          tags: ${{ steps.names.outputs.commit }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           sbom: true
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: published
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}
+          COMMIT: ${{ steps.names.outputs.commit }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then docker buildx imagetools create -t "$IMAGE:${GITHUB_REF_NAME#v}" "$COMMIT"; fi
+          echo "digest=$(docker buildx imagetools inspect "$COMMIT" --format '{{.Manifest.Digest}}')" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.names.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.names.outputs.image }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.published.outputs.digest }}
           push-to-registry: true
 
   charts:
@@ -92,18 +125,9 @@ jobs:
           done
 
   staging:
-    # Set the repository variable DEPLOY_ENABLED to "true" when the clusters exist.
-    if: vars.DEPLOY_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main'
     needs: images
-    permissions: { contents: read, packages: read }
+    permissions: { contents: read, deployments: read, attestations: read, id-token: write }
     uses: ./.github/workflows/deploy.yml
-    with: { stage: staging }
-    secrets: inherit
-
-  production:
-    if: vars.DEPLOY_ENABLED == 'true'
-    needs: staging
-    permissions: { contents: read, packages: read }
-    uses: ./.github/workflows/deploy.yml
-    with: { stage: production }
+    with: { stage: staging, commit: "${{ github.sha }}" }
     secrets: inherit
