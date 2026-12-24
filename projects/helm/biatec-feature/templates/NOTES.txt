@@ -3,3 +3,5 @@ Edges: http://{{ include "name" . }}-control-plane.{{ .Release.Namespace }}:9090
 
 Create an edge key under Environments, then install the chart biatec-feature-edge
 once for each environment.
+
+Biatec Feature is free and open source. If you like it, please sponsor it: https://github.com/sponsors/scholtz

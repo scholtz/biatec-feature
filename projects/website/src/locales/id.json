@@ -7,6 +7,9 @@
   "footer.licence": "Biatec Feature adalah perangkat lunak bebas berlisensi MIT.",
   "footer.specification": "Spesifikasi",
   "footer.problem": "Laporkan masalah",
+  "sponsor.title": "Gratis dan sumber terbuka",
+  "sponsor.text": "Biatec Feature sepenuhnya gratis dan mencakup semua fungsi. Jika Anda menyukainya, dukunglah pengembangannya dengan menjadi sponsor di GitHub.",
+  "sponsor.button": "Jadi sponsor di GitHub",
 
   "home.title": "Biatec Feature: feature flag open source untuk perusahaan",
   "home.description": "Feature flag dan pengujian A/B yang di-host sendiri untuk OpenFeature. Aplikasi tetap memiliki flag saat server manajemen mati. Lisensi MIT, satu edisi, tanpa batas.",

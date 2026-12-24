@@ -3,7 +3,7 @@ import { computed, provide } from 'vue';
 import { address, createSite, languages, siteKey } from './i18n';
 import type { Catalog, Language, TextKey } from './i18n';
 import { pages } from './pages';
-import { repository } from './site';
+import { repository, sponsors } from './site';
 
 const props = defineProps<{ language: Language; catalog: Catalog; path: string }>();
 const current = createSite(props.language, props.catalog);
@@ -31,6 +31,12 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
     </div>
   </header>
   <main><component :is="page" :path="path" /></main>
+  <aside class="sponsor">
+    <div class="wrap">
+      <div><h2>{{ t('sponsor.title') }}</h2><p>{{ t('sponsor.text') }}</p></div>
+      <a class="button" :href="sponsors"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 14.3 6.9 13.3C3.1 9.9 1 7.9 1 5.3 1 3.3 2.6 1.7 4.6 1.7c1.3 0 2.6.6 3.4 1.7.8-1.1 2.1-1.7 3.4-1.7 2 0 3.6 1.6 3.6 3.6 0 2.6-2.1 4.6-5.9 8z" /></svg> {{ t('sponsor.button') }}</a>
+    </div>
+  </aside>
   <footer>
     <div class="wrap">
       <span>{{ t('footer.licence') }}</span>
@@ -46,6 +52,12 @@ header .wrap { display: flex; justify-content: space-between; align-items: cente
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 nav a { color: #d9e3c4; text-decoration: none; }
 nav a:hover, nav a[aria-current] { color: #fff; text-decoration: underline; }
+.sponsor { background: var(--deep); color: #cfdab8; }
+.sponsor .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; padding-block: 34px; }
+.sponsor .wrap > div { display: grid; gap: 6px; max-width: 64ch; flex: 1 1 340px; }
+.sponsor h2 { font-size: 1.3rem; color: #fff; }
+.sponsor .button { background: var(--tint); color: var(--deep); display: inline-flex; align-items: center; gap: 9px; }
+.sponsor svg { color: #c02f5e; flex: none; }
 footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 0.92rem; }
 footer .wrap { padding-block: 30px; display: flex; flex-wrap: wrap; gap: 10px 30px; justify-content: space-between; }
 footer a + a { margin-inline-start: 20px; }

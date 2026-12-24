@@ -41,3 +41,5 @@ The replicas become ready when they have received their flags. Applications then
 The flagd protocol has no authentication. Before you enable it, limit `networkPolicy.flagdFrom` to the applications that need it.
 
 All values are described in `values.yaml`. Upgrades and alerts: [Operations](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md).
+
+Biatec Feature is completely free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

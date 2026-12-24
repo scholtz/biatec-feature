@@ -5,6 +5,7 @@ import { request } from './api';
 import { attempt, can, dismiss, state, toasts } from './state';
 import { own } from './own-flags';
 import LanguageSelect from './components/LanguageSelect.vue';
+import SponsorLink from './components/SponsorLink.vue';
 import ProposalDialog from './components/ProposalDialog.vue';
 import { t } from './i18n';
 
@@ -63,6 +64,7 @@ async function logout() {
           <span>{{ state.me?.name }}</span>
           <LanguageSelect />
           <button @click="logout">{{ t('nav.signOut') }}</button>
+          <SponsorLink />
         </div>
       </nav>
     </header>
@@ -82,6 +84,7 @@ async function logout() {
 
 <style scoped>
 .shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; }
+.rail :deep(.sponsor a) { color: inherit; }
 .rail { background: var(--rail); color: var(--rail-ink); padding: 18px 12px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 18px; }
 .brand { display: flex; justify-content: space-between; align-items: center; }
 .brand img { display: block; }
@@ -94,6 +97,7 @@ nav select { background: #ffffff0f; border-color: #ffffff2b; color: #fff; margin
 nav :deep(option) { color: #000; background: #fff; }
 nav hr { border: 0; border-top: 1px solid #ffffff1f; width: 100%; margin: 10px 0; }
 .me { margin-top: auto; padding: 14px 10px 0; font-size: 0.85rem; display: grid; gap: 8px; justify-items: start; overflow-wrap: anywhere; }
+.me :deep(a) { padding: 0; }
 .me button { background: none; color: inherit; border-color: #ffffff2b; padding: 4px 10px; }
 main { padding: 28px clamp(16px, 4vw, 44px) 64px; max-width: 1240px; width: 100%; display: grid; gap: 18px; align-content: start; }
 main > * { min-width: 0; }

@@ -7,6 +7,9 @@
   "footer.licence": "برنامج Biatec Feature حر ومتاح بموجب رخصة MIT.",
   "footer.specification": "المواصفات",
   "footer.problem": "الإبلاغ عن مشكلة",
+  "sponsor.title": "مجاني ومفتوح المصدر",
+  "sponsor.text": "Biatec Feature مجاني بالكامل ويتضمن جميع الوظائف. إذا أعجبك، فنرجو أن تدعم تطويره برعاية عبر GitHub.",
+  "sponsor.button": "ارعَ المشروع على GitHub",
 
   "home.title": "منصة Biatec Feature: علامات ميزات مفتوحة المصدر للمؤسسات",
   "home.description": "علامات ميزات واختبارات A/B لمعيار OpenFeature تستضيفها بنفسك. تحتفظ التطبيقات بعلاماتها عند تعطل خادم الإدارة. رخصة MIT، وإصدار واحد، وبلا حدود.",

@@ -428,6 +428,8 @@
   "signIn.password": "Mot de passe",
   "signIn.submit": "Se connecter",
   "signIn.userName": "Nom d’utilisateur",
+  "sponsor.button": "Parrainer sur GitHub",
+  "sponsor.title": "Gratuit et open source",
   "trial.context": "Contexte d’évaluation",
   "trial.evaluate": "Évaluer",
   "trial.published": "Utilise l’état publié.",

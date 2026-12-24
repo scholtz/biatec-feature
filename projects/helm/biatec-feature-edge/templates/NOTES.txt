@@ -4,3 +4,5 @@ flagd: {{ include "name" . }}.{{ .Release.Namespace }}, port 8013 (RPC) or 8015 
 {{- end }}
 
 The replicas become ready when they have received the flags of their environment.
+
+Biatec Feature is free and open source. If you like it, please sponsor it: https://github.com/sponsors/scholtz

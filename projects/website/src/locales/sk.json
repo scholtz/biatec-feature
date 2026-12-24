@@ -7,6 +7,9 @@
   "footer.licence": "Biatec Feature je slobodný softvér pod licenciou MIT.",
   "footer.specification": "Špecifikácia",
   "footer.problem": "Nahlásiť problém",
+  "sponsor.title": "Zadarmo a s otvoreným kódom",
+  "sponsor.text": "Biatec Feature je úplne zadarmo a obsahuje všetky funkcie. Ak sa vám páči, podporte prosím jeho vývoj sponzorstvom na GitHube.",
+  "sponsor.button": "Sponzorovať na GitHube",
 
   "home.title": "Biatec Feature: open source feature flagy pre firmy",
   "home.description": "Feature flagy a A/B testy pre OpenFeature na vlastných serveroch. Aplikácie majú svoje flagy, aj keď je riadiaci server nedostupný. Licencia MIT, jedna edícia, žiadne limity.",

@@ -7,6 +7,9 @@
   "footer.licence": "Biatec Feature est un logiciel libre sous licence MIT.",
   "footer.specification": "Spécification",
   "footer.problem": "Signaler un problème",
+  "sponsor.title": "Gratuit et open source",
+  "sponsor.text": "Biatec Feature est entièrement gratuit et comprend toutes les fonctions. Si vous l’appréciez, soutenez son développement par un parrainage sur GitHub.",
+  "sponsor.button": "Parrainer sur GitHub",
 
   "home.title": "Biatec Feature : feature flags open source pour les entreprises",
   "home.description": "Feature flags et tests A/B auto-hébergés pour OpenFeature. Les applications gardent leurs flags lorsque le serveur de gestion est en panne. Licence MIT, une seule édition, aucune limite.",

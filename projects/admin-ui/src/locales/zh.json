@@ -424,6 +424,8 @@
   "signIn.password": "密码",
   "signIn.submit": "登录",
   "signIn.userName": "用户名",
+  "sponsor.button": "在 GitHub 上赞助",
+  "sponsor.title": "免费且开源",
   "trial.context": "求值上下文",
   "trial.evaluate": "求值",
   "trial.published": "使用已发布的状态。",
