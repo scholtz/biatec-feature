@@ -46,12 +46,17 @@ jobs:
           password: ${{ github.token }}
       # A commit is built once. Staging, production and the version use this image.
       - id: names
-        env: { NAME: "${{ matrix.name }}" }
+        env:
+          NAME: ${{ matrix.name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/$NAME"
           commit="$image:sha-$GITHUB_SHA"
           if answer=$(docker buildx imagetools inspect "$commit" 2>&1); then
             exists=true
+            # Only an image that this workflow built itself.
+            gh attestation verify "oci://$commit" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              || { echo "::error::$commit exists without a valid provenance. Repeat this job, or delete the image if the error stays."; exit 1; }
           elif [[ $answer == *"not found"* ]]; then
             exists=false
           else
@@ -83,7 +88,8 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then docker buildx imagetools create -t "$IMAGE:${GITHUB_REF_NAME#v}" "$COMMIT"; fi
           echo "digest=$(docker buildx imagetools inspect "$COMMIT" --format '{{.Manifest.Digest}}')" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - if: steps.names.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.names.outputs.image }}
           subject-digest: ${{ steps.published.outputs.digest }}

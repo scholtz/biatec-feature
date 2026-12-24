@@ -46,6 +46,7 @@ jobs:
       - name: Use the charts of the deployed commit
         run: git checkout --no-overlay "$COMMIT" -- projects/helm
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with: { version: v3.19.0 }
       - name: Deploy and test
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}

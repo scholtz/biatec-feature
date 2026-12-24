@@ -18,13 +18,22 @@ for chart in $charts; do
   [ -n "${components[$chart]:-}" ] || { echo "Unknown chart $chart" >&2; exit 1; }
 done
 
-# The host name in the values of a chart, read from the standard input.
-host() { sed -n 's/^  host: *//p'; }
 values() { echo "deploy/environments/$1/$2.yaml"; }
-other=staging
-[ "$stage" = production ] || other=production
+host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }
 
 # Everything that can be wrong is found first, so that it changes nothing.
+
+# Both stages use the same names, so in one namespace they would replace each other.
+other=staging
+[ "$stage" = production ] || other=production
+installed=$(kubectl -n "$namespace" get ingress -o jsonpath='{.items[*].spec.rules[*].host}')
+for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-website); do
+  if [[ " $installed " == *" $host "* ]]; then
+    echo "The namespace $namespace has the $other installation ($host). Every stage needs its own namespace." >&2
+    exit 1
+  fi
+done
+
 declare -A images
 for chart in $charts; do
   images[$chart]="image.registry=$registry"
@@ -34,14 +43,6 @@ for chart in $charts; do
     images[$chart]+=",image.digests.$component=$digest"
   done
   helm template "$chart" "projects/helm/$chart" -n "$namespace" -f "$(values "$stage" "$chart")" --set "${images[$chart]}" > /dev/null
-  # Both stages use the same names, so in one namespace they would replace each other.
-  if [ -n "$(helm list -n "$namespace" -a -q --filter "^$chart\$")" ]; then
-    installed=$(helm get values "$chart" -n "$namespace" -a -o yaml | host)
-    if [ -n "$installed" ] && [ "$installed" = "$(host < "$(values "$other" "$chart")")" ]; then
-      echo "The namespace $namespace has the $other installation of $chart ($installed). Every stage needs its own namespace." >&2
-      exit 1
-    fi
-  fi
 done
 
 for chart in $order; do
@@ -53,5 +54,5 @@ for chart in $order; do
 done
 
 if [ -n "${images[biatec-feature-website]:-}" ]; then
-  bash scripts/smoke.sh public-website "$namespace" "https://$(host < "$(values "$stage" biatec-feature-website)")"
+  bash scripts/smoke.sh public-website "$namespace" "https://$(host "$stage" biatec-feature-website)"
 fi
