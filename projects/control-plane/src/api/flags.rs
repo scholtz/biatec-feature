@@ -271,16 +271,17 @@ pub async fn import_flagd(
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
         // Metadata of the whole document applies to every flag in it.
-        let (metadata, unsupported): (BTreeMap<_, _>, BTreeMap<_, _>) =
-            [&body.definition["metadata"], &flag["metadata"]]
-                .into_iter()
-                .filter_map(Value::as_object)
-                .flatten()
-                .filter(|(name, _)| !RESERVED_METADATA.contains(&name.as_str()))
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .partition(|(_, value)| {
-                    value.is_string() || value.is_number() || value.is_boolean()
-                });
+        // Its own metadata wins.
+        let merged: BTreeMap<String, Value> = [&body.definition["metadata"], &flag["metadata"]]
+            .into_iter()
+            .filter_map(Value::as_object)
+            .flatten()
+            .filter(|(name, _)| !RESERVED_METADATA.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let (metadata, unsupported): (BTreeMap<_, _>, BTreeMap<_, _>) = merged
+            .into_iter()
+            .partition(|(_, value)| value.is_string() || value.is_number() || value.is_boolean());
         // OpenFeature has no metadata of other types, so nothing can use it.
         ignored.extend(unsupported.into_keys().map(|name| json!({ "flag": key, "name": name })));
         validate_metadata(&metadata).map_err(|e| invalid(key, e))?;

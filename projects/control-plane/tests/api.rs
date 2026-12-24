@@ -375,7 +375,7 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     test.shop(&admin).await;
     let definition = json!({
         "$evaluators": {"staff": {"ends_with": [{"var": "email"}, "@a.io"]}},
-        "metadata": {"flagSetId": "old-name", "team": "web", "tier": 1},
+        "metadata": {"flagSetId": "old-name", "team": "web", "tier": [1], "links": "document"},
         "flags": {"color": {"state": "ENABLED", "metadata": {"tier": 2, "links": ["x"], "none": null}, "variants": {"r": "red", "b": "blue"},
             "defaultVariant": "r", "targeting": {"if": [{"$ref": "staff"}, "b"]}}}});
     let body = json!({"environments": ["development"], "definition": definition});
