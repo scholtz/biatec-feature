@@ -17,7 +17,7 @@ use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
 };
-use crate::compile::{RESERVED_METADATA, validate_metadata};
+use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
 use crate::messages::Message;
 use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
@@ -280,14 +280,15 @@ pub async fn import_flagd(
             .filter(|(name, _)| *name != "flagSetId")
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
-        let (metadata, unsupported): (BTreeMap<_, _>, BTreeMap<_, _>) =
-            merged.into_iter().partition(|(name, value)| {
-                let scalar = value.is_string() || value.is_number() || value.is_boolean();
-                scalar && !RESERVED_METADATA.contains(&name.as_str())
-            });
-        // Applications cannot get these.
-        ignored.extend(unsupported.into_keys().map(|name| json!({ "flag": key, "name": name })));
-        validate_metadata(&metadata).map_err(|e| invalid(key, e))?;
+        // What applications cannot get, or is too much, does not stop the import.
+        let mut metadata = BTreeMap::new();
+        for (name, value) in merged {
+            metadata.insert(name.clone(), value);
+            if validate_metadata(&metadata).is_err() {
+                metadata.remove(&name);
+                ignored.push(json!({ "flag": key, "name": name }));
+            }
+        }
         let config = FlagConfig {
             enabled: flag["state"] == "ENABLED",
             off_variant: None,

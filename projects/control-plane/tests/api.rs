@@ -378,9 +378,12 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
         "metadata": {"flagSetId": "old-name", "team": "web", "tier": [1], "links": "document"},
         "flags": {"color": {"state": "ENABLED", "metadata": {"tier": 2, "links": ["x"], "none": null, "reason": "x"}, "variants": {"r": "red", "b": "blue"},
             "defaultVariant": "r", "targeting": {"if": [{"$ref": "staff"}, "b"]}}}});
-    let body = json!({"environments": ["development"], "definition": definition});
+    let mut body = json!({"environments": ["development"], "definition": definition});
+    let long = "x".repeat(101);
+    body["definition"]["metadata"][&long] = json!(1);
     let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", body.clone()).await;
-    let ignored = ["links", "none", "reason"].map(|name| json!({"flag": "color", "name": name}));
+    let ignored =
+        ["links", "none", "reason", &long].map(|name| json!({"flag": "color", "name": name}));
     assert_eq!(result, json!({"imported": ["color"], "ignored_metadata": ignored}));
     let trial = json!({"environment": "development", "flag": "color",
                        "context": {"email": "x@a.io"}});

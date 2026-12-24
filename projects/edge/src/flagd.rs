@@ -107,6 +107,8 @@ impl Flagd {
     /// stream without their selector, and use it to clear their cache. Without
     /// one, the stream covers all projects.
     fn changes(&self, metadata: &MetadataMap) -> Result<BoxStream<(String, Struct)>, Status> {
+        // Before the key is checked, so that no revocation is missed.
+        let changes = self.store.changes();
         let anonymous = auth::bearer(metadata).is_none() && !self.require_key;
         let scope = if anonymous && metadata.get("flagd-selector").is_none() {
             if !self.store.is_ready() || self.store.projects().is_empty() {
@@ -118,7 +120,7 @@ impl Flagd {
         };
         let key = auth::bearer(metadata).map(str::to_owned);
         let store = self.store.clone();
-        let start = (self.store.changes(), versions(&store, scope.as_deref()), true);
+        let start = (changes, versions(&store, scope.as_deref()), true);
         let stream = futures::stream::unfold(start, move |(mut rx, known, first)| {
             let (store, scope, key) = (store.clone(), scope.clone(), key.clone());
             async move {

@@ -120,7 +120,7 @@ pub fn validate_variants(flag_type: FlagType, variants: &BTreeMap<String, Value>
 }
 
 /// Names that the edge adds itself.
-pub const RESERVED_METADATA: &[&str] = &["flagSetId", "revision", "experiment", "reason"];
+const RESERVED_METADATA: &[&str] = &["flagSetId", "revision", "experiment", "reason"];
 const MAX_METADATA: usize = 50;
 
 pub fn validate_metadata(metadata: &BTreeMap<String, Value>) -> Result<()> {

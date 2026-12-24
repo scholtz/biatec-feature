@@ -405,7 +405,11 @@ async fn stream(
     let key = query.get("key").cloned().unwrap_or_default();
     let changes = app.store.changes();
     let state = app.store.state();
-    let (project, _) = state.authenticate(&key).ok_or_else(|| unknown_key(&state))?;
+    let (project, kind) = state.authenticate(&key).ok_or_else(|| unknown_key(&state))?;
+    let caller = Caller { project, kind, key };
+    // All browsers connect again at the same time after a restart.
+    within(&app.refetches, &caller)?;
+    let Caller { project, key, .. } = caller;
     let start = (changes, project.snapshot.revision);
     let events = futures::stream::unfold(start, move |(mut changes, seen)| {
         let (store, key) = (app.store.clone(), key.clone());
@@ -605,6 +609,10 @@ mod tests {
             assert!(allowed < 5_000);
         }
         assert!(allowed >= 2 * REFETCH_FACTOR);
+        // Connections to the stream have the same limit.
+        let request = Request::get("/ofrep/v1/stream?key=client-shop").body(HttpBody::empty());
+        let refused = router(app.clone(), &["*".into()]).oneshot(request.unwrap()).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
     #[tokio::test]

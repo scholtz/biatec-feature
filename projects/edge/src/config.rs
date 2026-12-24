@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Map, Value};
 
 /// Settings, read from environment variables.
@@ -74,8 +74,28 @@ impl Config {
                 .map(|o| o.trim().to_owned())
                 .collect(),
             rate_limit: parsed("RATE_LIMIT_PER_SECOND", "0")?,
-            context_values: serde_json::from_str(var("CONTEXT_VALUES").as_deref().unwrap_or("{}"))
-                .context("CONTEXT_VALUES must be a JSON object")?,
+            context_values: context_values(var("CONTEXT_VALUES").as_deref().unwrap_or("{}"))?,
         })
+    }
+}
+
+fn context_values(text: &str) -> Result<Map<String, Value>> {
+    let values: Map<String, Value> =
+        serde_json::from_str(text).context("CONTEXT_VALUES must be a JSON object")?;
+    // All users would be the same one.
+    ensure!(!values.contains_key("targetingKey"), "CONTEXT_VALUES must not have a targetingKey");
+    Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn context_values_are_an_object_without_a_targeting_key() {
+        assert_eq!(context_values(r#"{"region":"eu"}"#).unwrap()["region"], "eu");
+        for text in ["null", "[1]", r#"{"targetingKey":"u"}"#] {
+            assert!(context_values(text).is_err(), "{text}");
+        }
     }
 }

@@ -168,6 +168,7 @@
     "contextValues": {
       "type": "object",
       "description": "Added to the context of every evaluation. Wins over values with the same name from the application",
+      "propertyNames": { "not": { "const": "targetingKey" } },
       "default": {}
     },
     "extraEnv": {
