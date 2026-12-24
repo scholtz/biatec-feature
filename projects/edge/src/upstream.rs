@@ -129,7 +129,7 @@ impl Upstream {
                 }
                 // The parent does not know which projects exist.
                 Message::SyncComplete(state) if state.incomplete && state.projects.is_empty() => {
-                    self.store.disconnected();
+                    self.store.uncertain();
                     self.store.set_ready();
                 }
                 Message::SyncComplete(complete) => {

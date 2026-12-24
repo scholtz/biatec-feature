@@ -241,8 +241,9 @@ pub struct FlagdImport {
     definition: Value,
 }
 
-/// Bytes in all flags together. A snapshot may have 2 MiB.
-const MAX_SHARED_METADATA: usize = 512 * 1024;
+/// Bytes in all flags together, for the metadata of the document and again for
+/// that of the flags. A snapshot may have 2 MiB.
+const MAX_IMPORTED_METADATA: usize = 512 * 1024;
 
 pub async fn import_flagd(
     State(app): State<App>,
@@ -265,10 +266,11 @@ pub async fn import_flagd(
     // Metadata of the whole document applies to every flag in it. A lot of it
     // in many flags would not fit into a snapshot.
     let mut shared = body.definition["metadata"].as_object().cloned().unwrap_or_default();
-    if json!(shared).to_string().len() * flags.len() > MAX_SHARED_METADATA {
+    if json!(shared).to_string().len() * flags.len() > MAX_IMPORTED_METADATA {
         let names = std::mem::take(&mut shared).into_iter().map(|(name, _)| name);
         ignored.extend(names.map(|name| json!({ "flag": "*", "name": name })));
     }
+    let mut space = MAX_IMPORTED_METADATA;
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
             .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
@@ -280,21 +282,20 @@ pub async fn import_flagd(
             .map(|t| biatec_engine::inline_references(t, evaluators))
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
-        // The metadata of the flag itself wins.
-        let merged: BTreeMap<String, Value> = shared
-            .iter()
-            .chain(flag["metadata"].as_object().unwrap_or(&none))
-            // The edge adds the name of the project itself.
-            .filter(|(name, _)| *name != "flagSetId")
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect();
         // What applications cannot get, or is too much, does not stop the import.
         let mut metadata = BTreeMap::new();
-        for (name, value) in merged {
-            metadata.insert(name.clone(), value);
-            if validate_metadata(&metadata).is_err() {
-                metadata.remove(&name);
+        let own = flag["metadata"].as_object().unwrap_or(&none);
+        let inherited = shared.iter().filter(|(name, _)| !own.contains_key(*name));
+        // The edge adds the name of the project itself.
+        for (name, value) in own.iter().chain(inherited).filter(|(n, _)| *n != "flagSetId") {
+            let size =
+                if own.contains_key(name) { value.to_string().len() + name.len() } else { 0 };
+            metadata.insert(name.clone(), value.clone());
+            if size > space || validate_metadata(&metadata).is_err() {
+                metadata.remove(name);
                 ignored.push(json!({ "flag": key, "name": name }));
+            } else {
+                space -= size;
             }
         }
         let config = FlagConfig {

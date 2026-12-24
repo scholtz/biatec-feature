@@ -295,10 +295,20 @@ impl Store {
         });
     }
 
-    /// The upstream may have changed without this edge noticing it.
+    /// The upstream does not know which projects exist.
+    pub fn uncertain(&self) {
+        let _ = self.update(|state| {
+            state.expected = None;
+            Ok(())
+        });
+    }
+
+    /// The upstream may have changed without this edge noticing it. It sends
+    /// everything again that this edge does not have, also what was rejected.
     pub fn disconnected(&self) {
         let _ = self.update(|state| {
             state.expected = None;
+            state.rejected.clear();
             Ok(())
         });
     }
@@ -413,6 +423,13 @@ pub mod tests {
         assert!(!store.state().is_complete(), "b is old");
         store.retain(&["a".into()]).unwrap();
         assert!(store.state().is_complete());
+        store.install(snapshot("a", 9, "{"), false).unwrap_err();
+        store.uncertain();
+        store.retain(&["a".into()]).unwrap();
+        assert!(!store.state().is_complete(), "the same connection");
+        store.disconnected();
+        store.retain(&["a".into()]).unwrap();
+        assert!(store.state().is_complete(), "the upstream went back to the old revision");
         store.disconnected();
         assert!(!store.state().is_complete());
         assert!(store.is_ready());

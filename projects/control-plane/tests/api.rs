@@ -392,6 +392,23 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let big = json!({"environments": [], "definition":
         {"metadata": {"note": "x".repeat(10_000)}, "flags": many}});
     let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
+    let own: serde_json::Map<_, _> = (0..3)
+        .map(|i| {
+            let metadata = json!({"note": "x".repeat(200_000), "z": 1});
+            let flag = json!({"variants": {"a": "x"}, "defaultVariant": "a", "metadata": metadata});
+            (format!("own{i}"), flag)
+        })
+        .collect();
+    let shared: serde_json::Map<_, _> = (10..60).map(|i| (format!("a{i}"), json!(i))).collect();
+    let big = json!({"environments": [], "definition": {"metadata": shared, "flags": own}});
+    let own = test.ok(&admin, "POST", "/projects/shop/import/flagd", big).await;
+    let names = |flag: &str| -> Vec<&str> {
+        let ignored = own["ignored_metadata"].as_array().unwrap();
+        let of_flag = ignored.iter().filter(|i| i["flag"] == flag);
+        of_flag.map(|i| i["name"].as_str().unwrap()).collect()
+    };
+    assert_eq!(names("own0"), ["a58", "a59"], "the metadata of the flag come first");
+    assert_eq!(names("own2"), ["note", "a59"], "no space");
     assert_eq!(result["imported"].as_array().unwrap().len(), 60);
     assert_eq!(result["ignored_metadata"], json!([{"flag": "*", "name": "note"}]));
     let trial = json!({"environment": "development", "flag": "color",
