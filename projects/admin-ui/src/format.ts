@@ -50,5 +50,11 @@ export const describeMatcher = (m: Matcher) =>
 
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const keyPattern = '[a-z0-9][a-z0-9\\-]*';
-export const toKey = (name: string) =>
-  name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** Letters that Unicode does not split into a base letter and an accent. */
+const letters: Record<string, string> = { ı: 'i', ł: 'l', ß: 'ss', đ: 'd', ø: 'o', æ: 'ae', œ: 'oe' };
+/** Without case and accents: "izin" for "İzin". */
+export const plain = (text: string) =>
+  text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[ıłßđøæœ]/g, (c) => letters[c]);
+export const toKey = (name: string) => plain(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** The items between commas, also the Arabic, Chinese and Japanese ones. */
+export const parseTags = (text: string) => text.split(/[,،、，]/).map((tag) => tag.trim()).filter(Boolean);

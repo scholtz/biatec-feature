@@ -8,7 +8,7 @@ const text = ref('');
 
 function add() {
   // Lists are often pasted from a spreadsheet or a query result.
-  const parts = text.value.split(/[\n\t,;]+/).map((p) => p.trim()).filter(Boolean);
+  const parts = text.value.split(/[\n\t,;،؛、，；]+/).map((p) => p.trim()).filter(Boolean);
   values.value = [...new Set([...values.value, ...parts])];
   text.value = '';
 }

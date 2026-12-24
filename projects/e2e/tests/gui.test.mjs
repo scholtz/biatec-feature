@@ -124,6 +124,8 @@ test('experiment from draft to results', async () => {
   // No key can be made of this name, so the form asks for one.
   await page.getByLabel('Name', { exact: true }).fill('短いフォーム');
   assert.ok(await page.getByLabel('Key', { exact: true }).evaluate((input) => input.validity.valueMissing));
+  await page.getByLabel('Name', { exact: true }).fill('Košík Łódź');
+  assert.equal(await page.getByLabel('Key', { exact: true }).getAttribute('placeholder'), 'kosik-lodz');
   await page.getByLabel('Name', { exact: true }).fill('Shorter form');
   await page.getByLabel('Environment').selectOption('development');
   await page.getByRole('combobox', { name: 'Flag', exact: true }).selectOption('new-checkout');
@@ -173,8 +175,12 @@ test('import, archive and delete', async () => {
   await page.getByRole('link', { name: 'imported' }).click();
   await tab('Variants and settings');
   await page.getByLabel('Owner').fill('Team shop');
+  await page.getByLabel('Tags').fill('shop，cart');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('Saved and published').first().waitFor();
+  await page.reload();
+  await tab('Variants and settings');
+  assert.equal(await page.getByLabel('Tags').inputValue(), 'shop, cart');
   await page.getByRole('button', { name: 'Archive' }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByText('Flag deleted').waitFor();
@@ -219,7 +225,7 @@ test('segments, keys and all other pages', async () => {
   await page.getByRole('button', { name: 'New segment' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Beta testers');
   await page.getByLabel('Attribute').fill('plan');
-  await page.getByLabel('Value', { exact: true }).fill('beta, preview');
+  await page.getByLabel('Value', { exact: true }).fill('beta، preview');
   await page.keyboard.press('Tab');
   await picture('segment');
   await page.getByRole('button', { name: 'Save segment' }).click();

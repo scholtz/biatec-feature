@@ -2,6 +2,7 @@
 import { computed, reactive } from 'vue';
 import { flagPath, request } from '../api';
 import type { Flag } from '../api';
+import { parseTags } from '../format';
 import { attempt, can, submit } from '../state';
 import { parseJson, t } from '../i18n';
 
@@ -25,7 +26,7 @@ async function send(update: Record<string, unknown>, title: string) {
 function save() {
   const update: Record<string, unknown> = {
     ...form,
-    tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
+    tags: parseTags(form.tags),
   };
   void attempt(async () => {
     if (variants.text !== original) update.variants = parseJson(variants.text);
