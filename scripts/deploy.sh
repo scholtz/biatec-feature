@@ -27,8 +27,9 @@ host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }
 # Both stages use the same names, so in one namespace they would replace each other.
 other=staging
 [ "$stage" = production ] || other=production
-installed=$(kubectl -n "$namespace" get ingress \
-  -o jsonpath='{range .items[*]}{.spec.rules[0].host} {.metadata.annotations.meta\.helm\.sh/release-name}{"\n"}{end}')
+# One line with "host release" for every host.
+# shellcheck disable=SC2016
+installed=$(kubectl -n "$namespace" get ingress -o go-template='{{range .items}}{{$release := ""}}{{with .metadata.annotations}}{{with index . "meta.helm.sh/release-name"}}{{$release = .}}{{end}}{{end}}{{range .spec.rules}}{{.host}} {{$release}}{{"\n"}}{{end}}{{end}}')
 for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-website); do
   if grep -q "^$host " <<< "$installed"; then
     echo "The namespace $namespace has the $other installation ($host). Every stage needs its own namespace." >&2
@@ -37,7 +38,7 @@ for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-websi
 done
 
 # True if no website uses the address: no DNS record, no server, or an ingress that does not know it.
-free() {
+unused() {
   local code status=0
   code=$(curl -sk -m 10 -o /dev/null -w '%{http_code}' "https://$1/") || status=$?
   case $status in
@@ -45,6 +46,14 @@ free() {
     6 | 7 | 35) true ;;
     *) false ;;
   esac
+}
+# Asks several times, because a live website can have a short problem.
+free() {
+  local try
+  for try in 1 2 3 4; do
+    [ "$try" = 1 ] || sleep 5
+    unused "$1" || return 1
+  done
 }
 # A second copy with the same address would compete with the one that visitors use.
 for chart in $charts; do
