@@ -53,10 +53,13 @@ export async function checkOfrep({ url, headers = {}, context = { targetingKey: 
   }
   record('values', wrong.length ? wrong.join('; ') : undefined);
 
-  for (const key of [...Object.keys(values), 'plan', 'split', 'off']) {
-    const answer = await one(key, { plan: 'pro' });
-    const found = answer.status === 200 ? problem(ONE, 200, answer.body) : `status ${answer.status}`;
-    if (found) invalid.push(`${key}: ${found}`);
+  // `plan` has a rule for "pro", so the second round asks for an answer without a matching rule.
+  for (const plan of ['pro', 'free']) {
+    for (const key of plan === 'pro' ? [...Object.keys(values), 'plan', 'split', 'off'] : ['plan']) {
+      const answer = await one(key, { plan });
+      const found = answer.status === 200 ? problem(ONE, 200, answer.body) : `status ${answer.status}`;
+      if (found) invalid.push(`${key}${plan === 'free' ? ' without a matching rule' : ''}: ${found}`);
+    }
   }
   record('single', invalid.length ? invalid.join('; ') : undefined);
 

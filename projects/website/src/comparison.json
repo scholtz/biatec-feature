@@ -192,7 +192,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 1
+          "seconds": 2
         },
         "liveEvent": {
           "result": "pass"
@@ -210,7 +210,8 @@
           "result": "pass"
         },
         "single": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "plan without a matching rule: data/reason must be equal to one of the allowed values"
         },
         "bulk": {
           "result": "differs",
@@ -306,7 +307,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 130
+          "seconds": 119
         },
         "liveEvent": {
           "result": "pass"
@@ -325,7 +326,7 @@
         },
         "single": {
           "result": "differs",
-          "observed": "off: data/value must be boolean, data/value must be string, data/value must be integer"
+          "observed": "off: data/value must be boolean, data/value must be string, data/value must be integer; plan without a matching rule: data/reason must be equal to one of the allowed values"
         },
         "bulk": {
           "result": "differs",
@@ -450,7 +451,7 @@
         },
         "single": {
           "result": "differs",
-          "observed": "on: data/reason must be equal to one of the allowed values; text: data/reason must be equal to one of the allowed values; integer: data/reason must be equal to one of the allowed values; decimal: data/reason must be equal to one of the allowed values; object: data/reason must be equal to one of the allowed values"
+          "observed": "on: data/reason must be equal to one of the allowed values; text: data/reason must be equal to one of the allowed values; integer: data/reason must be equal to one of the allowed values; decimal: data/reason must be equal to one of the allowed values; object: data/reason must be equal to one of the allowed values; plan without a matching rule: data/reason must be equal to one of the allowed values"
         },
         "bulk": {
           "result": "differs",
