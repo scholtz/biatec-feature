@@ -361,6 +361,7 @@
     "- 25 Personen und 20 API-Token",
     "- 1.000 Änderungen in 24 Stunden; ein Flag ausschalten können Sie immer",
     "- etwa 200 Anfragen pro Sekunde für jeden SDK-Schlüssel",
+    "- 100.000 Ereignisse von Experimenten pro Projekt und Tag; weitere werden nicht gezählt",
     "- Daten von Experimenten bleiben 90 Tage gespeichert",
     "- Anwendungen verbinden sich über OFREP; flagd-Provider im eigenen Prozess brauchen eine eigene Installation",
     "Wenn Sie mehr brauchen, [installieren Sie es selbst](/docs). Es ist dieselbe Software, ohne Grenzen.",

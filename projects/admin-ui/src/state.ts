@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, readonly, ref } from 'vue';
 import { ApiError, actIn, applyChange, get, request } from './api';
 import type { Change, Environment, Methods, Organization, Principal, Project, Role } from './api';
 import { t } from './i18n';
@@ -24,6 +24,15 @@ export async function loadShared() {
   Object.assign(state, { me, projects, environments, organizations, methods });
 }
 
+/** Goes to the organization that owns the project. Links to a project come from colleagues, or from before the sign-in. */
+export async function followProject(project: string) {
+  const owner = project.includes('.') ? project.split('.')[0] : 'default';
+  if (!state.organizations.some((o) => o.key === owner && !o.current)) return;
+  await request('POST', '/auth/organization', { organization: owner });
+  actIn(undefined);
+  await loadShared();
+}
+
 export const organization = computed(() => state.organizations.find((o) => o.current));
 /** The operator of the installation manages environments, edges and accounts for everybody. */
 export const isOperator = computed(() => state.me?.organization === 'default');
@@ -32,22 +41,23 @@ export const showOrganization = computed(() => !!organization.value && (!isOpera
 
 const invitationKey = 'biatec-invitation';
 // The browser throws when it blocks the storage.
-let pendingInvitation = '';
+function stored() {
+  try {
+    return sessionStorage.getItem(invitationKey) ?? '';
+  } catch {
+    return '';
+  }
+}
+const pending = ref(stored());
+export const pendingInvitation = readonly(pending);
 /** The invitation has to survive the way to the sign-in page of GitHub and back. */
 export function keepInvitation(invitation: string) {
-  pendingInvitation = invitation;
+  pending.value = invitation;
   try {
     if (invitation) sessionStorage.setItem(invitationKey, invitation);
     else sessionStorage.removeItem(invitationKey);
   } catch {
     // Then it lasts until the page is left.
-  }
-}
-export function openInvitation() {
-  try {
-    return pendingInvitation || sessionStorage.getItem(invitationKey) || '';
-  } catch {
-    return pendingInvitation;
   }
 }
 

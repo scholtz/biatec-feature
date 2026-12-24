@@ -50,8 +50,18 @@ create view api_tokens as
     select id, name, hash, hint, role, project, environment, created_by, created_at, expires_at
     from organization_tokens where organization = 'default';
 
--- The organization that a person works in. Null means the first one.
+-- The organization that a person works in. Null means the first one. A new
+-- session starts with the last one of the person.
 alter table sessions add column organization text references organizations on delete set null;
+alter table users add column last_organization text references organizations on delete set null;
+
+-- Events of experiments, for the daily limit of a project.
+create table stored_events (
+    project text not null references projects on delete cascade,
+    day date not null,
+    count bigint not null,
+    primary key (project, day)
+);
 
 -- Without a reference, because entries outlive what they describe.
 alter table audit add column organization text not null default 'default';

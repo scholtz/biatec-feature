@@ -72,6 +72,10 @@ impl Project {
         })
     }
 
+    pub fn has_experiments(&self) -> bool {
+        !self.experiments.is_empty()
+    }
+
     /// The running experiment of a flag, whether or not this unit takes part.
     pub fn experiment(&self, flag: &str) -> Option<&Experiment> {
         self.experiments.get(flag)

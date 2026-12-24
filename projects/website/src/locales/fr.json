@@ -361,6 +361,7 @@
     "- 25 personnes et 20 jetons d’API",
     "- 1 000 modifications en 24 heures ; vous pouvez toujours désactiver un flag",
     "- environ 200 requêtes par seconde pour chaque clé SDK",
+    "- 100 000 événements d’expériences par projet et par jour ; les suivants ne sont pas comptés",
     "- les données des expériences sont conservées 90 jours",
     "- les applications se connectent par OFREP ; les providers flagd intégrés au processus nécessitent votre propre installation",
     "S’il vous faut plus, [installez-le vous-même](/docs). C’est le même logiciel, sans limites.",

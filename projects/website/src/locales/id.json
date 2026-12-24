@@ -361,6 +361,7 @@
     "- 25 orang dan 20 token API",
     "- 1.000 perubahan dalam 24 jam; flag selalu dapat dimatikan",
     "- sekitar 200 permintaan per detik untuk setiap kunci SDK",
+    "- 100.000 peristiwa eksperimen per proyek per hari; selebihnya tidak dihitung",
     "- data eksperimen disimpan selama 90 hari",
     "- aplikasi terhubung melalui OFREP; provider flagd di dalam proses memerlukan instalasi sendiri",
     "Jika perlu lebih, [instal sendiri](/docs). Perangkat lunaknya sama, tanpa batas.",

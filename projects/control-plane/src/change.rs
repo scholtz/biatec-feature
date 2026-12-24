@@ -274,7 +274,7 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     // Turning something off or taking it away has to work at any time. There
     // cannot be more of that than of what was added before.
     let verb = entry.action.rsplit('.').next().unwrap_or_default();
-    if ["disable", "delete", "revoke", "reject"].contains(&verb) {
+    if ["disable", "stop", "archive", "delete", "revoke", "reject"].contains(&verb) {
         return Ok(());
     }
     limits::changes_per_day(tx, &organization).await

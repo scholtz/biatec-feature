@@ -93,7 +93,7 @@ impl Flagd {
         if let (Some(experiment), Some(variant), Some(key)) =
             (project.exposed(flag, &context, now), e.variant, context["targetingKey"].as_str())
         {
-            self.events.exposure(&experiment.id, unit(name, key), variant);
+            self.events.exposure(name, &experiment.id, unit(name, key), variant);
         }
         Ok(Resolved {
             value,

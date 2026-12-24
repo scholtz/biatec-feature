@@ -361,6 +361,7 @@
     "- 25 persone e 20 token API",
     "- 1000 modifiche in 24 ore; puoi sempre disattivare un flag",
     "- circa 200 richieste al secondo per ogni chiave SDK",
+    "- 100.000 eventi di esperimenti per progetto al giorno; quelli in più non vengono contati",
     "- i dati degli esperimenti sono conservati per 90 giorni",
     "- le applicazioni si collegano tramite OFREP; i provider flagd interni al processo richiedono un’installazione tua",
     "Se ti serve di più, [installalo tu](/docs). È lo stesso software, senza limiti.",

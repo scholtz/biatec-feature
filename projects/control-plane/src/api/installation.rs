@@ -154,19 +154,33 @@ pub async fn delete_environment(
 }
 
 pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
-    // They name all projects of the installation.
     if !principal.works_for_operator() {
         return Ok(Json(json!([])));
     }
+    // Edges know the projects of all organizations. Only an administrator sees
+    // more than their own ones.
+    let visible: Option<Vec<&String>> = match principal.can(Role::Admin, None, None) {
+        true => None,
+        false => {
+            Some(principal.projects.iter().filter(|p| principal.require_view(p).is_ok()).collect())
+        }
+    };
     Ok(Json(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(t) order by environment, instance_id), '[]') from (
-                 select *, seen_at > now() - interval '30 seconds' as online,
+                 select environment, instance_id, version, seen_at,
+                     case when $1::text[] is null then last_error else '' end as last_error,
+                     (select coalesce(jsonb_object_agg(r.key, r.value), '{}')
+                      from jsonb_each(revisions) r
+                      where $1 is null or r.key = any($1)) as revisions,
+                     seen_at > now() - interval '30 seconds' as online,
                      (select coalesce(jsonb_object_agg(s.project, s.revision), '{}') from (
                           select project, max(revision) as revision from snapshots
-                          where environment = edges.environment group by project) s) as expected
+                          where environment = edges.environment
+                              and ($1 is null or project = any($1)) group by project) s) as expected
                  from edges where seen_at > now() - interval '1 day') t",
         )
+        .bind(visible)
         .fetch_one(&app.db)
         .await?,
     ))

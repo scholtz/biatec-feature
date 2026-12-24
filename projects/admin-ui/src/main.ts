@@ -3,7 +3,7 @@ import App from './App.vue';
 import { actIn, handleUnauthorized } from './api';
 import { startLanguage } from './i18n';
 import { router } from './router';
-import { keepInvitation, loadShared, openInvitation, state } from './state';
+import { followProject, keepInvitation, loadShared, pendingInvitation, state } from './state';
 import { startOwnFlags } from './own-flags';
 import './styles.css';
 
@@ -24,9 +24,10 @@ router.beforeEach(async (to) => {
   if (to.meta.public || state.me) return true;
   try {
     await loadShared();
+    if (typeof to.params.project === 'string') await followProject(to.params.project);
     void startOwnFlags();
     // After the sign-in.
-    return openInvitation() && to.path !== '/invitation' ? '/invitation' : true;
+    return pendingInvitation.value && to.path !== '/invitation' ? '/invitation' : true;
   } catch {
     return { path: '/login', query: to.fullPath === '/' ? {} : { next: to.fullPath } };
   }

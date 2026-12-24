@@ -382,8 +382,9 @@ pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     let session = secret("");
     let mut tx = app.db.begin().await?;
     sqlx::query(
-        "insert into sessions (hash, user_id, expires_at)
-         values ($1, $2, now() + make_interval(hours => $3))",
+        "insert into sessions (hash, user_id, expires_at, organization)
+         select $1, id, now() + make_interval(hours => $3), last_organization
+         from users where id = $2",
     )
     .bind(sha256(&session))
     .bind(user)
@@ -397,13 +398,17 @@ pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     .bind(user)
     .fetch_one(&mut *tx)
     .await?;
-    // The log of the operator is kept for good, so it holds only their people.
-    let works_for_operator: bool = sqlx::query_scalar("select $2 in (select organization_of($1))")
-        .bind(user)
-        .bind(OPERATOR)
-        .fetch_one(&mut *tx)
-        .await?;
-    if works_for_operator {
+    // The log of the operator is kept for good, so it does not hold the people
+    // of the public service.
+    let recorded: bool = sqlx::query_scalar(
+        "select provider <> 'github' or $2 in (select organization_of(id))
+             from users where id = $1",
+    )
+    .bind(user)
+    .bind(OPERATOR)
+    .fetch_one(&mut *tx)
+    .await?;
+    if recorded {
         let entry = crate::change::AuditEntry {
             actor: &name,
             action: "auth.login",

@@ -29,11 +29,15 @@ fn person(principal: &Principal) -> Result<Uuid> {
 
 async fn enter(tx: &mut PgConnection, headers: &HeaderMap, organization: &str) -> Result<()> {
     let session = auth::cookie(headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
-    sqlx::query("update sessions set organization = $2 where hash = $1")
-        .bind(sha256(session))
-        .bind(organization)
-        .execute(tx)
-        .await?;
+    sqlx::query(
+        "with chosen as (
+             update sessions set organization = $2 where hash = $1 returning user_id)
+         update users set last_organization = $2 where id in (select user_id from chosen)",
+    )
+    .bind(sha256(session))
+    .bind(organization)
+    .execute(tx)
+    .await?;
     Ok(())
 }
 

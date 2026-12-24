@@ -352,6 +352,7 @@
     "- 25 people and 20 API tokens",
     "- 1,000 changes in 24 hours; you can always turn a flag off",
     "- about 200 requests per second for each SDK key",
+    "- 100,000 events of experiments per project and day; more are not counted",
     "- data of experiments is kept for 90 days",
     "- applications connect through OFREP; in-process flagd providers need an installation of your own",
     "If you need more, [install it yourself](/docs). It is the same software, without limits.",

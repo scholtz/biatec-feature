@@ -328,7 +328,7 @@ async fn evaluate_one(
             if let (Some(experiment), Some(variant), Some(key)) =
                 (experiment, evaluation.variant, context["targetingKey"].as_str())
             {
-                app.events.exposure(&experiment.id, unit(name, key), variant);
+                app.events.exposure(name, &experiment.id, unit(name, key), variant);
             }
             Json(success(project, &flag, &evaluation, experiment.map(|e| e.key.as_str())))
                 .into_response()
@@ -499,10 +499,15 @@ async fn collect(
             && let Some(experiment) = caller.project.experiment(&event.flag)
         {
             let unit = unit(project, &event.targeting_key);
-            app.events.exposure(&experiment.id, unit, &event.variant);
+            app.events.exposure(project, &experiment.id, unit, &event.variant);
         }
     }
-    for metric in batch.metrics {
+    // The control plane stores only what a running experiment uses.
+    let metrics = match caller.project.has_experiments() {
+        true => batch.metrics,
+        false => vec![],
+    };
+    for metric in metrics {
         let unit = unit(project, &metric.targeting_key);
         app.events.metric(project, metric.name, unit, metric.value);
     }
@@ -721,7 +726,7 @@ mod tests {
     #[tokio::test]
     async fn event_batches_are_checked() {
         let app = app(0, json!({}));
-        app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        app.store.install(with_experiment(), false).unwrap();
         let metric = |name: &str| json!({"name": name, "targetingKey": "u"});
         let many = vec![metric("m"); MAX_EVENTS_PER_REQUEST + 1];
         for (body, status) in [
@@ -739,6 +744,13 @@ mod tests {
             assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, status);
         }
         assert_eq!(app.events.next_batch().unwrap().metrics[0].value, 1.0);
+        app.events.confirm();
+
+        // Accepted, but not kept without an experiment.
+        app.store.install(snapshot("shop", 2, FLAGS), false).unwrap();
+        let body = json!({"metrics": [metric("paid")]}).to_string();
+        assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
+        assert!(app.events.next_batch().is_none());
     }
 
     /// A project with an experiment on `public`, for everybody but staff.

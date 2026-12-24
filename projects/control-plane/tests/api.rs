@@ -987,13 +987,11 @@ async fn organizations_work_alone(db: PgPool) {
     let binding = json!({"user_id": viewer["user_id"], "role": "admin"});
     test.fails(&acme, "POST", "/role-bindings", binding, "not_found").await;
 
-    // The operator keeps no record of when others sign in.
-    test.login("bob").await;
-    let log = test.ok(&operator, "GET", "/audit?limit=200", none.clone()).await;
-    let log = log.as_array().unwrap();
-    let sign_ins: Vec<_> = log.iter().filter(|e| e["action"] == "auth.login").collect();
-    assert!(sign_ins.iter().all(|e| e["actor"] == "admin (local)"), "{sign_ins:?}");
-    assert!(!sign_ins.is_empty());
+    // The next session starts in the organization of the last one.
+    test.ok(&bob, "POST", "/organizations", json!({"key": "aaa", "name": "x"})).await;
+    test.ok(&bob, "POST", "/auth/organization", json!({"organization": "bob"})).await;
+    let bob = test.login("bob").await;
+    assert_eq!(test.ok(&bob, "GET", "/auth/me", none.clone()).await["organization"], "bob");
 
     // The history of a deleted project can still be found.
     test.ok(&bob, "DELETE", "/projects/bob.web", none.clone()).await;
@@ -1015,7 +1013,7 @@ async fn organizations_work_alone(db: PgPool) {
         test.ok(&acme, "POST", "/projects/acme.p0/flags", big(key, 100_000)).await;
     }
     test.fails(&acme, "POST", "/projects/acme.p0/flags", big("c", 100_000), "invalid").await;
-    for n in 0..2 {
+    for n in 0..1 {
         let organization = json!({"key": format!("bob{n}"), "name": "x"});
         test.ok(&bob, "POST", "/organizations", organization).await;
     }
@@ -1115,6 +1113,13 @@ async fn sign_in_with_github(db: PgPool) {
             test.fails(&user, "GET", "/users", json!({}), "forbidden").await;
             test.fails(&user, "POST", "/projects", json!({"key": "a", "name": "a"}), "forbidden")
                 .await;
+            // The operator keeps no record of when others sign in.
+            let sign_ins: Vec<String> =
+                sqlx::query_scalar("select actor from audit where action = 'auth.login'")
+                    .fetch_all(&test.db)
+                    .await
+                    .unwrap();
+            assert_eq!(sign_ins, ["admin (local)"]);
             // Once only.
             assert!(test.send(finish()).await.2.is_none());
         }
@@ -1268,6 +1273,10 @@ async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
         json!({}),
     )
     .await;
+    let flag = "/projects/acme.web/flags/checkout";
+    test.ok(&acme, "PATCH", &format!("{flag}?version=1"), json!({"archived": true})).await;
+    let restore = json!({"archived": false});
+    test.fails(&acme, "PATCH", &format!("{flag}?version=2"), restore, "conflict").await;
 }
 
 /// Everybody adds a row that refers to the organization, and then waits for it.
@@ -1289,4 +1298,82 @@ async fn members_can_add_things_at_the_same_moment(db: PgPool) {
     }))
     .await;
     assert!(results.iter().all(|s| *s == StatusCode::CREATED), "{results:?}");
+}
+
+#[sqlx::test]
+async fn edges_name_foreign_projects_only_to_the_operator(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    test.shop(&operator).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let viewer = test.user(&operator, "guest", "viewer", json!({"project": "shop"})).await;
+    sqlx::query(
+        "insert into edges (environment, instance_id, version, revisions, last_error)
+         values ('production', 'one', '1', jsonb_build_object('shop', 1, 'acme.web', 1), 'acme.web is wrong')",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    let all = test.ok(&operator, "GET", "/edges", json!({})).await;
+    assert_eq!(all[0]["revisions"], json!({"shop": 1, "acme.web": 1}));
+    assert!(all[0]["expected"]["acme.web"].is_number(), "{all}");
+    let own = test.ok(&viewer, "GET", "/edges", json!({})).await;
+    assert_eq!(own[0]["revisions"], json!({"shop": 1}));
+    assert!(own[0]["expected"]["shop"].is_number() && own[0]["online"] == true, "{own}");
+    assert!(!own.to_string().contains("acme"), "{own}");
+    assert_eq!(test.ok(&acme, "GET", "/edges", json!({})).await, json!([]));
+}
+
+/// The free service stores a limited number of events for each project.
+#[sqlx::test]
+async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let start = "/projects/acme.web/experiments/secret-experiment/start";
+    test.ok(&acme, "POST", start, json!({})).await;
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh(&test.db).await.unwrap();
+    let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+    let id: String =
+        sqlx::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
+    let report = async |units: std::ops::Range<u32>| {
+        let mut batch = ReportEventsRequest {
+            batch_id: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
+        };
+        for unit in units {
+            batch.exposures.push(Exposure {
+                experiment_id: id.clone(),
+                unit: unit.to_string(),
+                variant: "on".into(),
+                timestamp_ms: 4_000_000_000_000,
+            });
+            batch.metrics.push(MetricEvent {
+                project: "acme.web".into(),
+                name: "buy".into(),
+                unit: unit.to_string(),
+                value: 1.0,
+                timestamp_ms: 4_000_000_000_000,
+            });
+        }
+        let mut request = tonic::Request::new(batch);
+        let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
+        request.metadata_mut().insert("authorization", bearer);
+        sync.report_events(request).await.unwrap();
+        let rows: (i64, i64, i64) = sqlx::query_as(
+            "select (select count(*) from exposures), (select count(*) from metric_events),
+                 (select sum(count)::bigint from stored_events)",
+        )
+        .fetch_one(&test.db)
+        .await
+        .unwrap();
+        rows
+    };
+    assert_eq!(report(0..10).await, (10, 10, 20));
+    // A repeated exposure adds no row.
+    assert_eq!(report(0..10).await, (10, 20, 30));
+    sqlx::query("update stored_events set count = 99990").execute(&test.db).await.unwrap();
+    assert_eq!(report(10..14).await, (14, 24, 99_998));
+    assert_eq!(report(14..20).await, (16, 24, 100_000));
 }

@@ -12,6 +12,8 @@ pub const SNAPSHOT_BYTES: usize = 256 * 1024;
 pub const BODY_BYTES: usize = 128 * 1024;
 /// Changes in 24 hours, so that the audit log cannot grow without an end.
 pub const CHANGES_PER_DAY: i64 = 1000;
+/// Stored exposures and metrics of one project in a day. More are dropped.
+pub const EVENTS_PER_DAY: i64 = 100_000;
 /// Organizations that one person may create.
 pub const ORGANIZATIONS: i64 = 3;
 

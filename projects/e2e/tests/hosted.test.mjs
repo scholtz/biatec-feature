@@ -92,8 +92,14 @@ test('an invitation brings a colleague into the organization, once', async () =>
   await colleague.getByText('Acme Shop').waitFor();
   assert.equal(await colleague.getByRole('link', { name: 'Access' }).count(), 0, 'approvers do not manage access');
 
-  const stranger = await visit(eve, link.pathname + link.hash);
+  // A new link in the same tab replaces the one before.
+  const stranger = await visit(eve, '/invitation#bfi_old');
+  await stranger.goto(base + link.pathname + link.hash);
+  await stranger.waitForURL(`${base}/invitation`);
+  assert.equal(await stranger.evaluate(() => sessionStorage.getItem('biatec-invitation')), link.hash.slice(1));
+  const sent = stranger.waitForRequest('**/invitations/accept');
   await stranger.getByRole('button', { name: 'Accept invitation' }).click();
+  assert.equal((await sent).postDataJSON().invitation, link.hash.slice(1));
   await stranger.locator('.toasts .error').waitFor();
   await stranger.getByRole('button', { name: 'Not now' }).click();
   await stranger.getByRole('heading', { name: 'Welcome! Create your organization' }).waitFor();
@@ -146,6 +152,13 @@ test('somebody in two organizations changes between them', async () => {
   await page.goto(base);
   await page.getByRole('heading', { name: 'Web' }).waitFor();
   assert.equal(await page.getByLabel('Current organization').locator('option', { hasText: 'Second, renamed' }).count(), 1);
+  assert.equal(await page.getByLabel('Current organization').inputValue(), key);
+
+  // A link to a project opens the organization that owns it.
+  await page.getByLabel('Current organization').selectOption({ label: 'Second, renamed' });
+  await page.getByText('No projects yet.').waitFor();
+  await page.goto(`${base}/projects/${key}.web/flags`);
+  await page.getByText('banner').first().waitFor();
   assert.equal(await page.getByLabel('Current organization').inputValue(), key);
 });
 
