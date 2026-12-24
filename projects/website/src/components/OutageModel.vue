@@ -80,15 +80,15 @@ strong.fallback { color: var(--amber); }
 @media (prefers-reduced-motion: no-preference) {
   .link:not(.cut)::after { animation: travel 2.4s ease-in-out infinite; }
   .link ~ .link:not(.cut)::after { animation-delay: 1.1s; }
-  @media (min-width: 861px) { [dir='rtl'] .link::after { animation-direction: reverse; } }
-  :global(.calm) .link::after { animation: none !important; }
+  @media (min-width: 1011px) { [dir='rtl'] .link::after { animation-direction: reverse; } }
+  :global(.calm .link::after) { animation: none !important; }
   strong { animation: arrive 0.3s ease-out; }
 }
 @keyframes travel { 0%, 12% { left: 6px; opacity: 0; } 24% { opacity: 1; } 76% { opacity: 1; } 88%, 100% { left: calc(100% - 16px); opacity: 0; } }
 @keyframes travel-down { 0%, 12% { top: 0; opacity: 0; } 24% { opacity: 1; } 76% { opacity: 1; } 88%, 100% { top: calc(100% - 10px); opacity: 0; } }
 @keyframes arrive { from { opacity: 0; translate: 0 6px; } }
 p { grid-column: 1 / -1; margin-top: 22px; min-height: 3.2em; color: #e4ecd3; max-width: 68ch; }
-@media (max-width: 860px) {
+@media (max-width: 1010px) {
   .model { grid-template-columns: minmax(0, 1fr); padding: 18px; }
   .link { padding-block: 8px; padding-inline: 34px 0; text-align: start; }
   .link::before { inset-inline: 20px auto; top: 0; bottom: 0; border-top: 0 !important; border-inline-start: 2px solid var(--tint); }
