@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Provider für Node.js",
   "compare.others": "Wann ein anderes Produkt besser passt",
   "compare.launchdarkly.title": "Wählen Sie LaunchDarkly,",
-  "compare.launchdarkly.text": "wenn Sie keine Server betreiben möchten. LaunchDarkly ist ein gehosteter Dienst. Von Biatec Feature gibt es keine gehostete Version.",
+  "compare.launchdarkly.text": "wenn Sie keine Server betreiben möchten. LaunchDarkly ist ein gehosteter Dienst.",
+  "compare.notHosted": "Von Biatec Feature gibt es keine gehostete Version.",
   "compare.growthbook.title": "Wählen Sie GrowthBook,",
   "compare.growthbook.text": "wenn Ihre Experimente in Ihrem Data Warehouse analysiert werden sollen. Biatec Feature analysiert nur Ereignisse, die an Biatec Feature gesendet werden.",
   "compare.flipt.title": "Wählen Sie Flipt,",
@@ -307,6 +308,8 @@
   "notFound.text": "Möglicherweise hat sich die Adresse geändert.",
   "notFound.link": "Zur Startseite",
 
+  "legal.terms": "Nutzungsbedingungen",
+  "legal.privacy": "Datenschutzhinweise",
   "docs.contents": "Inhalt",
   "docs.next": "Weiter:",
 
@@ -339,6 +342,32 @@
     "- [Spezifikation](repo:docs/SPECIFICATION.md): Architektur, Protokolle und Verhalten bei Ausfällen, auf Englisch",
     "- [Betrieb](repo:docs/OPERATIONS.md): Upgrades, Backup, Metriken und Alarme, auf Englisch",
     "- API-Beschreibung: `/api/v1/openapi.json` in Ihrer Installation"
+  ],
+
+  "docs.hosted.title": "Den kostenlosen Dienst nutzen",
+  "docs.hosted.description": "Biatec Feature ohne eigene Server nutzen: mit GitHub anmelden, Organisation erstellen, Kolleginnen und Kollegen einladen und die erste Anwendung verbinden.",
+  "docs.hosted": [
+    "# Den kostenlosen Dienst nutzen",
+    "> Sie brauchen keine eigenen Server. Wir betreiben Biatec Feature kostenlos für alle.",
+    "## {#start} Loslegen",
+    "1. Öffnen Sie [app.features.biatec.io](https://app.features.biatec.io) und wählen Sie **Weiter mit GitHub**. Wir lesen nur Ihr öffentliches Profil.",
+    "1. Geben Sie Ihrer Organisation einen Namen. Zu ihr gehören Ihre Projekte, Flags und Teammitglieder. Andere Organisationen können sie nicht sehen.",
+    "1. Erstellen Sie ein Projekt und ein Flag und danach einen SDK-Schlüssel unter **Verbinden**. Die GUI zeigt die Adresse für Ihre Anwendung. [Mehr zum Verbinden](/docs/connect)",
+    "## {#team} Team einladen",
+    "Öffnen Sie **Zugriff**, wählen Sie **Person einladen** und senden Sie den Link. Er funktioniert einmal und läuft nach 7 Tagen ab. Unter **Organisation** können Sie danach für die Produktion die Freigabe einer zweiten Person verlangen.",
+    "## {#limits} Grenzen",
+    "Alle teilen sich dieselben Server, deshalb hat jede Organisation Grenzen:",
+    "- 5 Projekte mit je 200 Flags, 20 Experimenten und 20 SDK-Schlüsseln",
+    "- 25 Personen und 20 API-Token",
+    "- etwa 200 Anfragen pro Sekunde für jeden SDK-Schlüssel",
+    "- Daten von Experimenten bleiben 90 Tage gespeichert",
+    "- Anwendungen verbinden sich über OFREP; flagd-Provider im eigenen Prozess brauchen eine eigene Installation",
+    "Wenn Sie mehr brauchen, [installieren Sie es selbst](/docs). Es ist dieselbe Software, ohne Grenzen.",
+    "## {#promise} Worauf Sie sich verlassen können",
+    "Für den Dienst gibt es keine Garantie der Verfügbarkeit. Ist er nicht erreichbar, verwenden Anwendungen den Standardwert in Ihrem Code.",
+    "Sie können jederzeit gehen. **Organisation löschen** entfernt alles auf einmal.",
+    "Die Server bezahlen [Sponsoren](https://github.com/sponsors/scholtz).",
+    "[Nutzungsbedingungen](/terms), [Datenschutzhinweise](/privacy)"
   ],
 
   "docs.flag.title": "Das erste Flag erstellen",

@@ -105,7 +105,7 @@ The Helm releases have the names of the charts. If the website is already instal
 Before you add the control plane and the edges to `DEPLOY_CHARTS`:
 
 1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace, and one with the name of the release for every other edge. The edge keys come from the GUI, so install the chart `biatec-feature` first, create the keys, and store them.
-2. For the free service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app.
+2. For the free service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app. Then write who is responsible into `service.operator` in `projects/website/src/site.ts`: the guide for the service, the terms and the privacy notice appear on the website only then. Read both texts in `LegalPage.vue` before.
 3. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:

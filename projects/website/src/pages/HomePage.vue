@@ -7,7 +7,7 @@ import WavingFlag from '../components/WavingFlag.vue';
 import { samples } from '../code';
 import { useSite } from '../i18n';
 import type { TextKey } from '../i18n';
-import { repository } from '../site';
+import { repository, service } from '../site';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
@@ -45,7 +45,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
       <div class="top"><div>
       <h1>{{ t('home.hero') }}</h1>
       <p class="lead">{{ t('home.lead') }}</p>
-      <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
+      <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a v-if="service.operator" class="button plain" :href="link('/docs/hosted')">{{ t('docs.hosted.title') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
       </div>
       <div class="flag">
         <WavingFlag :flying="flying" :moving="motion && moving" />

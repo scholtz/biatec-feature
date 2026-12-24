@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Node.js용 프로바이더",
   "compare.others": "다른 제품이 더 적합한 경우",
   "compare.launchdarkly.title": "LaunchDarkly를 선택하세요",
-  "compare.launchdarkly.text": "서버를 직접 운영하고 싶지 않은 경우입니다. LaunchDarkly는 호스팅 서비스입니다. Biatec Feature에는 호스팅 버전이 없습니다.",
+  "compare.launchdarkly.text": "서버를 직접 운영하고 싶지 않은 경우입니다. LaunchDarkly는 호스팅 서비스입니다.",
+  "compare.notHosted": "Biatec Feature에는 호스팅 버전이 없습니다.",
   "compare.growthbook.title": "GrowthBook을 선택하세요",
   "compare.growthbook.text": "실험을 자체 데이터 웨어하우스에서 분석해야 하는 경우입니다. Biatec Feature는 전송받은 이벤트만 분석합니다.",
   "compare.flipt.title": "Flipt를 선택하세요",
@@ -307,6 +308,8 @@
   "notFound.text": "주소가 변경되었을 수 있습니다.",
   "notFound.link": "시작 페이지로 이동",
 
+  "legal.terms": "이용 약관",
+  "legal.privacy": "개인정보 처리 안내",
   "docs.contents": "목차",
   "docs.next": "다음:",
 
@@ -339,6 +342,32 @@
     "- [사양](repo:docs/SPECIFICATION.md): 아키텍처, 프로토콜, 장애 시 동작(영어)",
     "- [운영](repo:docs/OPERATIONS.md): 업그레이드, 백업, 메트릭, 알림(영어)",
     "- API 설명: 설치한 서버의 `/api/v1/openapi.json`"
+  ],
+
+  "docs.hosted.title": "무료 서비스 사용하기",
+  "docs.hosted.description": "자체 서버 없이 Biatec Feature를 사용하세요. GitHub로 로그인하고, 조직을 만들고, 동료를 초대하고, 첫 애플리케이션을 연결하세요.",
+  "docs.hosted": [
+    "# 무료 서비스 사용하기",
+    "> 자체 서버가 필요 없습니다. 모두를 위해 Biatec Feature를 무료로 운영합니다.",
+    "## {#start} 시작하기",
+    "1. [app.features.biatec.io](https://app.features.biatec.io)을 열고 **GitHub로 계속하기** 버튼을 선택하세요. 공개 프로필만 읽습니다.",
+    "1. 조직의 이름을 정하세요. 프로젝트, 플래그, 동료가 조직에 속하며 다른 조직에서는 볼 수 없습니다.",
+    "1. 프로젝트와 플래그를 만든 다음 **연결** 메뉴에서 SDK 키를 만드세요. GUI에 애플리케이션용 주소가 표시됩니다. [연결 자세히 알아보기](/docs/connect)",
+    "## {#team} 동료 초대하기",
+    "**접근 권한** 메뉴를 열고 **사람 초대** 버튼을 선택한 다음 링크를 보내세요. 한 번만 작동하며 7일 후 만료됩니다. 그런 다음 **조직** 메뉴에서 프로덕션 변경에 다른 사람의 승인을 요구할 수 있습니다.",
+    "## {#limits} 제한",
+    "모두가 같은 서버를 공유하므로 조직마다 제한이 있습니다.",
+    "- 프로젝트 5개, 각각 플래그 200개, 실험 20개, SDK 키 20개",
+    "- 사용자 25명, API 토큰 20개",
+    "- SDK 키마다 초당 약 200개 요청",
+    "- 실험 데이터는 90일 동안 보관됩니다",
+    "- 애플리케이션은 OFREP로 연결합니다. 프로세스 내 flagd provider에는 직접 설치한 환경이 필요합니다",
+    "더 필요하면 [직접 설치하세요](/docs). 같은 소프트웨어이며 제한이 없습니다.",
+    "## {#promise} 기대할 수 있는 것",
+    "서비스 가용성은 보장되지 않습니다. 서비스에 연결할 수 없으면 애플리케이션은 코드의 기본값을 사용합니다.",
+    "언제든지 그만둘 수 있습니다. **조직 삭제** 버튼을 사용하면 모든 것이 한 번에 제거됩니다.",
+    "서버 비용은 [후원자](https://github.com/sponsors/scholtz)가 부담합니다.",
+    "[이용 약관](/terms), [개인정보 처리 안내](/privacy)"
   ],
 
   "docs.flag.title": "첫 플래그 만들기",

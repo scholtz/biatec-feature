@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Proveedor para Node.js",
   "compare.others": "Cuándo conviene más otro producto",
   "compare.launchdarkly.title": "Elija LaunchDarkly",
-  "compare.launchdarkly.text": "si no quiere operar servidores. Es un servicio alojado. Biatec Feature no tiene versión alojada.",
+  "compare.launchdarkly.text": "si no quiere operar servidores. Es un servicio alojado.",
+  "compare.notHosted": "Biatec Feature no tiene versión alojada.",
   "compare.growthbook.title": "Elija GrowthBook",
   "compare.growthbook.text": "si sus experimentos deben analizarse en su almacén de datos. Biatec Feature solo analiza los eventos que recibe.",
   "compare.flipt.title": "Elija Flipt",
@@ -307,6 +308,8 @@
   "notFound.text": "Es posible que la dirección haya cambiado.",
   "notFound.link": "Ir a la página de inicio",
 
+  "legal.terms": "Condiciones de uso",
+  "legal.privacy": "Aviso de privacidad",
   "docs.contents": "Contenido",
   "docs.next": "Siguiente:",
 
@@ -339,6 +342,32 @@
     "- [Especificación](repo:docs/SPECIFICATION.md): arquitectura, protocolos y comportamiento ante fallos, en inglés",
     "- [Operación](repo:docs/OPERATIONS.md): actualizaciones, copias de seguridad, métricas y alertas, en inglés",
     "- Descripción de la API: `/api/v1/openapi.json` en su instalación"
+  ],
+
+  "docs.hosted.title": "Usar el servicio gratuito",
+  "docs.hosted.description": "Use Biatec Feature sin servidores propios: inicie sesión con GitHub, cree una organización, invite a colegas y conecte su primera aplicación.",
+  "docs.hosted": [
+    "# Usar el servicio gratuito",
+    "> No necesita servidores propios. Operamos Biatec Feature para todo el mundo, de forma gratuita.",
+    "## {#start} Empezar",
+    "1. Abra [app.features.biatec.io](https://app.features.biatec.io) y seleccione **Continuar con GitHub**. Solo leemos su perfil público.",
+    "1. Dé un nombre a su organización. Sus proyectos, flags y colegas pertenecen a ella, y otras organizaciones no pueden verlos.",
+    "1. Cree un proyecto y un flag, y después una clave de SDK en **Conectar**. La GUI muestra la dirección para su aplicación. [Más sobre la conexión](/docs/connect)",
+    "## {#team} Invitar a colegas",
+    "Abra **Acceso**, seleccione **Invitar a una persona** y envíe el enlace. Funciona una vez y caduca a los 7 días. En **Organización** puede exigir después la aprobación de una segunda persona para producción.",
+    "## {#limits} Límites",
+    "Todos comparten los mismos servidores, por eso cada organización tiene límites:",
+    "- 5 proyectos, cada uno con 200 flags, 20 experimentos y 20 claves de SDK",
+    "- 25 personas y 20 tokens de API",
+    "- unas 200 solicitudes por segundo para cada clave de SDK",
+    "- los datos de los experimentos se conservan 90 días",
+    "- las aplicaciones se conectan mediante OFREP; los providers de flagd dentro del proceso necesitan una instalación propia",
+    "Si necesita más, [instálelo usted mismo](/docs). Es el mismo software, sin límites.",
+    "## {#promise} En qué puede confiar",
+    "El servicio no garantiza la disponibilidad. Cuando no se puede acceder a él, las aplicaciones usan el valor predeterminado de su código.",
+    "Puede irse cuando quiera. **Eliminar la organización** elimina todo de una vez.",
+    "Los [patrocinadores](https://github.com/sponsors/scholtz) pagan los servidores.",
+    "[Condiciones de uso](/terms), [aviso de privacidad](/privacy)"
   ],
 
   "docs.flag.title": "Crear el primer flag",

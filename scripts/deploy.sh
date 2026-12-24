@@ -16,12 +16,12 @@ declare -A components=(
 )
 order="biatec-feature biatec-feature-edge biatec-feature-edge-development biatec-feature-edge-staging biatec-feature-edge-production biatec-feature-website"
 values() { echo "deploy/environments/$1/$2.yaml"; }
-all=
-for chart in $order; do [ ! -f "$(values "$stage" "$chart")" ] || all+=" $chart"; done
-charts=${CHARTS:-$all}
 chart_of() { [[ $1 == biatec-feature-edge* ]] && echo biatec-feature-edge || echo "$1"; }
-for chart in $charts; do
-  [[ " $all " == *" $chart "* ]] || { echo "Unknown chart $chart" >&2; exit 1; }
+charts=
+for chart in ${CHARTS:-$order}; do
+  [[ " $order " == *" $chart "* ]] || { echo "Unknown chart $chart" >&2; exit 1; }
+  # The edge of the stage itself has the short name, so each stage has other names.
+  if [ -f "$(values "$stage" "$chart")" ]; then charts+=" $chart"; fi
 done
 
 host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }

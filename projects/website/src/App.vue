@@ -4,7 +4,7 @@ import LanguageMenu from './components/LanguageMenu.vue';
 import { createSite, siteKey } from './i18n';
 import type { Catalog, Language, TextKey } from './i18n';
 import { pages } from './pages';
-import { repository, sponsors } from './site';
+import { repository, service, sponsors } from './site';
 
 const props = defineProps<{ language: Language; catalog: Catalog; path: string }>();
 const current = createSite(props.language, props.catalog);
@@ -38,7 +38,7 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
   <footer>
     <div class="wrap">
       <span>{{ t('footer.licence') }}</span>
-      <span><a :href="`${repository}/blob/main/docs/SPECIFICATION.md`">{{ t('footer.specification') }}</a> <a :href="`${repository}/issues`">{{ t('footer.problem') }}</a></span>
+      <span><template v-if="service.operator"><a :href="link('/terms')">{{ t('legal.terms') }}</a> <a :href="link('/privacy')">{{ t('legal.privacy') }}</a> </template><a :href="`${repository}/blob/main/docs/SPECIFICATION.md`">{{ t('footer.specification') }}</a> <a :href="`${repository}/issues`">{{ t('footer.problem') }}</a></span>
     </div>
   </footer>
 </template>

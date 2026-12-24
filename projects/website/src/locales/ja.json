@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Node.js用プロバイダー",
   "compare.others": "ほかの製品のほうが適している場合",
   "compare.launchdarkly.title": "LaunchDarklyを選ぶ場合",
-  "compare.launchdarkly.text": "サーバーを運用したくない場合に適しています。LaunchDarklyはホスト型サービスです。Biatec Featureにホスト版はありません。",
+  "compare.launchdarkly.text": "サーバーを運用したくない場合に適しています。LaunchDarklyはホスト型サービスです。",
+  "compare.notHosted": "Biatec Featureにホスト版はありません。",
   "compare.growthbook.title": "GrowthBookを選ぶ場合",
   "compare.growthbook.text": "自社のデータウェアハウスで実験を分析したい場合に適しています。Biatec Featureが分析するのは、送信されたイベントだけです。",
   "compare.flipt.title": "Fliptを選ぶ場合",
@@ -307,6 +308,8 @@
   "notFound.text": "アドレスが変更された可能性があります。",
   "notFound.link": "トップページへ",
 
+  "legal.terms": "利用規約",
+  "legal.privacy": "プライバシー通知",
   "docs.contents": "目次",
   "docs.next": "次へ：",
 
@@ -339,6 +342,32 @@
     "- [仕様](repo:docs/SPECIFICATION.md)：アーキテクチャ、プロトコル、障害時の動作（英語）",
     "- [運用](repo:docs/OPERATIONS.md)：アップグレード、バックアップ、メトリクス、アラート（英語）",
     "- APIの説明：インストールした環境の`/api/v1/openapi.json`"
+  ],
+
+  "docs.hosted.title": "無料サービスを使う",
+  "docs.hosted.description": "自分のサーバーなしで Biatec Feature を使えます。GitHub でサインインし、組織を作成し、メンバーを招待して、最初のアプリケーションを接続しましょう。",
+  "docs.hosted": [
+    "# 無料サービスを使う",
+    "> 自分のサーバーは必要ありません。Biatec Feature をどなたにも無料で運用しています。",
+    "## {#start} はじめる",
+    "1. [app.features.biatec.io](https://app.features.biatec.io)を開き、**GitHub で続行**を選択します。読み取るのは公開プロフィールだけです。",
+    "1. 組織に名前を付けます。プロジェクト、フラグ、メンバーは組織に属し、ほかの組織からは見えません。",
+    "1. プロジェクトとフラグを作成し、**接続**で SDK キーを作成します。GUI にアプリケーション用のアドレスが表示されます。[接続について詳しく見る](/docs/connect)",
+    "## {#team} メンバーを招待する",
+    "**アクセス権**を開き、**メンバーを招待**を選択してリンクを送ります。リンクは 1 回だけ使え、7 日後に期限切れになります。その後**組織**で、本番環境に別の人の承認を必須にできます。",
+    "## {#limits} 制限",
+    "全員が同じサーバーを共有するため、組織ごとに制限があります。",
+    "- 5 プロジェクト、それぞれフラグ 200 個、実験 20 件、SDK キー 20 個",
+    "- 25 人、API トークン 20 個",
+    "- SDK キーごとに毎秒約 200 リクエスト",
+    "- 実験データの保存期間は 90 日",
+    "- アプリケーションは OFREP で接続します。プロセス内の flagd provider には自分の環境へのインストールが必要です",
+    "それ以上必要な場合は、[自分でインストール](/docs)してください。同じソフトウェアで、制限はありません。",
+    "## {#promise} 期待できること",
+    "サービスに可用性の保証はありません。接続できないとき、アプリケーションはコード内のデフォルト値を使います。",
+    "いつでもやめられます。**組織を削除**ですべてを一度に削除できます。",
+    "サーバー費用は[スポンサー](https://github.com/sponsors/scholtz)が負担しています。",
+    "[利用規約](/terms)、[プライバシー通知](/privacy)"
   ],
 
   "docs.flag.title": "最初のフラグを作成する",

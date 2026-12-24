@@ -293,7 +293,8 @@
   "compare.hosted.provider": "适用于 Node.js 的 Provider",
   "compare.others": "何时其他产品更合适",
   "compare.launchdarkly.title": "选择 LaunchDarkly",
-  "compare.launchdarkly.text": "适用于您不想自己运行服务器的情况。它是一项托管服务，而 Biatec Feature 没有托管版本。",
+  "compare.launchdarkly.text": "适用于您不想自己运行服务器的情况。它是一项托管服务。",
+  "compare.notHosted": "Biatec Feature 没有托管版本。",
   "compare.growthbook.title": "选择 GrowthBook",
   "compare.growthbook.text": "适用于您希望在自己的数据仓库中分析实验的情况。Biatec Feature 仅分析发送给它的事件。",
   "compare.flipt.title": "选择 Flipt",
@@ -307,6 +308,8 @@
   "notFound.text": "地址可能已更改。",
   "notFound.link": "返回首页",
 
+  "legal.terms": "使用条款",
+  "legal.privacy": "隐私声明",
   "docs.contents": "目录",
   "docs.next": "下一篇：",
 
@@ -339,6 +342,32 @@
     "- [规格说明](repo:docs/SPECIFICATION.md)：架构、协议和故障期间的行为（英文）",
     "- [运维](repo:docs/OPERATIONS.md)：升级、备份、指标和告警（英文）",
     "- API 说明：您所安装实例中的 `/api/v1/openapi.json`"
+  ],
+
+  "docs.hosted.title": "使用免费服务",
+  "docs.hosted.description": "无需自己的服务器即可使用 Biatec Feature：使用 GitHub 登录、创建组织、邀请同事并连接第一个应用。",
+  "docs.hosted": [
+    "# 使用免费服务",
+    "> 您不需要自己的服务器。我们为所有人免费运行 Biatec Feature。",
+    "## {#start} 开始",
+    "1. 打开 [app.features.biatec.io](https://app.features.biatec.io)，选择**使用 GitHub 继续**。我们只读取您的公开资料。",
+    "1. 为您的组织命名。您的项目、标志和同事都属于该组织，其他组织无法看到。",
+    "1. 创建项目和标志，然后在**接入**中创建 SDK 密钥。GUI 会显示供您的应用使用的地址。[了解有关连接的更多信息](/docs/connect)",
+    "## {#team} 邀请同事",
+    "打开**访问权限**，选择**邀请成员**并发送链接。链接只能使用一次，7 天后过期。之后您可以在**组织**中要求生产环境的更改经另一人批准。",
+    "## {#limits} 限制",
+    "所有人共用相同的服务器，因此每个组织都有限制：",
+    "- 5 个项目，每个项目 200 个标志、20 个实验和 20 个 SDK 密钥",
+    "- 25 人和 20 个 API 令牌",
+    "- 每个 SDK 密钥每秒约 200 个请求",
+    "- 实验数据保留 90 天",
+    "- 应用通过 OFREP 连接；进程内 flagd provider 需要您自行安装",
+    "如需更多，请[自行安装](/docs)。软件相同，没有限制。",
+    "## {#promise} 您可以期待什么",
+    "该服务不保证可用性。无法访问时，应用会使用您代码中的默认值。",
+    "您可以随时离开。**删除组织**会一次性删除所有内容。",
+    "服务器费用由[赞助者](https://github.com/sponsors/scholtz)承担。",
+    "[使用条款](/terms)、[隐私声明](/privacy)"
   ],
 
   "docs.flag.title": "创建第一个标志",

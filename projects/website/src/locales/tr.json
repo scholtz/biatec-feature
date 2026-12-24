@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Node.js sağlayıcısı",
   "compare.others": "Başka bir ürünün daha uygun olduğu durumlar",
   "compare.launchdarkly.title": "LaunchDarkly'yi seçin",
-  "compare.launchdarkly.text": "sunucu işletmek istemiyorsanız. LaunchDarkly barındırılan bir hizmettir. Biatec Feature'ın barındırılan bir sürümü yoktur.",
+  "compare.launchdarkly.text": "sunucu işletmek istemiyorsanız. LaunchDarkly barındırılan bir hizmettir.",
+  "compare.notHosted": "Biatec Feature'ın barındırılan bir sürümü yoktur.",
   "compare.growthbook.title": "GrowthBook'u seçin",
   "compare.growthbook.text": "deneylerinizin kendi veri ambarınızda analiz edilmesini istiyorsanız. Biatec Feature yalnızca kendisine gönderilen olayları analiz eder.",
   "compare.flipt.title": "Flipt'i seçin",
@@ -307,6 +308,8 @@
   "notFound.text": "Adres değişmiş olabilir.",
   "notFound.link": "Ana sayfaya git",
 
+  "legal.terms": "Kullanım koşulları",
+  "legal.privacy": "Gizlilik bildirimi",
   "docs.contents": "İçindekiler",
   "docs.next": "Sonraki:",
 
@@ -339,6 +342,32 @@
     "- [Teknik belirtim](repo:docs/SPECIFICATION.md): mimari, protokoller ve arıza sırasındaki davranış, İngilizce",
     "- [Operasyon](repo:docs/OPERATIONS.md): yükseltmeler, yedekleme, metrikler ve uyarılar, İngilizce",
     "- API açıklaması: kurulumunuzda `/api/v1/openapi.json`"
+  ],
+
+  "docs.hosted.title": "Ücretsiz hizmeti kullanın",
+  "docs.hosted.description": "Biatec Feature'ı kendi sunucunuz olmadan kullanın: GitHub ile oturum açın, kuruluş oluşturun, ekibinizi davet edin ve ilk uygulamanızı bağlayın.",
+  "docs.hosted": [
+    "# Ücretsiz hizmeti kullanın",
+    "> Kendi sunucularınıza ihtiyacınız yok. Biatec Feature'ı herkes için ücretsiz işletiyoruz.",
+    "## {#start} Başlangıç",
+    "1. [app.features.biatec.io](https://app.features.biatec.io) adresini açın ve **GitHub ile devam et** seçeneğini seçin. Yalnızca herkese açık profilinizi okuruz.",
+    "1. Kuruluşunuza bir ad verin. Projeleriniz, bayraklarınız ve ekibiniz ona aittir ve diğer kuruluşlar bunları göremez.",
+    "1. Bir proje ve bir bayrak, ardından **Bağlantı** sayfasında bir SDK anahtarı oluşturun. Arayüz, uygulamanız için adresi gösterir. [Bağlanma hakkında daha fazla bilgi](/docs/connect)",
+    "## {#team} Ekibinizi davet edin",
+    "**Erişim** sayfasını açın, **Kişi davet et** seçeneğini seçin ve bağlantıyı gönderin. Bir kez çalışır ve 7 gün sonra sona erer. Ardından **Kuruluş** sayfasında üretim ortamı için ikinci bir kişinin onayını zorunlu kılabilirsiniz.",
+    "## {#limits} Sınırlar",
+    "Herkes aynı sunucuları paylaşır, bu yüzden her kuruluşun sınırları vardır:",
+    "- 5 proje; her birinde 200 bayrak, 20 deney ve 20 SDK anahtarı",
+    "- 25 kişi ve 20 API belirteci",
+    "- her SDK anahtarı için saniyede yaklaşık 200 istek",
+    "- deney verileri 90 gün saklanır",
+    "- uygulamalar OFREP ile bağlanır; süreç içi flagd sağlayıcıları için kendi kurulumunuz gerekir",
+    "Daha fazlası gerekiyorsa [kendiniz kurun](/docs). Aynı yazılımdır, sınırı yoktur.",
+    "## {#promise} Neye güvenebilirsiniz",
+    "Hizmet için erişilebilirlik garantisi yoktur. Hizmete ulaşılamadığında uygulamalar kodunuzdaki varsayılan değeri kullanır.",
+    "İstediğiniz zaman ayrılabilirsiniz. **Kuruluşu sil** her şeyi tek seferde kaldırır.",
+    "Sunucuların parasını [sponsorlar](https://github.com/sponsors/scholtz) öder.",
+    "[Kullanım koşulları](/terms), [gizlilik bildirimi](/privacy)"
   ],
 
   "docs.flag.title": "İlk bayrağınızı oluşturma",
