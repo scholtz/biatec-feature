@@ -348,6 +348,7 @@ fn condition_logic(
     // libraries of some languages only compare numbers. Only UTC is accepted:
     // with another offset the condition does not hold. Whole seconds make
     // `before` and `after` exact opposites.
+    const PARTS: [(usize, usize); 6] = [(0, 4), (5, 2), (8, 2), (11, 2), (14, 2), (17, 2)];
     let time = |op: &'static str| {
         any(&|value| {
             let moment = utc(value).ok_or_else(|| Message::NotATime {
@@ -358,11 +359,17 @@ fn condition_logic(
             let text = json!({ "cat": [var, ""] });
             // A date alone means its first second.
             let full = json!({ "cat": [var, "T00:00:00"] });
-            let digits: Vec<Value> = [(0, 4), (5, 2), (8, 2), (11, 2), (14, 2), (17, 2)]
+            let digits: Vec<Value> = PARTS
                 .iter()
                 .map(|(start, length)| json!({ "substr": [full, start, length] }))
                 .collect();
             let is = |at: usize, c: &str| json!({ "==": [{ "substr": [text, at, 1] }, c] });
+            // Some libraries fail on comparing other text with a number.
+            let numeric: Vec<Value> = PARTS
+                .iter()
+                .flat_map(|(start, length)| *start..start + length)
+                .map(|at| json!({ "in": [{ "substr": [full, at, 1] }, "0123456789"] }))
+                .collect();
             Ok(json!({ "and": [
                 is(4, "-"),
                 is(7, "-"),
@@ -373,6 +380,7 @@ fn condition_logic(
                         { "ends_with": [text, "+00:00"] },
                     ] }] },
                 ] },
+                { "and": numeric },
                 { op: [{ "cat": digits }, moment] },
             ] }))
         })
@@ -575,6 +583,8 @@ mod tests {
             ("2027-02-01", false, true),
             ("2027-01-31T14:00+00:00", false, false),
             ("2027-01-31T14:00Z", false, false),
+            ("YYYY-MM-DD", false, false),
+            ("2026-1a-01", false, false),
             ("2028-01-31T14:00:00+02:00", false, false),
             ("2028-01", false, false),
             ("2028", false, false),
