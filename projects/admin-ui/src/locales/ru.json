@@ -116,6 +116,7 @@
   "condition.any": "хотя бы одно условие",
   "condition.attribute": "Атрибут",
   "condition.attributeExample": "атрибут, например user.country",
+  "condition.dateHint": "Приложение должно передавать эту дату как текст ISO 8601 в UTC, например {example}.",
   "condition.match": "Требуется выполнить",
   "condition.operator": "Оператор",
   "condition.or": "{first} или {second}",

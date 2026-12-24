@@ -116,6 +116,7 @@
   "condition.any": "minimal satu kondisi",
   "condition.attribute": "Atribut",
   "condition.attributeExample": "atribut, mis. user.country",
+  "condition.dateHint": "Aplikasi harus mengirim tanggal ini sebagai teks ISO 8601 dalam UTC, misalnya {example}.",
   "condition.match": "Memenuhi",
   "condition.operator": "Operator",
   "condition.or": "{first} atau {second}",

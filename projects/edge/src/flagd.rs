@@ -44,6 +44,9 @@ impl Flagd {
         if let Some(key) = auth::bearer(metadata) {
             return match self.store.authenticate(key) {
                 Some((project, SdkKeyKind::Server)) => Ok(project),
+                None if !self.store.knows_all_keys() => {
+                    Err(Status::unavailable("the key is not known yet"))
+                }
                 _ => Err(Status::unauthenticated("a server SDK key is required")),
             };
         }
@@ -61,7 +64,10 @@ impl Flagd {
             };
         }
         let name = selector.strip_prefix("flagSetId=").unwrap_or(selector);
-        self.store.project(name).ok_or_else(|| Status::not_found(format!("no project '{name}'")))
+        self.store.project(name).ok_or_else(|| match self.store.knows_all_keys() {
+            true => Status::not_found(format!("no project '{name}'")),
+            false => Status::unavailable(format!("no project '{name}' yet")),
+        })
     }
 
     fn resolve<T>(
@@ -102,7 +108,7 @@ impl Flagd {
     fn changes(&self, metadata: &MetadataMap) -> Result<BoxStream<(String, Struct)>, Status> {
         let anonymous = auth::bearer(metadata).is_none() && !self.require_key;
         let scope = if anonymous && metadata.get("flagd-selector").is_none() {
-            if self.store.projects().is_empty() {
+            if !self.store.is_ready() || self.store.projects().is_empty() {
                 return Err(Status::unavailable("no state yet"));
             }
             None
@@ -430,7 +436,8 @@ mod tests {
             store.install(snapshot(project, 1, FLAGS), false).unwrap();
         }
         if !projects.is_empty() {
-            store.set_ready();
+            let names: Vec<String> = projects.iter().map(|p| (*p).to_owned()).collect();
+            store.retain(&names).unwrap();
         }
         let context_values = Map::from_iter([("region".into(), "eu".into())]);
         Flagd { store, events: Arc::default(), require_key, context_values: context_values.into() }
@@ -532,7 +539,18 @@ mod tests {
             code(strict.fetch_all_flags(Request::new(all())).await),
             Err(Code::Unauthenticated)
         );
+        // The upstream may have a new key or project that is not here.
+        two.store.disconnected();
+        for (name, value) in [("flagd-selector", "c"), ("authorization", "Bearer server-c")] {
+            let result = two.fetch_all_flags(with(name, value, all())).await;
+            assert_eq!(code(result), Err(Code::Unavailable));
+        }
         let empty = flagd(&[], false);
+        // The first project alone is not the whole state.
+        empty.store.install(snapshot("b", 1, FLAGS), false).unwrap();
+        let events =
+            v2::service_server::Service::event_stream(&empty, Request::new(Default::default()));
+        assert_eq!(events.await.err().unwrap().code(), Code::Unavailable);
         let request = with("authorization", "Bearer server-a", all());
         assert_eq!(code(empty.fetch_all_flags(request).await), Err(Code::Unavailable));
     }

@@ -116,6 +116,7 @@
   "condition.any": "alespoň jedna podmínka",
   "condition.attribute": "Atribut",
   "condition.attributeExample": "atribut, např. user.country",
+  "condition.dateHint": "Aplikace musí toto datum posílat jako text ISO 8601 v UTC, například {example}.",
   "condition.match": "Musí platit",
   "condition.operator": "Operátor",
   "condition.or": "{first} nebo {second}",

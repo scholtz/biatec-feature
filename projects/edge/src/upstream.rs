@@ -99,6 +99,7 @@ impl Upstream {
         let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(30));
         loop {
             let result = self.follow_once(&mut backoff).await;
+            self.store.disconnected();
             if self.connected.swap(false, Ordering::Relaxed) {
                 warn!("upstream connection lost, serving the last known state");
             }

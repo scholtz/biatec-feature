@@ -116,6 +116,7 @@
   "condition.any": "कोई भी एक शर्त",
   "condition.attribute": "एट्रिब्यूट",
   "condition.attributeExample": "एट्रिब्यूट, जैसे user.country",
+  "condition.dateHint": "ऐप्लिकेशन को यह तारीख UTC में ISO 8601 टेक्स्ट के रूप में भेजनी होगी, उदाहरण के लिए {example}।",
   "condition.match": "पूरी होनी चाहिए:",
   "condition.operator": "ऑपरेटर",
   "condition.or": "{first}; या {second}",

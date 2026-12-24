@@ -116,6 +116,7 @@
   "condition.any": "أي شرط",
   "condition.attribute": "السمة",
   "condition.attributeExample": "سمة، مثل user.country",
+  "condition.dateHint": "يجب أن يرسل التطبيق هذا التاريخ كنص ISO 8601 بالتوقيت العالمي المنسق، مثل {example}.",
   "condition.match": "تحقّق",
   "condition.operator": "المعامل",
   "condition.or": "{first} أو {second}",

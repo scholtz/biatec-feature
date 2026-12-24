@@ -116,6 +116,7 @@
   "condition.any": "almeno una condizione",
   "condition.attribute": "Attributo",
   "condition.attributeExample": "attributo, ad es. user.country",
+  "condition.dateHint": "L'applicazione deve inviare questa data come testo ISO 8601 in UTC, ad esempio {example}.",
   "condition.match": "Criterio",
   "condition.operator": "Operatore",
   "condition.or": "{first} o {second}",

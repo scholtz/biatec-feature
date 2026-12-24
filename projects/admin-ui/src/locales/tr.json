@@ -116,6 +116,7 @@
   "condition.any": "herhangi bir koşul",
   "condition.attribute": "Öznitelik",
   "condition.attributeExample": "öznitelik, örn. user.country",
+  "condition.dateHint": "Uygulama bu tarihi UTC olarak ISO 8601 metni biçiminde göndermelidir, örneğin {example}.",
   "condition.match": "Eşleşmesi gereken:",
   "condition.operator": "Operatör",
   "condition.or": "{first} veya {second}",

@@ -116,6 +116,7 @@
   "condition.any": "任一条件",
   "condition.attribute": "属性",
   "condition.attributeExample": "属性，例如 user.country",
+  "condition.dateHint": "应用程序必须以 UTC 的 ISO 8601 文本发送此日期，例如 {example}。",
   "condition.match": "满足",
   "condition.operator": "运算符",
   "condition.or": "{first} 或 {second}",

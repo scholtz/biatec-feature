@@ -351,7 +351,8 @@ fn condition_logic(
             let moment = utc(value).ok_or_else(|| Message::NotATime {
                 value: value.as_str().map_or_else(|| value.to_string(), str::to_owned).into(),
             })?;
-            // Some libraries fail on `substr` of something else than text.
+            // Some libraries fail on `substr` of something else than text, or
+            // on comparing an object with null. A missing attribute has no "-".
             let text = json!({ "cat": [var, ""] });
             // A date alone means its first second.
             let full = json!({ "cat": [var, "T00:00:00"] });
@@ -361,7 +362,6 @@ fn condition_logic(
                 .collect();
             let is = |at: usize, c: &str| json!({ "==": [{ "substr": [text, at, 1] }, c] });
             Ok(json!({ "and": [
-                { "!=": [var, null] },
                 is(4, "-"),
                 is(7, "-"),
                 { "or": [

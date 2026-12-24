@@ -145,6 +145,20 @@ test('an attribute of another type does not break a date rule', async () => {
   }
 });
 
+test('dates are sent as text', async () => {
+  const levels = Object.fromEntries(['global', 'transaction', 'client', 'hook', 'call'].map((l) => [l, l]));
+  const date = new Date('2026-12-24T10:00:00Z');
+  for (const [name, client] of Object.entries(servers)) {
+    const ask = async (joined) => {
+      const { value, errorCode } = await client.getStringDetails('context', '-', { ...levels, joined });
+      return [value, errorCode];
+    };
+    assert.deepEqual(await ask(date.toISOString()), ['yes', undefined], name);
+    // Only the OFREP provider converts a Date. The others must at least not fail.
+    assert.deepEqual(await ask(date), [name === 'ofrep' ? 'yes' : 'no', undefined], name);
+  }
+});
+
 test('reasons', async () => {
   const reason = async (name, flag, context) => (await servers[name].getStringDetails(flag, '-', context)).reason;
   for (const name of ['ofrep', 'flagd-rpc']) {

@@ -12,7 +12,7 @@ use biatec_proto::sync::{SdkKeyKind, Snapshot, SnapshotContent};
 use biatec_proto::{SCHEMA_VERSION, sha256};
 use prost::Message;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tracing::{error, info, warn};
 
 pub struct Experiment {
@@ -22,6 +22,8 @@ pub struct Experiment {
 }
 
 /// One project, ready for evaluation.
+const MAX_WAITING: usize = 10_000;
+
 pub struct Project {
     pub snapshot: Arc<Snapshot>,
     pub definition: String,
@@ -29,6 +31,10 @@ pub struct Project {
     pub client_visible: HashSet<String>,
     /// When this edge started to use it.
     pub installed: Instant,
+    /// Places for requests that wait for the next revision. The rest gets an
+    /// answer at once, so that invented revisions cannot pile up connections
+    /// or disturb other projects.
+    pub waiting: Semaphore,
     experiments: HashMap<String, Experiment>,
     keys: Vec<(Vec<u8>, SdkKeyKind)>,
 }
@@ -56,6 +62,7 @@ impl Project {
         }
         Ok(Self {
             installed: Instant::now(),
+            waiting: Semaphore::new(MAX_WAITING),
             keys: content.sdk_keys.into_iter().map(|k| (k.hash.clone(), k.kind())).collect(),
             client_visible: content.client_visible_flags.into_iter().collect(),
             definition: content.flag_configuration,
@@ -92,12 +99,22 @@ impl State {
     }
 }
 
+/// How far this edge has caught up with the upstream.
+#[derive(Default)]
+struct Progress {
+    /// Projects that the upstream has, once it has sent all of them.
+    expected: Option<Vec<String>>,
+    /// Projects whose last snapshot was not usable.
+    rejected: HashSet<String>,
+}
+
 pub struct Store {
     state: ArcSwap<State>,
     /// Serialises writers; readers never wait.
     write: Mutex<()>,
     changes: watch::Sender<u64>,
     ready: watch::Sender<bool>,
+    progress: Mutex<Progress>,
     dir: Option<PathBuf>,
     last_error: Mutex<String>,
 }
@@ -109,6 +126,7 @@ impl Store {
             write: Mutex::new(()),
             changes: watch::Sender::new(0),
             ready: watch::Sender::new(false),
+            progress: Mutex::default(),
             dir,
             last_error: Mutex::default(),
         };
@@ -147,6 +165,7 @@ impl Store {
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
+                lock(&self.progress).rejected.insert(name);
                 *lock(&self.last_error) = message;
                 return Err(error);
             }
@@ -161,6 +180,7 @@ impl Store {
             }
         }
         lock(&self.last_error).clear();
+        lock(&self.progress).rejected.remove(&name);
         info!(project = name, revision, "snapshot active");
         self.changes.send_modify(|n| *n += 1);
         Ok(())
@@ -187,6 +207,11 @@ impl Store {
         let removed = projects.len() != before;
         self.state.store(Arc::new(State::new(projects)));
         drop(guard);
+        {
+            let mut progress = lock(&self.progress);
+            progress.rejected.retain(|name| names.contains(name));
+            progress.expected = Some(names.to_vec());
+        }
         self.set_ready();
         if removed {
             self.changes.send_modify(|n| *n += 1);
@@ -207,10 +232,26 @@ impl Store {
         }
     }
 
-    /// The state is complete: from the disk, or all projects of the upstream.
-    /// Before that a key may be valid although it is not known here.
+    /// There is a state to serve: from the disk, a peer or the upstream.
     pub fn set_ready(&self) {
         self.ready.send_replace(true);
+    }
+
+    /// Whether a key that is not known here is certainly not valid. Otherwise
+    /// the state may be old, or a project is missing.
+    pub fn knows_all_keys(&self) -> bool {
+        let progress = lock(&self.progress);
+        let state = self.state.load();
+        progress.rejected.is_empty()
+            && progress
+                .expected
+                .as_ref()
+                .is_some_and(|names| names.iter().all(|n| state.projects.contains_key(n)))
+    }
+
+    /// The upstream may change without this edge noticing it.
+    pub fn disconnected(&self) {
+        lock(&self.progress).expected = None;
     }
 
     pub fn is_ready(&self) -> bool {
@@ -308,6 +349,27 @@ pub mod tests {
             assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
             assert!(!store.last_error().is_empty());
         }
+    }
+
+    #[test]
+    fn unknown_keys_are_certain_only_with_the_state_of_the_upstream() {
+        let store = Store::open(None);
+        store.install(snapshot("a", 1, FLAGS), false).unwrap();
+        store.set_ready();
+        assert!(!store.knows_all_keys(), "from the disk or a peer");
+        store.install(snapshot("b", 1, "{"), false).unwrap_err();
+        let both = ["a".into(), "b".into()];
+        store.retain(&both).unwrap();
+        assert!(!store.knows_all_keys(), "b is missing");
+        store.install(snapshot("b", 2, FLAGS), false).unwrap();
+        assert!(store.knows_all_keys());
+        store.install(snapshot("b", 3, "{"), false).unwrap_err();
+        assert!(!store.knows_all_keys(), "b is old");
+        store.retain(&["a".into()]).unwrap();
+        assert!(store.knows_all_keys());
+        store.disconnected();
+        assert!(!store.knows_all_keys());
+        assert!(store.is_ready());
     }
 
     #[test]

@@ -17,7 +17,7 @@ use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
 };
-use crate::compile::RESERVED_METADATA;
+use crate::compile::{RESERVED_METADATA, validate_metadata};
 use crate::error::{Error, Result};
 use crate::messages::Message;
 use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
@@ -258,6 +258,7 @@ pub async fn import_flagd(
     let evaluators = body.definition["$evaluators"].as_object().unwrap_or(&none);
     let mut tx = app.db.begin().await?;
     let mut imported = Vec::new();
+    let mut ignored = Vec::new();
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
             .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
@@ -270,13 +271,19 @@ pub async fn import_flagd(
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
         // Metadata of the whole document applies to every flag in it.
-        let metadata = [&body.definition["metadata"], &flag["metadata"]]
-            .into_iter()
-            .filter_map(Value::as_object)
-            .flatten()
-            .filter(|(name, _)| !RESERVED_METADATA.contains(&name.as_str()))
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect();
+        let (metadata, unsupported): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            [&body.definition["metadata"], &flag["metadata"]]
+                .into_iter()
+                .filter_map(Value::as_object)
+                .flatten()
+                .filter(|(name, _)| !RESERVED_METADATA.contains(&name.as_str()))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .partition(|(_, value)| {
+                    value.is_string() || value.is_number() || value.is_boolean()
+                });
+        // OpenFeature has no metadata of other types, so nothing can use it.
+        ignored.extend(unsupported.into_keys().map(|name| json!({ "flag": key, "name": name })));
+        validate_metadata(&metadata).map_err(|e| invalid(key, e))?;
         let config = FlagConfig {
             enabled: flag["state"] == "ENABLED",
             off_variant: None,
@@ -301,7 +308,7 @@ pub async fn import_flagd(
         create_flag(&mut tx, &principal.name, &project, new, configs, Approval::Missing).await?;
         imported.push(key);
     }
-    let out = json!({ "imported": imported });
+    let out = json!({ "imported": imported, "ignored_metadata": ignored });
     tx.commit().await?;
     Ok(created(out))
 }

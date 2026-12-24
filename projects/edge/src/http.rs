@@ -19,7 +19,6 @@ use biatec_proto::{auth, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use tokio::sync::Semaphore;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 
@@ -32,19 +31,25 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 const MAX_EVENTS_PER_REQUEST: usize = 1_000;
 /// How long a request waits for a revision that another replica announced.
 const REFETCH_WAIT: Duration = Duration::from_secs(2);
-/// Seconds after a change in which fetching it does not count for the limit.
+/// How long after a change fetching it counts as a refetch.
 const REFETCH_PERIOD: Duration = Duration::from_secs(60);
-/// Requests that may wait at the same time. The rest gets an answer at once, so
-/// that invented revisions cannot pile up connections.
-pub const MAX_WAITING: usize = 10_000;
+/// All browsers share one key and fetch at the same time after a change. They do
+/// not try again after a 429 and would keep the old flags, even after an
+/// emergency. Therefore these requests have a budget of their own, which is this
+/// much larger.
+const REFETCH_FACTOR: u32 = 100;
+
+pub fn refetches(per_second: u32) -> RateLimit {
+    RateLimit::new(per_second.saturating_mul(REFETCH_FACTOR))
+}
 
 #[derive(Clone)]
 pub struct App {
     pub store: Arc<Store>,
     pub events: Arc<Events>,
     pub limit: Arc<RateLimit>,
+    pub refetches: Arc<RateLimit>,
     pub context_values: Arc<Map<String, Value>>,
-    pub waiting: Arc<Semaphore>,
 }
 
 pub fn router(app: App, cors_origins: &[String]) -> Router {
@@ -96,7 +101,8 @@ fn metrics(app: &App, upstream: &Upstream) -> String {
     use std::fmt::Write;
     let connected = u8::from(upstream.connected.load(Ordering::Relaxed));
     let dropped = app.events.dropped.load(Ordering::Relaxed);
-    let limited = app.limit.refused.load(Ordering::Relaxed);
+    let limited = [&app.limit, &app.refetches].map(|l| l.refused.load(Ordering::Relaxed));
+    let limited: u64 = limited.iter().sum();
     let mut out = format!(
         "# TYPE biatec_edge_upstream_connected gauge\n\
          biatec_edge_upstream_connected {connected}\n\
@@ -128,12 +134,12 @@ impl Caller {
     }
 }
 
-/// An edge without flags cannot know whether a key is valid. Providers give up
-/// for good after a 401, so they must not get one.
+/// An edge that has not caught up with the upstream cannot know whether a key is
+/// valid. Providers give up for good after a 401, so they must not get one.
 fn unknown_key(app: &App) -> Response {
-    match app.store.is_ready() {
+    match app.store.knows_all_keys() {
         true => StatusCode::UNAUTHORIZED.into_response(),
-        false => refused(StatusCode::SERVICE_UNAVAILABLE, 1, "the edge has no flags yet"),
+        false => refused(StatusCode::SERVICE_UNAVAILABLE, 1, "the key is not known yet"),
     }
 }
 
@@ -152,15 +158,13 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
 }
 
 #[allow(clippy::result_large_err)]
-fn within_limit(app: &App, caller: &Caller) -> Result<(), Response> {
-    app.limit.check(&caller.key, Instant::now()).map_err(|seconds| {
+fn within(limit: &RateLimit, caller: &Caller) -> Result<(), Response> {
+    limit.check(&caller.key, Instant::now()).map_err(|seconds| {
         refused(StatusCode::TOO_MANY_REQUESTS, seconds, "too many requests with this key")
     })
 }
 
-/// Whether the request is the answer to a recent change event. All browsers
-/// share one key and fetch at the same time after a change. They do not try
-/// again after a 429 and would keep the old flags, even after an emergency.
+/// Whether the request is the answer to a recent change event.
 fn announced(caller: &Caller, query: &HashMap<String, String>) -> bool {
     let project = &caller.project;
     revision(query) == project.snapshot.revision && project.installed.elapsed() < REFETCH_PERIOD
@@ -174,33 +178,69 @@ fn number(query: &HashMap<String, String>, name: &str) -> u64 {
     query.get(name).and_then(|v| v.trim_matches('"').parse().ok()).unwrap_or(0)
 }
 
+/// Whether the client knows of a newer revision than this replica has.
+fn behind(project: &Project, query: &HashMap<String, String>) -> bool {
+    match (revision(query), number(query, "flagConfigLastModified")) {
+        // The time is not exact: overlapping changes may get it in another order.
+        (0, modified) => {
+            let published = u64::try_from(project.snapshot.published_at).unwrap_or(0);
+            published != 0 && published < modified
+        }
+        (revision, _) => project.snapshot.revision < revision,
+    }
+}
+
 /// After a change event, a client may reach a replica that does not have the
 /// change yet. The client sends what the event told it, and the replica waits
 /// a moment for that revision instead of serving the old state.
-async fn caught_up(app: &App, mut caller: Caller, query: &HashMap<String, String>) -> Caller {
-    let (revision, modified) = (revision(query), number(query, "flagConfigLastModified"));
-    let behind = |project: &Project| {
-        let published = u64::try_from(project.snapshot.published_at).unwrap_or(0);
-        project.snapshot.revision < revision || (published != 0 && published < modified)
-    };
-    if behind(&caller.project)
-        && let Ok(_place) = app.waiting.try_acquire()
+#[allow(clippy::result_large_err)]
+async fn caught_up(
+    app: &App,
+    mut caller: Caller,
+    query: &HashMap<String, String>,
+) -> Result<Caller, Response> {
+    let project = caller.project.clone();
+    if behind(&project, query)
+        && let Ok(_place) = project.waiting.try_acquire()
     {
         let mut changes = app.store.changes();
         let newer = async {
             loop {
+                // The change may also revoke the key.
                 let (project, _) = app.store.authenticate(&caller.key)?;
-                if !behind(&project) {
+                if !behind(&project, query) {
                     return Some(project);
                 }
                 changes.changed().await.ok()?;
             }
         };
-        if let Ok(Some(project)) = tokio::time::timeout(REFETCH_WAIT, newer).await {
-            caller.project = project;
+        if let Ok(newer) = tokio::time::timeout(REFETCH_WAIT, newer).await {
+            caller.project = newer.ok_or_else(|| unknown_key(app))?;
         }
     }
-    caller
+    Ok(caller)
+}
+
+/// Finds the caller of a bulk request, within its limits and with the revision
+/// that it asks for.
+#[allow(clippy::result_large_err)]
+async fn bulk_caller(
+    app: &App,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+) -> Result<Caller, Response> {
+    let caller = authenticate(app, headers)?;
+    if !behind(&caller.project, query) && !announced(&caller, query) {
+        within(&app.limit, &caller)?;
+        return Ok(caller);
+    }
+    within(&app.refetches, &caller)?;
+    let caller = caught_up(app, caller, query).await?;
+    // Nobody announced that revision.
+    if !announced(&caller, query) {
+        within(&app.limit, &caller)?;
+    }
+    Ok(caller)
 }
 
 #[derive(Deserialize)]
@@ -265,7 +305,7 @@ async fn evaluate_one(
         Ok(caller) => caller,
         Err(response) => return response,
     };
-    if let Err(response) = within_limit(&app, &caller) {
+    if let Err(response) = within(&app.limit, &caller) {
         return response;
     }
     let context = match context(&app, body) {
@@ -309,15 +349,10 @@ async fn evaluate_all(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let caller = match authenticate(&app, &headers) {
-        Ok(caller) => caught_up(&app, caller, &query).await,
+    let caller = match bulk_caller(&app, &headers, &query).await {
+        Ok(caller) => caller,
         Err(response) => return response,
     };
-    if !announced(&caller, &query)
-        && let Err(response) = within_limit(&app, &caller)
-    {
-        return response;
-    }
     let context = match context(&app, body) {
         Ok(context) => context,
         Err((code, details)) => {
@@ -434,7 +469,7 @@ async fn collect(
     body: Result<Json<EventBatch>, JsonRejection>,
 ) -> Result<StatusCode, Response> {
     let caller = authenticate(&app, &headers)?;
-    within_limit(&app, &caller)?;
+    within(&app.limit, &caller)?;
     let invalid =
         |message: &str| Err((StatusCode::BAD_REQUEST, message.to_owned()).into_response());
     let Json(batch) = match body {
@@ -475,13 +510,13 @@ mod tests {
         App {
             store: {
                 let store = Store::open(None);
-                store.set_ready();
+                store.retain(&[]).unwrap();
                 Arc::new(store)
             },
             events: Arc::default(),
             limit: Arc::new(RateLimit::new(limit)),
             context_values: Arc::new(context.as_object().unwrap().clone()),
-            waiting: Arc::new(Semaphore::new(1)),
+            refetches: Arc::new(refetches(limit)),
         }
     }
 
@@ -559,6 +594,24 @@ mod tests {
             let path = format!("{ALL}?{query}");
             assert_eq!(post(&app, &path, "server-shop", "{}").await.0, status, "{query}");
         }
+        // The number in every answer does not switch the limit off.
+        let path = format!("{ALL}?flagConfigEtag=2");
+        let mut allowed = 0;
+        while post(&app, &path, "client-shop", "{}").await.0 == StatusCode::OK {
+            allowed += 1;
+            assert!(allowed < 5_000);
+        }
+        assert!(allowed >= 2 * REFETCH_FACTOR);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn invented_revisions_count_for_the_limit() {
+        let app = app(1, json!({}));
+        app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        let path = format!("{ALL}?flagConfigEtag=99");
+        let statuses = [(); 3].map(|()| post(&app, &path, "client-shop", "{}"));
+        let statuses = futures::future::join_all(statuses).await;
+        assert_eq!(statuses.iter().filter(|r| r.0 == StatusCode::OK).count(), 2);
     }
 
     #[tokio::test]
@@ -612,11 +665,13 @@ mod tests {
             assert_eq!(start.elapsed(), Duration::ZERO, "{query}");
         }
         // Only a limited number of requests waits.
-        let place = app.waiting.clone().try_acquire_owned().unwrap();
+        let project = app.store.project("shop").unwrap();
+        let all = u32::try_from(project.waiting.available_permits()).unwrap();
+        let places = project.waiting.try_acquire_many(all).unwrap();
         let start = tokio::time::Instant::now();
         post(&app, &format!("{ALL}?flagConfigEtag=8"), "client-shop", "{}").await;
         assert_eq!(start.elapsed(), Duration::ZERO);
-        drop(place);
+        drop(places);
         let store = app.store.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -624,6 +679,26 @@ mod tests {
         });
         let path = format!("{ALL}?flagConfigEtag=8");
         assert_eq!(revision(&post(&app, &path, "client-shop", "{}").await.2), 8);
+
+        // The number decides, because the times of two changes may be swapped.
+        let start = tokio::time::Instant::now();
+        let mut ninth = snapshot("shop", 9, FLAGS);
+        ninth.published_at = 900;
+        app.store.install(ninth, false).unwrap();
+        let path = format!("{ALL}?flagConfigEtag=8&flagConfigLastModified=1000");
+        post(&app, &path, "client-shop", "{}").await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        // The awaited revision revokes the key.
+        let store = app.store.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let mut other = snapshot("other", 10, FLAGS);
+            other.project = "shop".into();
+            store.install(other, false).unwrap();
+        });
+        let path = format!("{ALL}?flagConfigEtag=10");
+        assert_eq!(post(&app, &path, "client-shop", "{}").await.0, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
@@ -694,7 +769,7 @@ mod tests {
         };
         assert_eq!(open("client-shop").await.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
         app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
-        app.store.set_ready();
+        app.store.retain(&["shop".into()]).unwrap();
         assert_eq!(open("wrong").await.unwrap().status(), StatusCode::UNAUTHORIZED);
         let mut stream = open("client-shop").await.unwrap().into_body().into_data_stream();
         let mut next = snapshot("shop", 2, FLAGS);

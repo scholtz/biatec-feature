@@ -116,6 +116,7 @@
   "condition.any": "いずれかの条件に一致",
   "condition.attribute": "属性",
   "condition.attributeExample": "属性（例：user.country）",
+  "condition.dateHint": "アプリケーションはこの日付を UTC の ISO 8601 形式のテキストで送信する必要があります（例: {example}）。",
   "condition.match": "判定方法",
   "condition.operator": "演算子",
   "condition.or": "{first} または {second}",

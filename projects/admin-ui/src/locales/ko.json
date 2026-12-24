@@ -116,6 +116,7 @@
   "condition.any": "조건 중 하나 이상",
   "condition.attribute": "속성",
   "condition.attributeExample": "속성(예: user.country)",
+  "condition.dateHint": "애플리케이션은 이 날짜를 UTC 기준 ISO 8601 텍스트로 보내야 합니다. 예: {example}",
   "condition.match": "충족 기준",
   "condition.operator": "연산자",
   "condition.or": "{first}, 또는 {second}",

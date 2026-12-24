@@ -116,6 +116,7 @@
   "condition.any": "dowolny warunek",
   "condition.attribute": "Atrybut",
   "condition.attributeExample": "atrybut, np. user.country",
+  "condition.dateHint": "Aplikacja musi wysyłać tę datę jako tekst ISO 8601 w UTC, na przykład {example}.",
   "condition.match": "Dopasuj, jeśli spełniono",
   "condition.operator": "Operator",
   "condition.or": "{first} lub {second}",

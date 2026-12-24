@@ -376,10 +376,12 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let definition = json!({
         "$evaluators": {"staff": {"ends_with": [{"var": "email"}, "@a.io"]}},
         "metadata": {"flagSetId": "old-name", "team": "web", "tier": 1},
-        "flags": {"color": {"state": "ENABLED", "metadata": {"tier": 2}, "variants": {"r": "red", "b": "blue"},
+        "flags": {"color": {"state": "ENABLED", "metadata": {"tier": 2, "links": ["x"], "none": null}, "variants": {"r": "red", "b": "blue"},
             "defaultVariant": "r", "targeting": {"if": [{"$ref": "staff"}, "b"]}}}});
     let body = json!({"environments": ["development"], "definition": definition});
-    test.ok(&admin, "POST", "/projects/shop/import/flagd", body.clone()).await;
+    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", body.clone()).await;
+    let ignored = json!([{"flag": "color", "name": "links"}, {"flag": "color", "name": "none"}]);
+    assert_eq!(result, json!({"imported": ["color"], "ignored_metadata": ignored}));
     let trial = json!({"environment": "development", "flag": "color",
                        "context": {"email": "x@a.io"}});
     let result = test.ok(&admin, "POST", "/projects/shop/evaluate", trial).await;
