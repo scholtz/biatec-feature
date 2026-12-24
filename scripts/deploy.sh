@@ -27,8 +27,9 @@ host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }
 # Both stages use the same names, so in one namespace they would replace each other.
 other=staging
 [ "$stage" = production ] || other=production
-installed=$(kubectl -n "$namespace" get ingress \
-  -o jsonpath='{range .items[*]}{.spec.rules[0].host} {.metadata.annotations.meta\.helm\.sh/release-name}{"\n"}{end}')
+# One line with "host release" for every host.
+# shellcheck disable=SC2016
+installed=$(kubectl -n "$namespace" get ingress -o go-template='{{range .items}}{{$release := ""}}{{with .metadata.annotations}}{{with index . "meta.helm.sh/release-name"}}{{$release = .}}{{end}}{{end}}{{range .spec.rules}}{{.host}} {{$release}}{{"\n"}}{{end}}{{end}}')
 for host in $(host "$other" biatec-feature) $(host "$other" biatec-feature-website); do
   if grep -q "^$host " <<< "$installed"; then
     echo "The namespace $namespace has the $other installation ($host). Every stage needs its own namespace." >&2

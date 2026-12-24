@@ -28,6 +28,11 @@ jobs:
       STAGE: ${{ inputs.stage }}
       COMMIT: ${{ inputs.commit }}
     steps:
+      # A repeated run keeps the commit of its first attempt, which can be older than production now.
+      - if: inputs.stage == 'production' && github.run_attempt > 1
+        run: |
+          echo "::error::Start a new run of the workflow Production instead of repeating this one."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Not the commit of the run: a repeated run has to use the current settings too.
         with: { ref: main, fetch-depth: 0 }
