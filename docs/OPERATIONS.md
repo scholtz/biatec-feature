@@ -74,13 +74,27 @@ Create the new key, update the applications or the secret of the edge, restart t
 
 ## Our own deployment
 
-`.github/workflows/release.yml` publishes images to GHCR, deploys them to staging, tests them, and deploys the same digests to production after approval. To activate it:
+| Workflow | Starts | Does |
+|---|---|---|
+| `release.yml` | with every push to `main` | tests, publishes images to GHCR, deploys them to staging |
+| `production.yml` | by hand: *Actions, Production, Run workflow* | deploys published images to production |
 
-1. Create the GitHub environments `staging` and `production`. Add required reviewers to `production`; without them it deploys without asking.
-2. Add the secret `KUBECONFIG_BASE64` to each. Use a service account that is limited to the namespace `biatec-feature-<stage>`.
-3. Create the namespaces with the secrets `biatec-feature` and `biatec-feature-edge`. The edge key comes from the GUI, so install the chart `biatec-feature` once by hand, create a key for the environment named after the stage, and store it.
-4. Check the host names in `deploy/environments`, and make the GHCR packages public or add `image.pullSecrets`.
-5. Set the repository variable `DEPLOY_ENABLED` to `true`.
+The production workflow has one field. Leave it empty for the latest commit of `main` that passed the tests and is on staging, or enter a version (`0.2.0`) or a commit. An older version is also a way back, but the control plane does not undo changes of the database. Both workflows use the charts and the files in `deploy/environments` of the deployed commit, and fail if the public address of the website does not serve the new version.
+
+The GitHub environments `Stage` and `Production` have these settings:
+
+| Setting | Value |
+|---|---|
+| Secret `KUBE_CONFIG` (required) | base64 of a kubeconfig (`base64 -w0 kubeconfig`). Use a service account that is limited to the namespace; it also needs `pods/portforward` for the tests |
+| Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. The namespace has to exist |
+| Variable `DEPLOY_CHARTS` | default: `biatec-feature-website`. Everything: `biatec-feature biatec-feature-edge biatec-feature-website` |
+
+The Helm releases have the names of the charts. If the website is already installed, use the namespace of that installation and check with `helm list -A` that the release is named `biatec-feature-website`.
+
+Before you add the control plane and the edge to `DEPLOY_CHARTS`:
+
+1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace. The edge key comes from the GUI, so install the chart `biatec-feature` first, create a key for the environment named after the stage, and store it.
+2. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 

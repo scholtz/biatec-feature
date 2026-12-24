@@ -1,0 +1,45 @@
+# Deploys to production, only by hand: Actions > Production > Run workflow.
+# Uses images that are already published. Nothing is built here.
+name: Production
+run-name: Production ${{ inputs.version || 'latest' }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (0.2.0) or commit of main. Empty = the latest one that is tested and on staging.
+        required: false
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - id: commit
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(bash scripts/resolve-version.sh "$VERSION")
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          git log -1 --format='Production gets %h: %s (%ci)' "$commit" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: resolve
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      stage: production
+      commit: ${{ needs.resolve.outputs.commit }}
+    secrets: inherit

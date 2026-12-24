@@ -193,7 +193,7 @@ The product controls its own features with a seeded `biatec-feature` project. Th
 
 ## 6. Delivery
 
-Every push builds and tests. Main and version tags publish multi-arch images to GHCR, deploy to **staging**, run smoke tests, and wait for approval on the `production` GitHub environment before deploying the *same image digests* to production.
+Every push builds and tests. Main and version tags publish multi-arch images to GHCR. Main also deploys to **staging** and runs smoke tests. A separate workflow, started by hand, deploys the *same image digests* to production: the latest ones from staging, or a chosen version.
 
 ### 6.1 Defaults chosen without confirmation
 
@@ -202,7 +202,7 @@ Every push builds and tests. Main and version tags publish multi-arch images to 
 | Images and charts under `ghcr.io/scholtz/biatec-feature`, repository `github.com/scholtz/biatec-feature` | `image.registry` in the charts, `src/site.ts` and `src/code.ts` of the website; the pipeline uses the real repository name |
 | Hosts `feature.biatec.io` and `feature-stage.biatec.io` (website), `app.features.biatec.io` and `staging.app.features.biatec.io` (GUI) | `deploy/environments` |
 | NGINX ingress and a cert-manager issuer named `letsencrypt` | `deploy/environments` |
-| Deployment is off until the repository variable `DEPLOY_ENABLED` is `true` | [Operations](OPERATIONS.md#our-own-deployment) |
+| Only the website is deployed until the variable `DEPLOY_CHARTS` has more charts | [Operations](OPERATIONS.md#our-own-deployment) |
 
 ## 7. Phase matrix
 

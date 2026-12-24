@@ -1,5 +1,5 @@
-# main:     test, publish images, deploy to staging, then to production after approval.
-# tag v1.2: the same, and publishes the version and the Helm charts.
+# main:     test, publish images, deploy to staging. Production has its own workflow.
+# tag v1.2: test, publish images and Helm charts with this version.
 name: Release
 on:
   push:
@@ -92,18 +92,9 @@ jobs:
           done
 
   staging:
-    # Set the repository variable DEPLOY_ENABLED to "true" when the clusters exist.
-    if: vars.DEPLOY_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main'
     needs: images
-    permissions: { contents: read, packages: read }
+    permissions: { contents: read }
     uses: ./.github/workflows/deploy.yml
-    with: { stage: staging }
-    secrets: inherit
-
-  production:
-    if: vars.DEPLOY_ENABLED == 'true'
-    needs: staging
-    permissions: { contents: read, packages: read }
-    uses: ./.github/workflows/deploy.yml
-    with: { stage: production }
+    with: { stage: staging, commit: "${{ github.sha }}" }
     secrets: inherit
