@@ -1017,8 +1017,14 @@ async fn organizations_work_alone(db: PgPool) {
 #[sqlx::test]
 async fn organizations_can_be_closed_to_the_public(db: PgPool) {
     let (mut test, admin) = Test::new(db).await;
-    let auth =
-        AuthConfig { cookie_secure: true, ldap: None, oidc: None, github: None, sign_up: false, links: Default::default() };
+    let auth = AuthConfig {
+        cookie_secure: true,
+        ldap: None,
+        oidc: None,
+        github: None,
+        sign_up: false,
+        links: Default::default(),
+    };
     test.app.auth = Arc::new(auth);
     test.router = api::router(test.app.clone());
     let user = test.user(&admin, "dev", "editor", json!({})).await;
