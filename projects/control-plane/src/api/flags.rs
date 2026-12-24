@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use biatec_engine::FlagSet;
+use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -242,8 +242,8 @@ pub struct FlagdImport {
 }
 
 /// Bytes in all flags together, for the metadata of the document and again for
-/// that of the flags. A snapshot may have 2 MiB.
-const MAX_IMPORTED_METADATA: usize = 512 * 1024;
+/// that of the flags. A quarter of a snapshot, or less if there is less space.
+const MAX_IMPORTED_METADATA: usize = MAX_DEFINITION_BYTES / 4;
 
 pub async fn import_flagd(
     State(app): State<App>,
@@ -266,11 +266,24 @@ pub async fn import_flagd(
     // Metadata of the whole document applies to every flag in it. A lot of it
     // in many flags would not fit into a snapshot.
     let mut shared = body.definition["metadata"].as_object().cloned().unwrap_or_default();
-    if json!(shared).to_string().len() * flags.len() > MAX_IMPORTED_METADATA {
+    let used: i64 = sqlx::query_scalar(
+        "select coalesce(max(octet_length(content)), 0)::int8 from snapshots where project = $1",
+    )
+    .bind(&project)
+    .fetch_one(&mut *tx)
+    .await?;
+    let without_metadata = flags.values().map(|flag| {
+        let size = |value: &Value| value.to_string().len();
+        size(flag).saturating_sub(size(&flag["metadata"]))
+    });
+    let free = MAX_DEFINITION_BYTES
+        .saturating_sub(usize::try_from(used).unwrap_or(usize::MAX))
+        .saturating_sub(without_metadata.sum());
+    let mut space = MAX_IMPORTED_METADATA.min(free / 2);
+    if json!(shared).to_string().len() * flags.len() > space {
         let names = std::mem::take(&mut shared).into_iter().map(|(name, _)| name);
         ignored.extend(names.map(|name| json!({ "flag": "*", "name": name })));
     }
-    let mut space = MAX_IMPORTED_METADATA;
     for (key, flag) in flags {
         let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
             .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;

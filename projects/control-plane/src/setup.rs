@@ -130,6 +130,8 @@ pub async fn housekeeping(db: PgPool) {
         "delete from edges where seen_at < now() - interval '1 day'",
         "delete from usage where day < current_date - 400",
     ];
+    // The second run comes soon, after an upgrade has stopped the old replicas.
+    let mut pause = Duration::from_secs(300);
     loop {
         for task in TASKS {
             if let Err(error) = sqlx::query(task).execute(&db).await {
@@ -137,7 +139,8 @@ pub async fn housekeeping(db: PgPool) {
             }
         }
         republish_projects(&db).await;
-        tokio::time::sleep(Duration::from_secs(3600)).await;
+        tokio::time::sleep(pause).await;
+        pause = Duration::from_secs(3600);
     }
 }
 

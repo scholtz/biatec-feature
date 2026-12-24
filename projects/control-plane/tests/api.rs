@@ -409,6 +409,19 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     };
     assert_eq!(names("own0"), ["a58", "a59"], "the metadata of the flag come first");
     assert_eq!(names("own2"), ["note", "a59"], "no space");
+    // The space in the snapshot also depends on what is there already.
+    let full = |i: i32| {
+        let metadata = json!({"note": "x".repeat(400_000)});
+        let flag = json!({"state": "ENABLED", "variants": {"a": "x"}, "defaultVariant": "a",
+                          "metadata": metadata});
+        json!({"environments": ["development"], "definition": {"flags": {format!("full{i}"): flag}}})
+    };
+    let mut left_out = 0;
+    for i in 0..6 {
+        let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", full(i)).await;
+        left_out += result["ignored_metadata"].as_array().unwrap().len();
+    }
+    assert!((1..6).contains(&left_out), "{left_out}");
     assert_eq!(result["imported"].as_array().unwrap().len(), 60);
     assert_eq!(result["ignored_metadata"], json!([{"flag": "*", "name": "note"}]));
     let trial = json!({"environment": "development", "flag": "color",
