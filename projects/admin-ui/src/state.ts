@@ -81,7 +81,7 @@ export async function submit(project: string, change: Change, title: string): Pr
       return false;
     }
     notify(error instanceof Error ? error.message : String(error), true);
-    return error instanceof ApiError && error.code === 'outdated' ? false : undefined;
+    return error instanceof ApiError && error.outdated ? false : undefined;
   }
 }
 

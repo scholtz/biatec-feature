@@ -430,7 +430,7 @@ fn check_version(expected: i64, current: i64) -> Result<()> {
     if expected == current {
         return Ok(());
     }
-    Err(Error::Outdated(Message::ChangedMeanwhile {
+    Err(Error::Conflict(Message::ChangedMeanwhile {
         current: current.to_string().into(),
         expected: expected.to_string().into(),
     }))
