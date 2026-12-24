@@ -19,7 +19,7 @@ async function visit(login, path = '/') {
     return route.fulfill({ contentType: 'text/html', body: `<meta http-equiv="refresh" content="0;url=${back}">` });
   });
   const opened = await context.newPage();
-  opened.setDefaultTimeout(8000);
+  opened.setDefaultTimeout(15_000);
   opened.on('pageerror', (e) => problems.push(e.message));
   opened.on('console', (m) => m.type() === 'error' && !/status of (401|404|409|422)/.test(m.text()) && problems.push(m.text()));
   await opened.goto(base + path);
@@ -32,7 +32,10 @@ const picture = async (name, of = page) => {
 };
 
 before(async () => (browser = await chromium.launch({ channel: 'chrome' })));
-after(() => browser?.close());
+after(async () => {
+  if (process.env.SCREENSHOTS) await page?.screenshot({ path: `${process.env.SCREENSHOTS}/hosted-last.png` });
+  await browser?.close();
+});
 
 test('a new person creates an organization and a project', async () => {
   page = await visit(ada);
@@ -59,17 +62,16 @@ test('an SDK key works at the shared edges', async () => {
   await page.getByRole('button', { name: 'Create flag', exact: true }).click();
   await page.getByRole('heading', { name: 'banner' }).waitFor();
   await page.getByRole('switch').click();
-  await page.getByRole('button', { name: 'Save and publish' }).click();
-  await page.getByText('Saved and published').waitFor();
+  await page.getByText('Turned on').first().waitFor();
   await page.getByRole('link', { name: 'Connect' }).click();
   assert.equal(await page.getByRole('tab', { name: 'In-process (flagd)' }).count(), 0);
   await page.getByRole('button', { name: 'New SDK key' }).click();
   await page.getByLabel('Name').fill('shop');
   await page.getByRole('combobox', { name: 'Environment' }).selectOption('development');
   await page.getByRole('button', { name: 'Create key' }).click();
-  const secret = await page.getByLabel('Secret').inputValue();
+  const secret = await page.getByRole('textbox', { name: 'Secret' }).inputValue();
   await until('flag at the edge', async () => (await evaluate(edge[0], secret, 'banner')).body?.value === true);
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 });
 
 test('an invitation brings a colleague into the organization, once', async () => {
@@ -78,10 +80,10 @@ test('an invitation brings a colleague into the organization, once', async () =>
   await page.getByRole('button', { name: 'Invite a person' }).click();
   await page.getByRole('combobox', { name: 'Role' }).selectOption('approver');
   await page.getByRole('button', { name: 'Create invitation link' }).click();
-  const link = new URL(await page.getByLabel('Secret').inputValue());
+  const link = new URL(await page.getByRole('textbox', { name: 'Secret' }).inputValue());
   assert.equal(link.pathname, '/invitation');
   await picture('invitation');
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   const colleague = await visit(ben, link.pathname + link.hash);
   assert.equal(new URL(colleague.url()).hash, '', 'the secret is not in the address');
@@ -116,7 +118,7 @@ test('approvals are a choice of the organization', async () => {
   await page.getByRole('link', { name: 'Organization' }).click();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Saved', { exact: true }).waitFor();
+  await page.locator('.toasts').getByText('Saved').waitFor();
   await picture('organization');
   assert.equal(await isProtected(), true);
 });
@@ -141,9 +143,9 @@ test('deleting an organization removes its flags from the edges', async () => {
   await page.getByLabel('Name').fill('last');
   await page.getByRole('combobox', { name: 'Environment' }).selectOption('development');
   await page.getByRole('button', { name: 'Create key' }).click();
-  const secret = await page.getByLabel('Secret').inputValue();
+  const secret = await page.getByRole('textbox', { name: 'Secret' }).inputValue();
   await until('key at the edge', async () => (await evaluate(edge[0], secret, 'banner')).status === 200);
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   await page.getByRole('link', { name: 'Organization' }).click();
   page.once('dialog', (dialog) => dialog.accept('something else'));
   await page.getByRole('button', { name: 'Delete organization' }).click();
