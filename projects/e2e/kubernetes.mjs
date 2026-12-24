@@ -116,6 +116,7 @@ assert.equal(probe('http://biatec-feature-control-plane.management:8080/api/v1/a
 assert.equal(probe('http://biatec-feature-website.management/'), '200');
 assert.equal(probe('http://biatec-feature-website.management/sk/docs/first-flag'), '200');
 assert.equal(probe('http://biatec-feature-website.management/sk/missing'), '404');
+assert.equal(probe('http://biatec-feature-website.management/sk/docs/'), '301');
 
 step('rolling update of all edges');
 kubectl('-n', 'production', 'rollout', 'restart', 'statefulset/biatec-feature-edge');

@@ -8,6 +8,10 @@ server {
     gzip_types text/css application/javascript application/json image/svg+xml text/plain application/xml;
     error_page 404 /404.html;
 
+    # Every page has one address, without a slash at the end. Only plain names, so that
+    # an address such as /\example.com/ cannot lead to another website.
+    rewrite ^((?:/[\w-]+)+)/$ $1 permanent;
+
     location = /healthz { access_log off; return 200; }
 
     location /assets/ {
