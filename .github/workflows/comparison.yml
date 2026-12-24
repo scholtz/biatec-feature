@@ -1,0 +1,35 @@
+# Tests other products for the page "Compare". Started by hand, because it
+# depends on images and packages of others.
+name: Comparison
+on:
+  workflow_dispatch:
+    inputs:
+      products:
+        description: Products, separated by spaces. Empty for all.
+        required: false
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: docker compose build control-plane-1 edge-1 admin-ui
+      - run: node scripts/fetch-conformance.mjs
+      - run: npm ci
+        working-directory: projects/events-js
+      - run: npm ci && npm run up
+        working-directory: projects/e2e
+      - name: Compare
+        env: { PRODUCTS: "${{ inputs.products }}" }
+        run: npm ci && node run.mjs $PRODUCTS
+        working-directory: projects/comparison
+      - if: ${{ !cancelled() }}
+        run: git diff projects/website/src/comparison.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: comparison, path: projects/website/src/comparison.json }
