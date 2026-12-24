@@ -115,8 +115,9 @@ impl Principal {
         if self.can(role, project, environment) {
             return Ok(());
         }
-        if let Some(project) = project.filter(|p| !self.owns(p)) {
-            return Err(Error::NotFound(Message::ProjectNotFound { project: project.into() }));
+        // Do not reveal a project to somebody who has no role in it.
+        if let Some(project) = project {
+            self.require_view(project)?;
         }
         let role = Part::from(match role {
             Role::Viewer => Message::RoleViewer,

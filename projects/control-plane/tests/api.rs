@@ -1111,6 +1111,12 @@ async fn sign_in_with_github(db: PgPool) {
             assert_eq!(me["name"], "admin (github)");
             assert_eq!(me["grants"], json!([]));
             test.fails(&user, "GET", "/users", json!({}), "forbidden").await;
+            // Nothing tells which projects of the operator exist.
+            for project in ["biatec-feature", "invented"] {
+                let (path, flag) =
+                    (format!("/projects/{project}/flags"), json!({"key": "a", "type": "boolean"}));
+                test.fails(&user, "POST", &path, flag, "not_found").await;
+            }
             test.fails(&user, "POST", "/projects", json!({"key": "a", "name": "a"}), "forbidden")
                 .await;
             // The operator keeps no record of when others sign in.
@@ -1382,4 +1388,59 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     // Units that are stored already need no room.
     sqlx::query("update stored_events set count = 99998").execute(&test.db).await.unwrap();
     assert_eq!(report(0..18).await, (18, 24, 100_000));
+}
+
+/// Two edges report the same projects in the opposite order.
+#[sqlx::test]
+async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let mut experiments = vec![];
+    for name in ["acme", "bob"] {
+        let user = stranger(&test, &operator, name).await;
+        let project = format!("{name}.web");
+        furnish(&test, &user, &project).await;
+        let start = format!("/projects/{project}/experiments/secret-experiment/start");
+        test.ok(&user, "POST", &start, json!({})).await;
+        let id: String = sqlx::query_scalar("select id::text from experiments where project = $1")
+            .bind(&project)
+            .fetch_one(&test.db)
+            .await
+            .unwrap();
+        experiments.push((project, id));
+    }
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh(&test.db).await.unwrap();
+    let bearer = format!("Bearer {}", key.as_str().unwrap());
+    let results = futures_join((0..40).map(|n| {
+        let (exposed, measured) = (&experiments[n % 2], &experiments[(n + 1) % 2]);
+        let batch = ReportEventsRequest {
+            batch_id: uuid::Uuid::new_v4().to_string(),
+            exposures: vec![Exposure {
+                experiment_id: exposed.1.clone(),
+                unit: n.to_string(),
+                variant: "on".into(),
+                timestamp_ms: 4_000_000_000_000,
+            }],
+            metrics: vec![MetricEvent {
+                project: measured.0.clone(),
+                name: "buy".into(),
+                unit: n.to_string(),
+                value: 1.0,
+                timestamp_ms: 4_000_000_000_000,
+            }],
+            ..Default::default()
+        };
+        let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+        let mut request = tonic::Request::new(batch);
+        request.metadata_mut().insert("authorization", bearer.parse().unwrap());
+        async move { sync.report_events(request).await.map(|_| ()) }
+    }))
+    .await;
+    assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    let stored: i64 = sqlx::query_scalar("select sum(count)::bigint from stored_events")
+        .fetch_one(&test.db)
+        .await
+        .unwrap();
+    assert_eq!(stored, 80);
 }

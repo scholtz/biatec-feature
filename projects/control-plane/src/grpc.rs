@@ -101,6 +101,25 @@ impl SyncService for SyncApi {
             return Ok(Response::new(ReportEventsResponse {}));
         }
 
+        // Counted twice below. Locking the rows of all projects in one order first
+        // keeps the reports of two edges from waiting for each other.
+        let mentioned: Vec<&str> = request.metrics.iter().map(|m| m.project.as_str()).collect();
+        let running: Vec<&str> =
+            request.exposures.iter().map(|e| e.experiment_id.as_str()).collect();
+        sqlx::query(
+            "insert into stored_events as q (project, day, count)
+             select key, current_date, 0 from projects
+             where organization <> 'default' and (key = any($1)
+                 or key in (select project from experiments where id::text = any($2)))
+             order by key
+             on conflict (project, day) do update set count = q.count",
+        )
+        .bind(mentioned)
+        .bind(running)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
+
         let times: Vec<i64> = request.exposures.iter().map(|e| e.timestamp_ms).collect();
         let (experiments, units, variants) =
             unzip3(request.exposures, |e| (e.experiment_id, e.unit, e.variant));
