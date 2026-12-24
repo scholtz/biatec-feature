@@ -166,6 +166,10 @@ test('import, archive and delete', async () => {
   }));
   await page.getByLabel('Development').last().check();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await search.fill('NO-SUCH-FLAG');
+  await page.getByRole('link', { name: 'imported' }).waitFor({ state: 'detached' });
+  await search.fill('rélease');
   await page.getByRole('link', { name: 'imported' }).click();
   await tab('Variants and settings');
   await page.getByLabel('Owner').fill('Team shop');

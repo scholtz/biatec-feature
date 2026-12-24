@@ -23,11 +23,13 @@ function stale(flag: FlagSummary) {
   const last = new Date(flag.last_evaluated ?? flag.created_at).getTime();
   return !flag.archived && ['release', 'experiment'].includes(flag.kind) && Date.now() - last > 30 * 86_400_000;
 }
+/** Without case and accents, so that "izin" finds "İzin". */
+const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const visible = computed(() => {
-  const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = plain(search.value).split(/\s+/).filter(Boolean);
   return (flags.value ?? []).filter((f) => {
     const group = show.value === 'archived' ? f.archived : show.value === 'stale' ? stale(f) : !f.archived;
-    const text = [f.key, f.description, f.owner, f.kind, ...f.tags].join(' ').toLowerCase();
+    const text = plain([f.key, f.description, f.owner, f.kind, t(`kind.${f.kind}`), ...f.tags].join(' '));
     return group && words.every((w) => text.includes(w));
   });
 });
