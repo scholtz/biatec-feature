@@ -52,8 +52,8 @@ const checks = {
   // A reason says something only if the other answers have another one.
   reasonTarget: async (c, at) => {
     same((await c.getBooleanDetails('plan', false, at({ plan: 'pro' }))).reason, 'TARGETING_MATCH');
-    const { reason } = await c.getBooleanDetails('plan', false, at({ plan: 'free' }));
-    if (reason === 'TARGETING_MATCH') throw new Differs('"TARGETING_MATCH", also when no rule matches');
+    if ((await c.getBooleanDetails('plan', false, at({ plan: 'free' }))).reason === 'TARGETING_MATCH') throw new Differs('"TARGETING_MATCH", also when no rule matches');
+    if ((await c.getStringDetails('text', 'code', at())).reason === 'TARGETING_MATCH') throw new Differs('"TARGETING_MATCH", also for a flag without rules');
   },
   reasonSplit: async (c, at) => {
     same((await c.getStringDetails('split', 'code', at())).reason, 'SPLIT');

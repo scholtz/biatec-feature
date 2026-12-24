@@ -55,7 +55,7 @@ export async function checkOfrep({ url, headers = {}, context = { targetingKey: 
 
   for (const key of [...Object.keys(values), 'plan', 'split', 'off']) {
     const answer = await one(key, { plan: 'pro' });
-    const found = problem(ONE, answer.status, answer.body);
+    const found = answer.status === 200 ? problem(ONE, 200, answer.body) : `status ${answer.status}`;
     if (found) invalid.push(`${key}: ${found}`);
   }
   record('single', invalid.length ? invalid.join('; ') : undefined);

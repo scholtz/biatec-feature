@@ -10,7 +10,7 @@ export default {
   name: 'Flipt',
   version: '2.14.3',
   images: ['docker.flipt.io/flipt/flipt:v2.14.3'],
-  packages: ['@openfeature/flipt-provider', '@flipt-io/flipt', '@openfeature/ofrep-provider'],
+  packages: ['@openfeature/flipt-provider', '@flipt-io/flipt'],
   unsupported: {
     // Comparison types: string, number, boolean, date and entity.
     ruleVersion: 'https://docs.flipt.io/v2/concepts#constraints',

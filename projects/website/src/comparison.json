@@ -12,8 +12,7 @@
       ],
       "packages": {
         "@openfeature/flagd-provider": "0.18.0",
-        "@biatec/feature-events": "0.1.0",
-        "@openfeature/ofrep-provider": "0.2.5"
+        "@biatec/feature-events": "0.1.0"
       },
       "download": {
         "containers": 4,
@@ -125,8 +124,7 @@
         "ghcr.io/open-feature/flagd:v0.19.0"
       ],
       "packages": {
-        "@openfeature/flagd-provider": "0.18.0",
-        "@openfeature/ofrep-provider": "0.2.5"
+        "@openfeature/flagd-provider": "0.18.0"
       },
       "download": {
         "containers": 1,
@@ -308,7 +306,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 123
+          "seconds": 122
         },
         "liveEvent": {
           "result": "pass"
@@ -357,8 +355,7 @@
       ],
       "packages": {
         "@openfeature/flipt-provider": "0.1.5",
-        "@flipt-io/flipt": "1.5.1",
-        "@openfeature/ofrep-provider": "0.2.5"
+        "@flipt-io/flipt": "1.5.1"
       },
       "download": {
         "containers": 1,
@@ -620,7 +617,8 @@
           "result": "pass"
         },
         "reasonTarget": {
-          "result": "pass"
+          "result": "differs",
+          "observed": "\"TARGETING_MATCH\", also for a flag without rules"
         },
         "reasonSplit": {
           "result": "differs",

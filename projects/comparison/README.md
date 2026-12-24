@@ -29,6 +29,7 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 - **Unleash**: the Node.js SDK saves the flags to disk and reads them at the start. The OpenFeature provider 1.0.1 refuses to use them until the server has answered once.
 - **GrowthBook**: a self-hosted installation sends changes to running applications only through the GrowthBook Proxy, so the test includes it. Node.js has no `EventSource`, so the adapter adds the one that the library asks for, to the CommonJS copy of the library that the provider loads.
 - **FeatBit**: a disabled flag serves a variation that is configured on the server, by design.
+- **Flipt**: the OpenFeature provider for Node.js asks the server for every flag. Flipt also has clients that evaluate in the application; they are not part of this test.
 - **Flagsmith**: a flag without a type is both a switch and a text. A boolean evaluation returns the switch, which is the default of the provider.
 - **flagd, Flipt and GO Feature Flag**: all three send the reason `DEFAULT` over OFREP. The published description of OFREP does not list this reason, although the OpenFeature specification knows it.
 - **Biatec Feature and flagd**: the in-process provider of flagd says `TARGETING_MATCH` for a percentage split. Over OFREP, Biatec Feature says `SPLIT`.

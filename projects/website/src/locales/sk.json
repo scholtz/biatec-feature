@@ -195,7 +195,7 @@
   "compare.lead": "Nainštalovali sme Biatec Feature a sedem ďalších produktov, v každom sme vytvorili rovnaké flagy a pýtali sa na ne cez OpenFeature. Tabuľky ukazujú aj to, v čom sú ostatné lepšie.",
   "compare.tested": "Testované cez OpenFeature",
   "compare.testedText": "Testované {date} s OpenFeature SDK pre Node.js a s providerom, ktorý každý produkt uvádza v dokumentácii. „Inak“ opisuje, čo sme videli, a nie je to hodnotenie: niektoré z týchto bodov necháva štandard otvorené. [Testy](https://github.com/scholtz/biatec-feature/tree/main/projects/comparison) sú verejné a opravy uvítame.",
-  "compare.settings": "Ak produkt dokáže vyhodnocovať flagy priamo v aplikácii alebo do nej zmeny posielať, zapli sme to. Všetko ostatné má predvolené nastavenia. Biatec Feature sleduje udalosti pomocou vlastnej malej knižnice `@biatec/feature-events`.",
+  "compare.settings": "Ak OpenFeature provider produktu dokáže vyhodnocovať flagy priamo v aplikácii alebo do nej zmeny posielať, zapli sme to. Všetko ostatné má predvolené nastavenia. Provider pre Flipt sa na každý flag pýta servera. Biatec Feature sleduje udalosti pomocou vlastnej malej knižnice `@biatec/feature-events`.",
   "compare.checkColumn": "Test",
   "compare.mark.pass": "Áno",
   "compare.mark.differs": "Inak",

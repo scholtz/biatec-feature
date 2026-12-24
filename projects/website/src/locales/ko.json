@@ -195,7 +195,7 @@
   "compare.lead": "Biatec Feature와 다른 제품 7개를 설치하고, 각 제품에 같은 플래그를 만든 다음 OpenFeature로 값을 요청했습니다. 표에는 다른 제품이 더 나은 부분도 나와 있습니다.",
   "compare.tested": "OpenFeature로 테스트한 결과",
   "compare.testedText": "테스트 날짜: {date}. Node.js용 OpenFeature SDK와 각 제품의 문서에 안내된 프로바이더를 사용했습니다. “다름”은 관찰한 결과일 뿐 평가가 아닙니다. 표준에서 정하지 않은 부분도 있기 때문입니다. [테스트](https://github.com/scholtz/biatec-feature/tree/main/projects/comparison)는 공개되어 있으며, 잘못된 내용이 있으면 알려 주세요.",
-  "compare.settings": "애플리케이션 안에서 플래그를 평가하거나 애플리케이션으로 변경 사항을 보낼 수 있는 제품에서는 그 기능을 켰습니다. 나머지는 모두 기본 설정입니다. Biatec Feature에서는 자체 소형 라이브러리 `@biatec/feature-events`로 이벤트를 추적합니다.",
+  "compare.settings": "애플리케이션 안에서 플래그를 평가하거나 애플리케이션으로 변경 사항을 보낼 수 있는 OpenFeature 프로바이더에서는 그 기능을 켰습니다. 나머지는 모두 기본 설정입니다. Flipt 프로바이더는 플래그마다 서버에 요청합니다. Biatec Feature에서는 자체 소형 라이브러리 `@biatec/feature-events`로 이벤트를 추적합니다.",
   "compare.checkColumn": "검사 항목",
   "compare.mark.pass": "예",
   "compare.mark.differs": "다름",

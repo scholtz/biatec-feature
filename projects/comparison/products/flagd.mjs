@@ -22,7 +22,7 @@ export default {
   name: 'flagd',
   version: '0.19.0',
   images: ['ghcr.io/open-feature/flagd:v0.19.0'],
-  packages: ['@openfeature/flagd-provider', '@openfeature/ofrep-provider'],
+  packages: ['@openfeature/flagd-provider'],
 
   async start(containers) {
     const ports = containers.run('flagd', {
