@@ -1,0 +1,76 @@
+//! Limits the requests of each SDK key.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+use crate::store::lock;
+
+struct Bucket {
+    tokens: f64,
+    filled: Instant,
+}
+
+/// One token bucket per key. Only valid keys get one, so their number is
+/// bounded. Short bursts of twice the rate are allowed.
+pub struct RateLimit {
+    per_second: f64,
+    buckets: Mutex<HashMap<String, Bucket>>,
+    pub refused: AtomicU64,
+}
+
+impl RateLimit {
+    pub fn new(per_second: u32) -> Self {
+        let per_second = f64::from(per_second);
+        Self { per_second, buckets: Mutex::default(), refused: AtomicU64::new(0) }
+    }
+
+    /// Seconds to wait if the request is over the limit.
+    pub fn check(&self, key: &str, now: Instant) -> Result<(), u64> {
+        if self.per_second == 0.0 {
+            return Ok(());
+        }
+        let burst = self.per_second * 2.0;
+        let mut buckets = lock(&self.buckets);
+        if !buckets.contains_key(key) {
+            buckets.insert(key.to_owned(), Bucket { tokens: burst, filled: now });
+        }
+        let Some(bucket) = buckets.get_mut(key) else { return Ok(()) };
+        let elapsed = now.saturating_duration_since(bucket.filled).as_secs_f64();
+        bucket.tokens = (bucket.tokens + elapsed * self.per_second).min(burst);
+        bucket.filled = now;
+        if bucket.tokens < 1.0 {
+            self.refused.fetch_add(1, Ordering::Relaxed);
+            return Err(((1.0 - bucket.tokens) / self.per_second).ceil().max(1.0) as u64);
+        }
+        bucket.tokens -= 1.0;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn keys_have_separate_budgets_that_refill() {
+        let limit = RateLimit::new(2);
+        let start = Instant::now();
+        for _ in 0..4 {
+            assert_eq!(limit.check("a", start), Ok(()));
+        }
+        assert_eq!(limit.check("a", start), Err(1));
+        assert_eq!(limit.check("b", start), Ok(()));
+        assert_eq!(limit.check("a", start + Duration::from_millis(500)), Ok(()));
+        assert_eq!(limit.check("a", start + Duration::from_millis(500)), Err(1));
+        assert_eq!(limit.refused.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn zero_means_no_limit() {
+        let limit = RateLimit::new(0);
+        assert!((0..10_000).all(|_| limit.check("a", Instant::now()).is_ok()));
+    }
+}

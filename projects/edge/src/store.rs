@@ -275,6 +275,7 @@ pub mod tests {
             revision,
             checksum: sha256(&content),
             content,
+            published_at: 0,
         }
     }
 

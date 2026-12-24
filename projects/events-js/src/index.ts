@@ -1,4 +1,11 @@
-import type { BaseHook, EvaluationDetails, FlagValue, HookContext } from '@openfeature/core';
+import type {
+  BaseHook,
+  EvaluationContext,
+  EvaluationDetails,
+  FlagValue,
+  HookContext,
+  TrackingEventDetails,
+} from '@openfeature/core';
 
 export interface EventsOptions {
   /** Address of the edge, the same as for the OFREP provider. */
@@ -60,6 +67,19 @@ export class FeatureEvents {
   /** Records something that an experiment measures, such as a purchase. */
   track(name: string, targetingKey: string, value = 1): void {
     this.push(this.metrics, { name, targetingKey, value });
+  }
+
+  /**
+   * Lets `client.track()` of OpenFeature reach the edge. The providers for
+   * OFREP and flagd do not implement it, so the SDK would ignore the call.
+   * Events without a targeting key belong to nobody and are left out.
+   */
+  withTracking<T extends object>(provider: T): T {
+    return Object.assign(provider, {
+      track: (name: string, context: EvaluationContext, details?: TrackingEventDetails) => {
+        if (context.targetingKey) this.track(name, context.targetingKey, details?.value);
+      },
+    });
   }
 
   async flush(): Promise<void> {

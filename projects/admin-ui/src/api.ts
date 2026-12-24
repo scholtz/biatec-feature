@@ -61,6 +61,7 @@ export interface FlagSummary {
   owner: string;
   tags: string[];
   variants: Record<string, unknown>;
+  metadata: Record<string, string | number | boolean>;
   client_visible: boolean;
   archived: boolean;
   version: number;

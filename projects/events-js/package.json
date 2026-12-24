@@ -10,7 +10,8 @@
   "files": ["dist"],
   "scripts": {
     "build": "tsc",
-    "prepare": "tsc"
+    "prepare": "tsc",
+    "test": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/index.js --test-coverage-lines=95 test/*.test.mjs"
   },
   "peerDependencies": {
     "@openfeature/core": "^1.9.0"

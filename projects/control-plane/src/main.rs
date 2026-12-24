@@ -32,7 +32,10 @@ async fn main() -> Result<()> {
     }
     let config = Config::from_env()?;
     let db = connect(&config.database_url).await?;
-    sqlx::migrate!().run(&db).await.context("database migration")?;
+    // Migrations only add things, so that the previous version still works with
+    // the schema of this one and a rollback is possible.
+    let mut migrations = sqlx::migrate!();
+    migrations.set_ignore_missing(true).run(&db).await.context("database migration")?;
     setup::prepare(&db, &config).await?;
 
     let hub = Arc::new(Hub::default());

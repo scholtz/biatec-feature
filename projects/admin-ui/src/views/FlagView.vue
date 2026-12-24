@@ -77,8 +77,8 @@ function change(to: string) {
 
 async function save(config: FlagConfig, title: string) {
   saving.value = true;
-  await submit(props.project, { kind: 'flag_config', flag: props.flag, environment: tab.value, config, version: saved.value!.version }, title);
-  await load();
+  const done = await submit(props.project, { kind: 'flag_config', flag: props.flag, environment: tab.value, config, version: saved.value!.version }, title);
+  if (done !== undefined) await load();
   saving.value = false;
 }
 function toggle(event: Event) {

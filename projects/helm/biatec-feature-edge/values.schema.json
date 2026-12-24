@@ -158,6 +158,17 @@
         "*"
       ]
     },
+    "rateLimitPerSecond": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "OFREP and event requests per second for each SDK key, counted in each replica. 0 means no limit",
+      "default": 0
+    },
+    "contextValues": {
+      "type": "object",
+      "description": "Added to the context of every evaluation. Wins over values with the same name from the application",
+      "default": {}
+    },
     "extraEnv": {
       "type": "array",
       "description": "Additional environment variables, as in a container",

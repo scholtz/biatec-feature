@@ -7,6 +7,7 @@ mod config;
 mod events;
 mod flagd;
 mod http;
+mod limit;
 mod relay;
 mod store;
 mod upstream;
@@ -49,7 +50,13 @@ async fn main() -> Result<()> {
         background.spawn(upstream.clone().bootstrap_from_peers(peers, config.edge_key.clone()));
     }
 
-    let app = http::App { store: store.clone(), events: events.clone() };
+    let context_values = Arc::new(config.context_values.clone());
+    let app = http::App {
+        store: store.clone(),
+        events: events.clone(),
+        limit: Arc::new(limit::RateLimit::new(config.rate_limit)),
+        context_values: context_values.clone(),
+    };
     let serve = |name: &'static str, addr, router: axum::Router, stop: watch::Receiver<bool>| async move {
         let listener = TcpListener::bind(addr).await.with_context(|| format!("{name} {addr}"))?;
         info!(%addr, "{name} listening");
@@ -86,7 +93,8 @@ async fn main() -> Result<()> {
     let flagd = async {
         let Some(addr) = config.flagd_addr else { return Ok(()) };
         info!(%addr, require_key = config.flagd_require_key, "flagd listening");
-        let service = flagd::Flagd { store, events, require_key: config.flagd_require_key };
+        let require_key = config.flagd_require_key;
+        let service = flagd::Flagd { store, events, require_key, context_values };
         Server::builder()
             .http2_keepalive_interval(Some(Duration::from_secs(20)))
             .add_service(FlagSyncServiceServer::new(service.clone()))

@@ -17,6 +17,8 @@ export const operators = [
   'semver_greater_or_equal',
   'semver_less',
   'semver_less_or_equal',
+  'before',
+  'after',
   'exists',
   'not_exists',
   'in_segment',

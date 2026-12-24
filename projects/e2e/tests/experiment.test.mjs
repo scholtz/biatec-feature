@@ -23,17 +23,17 @@ test('exposures and metrics become a result', async () => {
   await until('experiment on the edge', async () =>
     (await evaluate(edge[0], keys.server, 'button', { targetingKey: 'probe', staff: false })).body?.metadata?.experiment);
 
-  await OpenFeature.setProviderAndWait('experiment', new OFREPProvider({
-    baseUrl: edge[0], headers: [['Authorization', `Bearer ${keys.server}`]],
-  }));
-  const client = OpenFeature.getClient('experiment');
   const events = new FeatureEvents({ baseUrl: edge[1], key: keys.client, flushInterval: 200 });
+  await OpenFeature.setProviderAndWait('experiment', events.withTracking(new OFREPProvider({
+    baseUrl: edge[0], headers: [['Authorization', `Bearer ${keys.server}`]],
+  })));
+  const client = OpenFeature.getClient('experiment');
   client.addHooks(events.hook);
   const users = Array.from({ length: 400 }, (_, i) => i);
   await Promise.all(users.map(async (i) => {
     const targetingKey = `person-${i}@example.com`;
     const on = await client.getBooleanValue('button', false, { targetingKey, staff: i >= 380 });
-    if (i % 10 < (on ? 6 : 2)) events.track('click', targetingKey);
+    if (i % 10 < (on ? 6 : 2)) client.track('click', { targetingKey });
   }));
   await events.close();
 

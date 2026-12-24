@@ -214,3 +214,94 @@ async fn next(stream: &mut Streaming<WatchResponse>) -> Result<Option<Message>> 
         timeout(HEARTBEAT * 3, stream.message()).await.context("upstream is silent")??;
     Ok(message.map(|m| m.message.unwrap_or(Message::Heartbeat(Default::default()))))
 }
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::relay::Relay;
+    use crate::store::tests::{FLAGS, snapshot};
+    use biatec_proto::sha256;
+    use biatec_proto::sync::sync_service_server::SyncServiceServer;
+    use tokio::net::TcpListener;
+    use tokio_stream::wrappers::TcpListenerStream;
+
+    const KEY: &str = "edge-key";
+
+    pub fn upstream(address: &str, key: &str) -> Arc<Upstream> {
+        let any = "127.0.0.1:0".parse().unwrap();
+        let config = Config {
+            upstream_url: format!("http://{address}"),
+            upstream_ca: None,
+            edge_key: key.into(),
+            instance_id: "test".into(),
+            data_dir: None,
+            peers: None,
+            http_addr: any,
+            internal_addr: any,
+            sync_addr: any,
+            flagd_addr: None,
+            flagd_require_key: false,
+            cors_origins: vec![],
+            rate_limit: 0,
+            context_values: Default::default(),
+        };
+        let store = Arc::new(Store::open(None));
+        Arc::new(Upstream::new(&config, store, Arc::default()).unwrap())
+    }
+
+    /// An edge that serves others, without an upstream of its own.
+    async fn parent(store: Arc<Store>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let nowhere = client("http://127.0.0.1:1", None, KEY).unwrap();
+        let relay = Relay { store, upstream: nowhere, key_hash: sha256(KEY) };
+        let server = tonic::transport::Server::builder().add_service(SyncServiceServer::new(relay));
+        tokio::spawn(server.serve_with_incoming(TcpListenerStream::new(listener)));
+        address
+    }
+
+    async fn until(what: &str, check: impl Fn() -> bool) {
+        for _ in 0..500 {
+            if check() {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        panic!("timeout: {what}");
+    }
+
+    #[tokio::test]
+    async fn an_edge_follows_another_one() {
+        let store = Arc::new(Store::open(None));
+        store.install(snapshot("a", 1, FLAGS), false).unwrap();
+        store.install(snapshot("b", 1, FLAGS), false).unwrap();
+        let child = upstream(&parent(store.clone()).await, KEY);
+        tokio::spawn(child.clone().follow());
+        until("first state", || child.store.projects().len() == 2).await;
+        assert!(child.connected.load(Ordering::Relaxed));
+
+        store.install(snapshot("a", 2, r#"{"flags":{}}"#), false).unwrap();
+        until("a change", || child.store.project("a").unwrap().snapshot.revision == 2).await;
+        store.retain(&["a".into()]).unwrap();
+        until("a removed project", || child.store.projects().len() == 1).await;
+
+        // The parent cannot deliver the events, so they are kept.
+        child.events.count("a", "f", None);
+        child.flush().await;
+        assert!(child.events.next_batch().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_new_replica_copies_the_state_of_its_neighbour() {
+        let store = Arc::new(Store::open(None));
+        let address = parent(store.clone()).await;
+        let replica = upstream("127.0.0.1:1", KEY);
+        let url = format!("http://{address}");
+        assert!(replica.copy_from(&url, KEY).await.is_err(), "the neighbour is empty itself");
+        store.install(snapshot("a", 3, FLAGS), false).unwrap();
+        assert!(replica.copy_from(&url, "wrong").await.is_err());
+        assert!(!replica.store.is_ready());
+        replica.clone().bootstrap_from_peers(address, KEY.into()).await;
+        assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
+    }
+}

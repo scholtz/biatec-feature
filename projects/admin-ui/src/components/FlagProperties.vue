@@ -18,16 +18,19 @@ const form = reactive({
 });
 const original = JSON.stringify(props.flag.variants, null, 2);
 const variants = reactive({ text: original });
+const originalMetadata = JSON.stringify(props.flag.metadata, null, 2);
+const metadata = reactive({ text: originalMetadata });
 
 async function send(update: Record<string, unknown>, title: string) {
-  await submit(props.project, { kind: 'flag', flag: props.flag.key, update, version: props.flag.version }, title);
-  emit('changed');
+  const done = await submit(props.project, { kind: 'flag', flag: props.flag.key, update, version: props.flag.version }, title);
+  if (done !== undefined) emit('changed');
 }
 function save() {
   // Tags from the API can have commas in them, so they are only sent after a change.
   const update: Record<string, unknown> = { ...form, tags: form.tags === props.flag.tags.join(', ') ? undefined : parseTags(form.tags, props.flag.tags) };
   void attempt(async () => {
     if (variants.text !== original) update.variants = parseJson(variants.text);
+    if (metadata.text !== originalMetadata) update.metadata = parseJson(metadata.text);
     await send(update, t('proposal.changeProperties', { flag: props.flag.key }));
   });
 }
@@ -49,6 +52,10 @@ async function remove() {
       <label class="field">{{ t('flag.owner') }}<input v-model="form.owner" :disabled="!editable" /></label>
       <label class="field">{{ t('flag.tags') }}<input v-model="form.tags" :disabled="!editable" /></label>
     </div>
+    <label class="field">{{ t('flag.metadata') }}
+      <textarea v-model="metadata.text" class="mono" :rows="Math.min(12, originalMetadata.split('\n').length + 1)" spellcheck="false" :disabled="!editable" />
+      <small>{{ t('flag.metadataHint') }}</small>
+    </label>
     <label class="check"><input v-model="form.client_visible" type="checkbox" :disabled="!editable" /> {{ t('flag.clientVisible') }}</label>
     <div v-if="can('editor', project)" class="spread">
       <button v-if="editable" class="primary">{{ t('common.save') }}</button>

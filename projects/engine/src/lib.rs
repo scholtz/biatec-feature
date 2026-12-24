@@ -58,6 +58,8 @@ pub enum Reason {
     Static,
     Default,
     TargetingMatch,
+    /// A percentage split took part in the decision.
+    Split,
     Disabled,
 }
 
@@ -67,6 +69,7 @@ impl Reason {
             Self::Static => "STATIC",
             Self::Default => "DEFAULT",
             Self::TargetingMatch => "TARGETING_MATCH",
+            Self::Split => "SPLIT",
             Self::Disabled => "DISABLED",
         }
     }
@@ -219,7 +222,8 @@ impl FlagSet {
                 None => flag.fallback(Reason::Default),
             });
         };
-        let variant = match logic::evaluate(targeting, context, key, now) {
+        let (result, split) = logic::evaluate_with_split(targeting, context, key, now);
+        let variant = match result {
             Value::Null => return Ok(flag.default(Reason::Default)),
             Value::String(s) => s,
             other => other.to_string(),
@@ -228,7 +232,7 @@ impl FlagSet {
             Some((variant, value)) => Ok(Evaluation {
                 value: Some(value),
                 variant: Some(variant),
-                reason: Reason::TargetingMatch,
+                reason: if split { Reason::Split } else { Reason::TargetingMatch },
                 metadata: &flag.metadata,
             }),
             None => Err(EvaluationError::UnknownVariant { flag: key.to_owned(), variant }),

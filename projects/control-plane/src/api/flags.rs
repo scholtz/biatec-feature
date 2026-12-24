@@ -17,6 +17,7 @@ use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
 };
+use crate::compile::RESERVED_METADATA;
 use crate::error::{Error, Result};
 use crate::messages::Message;
 use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
@@ -268,6 +269,14 @@ pub async fn import_flagd(
             .map(|t| biatec_engine::inline_references(t, evaluators))
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
+        // Metadata of the whole document applies to every flag in it.
+        let metadata = [&body.definition["metadata"], &flag["metadata"]]
+            .into_iter()
+            .filter_map(Value::as_object)
+            .flatten()
+            .filter(|(name, _)| !RESERVED_METADATA.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
         let config = FlagConfig {
             enabled: flag["state"] == "ENABLED",
             off_variant: None,
@@ -285,6 +294,7 @@ pub async fn import_flagd(
             owner: String::new(),
             tags: vec![],
             variants,
+            metadata,
             client_visible: false,
         };
         let configs = body.environments.iter().map(|e| (e.clone(), config.clone())).collect();

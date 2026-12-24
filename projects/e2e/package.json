@@ -21,7 +21,10 @@
     "@openfeature/ofrep-web-provider": "^0.4.3",
     "@openfeature/server-sdk": "^1.23.0",
     "@openfeature/web-sdk": "^1.10.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "eventsource": "^4.0.0",
-    "playwright-core": "^1.66.1"
+    "playwright-core": "^1.66.1",
+    "yaml": "^2.9.1"
   }
 }

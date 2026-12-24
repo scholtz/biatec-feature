@@ -138,8 +138,9 @@ impl<T, E> TransposeOk<T> for Result<sqlx::Result<T>, E> {
 }
 
 async fn load(db: &PgPool, key: &Key, revision: i64) -> sqlx::Result<Option<Snapshot>> {
-    let row: Option<(i32, Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "select schema_version, checksum, content from snapshots
+    let row: Option<(i32, Vec<u8>, Vec<u8>, i64)> = sqlx::query_as(
+        "select schema_version, checksum, content, extract(epoch from created_at)::bigint
+         from snapshots
          where environment = $1 and project = $2 and revision = $3",
     )
     .bind(&key.0)
@@ -147,12 +148,13 @@ async fn load(db: &PgPool, key: &Key, revision: i64) -> sqlx::Result<Option<Snap
     .bind(revision)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|(schema_version, checksum, content)| Snapshot {
+    Ok(row.map(|(schema_version, checksum, content, published_at)| Snapshot {
         schema_version: schema_version as u32,
         environment: key.0.clone(),
         project: key.1.clone(),
         revision: revision as u64,
         checksum,
         content,
+        published_at,
     }))
 }

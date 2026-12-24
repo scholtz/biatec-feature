@@ -90,6 +90,7 @@ fn own_flags() -> Vec<NewFlag> {
         description: description.into(),
         owner: "platform".into(),
         tags: vec!["self".into()],
+        metadata: BTreeMap::new(),
         variants: variants.into_iter().map(|(k, v)| (k.to_owned(), v)).collect::<BTreeMap<_, _>>(),
         client_visible: true,
     };

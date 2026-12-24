@@ -64,9 +64,10 @@ export const proposal = ref<{ project: string; changes: Change[]; title: string;
 
 /**
  * Applies a change, or offers a change request when a second person has to
- * approve it. Returns whether the change is active now.
+ * approve it. Returns whether the change is active now, and nothing if the
+ * server refused it: then the edits have to stay.
  */
-export async function submit(project: string, change: Change, title: string): Promise<boolean> {
+export async function submit(project: string, change: Change, title: string): Promise<boolean | undefined> {
   try {
     await applyChange(project, change);
     notify(t('common.published'));
@@ -79,7 +80,7 @@ export async function submit(project: string, change: Change, title: string): Pr
       return false;
     }
     notify(error instanceof Error ? error.message : String(error), true);
-    return false;
+    return undefined;
   }
 }
 

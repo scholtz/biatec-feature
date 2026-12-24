@@ -17,8 +17,8 @@ async function signIn(username, password) {
   opened.setDefaultTimeout(8000);
   opened.on('dialog', (dialog) => dialog.accept());
   opened.on('pageerror', (e) => problems.push(e.message));
-  // The browser logs expected answers such as 401 before the sign-in and 409 for approvals.
-  opened.on('console', (m) => m.type() === 'error' && !/status of (401|409)/.test(m.text()) && problems.push(m.text()));
+  // The browser logs expected answers such as 401 before the sign-in, 409 for approvals and 422 for mistakes.
+  opened.on('console', (m) => m.type() === 'error' && !/status of (401|409|422)/.test(m.text()) && problems.push(m.text()));
   await opened.goto(`${base}/projects/${project}/flags`);
   await opened.getByLabel('User name').waitFor();
   if (await opened.getByText('Local account').isVisible()) await opened.getByText('Local account').click();
@@ -116,6 +116,34 @@ test('emergency off, JsonLogic and history', async () => {
   await page.getByRole('button', { name: 'Load the state before this' }).first().click();
   await save();
   await page.getByRole('button', { name: 'Write JsonLogic instead' }).waitFor();
+});
+
+test('dates in rules, and metadata for applications', async () => {
+  await tab('Development');
+  await page.getByLabel('Attribute').fill('joined');
+  await page.getByLabel('Operator').selectOption('before');
+  await page.getByRole('button', { name: /Remove.*@example\.com/ }).click();
+  await page.getByLabel('Value', { exact: true }).fill('1.1.2027');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Save and publish' }).click();
+  await page.getByText("'1.1.2027' is not a time").waitFor();
+  await page.getByRole('button', { name: /Remove.*1\.1\.2027/ }).click();
+  await page.getByLabel('Value', { exact: true }).fill('2027-01-01');
+  await page.keyboard.press('Enter');
+  await save();
+  await page.getByLabel('Context').fill('{ "joined": "2026-12-24T10:00:00Z" }');
+  await page.getByRole('button', { name: 'Evaluate' }).click();
+  await page.getByText('TARGETING_MATCH').waitFor();
+
+  await tab('Variants and settings');
+  await page.getByLabel('Metadata (JSON)').fill('{ "team": "checkout", "revision": 5 }');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText("the metadata name 'revision' is reserved").waitFor();
+  await page.getByLabel('Metadata (JSON)').fill('{ "team": "checkout" }');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const admin = await Session.login('admin', adminPassword);
+  await until('metadata', async () =>
+    (await admin.call('GET', `/projects/${project}/flags/new-checkout`)).metadata.team === 'checkout');
 });
 
 test('experiment from draft to results', async () => {
