@@ -21,14 +21,14 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 - The page names every extra library, such as our own `@biatec/feature-events` for tracking.
 - `differs` is an observation with the value that was seen. It is not a verdict: the standard leaves some of these points open. `unsupported` needs a link to the documentation, or to the code of the tested version.
 - If the setup of a product fails, the program fails. It never writes a failed setup as a result.
-- “Starts during an outage” runs in a new process, because some libraries keep flags in memory.
+- “Starts during an outage” runs in a new process, because some libraries keep flags in memory. The same process has to work once while the servers still run.
 - Before you publish a new `differs`, look at the raw answer and at the code of the provider.
 
 ## What we saw behind the results
 
 - **Unleash**: the Node.js SDK saves the flags to disk and reads them at the start. The OpenFeature provider 1.0.1 refuses to use them until the server has answered once.
 - **GrowthBook**: a self-hosted installation sends changes to running applications only through the GrowthBook Proxy, so the test includes it. Node.js has no `EventSource`, so the adapter adds the one that the library asks for, to the CommonJS copy of the library that the provider loads.
-- **Unleash, Flagsmith and Flipt**: a true/false flag is the switch itself. Switched off it is `false`, whatever the default in the code is.
+- **Unleash and Flagsmith**: a true/false flag is the switch itself. Switched off it is `false`, whatever the default in the code is.
 - **FeatBit**: a disabled flag serves a variation that is configured on the server, by design.
 - **Flipt**: the OpenFeature provider for Node.js asks the server for every flag. Flipt also has clients that evaluate in the application; they are not part of this test.
 - **Flagsmith**: a flag without a type is both a switch and a text. A boolean evaluation returns the switch, which is the default of the provider.

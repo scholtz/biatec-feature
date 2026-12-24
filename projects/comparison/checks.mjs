@@ -131,6 +131,10 @@ export async function runChecks(product, { target, change, outage, again }) {
   await until('event', () => events > 0, 5_000).catch(() => {});
   results.liveEvent = await attempt(async () => { if (!events) throw new Differs('no event'); });
 
+  // While the servers run, the new process has to work. Otherwise its result below would say nothing.
+  const control = await again();
+  if (control.result !== 'pass') throw new Error(`a new process does not work with running servers: ${control.observed}`);
+
   // All servers of the product stop. The application runs on, and then another one starts.
   await outage();
   // Longer than the slowest provider takes to look for changes (GO Feature Flag, two minutes).
@@ -144,11 +148,12 @@ export async function runChecks(product, { target, change, outage, again }) {
   return results;
 }
 
-/** The application starts while no server answers. A new process, because some libraries remember flags in memory. */
+/** An application starts, also while no server answers. A new process, because some libraries remember flags in memory. */
 export async function runAgain(product, target) {
   const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30_000));
+  const provider = await product.connect(target);
   try {
-    await Promise.race([OpenFeature.setProviderAndWait('main', await product.connect(target)), timeout]);
+    await Promise.race([OpenFeature.setProviderAndWait('main', provider), timeout]);
   } catch {
     // Some providers report an error and answer from a saved copy, so the values decide.
   }

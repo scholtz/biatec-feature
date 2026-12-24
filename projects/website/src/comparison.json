@@ -306,7 +306,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 125
+          "seconds": 130
         },
         "liveEvent": {
           "result": "pass"
@@ -677,7 +677,8 @@
       ],
       "packages": {
         "@openfeature/growthbook-provider": "0.1.2",
-        "@growthbook/growthbook": "1.8.0"
+        "@growthbook/growthbook": "1.8.0",
+        "eventsource": "5.1.7"
       },
       "download": {
         "containers": 3,
@@ -748,7 +749,7 @@
         },
         "liveChange": {
           "result": "pass",
-          "seconds": 6
+          "seconds": 1
         },
         "liveEvent": {
           "result": "pass"

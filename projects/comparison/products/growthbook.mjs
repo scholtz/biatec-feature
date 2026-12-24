@@ -29,7 +29,7 @@ export default {
   version: '5.2.2',
   // Without the proxy, a self-hosted GrowthBook sends no changes to running applications.
   images: ['growthbook/growthbook:5.2.2', 'growthbook/proxy:v1.8.1', 'mongo:7'],
-  packages: ['@openfeature/growthbook-provider', '@growthbook/growthbook'],
+  packages: ['@openfeature/growthbook-provider', '@growthbook/growthbook', 'eventsource'],
   unsupported: {
     // The metadata of an answer are its source and its rule, in the released provider there are none.
     metadata: 'https://github.com/open-feature/js-sdk-contrib/blob/growthbook-provider-v0.1.2/libs/providers/growthbook/src/lib/translate-result.ts',
