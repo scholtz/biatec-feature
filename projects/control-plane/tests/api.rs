@@ -191,7 +191,7 @@ async fn protected_environment_needs_a_second_person(db: PgPool) {
     test.fails(&admin, "POST", &approve(&id), json!({}), "conflict").await;
 
     // A request that is based on an outdated version is refused.
-    test.fails(&editor, "POST", requests, proposal, "conflict").await;
+    test.fails(&editor, "POST", requests, proposal, "outdated").await;
 
     test.fails(&editor, "POST", &format!("{PRODUCTION}/kill"), json!({}), "forbidden").await;
     test.ok(&approver, "POST", &format!("{PRODUCTION}/kill"), json!({})).await;
@@ -248,7 +248,7 @@ async fn concurrent_edits_conflict(db: PgPool) {
     let mut accepted = 0;
     for (status, body) in futures_join(edits).await {
         accepted += usize::from(status.is_success());
-        assert!(status.is_success() || body["error"]["code"] == "conflict", "{body}");
+        assert!(status.is_success() || body["error"]["code"] == "outdated", "{body}");
     }
     assert_eq!(accepted, 1);
 }

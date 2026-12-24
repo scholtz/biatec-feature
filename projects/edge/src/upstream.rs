@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use biatec_proto::backoff::Backoff;
 use biatec_proto::sync::sync_service_client::SyncServiceClient;
 use biatec_proto::sync::watch_response::Message;
@@ -212,6 +212,7 @@ impl Upstream {
                 }
                 Message::SyncComplete(_) => {
                     self.store.set_ready();
+                    ensure!(self.store.is_ready(), "it has no usable flags");
                     return Ok(());
                 }
                 Message::Heartbeat(_) => {}

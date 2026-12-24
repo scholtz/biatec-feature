@@ -16,6 +16,9 @@ pub enum Error {
     Forbidden(Message),
     NotFound(Message),
     Conflict(Message),
+    /// The change is based on an old version. The GUI loads the new one, while
+    /// after another conflict the edits stay.
+    Outdated(Message),
     ApprovalRequired,
     Invalid(Message),
     TooManyAttempts,
@@ -29,9 +32,11 @@ impl Error {
         match self {
             Self::Unauthorized => Message::SignInRequired,
             Self::InvalidCredentials => Message::InvalidCredentials,
-            Self::Forbidden(m) | Self::NotFound(m) | Self::Conflict(m) | Self::Invalid(m) => {
-                m.clone()
-            }
+            Self::Forbidden(m)
+            | Self::NotFound(m)
+            | Self::Conflict(m)
+            | Self::Outdated(m)
+            | Self::Invalid(m) => m.clone(),
             Self::ApprovalRequired => Message::ApprovalRequired,
             Self::TooManyAttempts => Message::TooManyAttempts,
             Self::Unavailable(_) => Message::ServiceUnavailable,
@@ -46,6 +51,7 @@ impl Error {
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            Self::Outdated(_) => (StatusCode::CONFLICT, "outdated"),
             Self::ApprovalRequired => (StatusCode::CONFLICT, "approval_required"),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"),

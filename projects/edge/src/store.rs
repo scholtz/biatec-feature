@@ -89,7 +89,9 @@ impl Project {
 pub struct State {
     projects: BTreeMap<String, Arc<Project>>,
     keys: HashMap<Vec<u8>, (String, SdkKeyKind)>,
-    /// There is something to serve: from the disk, a peer or the upstream.
+    /// Everything that the disk, a peer or the upstream has is here.
+    synced: bool,
+    /// There is also something to serve, or certainly nothing. Stays true.
     ready: bool,
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
@@ -170,11 +172,8 @@ impl Store {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
             }
         }
-        let projects = self.projects().len();
-        if projects > 0 {
-            self.set_ready();
-        }
-        info!(projects, "loaded snapshots from disk");
+        self.set_ready();
+        info!(projects = self.projects().len(), "loaded snapshots from disk");
     }
 
     pub fn state(&self) -> Arc<State> {
@@ -187,6 +186,8 @@ impl Store {
         let guard = lock(&self.write);
         let mut state = State::clone(&self.state.load());
         change(&mut state)?;
+        let nothing_exists = state.expected.as_ref().is_some_and(Vec::is_empty);
+        state.ready |= state.synced && (nothing_exists || !state.projects.is_empty());
         state.keys = state
             .projects
             .iter()
@@ -267,7 +268,7 @@ impl Store {
             state.rejected.retain(|name| names.contains(name));
             state.expected = Some(names.to_vec());
             state.uncertain = !certain;
-            state.ready = true;
+            state.synced = true;
             Ok(())
         })
     }
@@ -285,9 +286,10 @@ impl Store {
         }
     }
 
+    /// The edge gets ready as soon as there is a project.
     pub fn set_ready(&self) {
         let _ = self.update(|state| {
-            state.ready = true;
+            state.synced = true;
             Ok(())
         });
     }
@@ -413,6 +415,22 @@ pub mod tests {
         store.disconnected();
         assert!(!store.state().is_complete());
         assert!(store.is_ready());
+    }
+
+    #[test]
+    fn an_edge_without_usable_flags_is_not_ready() {
+        let store = Store::open(None);
+        store.set_ready();
+        assert!(!store.is_ready());
+        store.install(snapshot("a", 1, "{"), false).unwrap_err();
+        store.retain(&["a".into()]).unwrap();
+        assert!(!store.is_ready());
+        store.install(snapshot("a", 2, FLAGS), false).unwrap();
+        assert!(store.is_ready());
+
+        let nothing = Store::open(None);
+        nothing.retain(&[]).unwrap();
+        assert!(nothing.is_ready(), "a new installation has no projects");
     }
 
     #[test]

@@ -65,8 +65,8 @@ export const proposal = ref<{ project: string; changes: Change[]; title: string;
 /**
  * Applies a change, or offers a change request when a second person has to
  * approve it. Returns whether the change is active now, and nothing if there
- * is a mistake in it: then the edits have to stay. After a conflict the page
- * has to load the state of the others first.
+ * is a mistake in it: then the edits have to stay. If somebody else was faster,
+ * the page has to load their state first.
  */
 export async function submit(project: string, change: Change, title: string): Promise<boolean | undefined> {
   try {
@@ -81,7 +81,7 @@ export async function submit(project: string, change: Change, title: string): Pr
       return false;
     }
     notify(error instanceof Error ? error.message : String(error), true);
-    return error instanceof ApiError && error.code === 'conflict' ? false : undefined;
+    return error instanceof ApiError && error.code === 'outdated' ? false : undefined;
   }
 }
 
