@@ -110,19 +110,24 @@ impl SyncService for SyncApi {
              select e.id, e.project, i.unit, (array_agg(i.variant order by i.at))[1] as variant,
                     count(distinct i.variant) > 1 as multiple,
                     to_timestamp(min(i.at) / 1000.0) as first_at,
-                    row_number() over (partition by e.project) as number
+                    exists (select 1 from exposures
+                            where experiment = e.id and unit = i.unit) as known
              from unnest($1::text[], $2::text[], $3::text[], $4::bigint[])
                   as i (experiment, unit, variant, at)
              join experiments e on e.id::text = i.experiment
                   and e.environment = $5 and e.status = 'running'
                   and e.allocation ? i.variant
              group by e.id, i.unit),
+             -- Edges repeat what is stored already. Only new units need room.
+             numbered as (
+             select *, row_number() over (partition by project, known) as number from incoming),
              stored as (
              insert into exposures as x (experiment, unit, variant, multiple, first_at)
              select i.id, i.unit, i.variant, i.multiple, i.first_at
-             from incoming i join projects p on p.key = i.project
+             from numbered i join projects p on p.key = i.project
              left join stored_events q on q.project = i.project and q.day = current_date
-             where p.organization = 'default' or i.number + coalesce(q.count, 0) <= $6
+             where p.organization = 'default' or i.known
+                or i.number + coalesce(q.count, 0) <= $6
              order by i.id, i.unit
              on conflict (experiment, unit) do update
              set multiple = x.multiple or excluded.multiple or x.variant <> excluded.variant,

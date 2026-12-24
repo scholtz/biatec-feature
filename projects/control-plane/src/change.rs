@@ -541,10 +541,12 @@ async fn apply_flag(
     .await?;
     let entry = AuditEntry {
         actor,
-        action: match update.archived {
-            Some(true) => "flag.archive",
-            Some(false) => "flag.restore",
-            None => "flag.update",
+        // Only a real change of the state: archiving does not count for the
+        // limit of a day, so it must not cover other updates.
+        action: match (before["archived"] == true, update.archived) {
+            (false, Some(true)) => "flag.archive",
+            (true, Some(false)) => "flag.restore",
+            _ => "flag.update",
         },
         project: Some(project),
         target: flag,

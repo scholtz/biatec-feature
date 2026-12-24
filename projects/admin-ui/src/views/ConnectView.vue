@@ -31,7 +31,7 @@ async function revoke(key: Key) {
   await load();
 }
 
-const edgeOf = (environment?: string) => state.methods?.links.edge_url?.replace('{environment}', environment ?? '');
+const edgeOf = (environment?: string) => state.methods?.links?.edge_url?.replace('{environment}', environment ?? '');
 /** The examples fit to the newest key. */
 const edge = computed(() => {
   const newest = [...(keys.value ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1);

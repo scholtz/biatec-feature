@@ -273,7 +273,9 @@ export function actIn(key: string | undefined) {
 export async function request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui', 'Accept-Language': language.value };
-  if (organization) headers['X-Biatec-Organization'] = organization;
+  // These are about the person, and have to work after they left the organization of this page.
+  const personal = method === 'POST' && (path.startsWith('/auth/') || path === '/invitations/accept' || path === '/organizations');
+  if (organization && !personal) headers['X-Biatec-Organization'] = organization;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,

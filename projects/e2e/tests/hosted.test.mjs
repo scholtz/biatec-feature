@@ -113,6 +113,18 @@ test('an invitation brings a colleague into the organization, once', async () =>
   await picture('access');
 });
 
+test('somebody who was removed can still sign out', async () => {
+  const again = await visit(ben);
+  await again.getByRole('heading', { name: 'Web' }).waitFor();
+  await page.getByRole('link', { name: 'Access' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('row').filter({ hasText: ben }).getByRole('button', { name: 'Remove' }).click();
+  await page.getByText(`${ben} (github)`).first().waitFor({ state: 'detached' });
+  await again.getByRole('button', { name: 'Sign out' }).click();
+  await again.waitForURL('**/login');
+  assert.deepEqual((await again.context().cookies()).filter((c) => c.name === 'biatec_session'), []);
+});
+
 test('approvals are a choice of the organization', async () => {
   const isProtected = async () => {
     await page.goto(`${base}/projects/${key}.web/flags/banner`);

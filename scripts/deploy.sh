@@ -80,6 +80,11 @@ done
 settings=$(mktemp -d)
 trap 'rm -rf "$settings"' EXIT
 for chart in $charts; do
+  # Versions up to 0.1.1 have no schema and accept everything.
+  if [ ! -f "projects/helm/$(chart_of "$chart")/values.schema.json" ]; then
+    cp "$(values "$stage" "$chart")" "$settings/$chart.yaml"
+    continue
+  fi
   known=$(jq -c '.properties | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
   yq "pick($known)" "$(values "$stage" "$chart")" > "$settings/$chart.yaml"
   ignored=$(known=$known yq 'keys - (strenv(known) | from_json) | join(", ")' "$(values "$stage" "$chart")")

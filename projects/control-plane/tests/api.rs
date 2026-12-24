@@ -1277,6 +1277,9 @@ async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
     test.ok(&acme, "PATCH", &format!("{flag}?version=1"), json!({"archived": true})).await;
     let restore = json!({"archived": false});
     test.fails(&acme, "PATCH", &format!("{flag}?version=2"), restore, "conflict").await;
+    // Archiving it again is no way to write more.
+    let again = json!({"archived": true, "description": "x"});
+    test.fails(&acme, "PATCH", &format!("{flag}?version=2"), again, "conflict").await;
 }
 
 /// Everybody adds a row that refers to the organization, and then waits for it.
@@ -1376,4 +1379,7 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     sqlx::query("update stored_events set count = 99990").execute(&test.db).await.unwrap();
     assert_eq!(report(10..14).await, (14, 24, 99_998));
     assert_eq!(report(14..20).await, (16, 24, 100_000));
+    // Units that are stored already need no room.
+    sqlx::query("update stored_events set count = 99998").execute(&test.db).await.unwrap();
+    assert_eq!(report(0..18).await, (18, 24, 100_000));
 }

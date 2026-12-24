@@ -14,11 +14,16 @@ export const state = reactive({
 export async function loadShared() {
   // The first answer decides the organization of this page, the others follow it.
   const me = await get<Principal>('/auth/me');
+  me.organization ??= 'default';
   actIn(me.organization);
   const [projects, environments, organizations, methods] = await Promise.all([
     get<Project[]>('/projects'),
     get<Environment[]>('/environments'),
-    get<Organization[]>('/organizations'),
+    // A server of the previous version, during an upgrade, does not know this address.
+    get<Organization[]>('/organizations').catch((error) => {
+      if (error instanceof ApiError && error.status === 404) return [];
+      throw error;
+    }),
     get<Methods>('/auth/methods'),
   ]);
   Object.assign(state, { me, projects, environments, organizations, methods });
