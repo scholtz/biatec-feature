@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ScrollText } from '@lucide/vue';
 import { onMounted, ref } from 'vue';
 import { get } from '../api';
 import type { AuditEntry } from '../api';
 import { attempt } from '../state';
+import PersonBadge from '../components/PersonBadge.vue';
 import ChangeDiff from '../components/ChangeDiff.vue';
 import { isMessage, t, time } from '../i18n';
 
@@ -37,7 +39,7 @@ function actionLabel(action: string) {
       <tbody>
         <template v-for="x in entries" :key="x.id">
           <tr>
-            <td class="nowrap">{{ time(x.at) }}</td><td>{{ x.actor }}</td>
+            <td class="nowrap">{{ time(x.at) }}</td><td><span class="actor"><PersonBadge :name="x.actor" />{{ x.actor }}</span></td>
             <td><span class="tag" :title="x.action">{{ actionLabel(x.action) }}</span> <span class="mono">{{ x.target }}</span></td>
             <td>{{ [project ? null : x.project, x.environment].filter(Boolean).join(' / ') }}</td>
             <td class="actions"><button v-if="x.before || x.after" class="quiet" :aria-expanded="open === x.id" @click="open = open === x.id ? null : x.id">{{ t('audit.details') }}</button></td>
@@ -46,11 +48,13 @@ function actionLabel(action: string) {
         </template>
       </tbody>
     </table>
-    <p v-if="!entries.length && !more" class="empty">{{ t('audit.empty') }}</p>
+    <p v-if="!entries.length && !more" class="empty"><ScrollText />{{ t('audit.empty') }}</p>
   </div>
   <div v-if="more && entries.length"><button @click="load">{{ t('audit.older') }}</button></div>
 </template>
 
 <style scoped>
+.actor { display: flex; align-items: center; gap: 9px; }
+.actor .badge { width: 22px; height: 22px; font-size: 0.6rem; }
 .nowrap { white-space: nowrap; }
 </style>

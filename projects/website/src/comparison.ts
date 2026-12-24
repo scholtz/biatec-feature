@@ -21,7 +21,7 @@ export interface Product {
 export const products = measured.products as unknown as Record<string, Product>;
 
 /** A mark, or a text that needs no translation. */
-export type Mark = 'pass' | 'differs' | 'unsupported' | 'unlimited' | 'files' | 'unclear' | 'defaults' | 'proxy' | 'notFound';
+export type Mark = 'pass' | 'differs' | 'unsupported' | 'unlimited' | 'files' | 'unclear' | 'defaults' | 'proxy' | 'oldSdk' | 'notFound';
 export interface Cell {
   mark?: Mark;
   text?: string;
@@ -61,10 +61,10 @@ const ecosystem: Cell = { mark: 'notFound', href: 'https://openfeature.dev/ecosy
 export const hosted: { name: string; provider: Cell; ofrep: Cell }[] = [
   { name: 'LaunchDarkly', provider: npm('@launchdarkly/openfeature-node-server'), ofrep: { mark: 'notFound' } },
   { name: 'ConfigCat', provider: npm('@openfeature/config-cat-provider'), ofrep: { mark: 'proxy', href: 'https://configcat.com/docs/advanced/proxy/endpoints/' } },
-  { name: 'DevCycle', provider: npm('@devcycle/openfeature-nodejs-provider'), ofrep: { mark: 'pass', href: 'https://docs.devcycle.com/bucketing-api/' } },
+  { name: 'DevCycle', provider: npm('@devcycle/nodejs-server-sdk'), ofrep: { mark: 'pass', href: 'https://docs.devcycle.com/bucketing-api/' } },
   { name: 'Harness FME (Split)', provider: npm('@splitsoftware/openfeature-js-split-provider'), ofrep: { mark: 'notFound' } },
   { name: 'Datadog Feature Flags (Eppo)', provider: npm('@datadog/openfeature-node-server'), ofrep: { mark: 'notFound' } },
-  { name: 'CloudBees', provider: npm('cloudbees-openfeature-provider-node'), ofrep: { mark: 'notFound' } },
+  { name: 'CloudBees', provider: { ...npm('cloudbees-openfeature-provider-node'), mark: 'oldSdk' }, ofrep: { mark: 'notFound' } },
   { name: 'PostHog', provider: npm('@posthog/openfeature-node-provider'), ofrep: { mark: 'notFound' } },
   { name: 'Statsig', provider: ecosystem, ofrep: { mark: 'notFound' } },
   { name: 'Optimizely', provider: ecosystem, ofrep: { mark: 'notFound' } },

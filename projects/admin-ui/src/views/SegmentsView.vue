@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Boxes } from '@lucide/vue';
 import { onMounted, ref } from 'vue';
 import { get } from '../api';
 import type { Segment } from '../api';
@@ -54,7 +55,7 @@ async function remove(segment: Segment) {
         </tr>
       </tbody>
     </table>
-    <p v-else class="empty">{{ segments ? t('segments.empty') : t('common.loading') }}</p>
+    <p v-else class="empty"><Boxes v-if="segments" />{{ segments ? t('segments.empty') : t('common.loading') }}</p>
   </div>
 
   <ModalDialog v-if="editing" class="wide" :title="editing.version ? t('segments.editTitle', { segment: editing.name }) : t('segments.new')" @close="editing = null">

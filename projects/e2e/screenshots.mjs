@@ -27,9 +27,12 @@ await admin.configure('shop', 'invoice-export', { enabled: true, fallthrough: { 
 const { key } = await admin.call('POST', '/projects/shop/sdk-keys', { environment: 'development', kind: 'server', name: 'shop backend' });
 await admin.call('POST', '/projects/shop/sdk-keys', { environment: 'development', kind: 'client', name: 'shop website' });
 const password = 'a-long-test-password';
-await admin.call('POST', '/users', { username: 'eva', display_name: 'Eva Novak', password });
-const eva = (await admin.call('GET', '/users')).find((u) => u.username === 'eva');
-await admin.call('POST', '/role-bindings', { user_id: eva.id, role: 'approver', project: 'shop' });
+// The two people of the story on the start page.
+for (const [username, display_name, role] of [['adam', 'Adam Kral', 'editor'], ['eva', 'Eva Novak', 'approver']]) {
+  await admin.call('POST', '/users', { username, display_name, password });
+  const { id } = (await admin.call('GET', '/users')).find((u) => u.username === username);
+  await admin.call('POST', '/role-bindings', { user_id: id, role, project: 'shop' });
+}
 await admin.call('POST', '/role-bindings', { group_name: 'shop-developers', role: 'editor', project: 'shop' });
 await admin.call('POST', '/tokens', { name: 'deployment pipeline', role: 'editor', project: 'shop', expires_in_days: 90 });
 
@@ -106,15 +109,18 @@ await open('/projects/shop/experiments/shorter-checkout');
 await page.getByText('Better', { exact: true }).waitFor();
 await picture('experiment');
 
-await open('/projects/shop/flags/invoice-export?tab=production');
-await page.getByRole('switch').click();
-await page.getByLabel('What does this change do?').fill('Offer the invoice export to all customers');
-await picture('proposal');
-await page.getByRole('button', { name: 'Create change request' }).click();
-await page.getByText('Change request created').waitFor();
+const author = await signIn('adam', password);
+await open('/projects/shop/flags/invoice-export?tab=production', author);
+await author.getByRole('switch').click();
+await author.getByLabel('What does this change do?').fill('Offer the invoice export to all customers');
+await picture('proposal', author);
+await author.getByRole('button', { name: 'Create change request' }).click();
+await author.getByText('Change request created').waitFor();
 const reviewer = await signIn('eva', password);
 await open('/projects/shop/change-requests', reviewer);
 await picture('review', reviewer);
+await reviewer.getByRole('button', { name: 'Approve and publish' }).click();
+await reviewer.getByText('Nothing is waiting for approval').waitFor();
 
 await open('/access');
 await picture('access');

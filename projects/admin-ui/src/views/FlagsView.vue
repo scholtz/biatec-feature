@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Flag as FlagIcon } from '@lucide/vue';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { flagPath, get, request } from '../api';
@@ -119,6 +120,7 @@ async function importFlags() {
       </tbody>
     </table>
     <div v-else-if="flags" class="empty">
+      <FlagIcon />
       <p>{{ flags.length ? t('flags.noMatch') : t('flags.empty') }}</p>
       <button v-if="!flags.length && can('editor', project)" class="primary" @click="dialog = 'create'">{{ t('flags.createFirst') }}</button>
     </div>

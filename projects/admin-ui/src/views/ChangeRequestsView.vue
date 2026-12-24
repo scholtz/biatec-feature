@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { GitPullRequest } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { flagPath, get, request } from '../api';
 import type { Change, ChangeRequest, Flag } from '../api';
 import { attempt, can, loadShared, state } from '../state';
+import PersonBadge from '../components/PersonBadge.vue';
 import ChangeDiff from '../components/ChangeDiff.vue';
 import { t, time } from '../i18n';
 
@@ -62,7 +64,7 @@ const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'f
 <template>
   <div><h1>{{ t('requests.title') }}</h1><p class="muted">{{ t('requests.subtitle') }}</p></div>
   <article v-for="r in open" :key="r.id" class="panel pad stack">
-    <div><h2>{{ r.title }}</h2><p class="hint">{{ r.author }}, {{ time(r.created_at) }}</p></div>
+    <div class="head"><PersonBadge :name="r.author" /><div><h2>{{ r.title }}</h2><p class="hint">{{ r.author }}, {{ time(r.created_at) }}</p></div></div>
     <div v-for="(c, i) in r.change" :key="i" class="stack tight"><h3>{{ subject(c) }}</h3><ChangeDiff :before="current[id(c)]" :after="next(c)" /></div>
     <div v-if="mayApprove(r)" class="row">
       <input v-model="comments[r.id]" class="comment" :placeholder="t('requests.commentOptional')" :aria-label="t('requests.comment')" />
@@ -71,7 +73,7 @@ const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'f
     </div>
     <div v-else-if="r.author_id === state.me?.id" class="row"><span class="muted">{{ t('requests.somebodyElse') }}</span><button @click="resolve(r, 'reject', t('requests.withdrawn'))">{{ t('requests.withdraw') }}</button></div>
   </article>
-  <p v-if="requests && !open.length" class="panel empty">{{ t('requests.empty') }}</p>
+  <p v-if="requests && !open.length" class="panel empty"><GitPullRequest />{{ t('requests.empty') }}</p>
   <div v-if="closed.length" class="panel scroll">
     <table>
       <thead><tr><th>{{ t('requests.closed') }}</th><th>{{ t('common.status') }}</th><th>{{ t('requests.author') }}</th><th>{{ t('requests.reviewer') }}</th><th>{{ t('common.time') }}</th></tr></thead>
@@ -84,5 +86,7 @@ const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'f
 
 <style scoped>
 .tight { gap: 8px; }
+.head { display: flex; gap: 12px; align-items: center; }
+.head > div { min-width: 0; }
 .comment { flex: 1 1 220px; width: auto; }
 </style>

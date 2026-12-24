@@ -66,10 +66,11 @@ async function login() {
 </template>
 
 <style scoped>
-main.full { max-width: none; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--rail); }
+main.full { max-width: none; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: radial-gradient(circle at 80% 10%, #41600e, transparent 55%), var(--rail); }
 form { padding: 30px; width: min(390px, 100%); }
 form .button, form button { justify-content: center; padding: 10px; }
-.language { width: auto; justify-self: center; border-color: transparent; color: var(--muted); }
+.language { width: auto; justify-self: center; color: var(--muted); }
+.language :deep(select) { border-color: transparent; }
 .sponsor { justify-items: center; text-align: center; color: var(--muted); }
 hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 0; }
 </style>

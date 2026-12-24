@@ -32,10 +32,25 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: start; vertical-align: top; padding-block: 12px; padding-inline: 0 18px; border-bottom: 1px solid var(--line); }
 .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
 .lead { font-size: 1.18rem; color: var(--muted); max-width: 62ch; }
-.button { display: inline-block; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; background: var(--tint); color: var(--deep); }
+.button { display: inline-flex; align-items: center; gap: 9px; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; background: var(--tint); color: var(--deep); }
 :where(:not(.hero *)).button:not(.plain) { background: var(--green); color: #fff; }
 .button.plain { background: none; color: inherit; box-shadow: inset 0 0 0 1.5px currentColor; }
 .scroll { overflow-x: auto; }
+
+/* Pages fade into each other, and parts rise a little when they come into view.
+   Browsers without these functions show everything at once. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-group(root) { animation-duration: 0.18s; }
+  .button { transition: translate 0.15s, box-shadow 0.15s; }
+  .button:hover { translate: 0 -1px; box-shadow: 0 8px 20px -8px #1a240580; }
+  .button.plain:hover { box-shadow: inset 0 0 0 1.5px currentColor; }
+  @supports (animation-timeline: view()) {
+    .reveal { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+}
+@keyframes rise { from { opacity: 0.2; translate: 0 26px; } }
+@media print { .reveal { animation: none; } }
 
 /* Code is left to right in every language. */
 [dir='rtl'] :is(code, pre) { direction: ltr; unicode-bidi: isolate; }

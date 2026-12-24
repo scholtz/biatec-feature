@@ -341,7 +341,7 @@ test('every language, with errors of the server', async () => {
   await strict.close();
 
   // The list of the browser is white, also where the select itself is dark.
-  const colours = await page.locator('nav select option').evaluateAll((options) => options.map((o) => getComputedStyle(o).color));
+  const colours = await page.locator('nav > select option').evaluateAll((options) => options.map((o) => getComputedStyle(o).color));
   assert.deepEqual([...new Set(colours)], ['rgb(0, 0, 0)']);
 
   // The choice of the user stays after a reload, and fits on a phone.

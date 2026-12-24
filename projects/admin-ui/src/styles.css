@@ -79,6 +79,7 @@ label.check { display: flex; gap: 8px; align-items: baseline; }
 .pad { padding: 18px; }
 .muted { color: var(--muted); }
 .empty { padding: 40px 20px; text-align: center; color: var(--muted); display: grid; gap: 12px; justify-items: center; }
+.empty > svg { width: 52px; height: 52px; padding: 13px; border-radius: 50%; background: var(--on-soft); color: var(--on); }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: start; font-size: 0.8rem; font-weight: 600; color: var(--muted); white-space: nowrap; }

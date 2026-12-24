@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FlaskConical } from '@lucide/vue';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { get, request } from '../api';
@@ -51,7 +52,7 @@ async function create() {
         </tr>
       </tbody>
     </table>
-    <p v-else class="empty">{{ experiments ? t('experiments.empty') : t('common.loading') }}</p>
+    <p v-else class="empty"><FlaskConical v-if="experiments" />{{ experiments ? t('experiments.empty') : t('common.loading') }}</p>
   </div>
 
   <ModalDialog v-if="creating" :title="t('experiments.new')" @close="creating = false">

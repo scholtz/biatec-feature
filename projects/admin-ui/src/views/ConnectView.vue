@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { KeyRound } from '@lucide/vue';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Key } from '../api';
@@ -80,7 +81,7 @@ const sample = ref('node');
         <tr v-for="k in keys" :key="k.id"><td>{{ k.name }}</td><td>{{ k.environment }}</td><td><span class="tag">{{ t(`key.${k.kind ?? 'server'}`) }}</span></td><td class="mono">{{ k.hint }}</td><td class="hint">{{ time(k.created_at) }}<br />{{ k.created_by }}</td><td class="actions"><button v-if="can('admin', project, k.environment)" class="quiet" @click="revoke(k)">{{ t('common.revoke') }}</button></td></tr>
       </tbody>
     </table>
-    <p v-else class="empty">{{ keys ? t('connect.empty') : t('common.loading') }}</p>
+    <p v-else class="empty"><KeyRound v-if="keys" />{{ keys ? t('connect.empty') : t('common.loading') }}</p>
   </div>
   <section class="panel">
     <div class="tabs" role="tablist"><button v-for="(s, k) in samples" :key="k" role="tab" :aria-selected="sample === k" @click="sample = String(k)">{{ s.label }}</button></div>

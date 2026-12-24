@@ -1,25 +1,57 @@
 <script setup lang="ts">
+import { ArrowRight, FolderTree, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
+import WavingFlag from '../components/WavingFlag.vue';
 import { samples } from '../code';
 import { useSite } from '../i18n';
 import type { TextKey } from '../i18n';
 import { repository } from '../site';
 
 const { t, link, number } = useSite();
-const included = ['projects', 'directory', 'approval', 'emergency', 'audit', 'api'].map((id) => ({
+const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
+const included = Object.entries(icons).map(([id, icon]) => ({
+  icon,
   title: t(`home.included.${id}.title` as TextKey),
   text: t(`home.included.${id}.text` as TextKey),
 }));
+
+// The hero moves until somebody stops it, and the choice stays. The setting of the
+// system wins, also when it changes while the page is open.
+const flying = ref(true);
+const moving = ref(true);
+const motion = ref(false);
+let reduced: MediaQueryList | undefined;
+const follow = () => (motion.value = !reduced!.matches);
+onMounted(() => {
+  reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  reduced.addEventListener('change', follow);
+  follow();
+  // Some browsers block the storage. The choice then lasts until the next page.
+  try { moving.value = localStorage.getItem('motion') !== 'off'; } catch { /* moving */ }
+});
+onBeforeUnmount(() => reduced?.removeEventListener('change', follow));
+function toggle() {
+  moving.value = !moving.value;
+  try { localStorage.setItem('motion', moving.value ? 'on' : 'off'); } catch { /* not kept */ }
+}
 const percent = (value: number) => number(value, { style: 'percent', minimumFractionDigits: 1 });
 </script>
 
 <template>
-  <div class="hero">
+  <div class="hero" :class="{ calm: !moving }">
     <div class="wrap">
+      <div class="top"><div>
       <h1>{{ t('home.hero') }}</h1>
       <p class="lead">{{ t('home.lead') }}</p>
       <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
-      <OutageModel />
+      </div>
+      <div class="flag">
+        <WavingFlag :flying="flying" :moving="motion && moving" />
+        <button v-if="motion" type="button" :aria-label="t(moving ? 'home.motion.pause' : 'home.motion.play')" :title="t(moving ? 'home.motion.pause' : 'home.motion.play')" @click="toggle"><component :is="moving ? Pause : Play" :size="16" aria-hidden="true" /></button>
+      </div></div>
+      <OutageModel @edges="(count) => (flying = count > 0)" />
     </div>
   </div>
 
@@ -34,10 +66,16 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
   </section>
 
   <section class="wrap">
+    <h2>{{ t('home.story.title') }}</h2>
+    <p class="lead">{{ t('home.story.lead') }}</p>
+    <ChangeStory />
+  </section>
+
+  <section class="wrap">
     <h2>{{ t('home.edition.title') }}</h2>
     <p class="lead">{{ t('home.edition.text') }}</p>
     <dl>
-      <div v-for="x in included" :key="x.title"><dt>{{ x.title }}</dt><dd>{{ x.text }}</dd></div>
+      <div v-for="x in included" :key="x.title" class="reveal"><dt><component :is="x.icon" :size="22" aria-hidden="true" />{{ x.title }}</dt><dd>{{ x.text }}</dd></div>
     </dl>
   </section>
 
@@ -56,6 +94,11 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     </figure>
   </section>
 
+  <section class="wrap tested">
+    <div><h2>{{ t('home.compare.title') }}</h2><p>{{ t('home.compare.text') }}</p></div>
+    <a class="button" :href="link('/compare')">{{ t('home.compare.link') }}<ArrowRight :size="18" aria-hidden="true" /></a>
+  </section>
+
   <section class="last">
     <div class="wrap">
       <h2>{{ t('home.kubernetes.title') }}</h2>
@@ -67,23 +110,35 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
 
 <style scoped>
 .hero { background: var(--deep); color: #fff; padding: clamp(40px, 7vw, 84px) 0 clamp(48px, 8vw, 96px); }
+.hero { background: radial-gradient(1100px 620px at 82% 4%, #35500f 0, transparent 70%), var(--deep); }
+.top { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 24px 56px; align-items: center; margin-bottom: 44px; }
+.flag { position: relative; }
+.flag button { position: absolute; inset: auto 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--deep-line); background: #222e09; color: #cfdab8; cursor: pointer; }
+.flag button:hover { color: #fff; border-color: #6d8040; }
 .hero h1 { max-width: 17ch; }
 .hero h1:is(:lang(ja), :lang(ko), :lang(zh)) { max-width: 15em; }
 .hero .lead { color: #cfdab8; margin: 22px 0 28px; }
-.actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 52px; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; }
 section.wrap { padding-block: clamp(52px, 8vw, 96px) 0; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 56px; align-items: center; }
 .split > div { display: grid; gap: 16px; color: var(--muted); }
 .split h2 { color: var(--ink); }
 section > .lead { margin-top: 14px; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 28px 44px; margin: 36px 0 0; }
-dt { font-weight: 650; border-top: 2px solid var(--ink); padding-top: 12px; }
-dd { margin: 6px 0 0; color: var(--muted); }
+dt { font-weight: 650; display: flex; align-items: center; gap: 10px; }
+dt svg { flex: none; color: var(--green); }
+dd { margin: 8px 0 0; color: var(--muted); }
 figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 22px; overflow-x: auto; }
 figure tr:last-child td { border-bottom: 0; }
 figure b { color: var(--green); }
 figcaption { font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+.tested { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: center; justify-content: space-between; }
+.tested > div { display: grid; gap: 14px; color: var(--muted); max-width: 62ch; }
+.tested h2 { color: var(--ink); }
 .last { margin-top: clamp(52px, 8vw, 96px); background: #e8f2d2; padding: clamp(44px, 7vw, 76px) 0; }
 .last .lead { margin: 14px 0 26px; }
-@media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) {
+  .split, .top { grid-template-columns: minmax(0, 1fr); }
+  .flag { max-width: 300px; }
+}
 </style>
