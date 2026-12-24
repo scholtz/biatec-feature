@@ -2,10 +2,10 @@
 # resolve-version.sh [version or commit]
 # Prints the full commit of a version (0.2.0, v0.2.0) or of a commit of main (abc1234,
 # sha-<commit>). Without an argument: the commit of the last successful deployment to
-# staging, or exit code 3 if there is none.
+# staging.
 # resolve-version.sh --on-staging <commit>    fails if staging never had this commit
 set -euo pipefail
-fail() { echo "$1" >&2; exit "${2:-1}"; }
+fail() { echo "$1" >&2; exit 1; }
 
 # Prints the commit of the last successful deployment to staging. $1: more query parameters.
 staging() {
@@ -26,7 +26,7 @@ fi
 version=${1:-}
 if [ -z "$version" ]; then
   version=$(staging) || fail "The deployments cannot be read"
-  [ -n "$version" ] || fail "There is no successful deployment to staging" 3
+  [ -n "$version" ] || fail "There is no successful deployment to staging"
 fi
 if [[ $version =~ ^v?([0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$ ]]; then
   name="refs/tags/v${BASH_REMATCH[1]}"

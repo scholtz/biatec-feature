@@ -28,21 +28,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Not the commit of the run: a repeated run has to use the current settings too.
         with: { ref: main, fetch-depth: 0 }
-      # Inside of the queue of this stage, so that no other deployment can come in between.
-      # An error, not a success: otherwise GitHub records this commit as the one on staging.
+      # Also counts failed deployments, because they can be installed. An error, not a success:
+      # otherwise GitHub records this commit as the one on staging.
       - if: inputs.stage == 'staging'
         name: Do not go back to an older commit
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          status=0
-          current=$(bash scripts/resolve-version.sh) || status=$?
-          # 3: nothing is on staging yet. Any other error stops here.
-          if [ "$status" = 3 ]; then exit 0; fi
-          [ "$status" = 0 ] || exit "$status"
-          if [ "$current" != "$COMMIT" ] && git merge-base --is-ancestor "$COMMIT" "$current"; then
-            echo "::error::Staging already has the newer commit $current."
-            exit 1
-          fi
+          deployed=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Stage&per_page=50" --jq '.[].sha')
+          for other in $deployed; do
+            if [ "$other" != "$COMMIT" ] && git merge-base --is-ancestor "$other" origin/main 2> /dev/null \
+              && git merge-base --is-ancestor "$COMMIT" "$other"; then
+              echo "::error::Staging already had the newer commit $other. Push a new commit to go back."
+              exit 1
+            fi
+          done
       # Settings such as the host names are always the current ones of main.
       - name: Use the charts of the deployed commit
         run: git checkout --no-overlay "$COMMIT" -- projects/helm

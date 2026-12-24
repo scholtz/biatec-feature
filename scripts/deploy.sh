@@ -18,7 +18,13 @@ for chart in $charts; do
   [ -n "${components[$chart]:-}" ] || { echo "Unknown chart $chart" >&2; exit 1; }
 done
 
-# All digests first, so that a missing image changes nothing.
+# The host name in the values of a chart, read from the standard input.
+host() { sed -n 's/^  host: *//p'; }
+values() { echo "deploy/environments/$1/$2.yaml"; }
+other=staging
+[ "$stage" = production ] || other=production
+
+# Everything that can be wrong is found first, so that it changes nothing.
 declare -A images
 for chart in $charts; do
   images[$chart]="image.registry=$registry"
@@ -27,17 +33,25 @@ for chart in $charts; do
     echo "$component $digest"
     images[$chart]+=",image.digests.$component=$digest"
   done
+  helm template "$chart" "projects/helm/$chart" -n "$namespace" -f "$(values "$stage" "$chart")" --set "${images[$chart]}" > /dev/null
+  # Both stages use the same names, so in one namespace they would replace each other.
+  if [ -n "$(helm list -n "$namespace" -a -q --filter "^$chart\$")" ]; then
+    installed=$(helm get values "$chart" -n "$namespace" -a -o yaml | host)
+    if [ -n "$installed" ] && [ "$installed" = "$(host < "$(values "$other" "$chart")")" ]; then
+      echo "The namespace $namespace has the $other installation of $chart ($installed). Every stage needs its own namespace." >&2
+      exit 1
+    fi
+  fi
 done
 
 for chart in $order; do
   [ -n "${images[$chart]:-}" ] || continue
   # --atomic returns to the previous version when the new one does not get ready.
   helm upgrade --install "$chart" "projects/helm/$chart" -n "$namespace" \
-    -f "deploy/environments/$stage/$chart.yaml" --set "${images[$chart]}" --atomic --timeout 5m
+    -f "$(values "$stage" "$chart")" --set "${images[$chart]}" --atomic --timeout 5m
   bash scripts/smoke.sh "$chart" "$namespace"
 done
 
 if [ -n "${images[biatec-feature-website]:-}" ]; then
-  host=$(sed -n 's/^  host: *//p' "deploy/environments/$stage/biatec-feature-website.yaml")
-  bash scripts/smoke.sh public-website "$namespace" "https://$host"
+  bash scripts/smoke.sh public-website "$namespace" "https://$(host < "$(values "$stage" biatec-feature-website)")"
 fi
