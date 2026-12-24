@@ -25,6 +25,11 @@ message WatchRequest {
   uint32 max_schema_version = 3;
   // Checksums already held, by project key.
   map<string, bytes> held = 4;
+  // Revisions already held, by project key. After a change and its reversal the
+  // content is the same, but clients compare revision numbers.
+  map<string, uint64> held_revisions = 5;
+  // Whether the client knows `SyncComplete.incomplete`.
+  bool accepts_incomplete = 6;
 }
 
 message WatchResponse {
@@ -45,6 +50,8 @@ message Snapshot {
   bytes checksum = 5;
   // Serialized SnapshotContent.
   bytes content = 6;
+  // Unix time in seconds. 0 when unknown.
+  int64 published_at = 7;
 }
 
 message SnapshotContent {
@@ -80,6 +87,10 @@ message Experiment {
 // All projects that exist now. Projects not listed must be dropped.
 message SyncComplete {
   repeated string projects = 1;
+  // From a parent edge that may be out of date or lacks the content of a
+  // project: unknown keys may be valid. Without any names in the list, the
+  // parent does not know which projects exist.
+  bool incomplete = 2;
 }
 
 message Heartbeat {}

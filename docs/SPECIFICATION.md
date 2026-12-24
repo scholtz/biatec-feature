@@ -103,7 +103,7 @@ SDK key revocation and kill switches do not reach an edge that is disconnected f
 
 - **Project**: owns flags, segments and experiments.
 - **Environment**: installation-wide; can be *protected*.
-- **Flag**: key, type (`boolean`, `string`, `number`, `object`), kind (`release`, `experiment`, `ops`, `permission`), variants, owner, tags, `client_visible`.
+- **Flag**: key, type (`boolean`, `string`, `number`, `object`), kind (`release`, `experiment`, `ops`, `permission`), variants, owner, tags, metadata, `client_visible`. Metadata are up to 50 names with text of up to 1000 characters, numbers or booleans, and applications receive them with each value. The names `flagSetId`, `revision`, `experiment` and `reason` belong to the edge.
 - **Flag configuration**, one per environment: enabled, off variant, targeting rules, fallthrough, or custom JsonLogic. Has a version for optimistic locking.
 - **Segment**: reusable named conditions.
 - **Experiment**: flag and environment, control variant, metrics, status.
@@ -116,6 +116,8 @@ SDK key revocation and kill switches do not reach an edge that is disconnected f
 4. Otherwise the fallthrough applies: a variant or a split.
 
 Splits hash `[flagKey, targetingKey]`, or another attribute with *bucket by*. Weights have a resolution of 0.001%. Raising a percentage only moves users in one direction. If the bucketing attribute is missing, the default variant is served.
+
+The operators *before* and *after* compare points in time. The attribute is ISO 8601 text in UTC, `2027-01-31` or `2027-01-31T12:00:00Z`; the condition does not hold for another offset, or without seconds. Applications send dates as text, in JavaScript with `date.toISOString()`: the OFREP provider converts a `Date`, but the flagd providers do not, and the condition does not hold then. They compile to standard JsonLogic that compares numbers, because the JsonLogic libraries of some languages do not compare text. In-process providers therefore understand them too. Fractions of a second are ignored. *Greater than* and *less than* need a number: in-process providers of some languages report an error for other text.
 
 Limits: 2 MiB per snapshot source, 64 levels of rule nesting, 5,000 flags per project.
 
@@ -147,7 +149,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 ### 4.5 Governance
 
-- In a *protected* environment changes need a change request approved by a different person with the approver role. This covers flag configuration, variants, client visibility and segments that are used there.
+- In a *protected* environment changes need a change request approved by a different person with the approver role. This covers flag configuration, variants, metadata, client visibility and segments that are used there.
 - **Kill switch**: an approver may switch a flag off immediately in a protected environment. It is audited.
 - **Audit log**: append-only record of every change with before and after values.
 
@@ -169,6 +171,20 @@ Roles are bound to a user or directory group, optionally limited to a project an
 | `flagd.sync.v1` | 8013 / 8015 | flagd in-process providers |
 | `flagd.evaluation.v1` and `v2` | 8013 / 8015 | flagd RPC providers |
 
+**Reasons.** `STATIC`, `TARGETING_MATCH`, `SPLIT` when a percentage split took part, `DISABLED`, and `DEFAULT` when no rule matches. The OFREP list of reasons has no `DEFAULT`. The edge therefore answers `UNKNOWN` over OFREP and adds `"reason": "DEFAULT"` to the metadata. Over flagd RPC the reason is `DEFAULT`, as in flagd. In-process providers determine the reason in their own code.
+
+**Error codes.** `PARSE_ERROR` for a request or flag that cannot be read, `INVALID_CONTEXT`, `FLAG_NOT_FOUND`, `TYPE_MISMATCH` (flagd) and `GENERAL`. `TARGETING_KEY_MISSING` is never sent, because a missing key is not an error here (4.2). An unknown key gets `401` only while the edge is connected and has the flags of all projects. Otherwise the key may be new, and the answer is `503`: providers give up for good after a `401`.
+
+**Re-fetch after a change.** A change event carries the revision as `etag` and the time as `lastModified`. When a client sends them back as `flagConfigEtag` and `flagConfigLastModified`, a replica that is still behind waits up to two seconds for that state, and then answers with the newest one it has.
+
+**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. Bulk requests that answer a change event (they carry its revision, and it is newer than the edge or the edge changed within the last minute) and new connections to the event stream have a separate limit, 100 times as high: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. A page that loads, or a tab that was hidden for long, sends the same request without a revision. It counts for the ordinary limit, and after a `429` it keeps the state that it has until the next change. The limit therefore protects against abuse and has to be well above the highest expected load. The default is no limit.
+
+**Context values of the edge.** `CONTEXT_VALUES`, a JSON object, is added to the context of every evaluation, for example the region. As in flagd, it wins over values with the same name from the application. `targetingKey` is not allowed, because all users would be the same one. In-process providers receive it as the sync context.
+
+**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript. Other languages send `POST /v1/events`.
+
+The published OFREP description is part of the tests: every kind of answer of a real edge is validated against it.
+
 The bulk `ETag` is derived from the evaluated response, so it changes when flags, context or time-based rules change the result.
 
 **flagd provider versions.** flagd changed the hash input of `fractional` in 2026. Biatec Feature implements the current algorithm, the one in `@openfeature/flagd-core` 5. In-process providers with an older core put users into other groups than the edge does. Use a current core, or OFREP or RPC, where evaluation always happens in the edge.
@@ -176,8 +192,6 @@ The bulk `ETag` is derived from the evaluated response, so it changes when flags
 **Usage and exposure.** The edge counts single evaluations. It cannot see evaluations of in-process providers, and it does not count bulk requests, because those evaluate every flag whether the application uses it or not.
 
 The flagd protocol does not define authentication. The listener is off by default. When enabled, restrict it with a NetworkPolicy or require a server key in metadata. A selector (`flagSetId=<project>`) picks the project.
-
-`DEFAULT` is returned as evaluation reason when no rule matches, as flagd does. It is an OpenFeature reason although it is absent from the OFREP `reason` enumeration.
 
 ### 4.8 Dogfooding
 

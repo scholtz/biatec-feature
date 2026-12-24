@@ -1,4 +1,11 @@
-import type { BaseHook, EvaluationDetails, FlagValue, HookContext } from '@openfeature/core';
+import type {
+  BaseHook,
+  EvaluationContext,
+  EvaluationDetails,
+  FlagValue,
+  HookContext,
+  TrackingEventDetails,
+} from '@openfeature/core';
 
 export interface EventsOptions {
   /** Address of the edge, the same as for the OFREP provider. */
@@ -23,6 +30,7 @@ interface Metric {
 
 const MAX_BATCH = 1000;
 const MAX_QUEUE = 10_000;
+const utf8 = new TextEncoder();
 
 /**
  * Collects experiment data in the background. Errors never reach the
@@ -32,6 +40,7 @@ export class FeatureEvents {
   private exposures: Exposure[] = [];
   private metrics: Metric[] = [];
   private readonly seen = new Set<string>();
+  private readonly tracked = new WeakSet<object>();
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(private readonly options: EventsOptions) {
@@ -44,7 +53,7 @@ export class FeatureEvents {
   readonly hook: BaseHook<FlagValue, Record<string, unknown>, void, void> = {
     after: (context: Readonly<HookContext>, details: EvaluationDetails<FlagValue>) => {
       const { targetingKey } = context.context;
-      if (!details.flagMetadata?.experiment || !details.variant || !targetingKey) return;
+      if (!details.flagMetadata?.experiment || !details.variant || !targetingKey || typeof targetingKey !== 'string') return;
       const id = JSON.stringify([details.flagKey, details.variant, targetingKey]);
       if (this.seen.has(id)) return;
       if (this.seen.size >= MAX_QUEUE) this.seen.clear();
@@ -59,7 +68,27 @@ export class FeatureEvents {
 
   /** Records something that an experiment measures, such as a purchase. */
   track(name: string, targetingKey: string, value = 1): void {
+    // The edge refuses a whole batch for one unreadable event.
+    if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !Number.isFinite(value)) return;
     this.push(this.metrics, { name, targetingKey, value });
+  }
+
+  /**
+   * Lets `client.track()` of OpenFeature reach the edge. The providers for
+   * OFREP and flagd do not implement it, so the SDK would ignore the call.
+   * Events without a targeting key belong to nobody and are left out. A provider
+   * that has its own tracking keeps it.
+   */
+  withTracking<T extends object>(provider: T): T {
+    if (this.tracked.has(provider)) return provider;
+    this.tracked.add(provider);
+    const original = (provider as { track?: (...args: unknown[]) => void }).track?.bind(provider);
+    return Object.assign(provider, {
+      track: (name: string, context: EvaluationContext, details?: TrackingEventDetails) => {
+        original?.(name, context, details);
+        if (context.targetingKey) this.track(name, context.targetingKey, details?.value);
+      },
+    });
   }
 
   async flush(): Promise<void> {

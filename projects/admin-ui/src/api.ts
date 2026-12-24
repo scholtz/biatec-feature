@@ -61,6 +61,7 @@ export interface FlagSummary {
   owner: string;
   tags: string[];
   variants: Record<string, unknown>;
+  metadata: Record<string, string | number | boolean>;
   client_visible: boolean;
   archived: boolean;
   version: number;
@@ -222,6 +223,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Somebody else has changed the object in the meantime. */
+    readonly outdated = false,
   ) {
     super(message);
   }
@@ -256,6 +259,7 @@ export async function request<T = unknown>(method: string, path: string, body?: 
     response.status,
     data?.error?.code ?? 'error',
     data?.error?.message ?? t('error.status', { status: String(response.status) }),
+    data?.error?.outdated === true,
   );
 }
 

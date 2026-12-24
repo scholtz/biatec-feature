@@ -238,7 +238,9 @@ pub fn document() -> Value {
         "Error".into(),
         json!({ "type": "object", "properties": { "error": { "type": "object", "properties": {
             "code": { "type": "string" }, "message": { "type": "string",
-                "description": "In the language of the Accept-Language header" } } } } }),
+                "description": "In the language of the Accept-Language header" },
+            "outdated": { "type": "boolean",
+                "description": "True if the change is based on an old version" } } } } }),
     );
     json!({
         "openapi": "3.0.3",

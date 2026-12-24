@@ -62,9 +62,10 @@ pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
 }
 
 async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
-    type FlagRow = (String, String, Json<BTreeMap<String, Value>>, bool);
+    type Values = Json<BTreeMap<String, Value>>;
+    type FlagRow = (String, String, Values, Values, bool);
     let flags: Vec<FlagRow> = sqlx::query_as(
-        "select key, type, variants, client_visible from flags
+        "select key, type, variants, metadata, client_visible from flags
          where project = $1 and not archived order by key",
     )
     .bind(project)
@@ -104,13 +105,14 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
     let mut out = Vec::new();
     for (key, protected) in environments {
         let mut compiled = Vec::new();
-        for (flag, flag_type, variants, client_visible) in &flags {
+        for (flag, flag_type, variants, metadata, client_visible) in &flags {
             // An environment without configuration behaves as disabled.
             let config = configs.remove(&(key.clone(), flag.clone()));
             compiled.push(Flag {
                 key: flag.clone(),
                 flag_type: text(flag_type.clone())?,
                 variants: variants.0.clone(),
+                metadata: metadata.0.clone(),
                 client_visible: *client_visible,
                 config: config.unwrap_or_else(|| initial_config(&variants.0)),
             });
@@ -456,6 +458,9 @@ async fn apply_flag(
     if let Some(variants) = &update.variants {
         compile::validate_variants(flag_type, variants).map_err(Error::Invalid)?;
     }
+    if let Some(metadata) = &update.metadata {
+        compile::validate_metadata(metadata).map_err(Error::Invalid)?;
+    }
     if update.variants.is_some() || update.archived == Some(true) {
         let running: i64 = sqlx::query_scalar(
             "select count(*) from experiments
@@ -474,7 +479,8 @@ async fn apply_flag(
              kind = coalesce($3, kind), description = coalesce($4, description),
              owner = coalesce($5, owner), tags = coalesce($6, tags),
              variants = coalesce($7, variants), client_visible = coalesce($8, client_visible),
-             archived = coalesce($9, archived), version = version + 1, updated_at = now()
+             archived = coalesce($9, archived), metadata = coalesce($10, metadata),
+             version = version + 1, updated_at = now()
          where project = $1 and key = $2 returning to_jsonb(f)",
     )
     .bind(project)
@@ -486,6 +492,7 @@ async fn apply_flag(
     .bind(update.variants.map(Json))
     .bind(update.client_visible)
     .bind(update.archived)
+    .bind(update.metadata.map(Json))
     .fetch_one(&mut *tx)
     .await?;
     let entry = AuditEntry {
@@ -565,12 +572,13 @@ pub async fn create_flag(
         flag.variants = [("on".into(), json!(true)), ("off".into(), json!(false))].into();
     }
     compile::validate_variants(flag.flag_type, &flag.variants).map_err(Error::Invalid)?;
+    compile::validate_metadata(&flag.metadata).map_err(Error::Invalid)?;
     lock_project(tx, project).await?;
     let before = load(tx, project).await?;
     let created: Option<Value> = sqlx::query_scalar(
         "insert into flags as f (project, key, type, kind, description, owner, tags, variants,
-             client_visible)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             client_visible, metadata)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          on conflict do nothing returning to_jsonb(f)",
     )
     .bind(project)
@@ -582,6 +590,7 @@ pub async fn create_flag(
     .bind(&flag.tags)
     .bind(Json(&flag.variants))
     .bind(flag.client_visible)
+    .bind(Json(&flag.metadata))
     .fetch_optional(&mut *tx)
     .await?;
     let created =

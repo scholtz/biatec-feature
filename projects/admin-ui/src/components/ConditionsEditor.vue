@@ -37,6 +37,7 @@ function changed(index: number) {
       <ValuesInput v-if="needsValue(condition.operator)" v-model="condition.values" :options="isSegmentOperator(condition.operator) ? segments?.map((s) => s.key) : undefined" />
       <span v-else />
       <button type="button" class="quiet" :aria-label="t('condition.remove')" @click="matcher.conditions.splice(i, 1)">✕</button>
+      <p v-if="condition.operator === 'before' || condition.operator === 'after'" class="hint date">{{ t('condition.dateHint', { example: '2027-01-31T12:00:00Z' }) }}</p>
     </div>
     <button type="button" class="quiet add" @click="add">{{ t('condition.add') }}</button>
     <datalist id="context-attributes"><option value="targetingKey" /><option value="email" /><option value="country" /><option value="version" /><option value="plan" /></datalist>
@@ -48,6 +49,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width:
 .fit { width: auto; }
 .condition { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, 190px) minmax(160px, 1.6fr) auto; gap: 8px; align-items: start; }
 .user { padding: 8px 4px; }
+.date { grid-column: 1 / -1; margin: 0; }
 .add { justify-self: start; }
 @media (max-width: 760px) {
   .condition { grid-template-columns: minmax(0, 1fr) auto; border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }

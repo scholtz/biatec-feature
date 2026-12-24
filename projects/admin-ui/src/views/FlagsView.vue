@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { flagPath, get, request } from '../api';
 import type { Flag, FlagKind, FlagSummary, FlagType } from '../api';
 import { parseTags, plain } from '../format';
-import { attempt, can, state, submit } from '../state';
+import { attempt, can, notify, state, submit } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import { day, parseJson, t } from '../i18n';
 
@@ -66,13 +66,19 @@ async function create() {
 
 const importing = reactive({ definition: '', environments: [] as string[] });
 async function importFlags() {
-  const ok = await attempt(
-    () => request('POST', `/projects/${props.project}/import/flagd`, {
+  let ignored: { flag: string; name: string }[] = [];
+  const ok = await attempt(async () => {
+    const result = await request<{ ignored_metadata?: typeof ignored }>('POST', `/projects/${props.project}/import/flagd`, {
       environments: importing.environments,
       definition: parseJson(importing.definition),
-    }),
-    t('flags.imported'),
-  );
+    });
+    ignored = result.ignored_metadata ?? [];
+  }, t('flags.imported'));
+  if (ignored.length) {
+    const first = ignored.slice(0, 5).map((i) => (i.flag === '*' ? i.name : `${i.flag}: ${i.name}`));
+    const names = [...first, ...(ignored.length > 5 ? ['…'] : [])].map((n) => (n.length > 80 ? `${n.slice(0, 80)}…` : n)).join(', ');
+    notify(t('flags.metadataIgnored', { names }), true);
+  }
   if (ok) {
     dialog.value = null;
     await load();

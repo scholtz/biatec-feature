@@ -14,6 +14,13 @@ OpenFeature.addHooks(events.hook);      // records who saw which variant
 events.track('purchase', user.id, 49.9);  // records what an experiment measures
 ```
 
+You can also use the tracking function of OpenFeature. The providers for OFREP and flagd do not implement it, so wrap yours:
+
+```ts
+await OpenFeature.setProviderAndWait(events.withTracking(new OFREPWebProvider({ … })));
+OpenFeature.getClient().track('purchase', { value: 49.9 });
+```
+
 On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge.
 
 Free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

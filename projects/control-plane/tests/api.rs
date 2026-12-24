@@ -248,7 +248,7 @@ async fn concurrent_edits_conflict(db: PgPool) {
     let mut accepted = 0;
     for (status, body) in futures_join(edits).await {
         accepted += usize::from(status.is_success());
-        assert!(status.is_success() || body["error"]["code"] == "conflict", "{body}");
+        assert!(status.is_success() || body["error"]["outdated"] == true, "{body}");
     }
     assert_eq!(accepted, 1);
 }
@@ -375,15 +375,77 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     test.shop(&admin).await;
     let definition = json!({
         "$evaluators": {"staff": {"ends_with": [{"var": "email"}, "@a.io"]}},
-        "flags": {"color": {"state": "ENABLED", "variants": {"r": "red", "b": "blue"},
+        "metadata": {"flagSetId": "old-name", "team": "web", "tier": [1], "links": "document"},
+        "flags": {"color": {"state": "ENABLED", "metadata": {"tier": 2, "links": ["x"], "none": null, "reason": "x"}, "variants": {"r": "red", "b": "blue"},
             "defaultVariant": "r", "targeting": {"if": [{"$ref": "staff"}, "b"]}}}});
-    let body = json!({"environments": ["development"], "definition": definition});
-    test.ok(&admin, "POST", "/projects/shop/import/flagd", body.clone()).await;
+    let mut body = json!({"environments": ["development"], "definition": definition});
+    let long = "x".repeat(101);
+    body["definition"]["metadata"][&long] = json!(1);
+    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", body.clone()).await;
+    let color = ["links", "none", "reason"].map(|name| ("color", name));
+    let ignored: Vec<_> = [("*", "tier"), ("*", &long)]
+        .into_iter()
+        .chain(color)
+        .map(|(flag, name)| json!({"flag": flag, "name": name}))
+        .collect();
+    assert_eq!(result, json!({"imported": ["color"], "ignored_metadata": ignored}));
+    let shared: serde_json::Map<_, _> = (10..60).map(|i| (format!("a{i}"), json!(i))).collect();
+    let flag = json!({"variants": {"a": "x"}, "defaultVariant": "a", "metadata": {"z": 1}});
+    let many = json!({"environments": [], "definition":
+        {"metadata": shared, "flags": {"many": flag}}});
+    let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", many).await;
+    let ignored = json!([{"flag": "many", "name": "a59"}]);
+    assert_eq!(result["ignored_metadata"], ignored, "the metadata of the flag come first");
+    // What does not fit into a snapshot, now or when the flags are switched on.
+    let full: serde_json::Map<_, _> =
+        (0..50).map(|i| (format!("n{i}"), json!("x".repeat(1_000)))).collect();
+    let flag = |text: usize| json!({"state": "ENABLED", "variants": {"a": "x".repeat(text)}, "defaultVariant": "a"});
+    let import = |environments: Value, flags: Value| json!({"environments": environments, "definition": {"metadata": full, "flags": flags}});
+    let twelve: serde_json::Map<_, _> = (0..12).map(|i| (format!("off{i}"), flag(1))).collect();
+    for body in [
+        import(json!([]), json!(twelve)),
+        import(json!(["development"]), json!({"big": flag(2_000_000), "small": flag(1)})),
+    ] {
+        let result = test.ok(&admin, "POST", "/projects/shop/import/flagd", body).await;
+        let ignored = result["ignored_metadata"].as_array().unwrap();
+        assert_eq!(ignored.len(), 50);
+        assert!(ignored.iter().all(|i| i["flag"] == "*"));
+    }
     let trial = json!({"environment": "development", "flag": "color",
                        "context": {"email": "x@a.io"}});
     let result = test.ok(&admin, "POST", "/projects/shop/evaluate", trial).await;
     assert_eq!(result, json!({"value": "blue", "variant": "b", "reason": "TARGETING_MATCH"}));
     test.fails(&admin, "POST", "/projects/shop/import/flagd", body, "conflict").await;
+
+    let path = "/projects/shop/flags/color";
+    let flag = test.ok(&admin, "GET", path, Value::Null).await;
+    assert_eq!(flag["metadata"], json!({"team": "web", "tier": 2}));
+    let update = |metadata| json!({"metadata": metadata});
+    let path = format!("{path}?version={}", flag["version"]);
+    test.fails(&admin, "PATCH", &path, update(json!({"revision": 1})), "invalid").await;
+    test.ok(&admin, "PATCH", &path, update(json!({"owner": "eva"}))).await;
+    let snapshot: Vec<u8> = sqlx::query_scalar(
+        "select content from snapshots where project = 'shop' and environment = 'development'
+         order by revision desc limit 1",
+    )
+    .fetch_one(&test.db)
+    .await
+    .unwrap();
+    let content = SnapshotContent::decode(snapshot.as_slice()).unwrap();
+    let definition: Value = serde_json::from_str(&content.flag_configuration).unwrap();
+    assert_eq!(definition["flags"]["color"]["metadata"], json!({"owner": "eva"}));
+
+    // A replica of the previous version published something else.
+    let revisions = "select revision from snapshots where project = 'shop'
+        and environment = 'development' order by revision desc limit 1";
+    let last = async || sqlx::query_scalar::<_, i64>(revisions).fetch_one(&test.db).await.unwrap();
+    let before = last().await;
+    setup::republish_projects(&test.db).await;
+    assert_eq!(last().await, before, "nothing to do");
+    let spoil = "update snapshots set content = '', checksum = '' where revision = $1";
+    sqlx::query(spoil).bind(before).execute(&test.db).await.unwrap();
+    setup::republish_projects(&test.db).await;
+    assert_eq!(last().await, before + 1);
 }
 
 #[sqlx::test]
@@ -468,6 +530,12 @@ async fn experiment_from_start_to_result(db: PgPool) {
     sync.report_events(request(&batch, &key)).await.unwrap();
     sync.report_events(request(&batch, &key)).await.unwrap();
     assert!(sync.report_events(request(&batch, "bfe_wrong")).await.is_err());
+    // The edge must not send a batch forever that the database cannot store.
+    let mut unusable = batch.clone();
+    unusable.batch_id = uuid::Uuid::new_v4().to_string();
+    unusable.metrics[0].name = "a\0".into();
+    let error = sync.report_events(request(&unusable, &key)).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
 
     let results = test.ok(&admin, "GET", &format!("{experiments}/cta/results"), json!({})).await;
     assert_eq!(results["units"], json!({"on": 1000, "off": 1000}));
@@ -532,4 +600,151 @@ async fn metrics_show_edges_that_are_behind(db: PgPool) {
     ] {
         assert!(text.contains(line), "{line} is missing in\n{text}");
     }
+}
+
+#[sqlx::test]
+async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
+    let (test, admin) = Test::new(db).await;
+    test.shop(&admin).await;
+    let none = Value::Null;
+
+    // Projects
+    let project = json!({"key": "Not valid", "name": "x"});
+    test.fails(&admin, "POST", "/projects", project, "invalid").await;
+    test.fails(&admin, "POST", "/projects", json!({"key": "shop", "name": "x"}), "conflict").await;
+    let renamed =
+        test.ok(&admin, "PATCH", "/projects/shop", json!({"description": "Our shop"})).await;
+    assert_eq!((&renamed["name"], &renamed["description"]), (&json!("Shop"), &json!("Our shop")));
+    let projects = test.ok(&admin, "GET", "/projects", none.clone()).await;
+    let shop = projects.as_array().unwrap().iter().find(|p| p["key"] == "shop").unwrap();
+    assert_eq!((&shop["flags"], &shop["open_change_requests"]), (&json!(1), &json!(0)));
+
+    // Environments
+    let qa = json!({"key": "qa", "name": "QA", "position": 9});
+    test.ok(&admin, "POST", "/environments", qa.clone()).await;
+    test.fails(&admin, "POST", "/environments", qa, "conflict").await;
+    let bad = json!({"key": "Q A", "name": "QA"});
+    test.fails(&admin, "POST", "/environments", bad, "invalid").await;
+    assert!(test.served("qa", json!({})).await.0 >= 1, "a new environment gets all projects");
+    test.ok(&admin, "PATCH", "/environments/qa", json!({"protected": true})).await;
+    test.fails(&admin, "DELETE", "/environments/qa", none.clone(), "conflict").await;
+    test.fails(&admin, "PATCH", "/environments/nope", json!({"name": "x"}), "not_found").await;
+
+    // SDK keys
+    let keys = "/projects/shop/sdk-keys";
+    for (kind, prefix) in [("server", "bfs_"), ("client", "bfc_")] {
+        let body = json!({"environment": "qa", "kind": kind, "name": kind});
+        let key = test.ok(&admin, "POST", keys, body).await;
+        assert!(key["key"].as_str().unwrap().starts_with(prefix));
+    }
+    let listed = test.ok(&admin, "GET", keys, none.clone()).await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    assert!(listed[0].get("hash").is_none() && listed[0]["hint"].is_string());
+    let path = format!("{keys}/{}", listed[0]["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &path, none.clone()).await;
+    test.fails(&admin, "DELETE", &path, none.clone(), "not_found").await;
+
+    // Edge keys select an environment, also after the hub reads them again.
+    let body = json!({"environment": "qa", "name": "cluster"});
+    let key = test.ok(&admin, "POST", "/edge-keys", body).await;
+    let hash = biatec_proto::sha256(key["key"].as_str().unwrap());
+    test.app.hub.refresh(&test.db).await.unwrap();
+    assert_eq!(test.app.hub.environment_of(&hash).as_deref(), Some("qa"));
+    assert_eq!(test.app.hub.snapshots("qa").len(), 2);
+    assert!(test.app.hub.snapshot("qa", "shop").unwrap().published_at > 1_700_000_000);
+    let listed = test.ok(&admin, "GET", "/edge-keys", none.clone()).await;
+    assert!(listed[0].get("hash").is_none());
+    let path = format!("/edge-keys/{}", key["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &path, none.clone()).await;
+    test.app.hub.refresh(&test.db).await.unwrap();
+    assert_eq!(test.app.hub.environment_of(&hash), None);
+    assert_eq!(test.ok(&admin, "GET", "/edges", none.clone()).await, json!([]));
+
+    // Things go away in the right order.
+    test.ok(&admin, "PATCH", "/environments/qa", json!({"protected": false})).await;
+    test.ok(&admin, "DELETE", "/environments/qa", none.clone()).await;
+    test.fails(&admin, "DELETE", "/projects/biatec-feature", none.clone(), "conflict").await;
+    sqlx::query(
+        "insert into flag_configs (project, flag, environment, config, updated_by)
+         values ('shop', 'checkout', 'production', '{\"enabled\": true}', 'test')",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    test.fails(&admin, "DELETE", "/projects/shop", none.clone(), "conflict").await;
+    sqlx::query("delete from flag_configs where project = 'shop'").execute(&test.db).await.unwrap();
+    test.ok(&admin, "DELETE", "/projects/shop", none.clone()).await;
+    test.fails(&admin, "DELETE", "/projects/shop", none.clone(), "not_found").await;
+    let log = test.ok(&admin, "GET", "/audit?target=shop&limit=1", none).await;
+    assert_eq!(log[0]["action"], "project.delete");
+}
+
+#[sqlx::test]
+async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
+    let (test, admin) = Test::new(db).await;
+    test.shop(&admin).await;
+    let none = Value::Null;
+
+    // Users
+    let user = |name: &str, password: &str| json!({"username": name, "password": password});
+    test.fails(&admin, "POST", "/users", user(" ", PASSWORD), "invalid").await;
+    test.fails(&admin, "POST", "/users", user("eva", "short"), "invalid").await;
+    let eva = test.user(&admin, "eva", "viewer", json!({"project": "shop"})).await;
+    let users = test.ok(&admin, "GET", "/users", none.clone()).await;
+    let id = |name: &str| {
+        let user = users.as_array().unwrap().iter().find(|u| u["username"] == name).unwrap();
+        assert!(user.get("password_hash").is_none());
+        format!("/users/{}", user["id"].as_str().unwrap())
+    };
+    test.fails(&admin, "PATCH", &id("admin"), json!({"disabled": true}), "conflict").await;
+    test.ok(&eva, "GET", "/projects/shop/flags", none.clone()).await;
+    let password = json!({"password": "another long password"});
+    test.ok(&admin, "PATCH", &id("eva"), password).await;
+    let (status, _) = test.call(&eva, "GET", "/auth/me", none.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "a new password ends all sessions");
+    sqlx::query("update users set provider = 'ldap' where username = 'eva'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    let password = json!({"password": "another long password"});
+    test.fails(&admin, "PATCH", &id("eva"), password, "invalid").await;
+
+    // Roles
+    let bindings = "/role-bindings";
+    let both = json!({"role": "viewer"});
+    test.fails(&admin, "POST", bindings, both, "invalid").await;
+    let unknown = json!({"group_name": "x", "role": "viewer", "project": "nope"});
+    let (status, _) = test.call(&admin, "POST", bindings, unknown).await;
+    assert!(status.is_client_error());
+    let group = json!({"group_name": " Developers ", "role": "editor", "environment": "staging"});
+    let group = test.ok(&admin, "POST", bindings, group).await;
+    assert_eq!(group["group_name"], "developers");
+    let path = format!("{bindings}/{}", group["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &path, none.clone()).await;
+    let all = test.ok(&admin, "GET", bindings, none.clone()).await;
+    let last = all.as_array().unwrap().iter().find(|b| b["role"] == "admin").unwrap();
+    let path = format!("{bindings}/{}", last["id"].as_str().unwrap());
+    test.fails(&admin, "DELETE", &path, none.clone(), "conflict").await;
+
+    // Tokens
+    let body = json!({"name": "ci", "role": "viewer", "project": "shop", "expires_in_days": 1});
+    let created = test.ok(&admin, "POST", "/tokens", body).await;
+    let token = User(created["token"].as_str().unwrap().to_owned());
+    test.ok(&token, "GET", "/projects/shop/flags", none.clone()).await;
+    test.fails(&token, "GET", "/users", none.clone(), "forbidden").await;
+    let listed = test.ok(&admin, "GET", "/tokens", none.clone()).await;
+    assert!(listed[0].get("hash").is_none());
+    let expire = "update api_tokens set expires_at = now() - interval '1 second'";
+    sqlx::query(expire).execute(&test.db).await.unwrap();
+    let (status, _) = test.call(&token, "GET", "/projects/shop/flags", none.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let path = format!("/tokens/{}", created["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &path, none.clone()).await;
+    test.fails(&admin, "DELETE", &path, none.clone(), "not_found").await;
+
+    // Sign-out
+    test.ok(&admin, "GET", "/auth/me", none.clone()).await;
+    test.ok(&admin, "POST", "/auth/logout", none.clone()).await;
+    let (status, _) = test.call(&admin, "GET", "/auth/me", none).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

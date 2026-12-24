@@ -14,11 +14,20 @@ use crate::sync::{Heartbeat, Snapshot, SyncComplete, WatchRequest, WatchResponse
 
 pub const HEARTBEAT: Duration = Duration::from_secs(15);
 
+/// The state that the sender has.
+pub struct Current {
+    pub snapshots: Vec<Arc<Snapshot>>,
+    /// Names of all existing projects, unless the sender does not know them.
+    pub projects: Option<BTreeSet<String>>,
+    /// Whether the sender has the newest state of all projects.
+    pub complete: bool,
+}
+
 pub type WatchStream = ReceiverStream<Result<WatchResponse, Status>>;
 
 /// Streams differences between what the client holds and the current state.
 ///
-/// `current` is called after every change signal and returns all snapshots.
+/// `current` is called after every change signal.
 /// Comparing complete states makes missed or merged signals harmless.
 pub fn serve<F, Fut>(
     request: WatchRequest,
@@ -27,41 +36,51 @@ pub fn serve<F, Fut>(
 ) -> WatchStream
 where
     F: Fn() -> Fut + Send + 'static,
-    Fut: Future<Output = Result<Vec<Arc<Snapshot>>, Status>> + Send,
+    Fut: Future<Output = Result<Current, Status>> + Send,
 {
     let (tx, rx) = mpsc::channel(8);
     tokio::spawn(async move {
         let mut held: HashMap<String, Vec<u8>> = request.held;
-        let mut announced: Option<BTreeSet<String>> = None;
+        let mut revisions: HashMap<String, u64> = request.held_revisions;
+        let mut announced: Option<(BTreeSet<String>, bool)> = None;
         loop {
             changes.borrow_and_update();
-            let snapshots = match current().await {
-                Ok(snapshots) => snapshots,
+            let Current { snapshots, projects, complete } = match current().await {
+                Ok(current) => current,
                 Err(status) => {
                     let _ = tx.send(Err(status)).await;
                     return;
                 }
             };
-            let projects: BTreeSet<String> = snapshots.iter().map(|s| s.project.clone()).collect();
+            let present: BTreeSet<String> = snapshots.iter().map(|s| s.project.clone()).collect();
             for snapshot in snapshots {
                 if snapshot.schema_version > request.max_schema_version
-                    || held.get(&snapshot.project) == Some(&snapshot.checksum)
+                    || (held.get(&snapshot.project) == Some(&snapshot.checksum)
+                        // Older clients do not say which revision they hold.
+                        && revisions.get(&snapshot.project).is_none_or(|r| *r == snapshot.revision))
                 {
                     continue;
                 }
+                revisions.insert(snapshot.project.clone(), snapshot.revision);
                 held.insert(snapshot.project.clone(), snapshot.checksum.clone());
                 if send(&tx, Message::Snapshot(snapshot.as_ref().clone())).await.is_err() {
                     return;
                 }
             }
-            if announced.as_ref() != Some(&projects) {
-                held.retain(|project, _| projects.contains(project));
-                let names = projects.iter().cloned().collect();
-                if send(&tx, Message::SyncComplete(SyncComplete { projects: names })).await.is_err()
-                {
+            held.retain(|project, _| present.contains(project));
+            revisions.retain(|project, _| present.contains(project));
+            // Without a list, nobody can say that the state is complete.
+            let complete = complete && projects.is_some();
+            // Older clients take an empty list for a broken server.
+            let understood = projects.is_some() || request.accepts_incomplete;
+            let state = (projects.unwrap_or_default(), complete);
+            if understood && announced.as_ref() != Some(&state) {
+                let names = state.0.iter().cloned().collect();
+                let message = SyncComplete { projects: names, incomplete: !complete };
+                if send(&tx, Message::SyncComplete(message)).await.is_err() {
                     return;
                 }
-                announced = Some(projects);
+                announced = Some(state);
             }
             loop {
                 tokio::select! {

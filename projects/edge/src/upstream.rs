@@ -1,10 +1,11 @@
 //! Connection to the control plane (or a parent edge) and peer bootstrap.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use biatec_proto::backoff::Backoff;
 use biatec_proto::sync::sync_service_client::SyncServiceClient;
 use biatec_proto::sync::watch_response::Message;
@@ -75,6 +76,11 @@ impl Upstream {
         })
     }
 
+    fn revisions(&self) -> HashMap<String, u64> {
+        let projects = self.store.projects();
+        projects.iter().map(|p| (p.snapshot.project.clone(), p.snapshot.revision)).collect()
+    }
+
     fn watch_request(&self) -> WatchRequest {
         let held = |p: Arc<crate::store::Project>| {
             (p.snapshot.project.clone(), p.snapshot.checksum.clone())
@@ -84,6 +90,8 @@ impl Upstream {
             client_version: env!("CARGO_PKG_VERSION").into(),
             max_schema_version: SCHEMA_VERSION,
             held: self.store.projects().into_iter().map(held).collect(),
+            held_revisions: self.revisions(),
+            accepts_incomplete: true,
         }
     }
 
@@ -92,6 +100,7 @@ impl Upstream {
         let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(30));
         loop {
             let result = self.follow_once(&mut backoff).await;
+            self.store.disconnected();
             if self.connected.swap(false, Ordering::Relaxed) {
                 warn!("upstream connection lost, serving the last known state");
             }
@@ -118,8 +127,15 @@ impl Upstream {
                 Message::Snapshot(snapshot) => {
                     let _ = self.store.install(snapshot, true);
                 }
+                // The parent does not know which projects exist.
+                Message::SyncComplete(state) if state.incomplete && state.projects.is_empty() => {
+                    self.store.uncertain();
+                    self.store.set_ready();
+                }
                 Message::SyncComplete(complete) => {
-                    if let Err(error) = self.store.retain(&complete.projects) {
+                    if let Err(error) =
+                        self.store.retain_from(&complete.projects, !complete.incomplete)
+                    {
                         warn!("{error:#}");
                         self.store.set_error(error.to_string());
                     }
@@ -138,12 +154,7 @@ impl Upstream {
             let status = ReportStatusRequest {
                 instance_id: self.instance_id.clone(),
                 version: env!("CARGO_PKG_VERSION").into(),
-                revisions: self
-                    .store
-                    .projects()
-                    .iter()
-                    .map(|p| (p.snapshot.project.clone(), p.snapshot.revision))
-                    .collect(),
+                revisions: self.revisions(),
                 last_error: self.store.last_error(),
             };
             let mut client = self.client.clone();
@@ -194,13 +205,16 @@ impl Upstream {
         while let Some(message) = next(&mut stream).await? {
             match message {
                 Message::Snapshot(snapshot) => {
-                    // The upstream may have answered in the meantime. Its state
-                    // is at least as recent.
-                    if self.store.project(&snapshot.project).is_none() {
-                        self.store.install(snapshot, true)?;
+                    let name = snapshot.project.clone();
+                    if let Err(error) = self.store.install_missing(snapshot) {
+                        warn!("peer sent an unusable snapshot of {name}: {error:#}");
                     }
                 }
-                Message::SyncComplete(_) => return Ok(()),
+                Message::SyncComplete(_) => {
+                    self.store.set_ready();
+                    ensure!(self.store.is_ready(), "it has no usable flags");
+                    return Ok(());
+                }
                 Message::Heartbeat(_) => {}
             }
         }
@@ -213,4 +227,152 @@ async fn next(stream: &mut Streaming<WatchResponse>) -> Result<Option<Message>> 
     let message =
         timeout(HEARTBEAT * 3, stream.message()).await.context("upstream is silent")??;
     Ok(message.map(|m| m.message.unwrap_or(Message::Heartbeat(Default::default()))))
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::relay::Relay;
+    use crate::store::tests::{FLAGS, snapshot};
+    use biatec_proto::sha256;
+    use biatec_proto::sync::sync_service_server::SyncServiceServer;
+    use biatec_proto::watch;
+    use tokio::net::TcpListener;
+    use tokio_stream::wrappers::TcpListenerStream;
+
+    const KEY: &str = "edge-key";
+
+    pub fn upstream(address: &str, key: &str) -> Arc<Upstream> {
+        let any = "127.0.0.1:0".parse().unwrap();
+        let config = Config {
+            upstream_url: format!("http://{address}"),
+            upstream_ca: None,
+            edge_key: key.into(),
+            instance_id: "test".into(),
+            data_dir: None,
+            peers: None,
+            http_addr: any,
+            internal_addr: any,
+            sync_addr: any,
+            flagd_addr: None,
+            flagd_require_key: false,
+            cors_origins: vec![],
+            rate_limit: 0,
+            context_values: Default::default(),
+        };
+        let store = Arc::new(Store::open(None));
+        Arc::new(Upstream::new(&config, store, Arc::default()).unwrap())
+    }
+
+    /// An edge that serves others, without an upstream of its own.
+    async fn parent(store: Arc<Store>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let nowhere = client("http://127.0.0.1:1", None, KEY).unwrap();
+        let relay = Relay { store, upstream: nowhere, key_hash: sha256(KEY) };
+        let server = tonic::transport::Server::builder().add_service(SyncServiceServer::new(relay));
+        tokio::spawn(server.serve_with_incoming(TcpListenerStream::new(listener)));
+        address
+    }
+
+    async fn until(what: &str, check: impl Fn() -> bool) {
+        for _ in 0..500 {
+            if check() {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        panic!("timeout: {what}");
+    }
+
+    #[tokio::test]
+    async fn an_edge_follows_another_one() {
+        let store = Arc::new(Store::open(None));
+        store.install(snapshot("a", 1, FLAGS), false).unwrap();
+        store.install(snapshot("b", 1, FLAGS), false).unwrap();
+        store.retain(&["a".into(), "b".into()]).unwrap();
+        let child = upstream(&parent(store.clone()).await, KEY);
+        tokio::spawn(child.clone().follow());
+        until("first state", || child.store.is_ready()).await;
+        assert_eq!(child.store.projects().len(), 2, "ready means that all projects are there");
+        assert!(child.connected.load(Ordering::Relaxed));
+
+        store.install(snapshot("a", 2, r#"{"flags":{}}"#), false).unwrap();
+        until("a change", || child.store.project("a").unwrap().snapshot.revision == 2).await;
+        // The content is the same again, but clients wait for the revision.
+        store.install(snapshot("a", 4, r#"{"flags":{}}"#), false).unwrap();
+        until("a reversal", || child.store.project("a").unwrap().snapshot.revision == 4).await;
+        store.retain(&["a".into()]).unwrap();
+        until("a removed project", || child.store.projects().len() == 1).await;
+
+        // The parent lost its own upstream and may miss a new key.
+        assert!(child.store.state().is_complete());
+        store.disconnected();
+        until("an uncertain parent", || !child.store.state().is_complete()).await;
+        assert!(child.store.is_ready() && child.store.projects().len() == 1);
+        store.retain(&["a".into()]).unwrap();
+        until("a certain parent", || child.store.state().is_complete()).await;
+
+        // A project without a usable state does not keep a deleted one alive.
+        store.install(snapshot("c", 1, FLAGS), false).unwrap();
+        store.install(snapshot("c", 2, "{"), false).unwrap_err();
+        store.retain(&["a".into(), "c".into()]).unwrap();
+        until("another project", || child.store.project("c").is_some()).await;
+        store.retain(&["c".into()]).unwrap();
+        until("a removed project", || child.store.project("a").is_none()).await;
+        assert!(child.store.project("c").is_some() && !child.store.state().is_complete());
+
+        // The parent cannot deliver the events, so they are kept.
+        child.events.count("a", "f", None);
+        child.flush().await;
+        assert!(child.events.next_batch().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_new_replica_copies_the_state_of_its_neighbour() {
+        let store = Arc::new(Store::open(None));
+        let address = parent(store.clone()).await;
+        let replica = upstream("127.0.0.1:1", KEY);
+        let url = format!("http://{address}");
+        assert!(replica.copy_from(&url, KEY).await.is_err(), "the neighbour is empty itself");
+        store.install(snapshot("a", 3, FLAGS), false).unwrap();
+        store.set_ready();
+        assert!(replica.copy_from(&url, "wrong").await.is_err());
+        assert!(!replica.store.is_ready());
+        replica.clone().bootstrap_from_peers(address, KEY.into()).await;
+        assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
+    }
+
+    #[tokio::test]
+    async fn only_clients_that_understand_it_hear_of_an_unknown_state() {
+        use futures::StreamExt;
+        for (accepts_incomplete, expected) in [(true, vec![true, false]), (false, vec![false])] {
+            let known = Arc::new(AtomicBool::new(false));
+            let (changes, receiver) = tokio::sync::watch::channel(0);
+            let state = known.clone();
+            let current = move || {
+                let projects = state.load(Ordering::Relaxed).then(|| ["a".into()].into());
+                let snapshots = vec![snapshot("a", 1, FLAGS).into()];
+                // Not even a sender that says so is complete without a list.
+                std::future::ready(Ok(watch::Current { snapshots, projects, complete: true }))
+            };
+            let request =
+                WatchRequest { accepts_incomplete, max_schema_version: 1, ..Default::default() };
+            let mut stream = watch::serve(request, receiver, current);
+            let mut next = async || stream.next().await.unwrap().unwrap().message.unwrap();
+            assert!(matches!(next().await, Message::Snapshot(_)));
+            let mut incomplete = vec![];
+            for _ in &expected {
+                if incomplete.len() + 1 == expected.len() {
+                    known.store(true, Ordering::Relaxed);
+                    changes.send_replace(1);
+                }
+                match next().await {
+                    Message::SyncComplete(state) => incomplete.push(state.incomplete),
+                    other => panic!("{other:?}"),
+                }
+            }
+            assert_eq!(incomplete, expected);
+        }
+    }
 }

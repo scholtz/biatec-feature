@@ -26,6 +26,7 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "migrate", "macros", "json", "uuid"] }
 statrs = { version = "0.18", default-features = false }
+time = { version = "0.3", features = ["parsing"] }
 tokio.workspace = true
 thiserror.workspace = true
 tonic.workspace = true

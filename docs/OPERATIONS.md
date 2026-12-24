@@ -42,7 +42,7 @@ The flagd protocol has no authentication, so the listener is off by default. Bef
 
 ## Upgrade
 
-Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`.
+Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
 
 ## Backup
 
@@ -79,7 +79,7 @@ Create the new key, update the applications or the secret of the edge, restart t
 | `release.yml` | with every push to `main` | tests, publishes images to GHCR, deploys them to staging |
 | `production.yml` | by hand: *Actions, Production, Run workflow* | deploys published images to production |
 
-The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: the older one does not start then, unless you also restore the backup of the database. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything; then change the setting on `main` first. Both workflows fail if the public address of the website does not serve the new version.
+The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: versions up to 0.1.2 do not start then, unless you also restore the backup of the database. Later versions ignore migrations that they do not know. Therefore a migration may only add things. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything; then change the setting on `main` first. Both workflows fail if the public address of the website does not serve the new version.
 
 Everybody with write access can start the production workflow. To ask a second person, add required reviewers to the environment `Production`, and protect `main`: the cluster gives every workflow of this repository the same rights to both stages.
 

@@ -12,7 +12,7 @@ use biatec_proto::{auth, sha256};
 use serde_json::json;
 use sqlx::PgPool;
 use tonic::{Request, Response, Status};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::hub::Hub;
@@ -23,6 +23,13 @@ pub struct SyncApi {
 }
 
 fn failed(error: sqlx::Error) -> Status {
+    // Class 22 are data errors, for example a NUL character in a text. The edge
+    // drops such a batch. It would send it forever after any other error.
+    let code = error.as_database_error().and_then(|e| e.code());
+    if code.is_some_and(|code| code.starts_with("22")) {
+        warn!(%error, "edge sent unusable data");
+        return Status::invalid_argument("unusable data");
+    }
     error!(%error, "edge request failed");
     Status::unavailable("database error")
 }
@@ -60,7 +67,11 @@ impl SyncService for SyncApi {
         let current = move || {
             // Checked after every change, so revoked keys lose access.
             let state = match hub.environment_of(&hash) {
-                Some(_) => Ok(hub.snapshots(&environment)),
+                Some(_) => {
+                    let snapshots = hub.snapshots(&environment);
+                    let projects = Some(snapshots.iter().map(|s| s.project.clone()).collect());
+                    Ok(watch::Current { snapshots, projects, complete: true })
+                }
                 None => Err(Status::unauthenticated("the edge key was revoked")),
             };
             std::future::ready(state)

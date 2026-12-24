@@ -120,6 +120,10 @@ pub enum Operator {
     SemverGreaterOrEqual,
     SemverLess,
     SemverLessOrEqual,
+    /// Points in time, as ISO 8601 text: `2027-01-31` or `2027-01-31T12:00:00Z`.
+    Before,
+    /// At this time or later.
+    After,
     Exists,
     NotExists,
     InSegment,
@@ -166,6 +170,9 @@ pub struct NewFlag {
     /// Optional for boolean flags, which get `on` and `off`.
     #[serde(default)]
     pub variants: BTreeMap<String, Value>,
+    /// Text, numbers and booleans that applications receive with the value.
+    #[serde(default)]
+    pub metadata: BTreeMap<String, Value>,
     #[serde(default)]
     pub client_visible: bool,
 }
@@ -184,6 +191,8 @@ pub struct FlagUpdate {
     pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variants: Option<BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_visible: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

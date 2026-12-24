@@ -1,6 +1,7 @@
 //! JsonLogic interpreter with the flagd operators.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::cmp::Ordering;
 
 use semver::Version;
@@ -95,10 +96,24 @@ struct Scope<'a> {
     data: &'a Value,
     flag_key: &'a str,
     now: i64,
+    /// Set when a percentage split put the user into a group.
+    split: &'a Cell<bool>,
 }
 
 pub fn evaluate(rule: &Value, context: &Value, flag_key: &str, now: i64) -> Value {
-    Scope { data: context, flag_key, now }.eval(rule).into_owned()
+    evaluate_with_split(rule, context, flag_key, now).0
+}
+
+/// Also tells whether a percentage split took part in the result.
+pub fn evaluate_with_split(
+    rule: &Value,
+    context: &Value,
+    flag_key: &str,
+    now: i64,
+) -> (Value, bool) {
+    let split = Cell::new(false);
+    let value = Scope { data: context, flag_key, now, split: &split }.eval(rule).into_owned();
+    (value, split.get())
 }
 
 type Out<'a> = Cow<'a, Value>;
@@ -247,8 +262,9 @@ impl<'a> Scope<'a> {
             "sem_ver" => own(sem_ver(&args).map_or(Value::Null, Value::Bool)),
             "fractional" => {
                 let args: Vec<Value> = args.into_iter().map(Cow::into_owned).collect();
-                own(fractional(&args, self.flag_key, self.data.get("targetingKey"))
-                    .unwrap_or(Value::Null))
+                let group = fractional(&args, self.flag_key, self.data.get("targetingKey"));
+                self.split.set(self.split.get() || group.is_some());
+                own(group.unwrap_or(Value::Null))
             }
             // Unreachable: `prepare` rejects unknown operators.
             _ => own(Value::Null),
@@ -271,7 +287,11 @@ impl<'a> Scope<'a> {
         };
         let source = self.eval(source);
         let items = source.as_array().map_or(&[][..], Vec::as_slice);
-        let run = |item: &Value| evaluate(rule, item, self.flag_key, self.now);
+        let run = |item: &Value| {
+            let (value, split) = evaluate_with_split(rule, item, self.flag_key, self.now);
+            self.split.set(self.split.get() || split);
+            value
+        };
         match op {
             "map" => own(items.iter().map(run).collect::<Vec<_>>()),
             "filter" => own(items.iter().filter(|i| truthy(&run(i))).cloned().collect::<Vec<_>>()),

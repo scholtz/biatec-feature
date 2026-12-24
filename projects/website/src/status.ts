@@ -9,7 +9,7 @@ export type Status = 'full' | 'partial' | 'sdk' | 'none';
 export interface Row {
   id: string;
   status: Status;
-  /** A file in the repository, or an address of the specification. */
+  /** A file in the repository. */
   evidence?: string;
 }
 export interface Group {
@@ -20,11 +20,9 @@ export interface Group {
 export const text = (row: Row, part: 'name' | 'note') => `status.${row.id}.${part}` as TextKey;
 export const groupTitle = (group: Group) => `status.group.${group.id}` as TextKey;
 
-const specification = (section: string) => `https://openfeature.dev/specification/sections/${section}`;
 const providers = 'projects/e2e/tests/providers.test.mjs';
 const experiment = 'projects/e2e/tests/experiment.test.mjs';
-const ofrep = 'projects/edge/src/http.rs';
-const flagd = 'projects/edge/src/flagd.rs';
+const ofrep = 'projects/e2e/tests/ofrep.test.mjs';
 
 export const standard: Group[] = [
   {
@@ -32,37 +30,37 @@ export const standard: Group[] = [
     rows: [
       { id: 'types', status: 'full', evidence: providers },
       { id: 'codeDefault', status: 'full', evidence: providers },
-      { id: 'reason', status: 'partial', evidence: 'projects/engine/src/lib.rs' },
-      { id: 'errors', status: 'partial', evidence: providers },
-      { id: 'metadata', status: 'partial', evidence: ofrep },
-      { id: 'api', status: 'sdk', evidence: specification('flag-evaluation') },
+      { id: 'reason', status: 'full', evidence: ofrep },
+      { id: 'errors', status: 'full', evidence: ofrep },
+      { id: 'metadata', status: 'full', evidence: providers },
+      { id: 'api', status: 'sdk', evidence: providers },
     ],
   },
   {
     id: 'context',
     rows: [
       { id: 'targetingKey', status: 'full', evidence: providers },
-      { id: 'attributes', status: 'partial', evidence: 'projects/control-plane/src/compile.rs' },
-      { id: 'merging', status: 'sdk', evidence: specification('evaluation-context') },
+      { id: 'attributes', status: 'full', evidence: 'projects/control-plane/src/compile.rs' },
+      { id: 'merging', status: 'sdk', evidence: providers },
     ],
   },
   {
     id: 'lifecycle',
     rows: [
       { id: 'changed', status: 'full', evidence: providers },
-      { id: 'hooks', status: 'sdk', evidence: specification('hooks') },
-      { id: 'tracking', status: 'none', evidence: specification('tracking') },
+      { id: 'hooks', status: 'sdk', evidence: providers },
+      { id: 'tracking', status: 'full', evidence: experiment },
     ],
   },
   {
     id: 'ofrep',
     rows: [
-      { id: 'single', status: 'full', evidence: providers },
-      { id: 'bulk', status: 'full', evidence: providers },
-      { id: 'stream', status: 'full', evidence: providers },
+      { id: 'single', status: 'full', evidence: ofrep },
+      { id: 'bulk', status: 'full', evidence: ofrep },
+      { id: 'stream', status: 'full', evidence: ofrep },
       { id: 'keys', status: 'full', evidence: providers },
-      { id: 'refetch', status: 'none', evidence: ofrep },
-      { id: 'rateLimit', status: 'none', evidence: ofrep },
+      { id: 'refetch', status: 'full', evidence: ofrep },
+      { id: 'rateLimit', status: 'full', evidence: 'projects/edge/src/http.rs' },
     ],
   },
   {
@@ -70,7 +68,7 @@ export const standard: Group[] = [
     rows: [
       { id: 'definitions', status: 'full', evidence: 'projects/engine/tests/conformance.rs' },
       { id: 'rpc', status: 'full', evidence: providers },
-      { id: 'inProcess', status: 'partial', evidence: flagd },
+      { id: 'inProcess', status: 'full', evidence: providers },
       { id: 'buckets', status: 'full', evidence: 'projects/engine/tests/bucketing.rs' },
     ],
   },

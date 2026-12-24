@@ -15,6 +15,7 @@ pub struct Flag {
     pub key: String,
     pub flag_type: FlagType,
     pub variants: BTreeMap<String, Value>,
+    pub metadata: BTreeMap<String, Value>,
     pub client_visible: bool,
     pub config: FlagConfig,
 }
@@ -118,6 +119,30 @@ pub fn validate_variants(flag_type: FlagType, variants: &BTreeMap<String, Value>
     }
 }
 
+/// Names that the edge adds itself.
+const RESERVED_METADATA: &[&str] = &["flagSetId", "revision", "experiment", "reason"];
+const MAX_METADATA: usize = 50;
+
+pub fn validate_metadata(metadata: &BTreeMap<String, Value>) -> Result<()> {
+    // PostgreSQL cannot store NUL characters.
+    let long = |text: &str, limit: usize| text.chars().count() > limit || text.contains('\0');
+    if metadata.len() > MAX_METADATA
+        || metadata.keys().any(|name| name.is_empty() || long(name, 100))
+        || metadata.values().filter_map(Value::as_str).any(|text| long(text, 1_000))
+    {
+        return Err(Message::MetadataLimits);
+    }
+    for (name, value) in metadata {
+        if RESERVED_METADATA.contains(&name.as_str()) {
+            return Err(Message::MetadataReserved { name: name.into() });
+        }
+        if !(value.is_string() || value.is_number() || value.is_boolean()) {
+            return Err(Message::MetadataValue { name: name.into() });
+        }
+    }
+    Ok(())
+}
+
 fn flag_definition(flag: &Flag, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
     validate_variants(flag.flag_type, &flag.variants)?;
     let config = &flag.config;
@@ -152,6 +177,11 @@ fn flag_definition(flag: &Flag, segments: &BTreeMap<String, Matcher>) -> Result<
         }
         (false, Some(off)) => out["defaultVariant"] = off.clone().into(),
         (false, None) => out["state"] = "DISABLED".into(),
+    }
+    // Nothing about a disabled flag may reach applications, because changes to
+    // it do not need approval in protected environments.
+    if !flag.metadata.is_empty() && out["state"] == "ENABLED" {
+        out["metadata"] = json!(flag.metadata);
     }
     Ok(out)
 }
@@ -318,6 +348,62 @@ fn condition_logic(
             Ok(json!({ "and": [{ "!=": [var, null] }, { op: [var, n] }] }))
         })
     };
+    // JsonLogic has no dates. The digits of an ISO 8601 text, read as a number
+    // such as 20270131120000, sort by time. Numbers and not text, because the
+    // libraries of some languages only compare numbers. Only UTC is accepted:
+    // with another offset the condition does not hold. Whole seconds make
+    // `before` and `after` exact opposites.
+    const PARTS: [(usize, usize); 6] = [(0, 4), (5, 2), (8, 2), (11, 2), (14, 2), (17, 2)];
+    let time = |op: &'static str| {
+        any(&|value| {
+            let moment = utc(value).ok_or_else(|| Message::NotATime {
+                value: value.as_str().map_or_else(|| value.to_string(), str::to_owned).into(),
+            })?;
+            // Some libraries fail on `substr` of something else than text, or
+            // on comparing an object with null. A missing attribute has no "-".
+            let text = json!({ "cat": [var, ""] });
+            // A date alone means its first second.
+            let full = json!({ "cat": [var, "T00:00:00"] });
+            let digits: Vec<Value> = PARTS
+                .iter()
+                .map(|(start, length)| json!({ "substr": [full, start, length] }))
+                .collect();
+            let is = |at: usize, c: &str| json!({ "==": [{ "substr": [text, at, 1] }, c] });
+            // Some libraries fail on comparing other text with a number, and
+            // placeholders such as 0000-00-00 are not dates.
+            let part = |at: usize, length: usize, allowed: Value| json!({ "in": [{ "substr": [full, at, length] }, allowed] });
+            let two = |range: std::ops::RangeInclusive<u8>| -> Value {
+                range.map(|n| format!("{n:02}")).collect()
+            };
+            let digit = |at: usize| part(at, 1, "0123456789".into());
+            let possible = json!([
+                digit(0),
+                digit(1),
+                digit(2),
+                digit(3),
+                part(5, 2, two(1..=12)),
+                part(8, 2, two(1..=31)),
+                part(11, 2, two(0..=23)),
+                part(14, 1, "012345".into()),
+                digit(15),
+                part(17, 1, "0123456".into()),
+                digit(18),
+            ]);
+            Ok(json!({ "and": [
+                is(4, "-"),
+                is(7, "-"),
+                { "or": [
+                    is(10, ""),
+                    { "and": [is(16, ":"), { "or": [
+                        { "ends_with": [text, "Z"] },
+                        { "ends_with": [text, "+00:00"] },
+                    ] }] },
+                ] },
+                { "and": possible },
+                { op: [{ "cat": digits }, moment] },
+            ] }))
+        })
+    };
     let semver = |op: &str| any(&|value| Ok(json!({ "sem_ver": [var, op, text(value)?] })));
     Ok(match operator {
         Op::OneOf => one_of(&var, values),
@@ -335,6 +421,8 @@ fn condition_logic(
         Op::SemverGreaterOrEqual => semver(">=")?,
         Op::SemverLess => semver("<")?,
         Op::SemverLessOrEqual => semver("<=")?,
+        Op::Before => time("<")?,
+        Op::After => time(">=")?,
         Op::Exists => json!({ "!=": [var, null] }),
         Op::NotExists => json!({ "==": [var, null] }),
         Op::InSegment | Op::NotInSegment => {
@@ -349,6 +437,22 @@ fn condition_logic(
             if *operator == Op::InSegment { rule } else { not(rule) }
         }
     })
+}
+
+/// `2027-01-31` or a time with an offset, as the number 20270131000000 in UTC.
+fn utc(value: &Value) -> Option<i64> {
+    let text = value.as_str()?.trim();
+    let text = match text.len() {
+        10 => format!("{text}T00:00:00Z"),
+        _ => text.to_owned(),
+    };
+    let format = &time::format_description::well_known::Rfc3339;
+    let t = time::OffsetDateTime::parse(&text, format).ok()?;
+    let t = t.checked_to_offset(time::UtcOffset::UTC)?;
+    let (year, month, day) = t.to_calendar_date();
+    let (hour, minute, second) = t.to_hms();
+    let parts = [u8::from(month), day, hour, minute, second];
+    Some(parts.iter().fold(i64::from(year), |n, part| n * 100 + i64::from(*part)))
 }
 
 /// List membership compares types strictly. People enter `5` without knowing
@@ -400,6 +504,7 @@ mod tests {
                 key: "f".into(),
                 flag_type: FlagType::Boolean,
                 variants: [("on".into(), json!(true)), ("off".into(), json!(false))].into(),
+                metadata: BTreeMap::new(),
                 client_visible: false,
                 config,
             }],
@@ -452,6 +557,28 @@ mod tests {
             (Op::LessOrEqual, json!([5]), json!(5), json!(5.1)),
             (Op::SemverGreaterOrEqual, json!(["2.1"]), json!("2.1.0"), json!("2.0.9")),
             (Op::SemverLess, json!(["2.0.0"]), json!("2.0.0-rc1"), json!("not-a-version")),
+            (
+                Op::Before,
+                json!(["2027-01-31"]),
+                json!("2027-01-30T23:59:59.999Z"),
+                json!("2027-01-31"),
+            ),
+            (Op::Before, json!(["2027-01-31"]), json!("2027-01-30"), Value::Null),
+            (Op::Before, json!(["2027-01-31"]), json!("2026-12-31T00:00:00+00:00"), json!(5)),
+            (
+                Op::After,
+                json!(["2027-01-31T14:00:00+02:00"]),
+                json!("2027-01-31T12:00:00Z"),
+                json!("2027-01-31T11:59:59Z"),
+            ),
+            (
+                Op::After,
+                json!(["2027-01-31"]),
+                json!("2027-01-31"),
+                json!("2027-03-01T00:00:00+02:00"),
+            ),
+            (Op::After, json!(["2027-01-31"]), json!("2028-01-01"), Value::Null),
+            (Op::After, json!(["2027-01-31"]), json!("2028-01-01"), json!(1_900_000_000)),
             (Op::Exists, json!([]), json!("x"), Value::Null),
             (Op::NotExists, json!([]), Value::Null, json!("x")),
         ];
@@ -466,6 +593,40 @@ mod tests {
     }
 
     #[test]
+    fn only_complete_times_are_compared() {
+        for (value, before, after) in [
+            ("2027-01-31T13:59:59.999Z", true, false),
+            ("2027-01-31T14:00:00Z", false, true),
+            ("2027-01-31T14:00:00.5+00:00", false, true),
+            ("2027-01-31", true, false),
+            ("2027-02-01", false, true),
+            ("2027-01-31T14:00+00:00", false, false),
+            ("2027-01-31T14:00Z", false, false),
+            ("YYYY-MM-DD", false, false),
+            ("0000-00-00", false, false),
+            ("2026-99-99", false, false),
+            ("2026-12-24T24:00:00Z", false, false),
+            ("2026-12-24T10:60:00Z", false, false),
+            ("2026-1a-01", false, false),
+            ("2028-01-31T14:00:00+02:00", false, false),
+            ("2028-01", false, false),
+            ("2028", false, false),
+            ("soon-ish", false, false),
+            ("abcd-ef-gh", false, false),
+            ("", false, false),
+        ] {
+            for (operator, expected) in [(Operator::Before, before), (Operator::After, after)] {
+                let when = vec![condition("a", operator, json!(["2027-01-31T14:00:00Z"]))];
+                let config = config(vec![rule(when, variant("on"))], variant("off"));
+                let served = eval(config, json!({ "a": value })).0;
+                assert_eq!(served.as_deref() == Some("on"), expected, "{operator:?} {value}");
+            }
+        }
+        assert_eq!(utc(&json!("2027-01-31T14:00:00+02:00")), Some(20_270_131_120_000));
+        assert_eq!(utc(&json!("9999-12-31T23:59:59-05:00")), None);
+    }
+
+    #[test]
     fn states_and_reasons() {
         let mut c = config(vec![], variant("on"));
         assert_eq!(eval(c.clone(), json!({})), (Some("on".into()), "STATIC"));
@@ -474,7 +635,7 @@ mod tests {
         c.off_variant = Some("off".into());
         assert_eq!(eval(c, json!({})), (Some("off".into()), "STATIC"));
         let c = config(vec![], half());
-        assert_eq!(eval(c.clone(), json!({"targetingKey": "u"})).1, "TARGETING_MATCH");
+        assert_eq!(eval(c.clone(), json!({"targetingKey": "u"})).1, "SPLIT");
         assert_eq!(eval(c, json!({})), (Some("on".into()), "DEFAULT"));
     }
 
@@ -505,6 +666,16 @@ mod tests {
             (config(vec![rule(vec![], variant("on"))], variant("on")), "at least one condition"),
             (config(vec![rule(one(json!(["x"])), variant("on"))], variant("on")), "not a number"),
             (
+                config(
+                    vec![rule(
+                        vec![condition("a", Operator::Before, json!(["31.1.2027"]))],
+                        variant("on"),
+                    )],
+                    variant("on"),
+                ),
+                "'31.1.2027' is not a time",
+            ),
+            (
                 config(vec![rule(vec![unknown], variant("on"))], variant("on")),
                 "'nobody' was not found",
             ),
@@ -514,6 +685,32 @@ mod tests {
             let error = compile(&source(config)).unwrap_err().to_string();
             assert!(error.contains(message), "{error}");
         }
+    }
+
+    #[test]
+    fn metadata_is_checked_and_published() {
+        let check = |value: Value| validate_metadata(&serde_json::from_value(value).unwrap());
+        assert_eq!(check(json!({"team": "pay", "sla": 1.5, "critical": true})), Ok(()));
+        assert!(matches!(check(json!({"a": [1]})), Err(Message::MetadataValue { .. })));
+        assert!(matches!(check(json!({"a": null})), Err(Message::MetadataValue { .. })));
+        assert!(matches!(check(json!({"revision": 1})), Err(Message::MetadataReserved { .. })));
+        assert_eq!(check(json!({"": 1})), Err(Message::MetadataLimits));
+        assert_eq!(check(json!({"a": "ж".repeat(1_000)})), Ok(()));
+        assert_eq!(check(json!({"a": "x".repeat(1_001)})), Err(Message::MetadataLimits));
+        assert_eq!(check(json!({"a": "\0"})), Err(Message::MetadataLimits));
+        let many: BTreeMap<_, _> = (0..51).map(|i| (i.to_string(), json!(i))).collect();
+        assert_eq!(validate_metadata(&many), Err(Message::MetadataLimits));
+
+        let mut source = source(config(vec![], variant("on")));
+        source.flags[0].metadata = [("team".into(), json!("pay"))].into();
+        let content = compile(&source).unwrap();
+        let flags = FlagSet::parse(&content.flag_configuration).unwrap();
+        let expected = json!({"flagSetId": "shop", "team": "pay"});
+        assert_eq!(json!(flags.evaluate("f", &json!({}), 0).unwrap().metadata), expected);
+
+        source.flags[0].config.enabled = false;
+        let content = compile(&source).unwrap();
+        assert!(!content.flag_configuration.contains("team"), "disabled flags are not observable");
     }
 
     #[test]

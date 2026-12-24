@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { FlagdProvider } from '@openfeature/flagd-provider';
 import { OFREPProvider } from '@openfeature/ofrep-provider';
 import { OFREPWebProvider } from '@openfeature/ofrep-web-provider';
-import { OpenFeature } from '@openfeature/server-sdk';
+import { AsyncLocalStorageTransactionContextPropagator, OpenFeature } from '@openfeature/server-sdk';
 import { OpenFeature as WebOpenFeature, ProviderEvents } from '@openfeature/web-sdk';
 import { EventSource } from 'eventsource';
 import { Session, adminPassword, edge, evaluate, unique, until, variant } from '../lib.mjs';
@@ -25,6 +25,7 @@ before(async () => {
     { key: 'off', type: 'boolean' },
     { key: 'ab', type: 'string', variants: { a: 'A', b: 'B', c: 'C' } },
     { key: 'company', type: 'string', variants: { a: 'A', b: 'B' } },
+    { key: 'context', type: 'string', variants: { yes: 'yes', no: 'no' }, metadata: { team: 'pay', tier: 2, critical: true } },
     { key: 'live.update', type: 'string', variants: { one: '1', two: '2' }, client_visible: true },
   ]);
   const split = (weights) => Object.entries(weights).map(([v, weight]) => ({ variant: v, weight }));
@@ -50,6 +51,14 @@ before(async () => {
   await admin.configure(project, 'ab', { enabled: true, fallthrough: { split: split({ a: 12_345, b: 37_655, c: 50_000 }) } });
   await admin.configure(project, 'company', {
     enabled: true, fallthrough: { split: split({ a: 50_000, b: 50_000 }), bucket_by: 'company' },
+  });
+  await admin.configure(project, 'context', {
+    enabled: true, fallthrough: { variant: 'no' },
+    rules: [{ match: 'all', serve: { variant: 'yes' }, conditions: [
+      { attribute: 'edgeRegion', operator: 'one_of', values: ['local'] },
+      { attribute: 'joined', operator: 'before', values: ['2027-01-01'] },
+      ...['global', 'transaction', 'client', 'hook', 'call'].map((level) => ({ attribute: level, operator: 'one_of', values: [level] })),
+    ] }],
   });
   await admin.configure(project, 'live.update', variant('one'));
   for (const base of edge.slice(0, 2)) {
@@ -97,6 +106,69 @@ for (const name of ['ofrep', 'flagd-rpc', 'flagd-in-process']) {
     assert.deepEqual([mismatch.value, mismatch.errorCode], [true, 'TYPE_MISMATCH']);
   });
 }
+
+// What the SDK does and what the provider gets from us, together.
+for (const name of ['ofrep', 'flagd-rpc', 'flagd-in-process']) {
+  test(`${name}: merged context, hooks, dates and metadata`, async () => {
+    const calls = [];
+    const hook = {
+      before: () => { calls.push('before'); return { hook: 'hook' }; },
+      after: (_, details) => calls.push(`after ${details.value}`),
+      error: (_, error) => calls.push(`error ${error.code}`),
+      finally: () => calls.push('finally'),
+    };
+    const client = OpenFeature.getClient(name, undefined, { client: 'client', call: 'overwritten' }).addHooks(hook);
+    OpenFeature.setContext({ global: 'global', client: 'overwritten' });
+    OpenFeature.setTransactionContextPropagator(new AsyncLocalStorageTransactionContextPropagator());
+    const joined = '2026-12-24T10:00:00.000Z';
+    const details = await new Promise((resolve, reject) => {
+      OpenFeature.setTransactionContext({ transaction: 'transaction', joined }, () => {
+        client.getStringDetails('context', '-', { call: 'call' }).then(resolve, reject);
+      });
+    });
+    assert.equal(details.value, 'yes', 'every level of the context and the values of the edge arrive');
+    const { team, tier, critical, flagSetId } = details.flagMetadata;
+    assert.deepEqual({ team, tier, critical, flagSetId }, { team: 'pay', tier: 2, critical: true, flagSetId: project });
+    assert.deepEqual(calls, ['before', 'after yes', 'finally']);
+    assert.equal(await client.getStringValue('missing', '-', {}), '-');
+    assert.deepEqual(calls.slice(3), ['before', 'error FLAG_NOT_FOUND', 'finally']);
+    OpenFeature.setContext({});
+  });
+}
+
+test('an attribute of another type does not break a date rule', async () => {
+  for (const [name, client] of Object.entries(servers)) {
+    for (const joined of [1766570400, true, 'soon', 'YYYY-MM-DD', '2026-1a-01', '0000-00-00', { a: 1 }]) {
+      const { value, errorCode } = await client.getStringDetails('context', '-', { joined, edgeRegion: 'local' });
+      assert.deepEqual([value, errorCode], ['no', undefined], `${name} ${JSON.stringify(joined)}`);
+    }
+  }
+});
+
+test('dates are sent as text', async () => {
+  const levels = Object.fromEntries(['global', 'transaction', 'client', 'hook', 'call'].map((l) => [l, l]));
+  const date = new Date('2026-12-24T10:00:00Z');
+  for (const [name, client] of Object.entries(servers)) {
+    const ask = async (joined) => {
+      const { value, errorCode } = await client.getStringDetails('context', '-', { ...levels, joined });
+      return [value, errorCode];
+    };
+    assert.deepEqual(await ask(date.toISOString()), ['yes', undefined], name);
+    // Only the OFREP provider converts a Date. The others must at least not fail.
+    assert.deepEqual(await ask(date), [name === 'ofrep' ? 'yes' : 'no', undefined], name);
+  }
+});
+
+test('reasons', async () => {
+  const reason = async (name, flag, context) => (await servers[name].getStringDetails(flag, '-', context)).reason;
+  for (const name of ['ofrep', 'flagd-rpc']) {
+    assert.equal(await reason(name, 'ab', { targetingKey: 'u' }), 'SPLIT', name);
+    assert.equal(await reason(name, 'text', {}), 'STATIC', name);
+  }
+  // OFREP does not have DEFAULT in its list.
+  assert.equal(await reason('ofrep', 'context', {}), 'UNKNOWN');
+  assert.equal(await reason('flagd-rpc', 'context', {}), 'DEFAULT');
+});
 
 test('all providers put a user into the same group', async () => {
   const counts = { A: 0, B: 0, C: 0 };

@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { after, before, beforeEach, test } from 'node:test';
+import { FeatureEvents } from '../dist/index.js';
+
+let server, baseUrl, requests, status;
+
+before(async () => {
+  server = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    requests.push({ url: request.url, key: request.headers.authorization, ...JSON.parse(body) });
+    response.writeHead(status).end();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  baseUrl = `http://127.0.0.1:${server.address().port}/`;
+});
+beforeEach(() => { requests = []; status = 202; });
+after(() => server.close());
+
+const create = (options) => new FeatureEvents({ baseUrl, key: 'bfs_test', flushInterval: 60_000, ...options });
+const evaluated = (events, targetingKey, details) =>
+  events.hook.after({ context: { targetingKey } }, { flagKey: 'f', variant: 'on', flagMetadata: { experiment: 'e' }, ...details });
+
+test('the hook reports each exposure once, and only for experiments', async () => {
+  const events = create();
+  evaluated(events, 'u1');
+  evaluated(events, 'u1');
+  evaluated(events, 'u2');
+  evaluated(events, undefined);
+  evaluated(events, 'u3', { flagMetadata: {} });
+  evaluated(events, 'u3', { variant: undefined });
+  await events.close();
+  assert.equal(requests.length, 1);
+  assert.deepEqual([requests[0].url, requests[0].key], ['/v1/events', 'Bearer bfs_test']);
+  assert.deepEqual(requests[0].exposures, ['u1', 'u2'].map((targetingKey) => ({ flag: 'f', variant: 'on', targetingKey })));
+});
+
+test('a provider gets the tracking function of OpenFeature', async () => {
+  const events = create();
+  const provider = { metadata: { name: 'p' } };
+  assert.equal(events.withTracking(provider), provider);
+  provider.track('purchase', { targetingKey: 'u' }, { value: 49.9, currency: 'EUR' });
+  provider.track('visit', { targetingKey: 'u' }, {});
+  provider.track('visit', { targetingKey: 'u' });
+  provider.track('visit', {}, {});
+  await events.close();
+  assert.deepEqual(requests[0].metrics.map((m) => [m.name, m.value]), [['purchase', 49.9], ['visit', 1], ['visit', 1]]);
+});
+
+test('a provider keeps its own tracking', async () => {
+  const events = create();
+  const provider = { seen: [], track(...args) { this.seen.push(args); } };
+  // Wrapping it again changes nothing.
+  events.withTracking(events.withTracking(provider)).track('purchase', { targetingKey: 'u' }, { value: 2 });
+  await events.close();
+  assert.deepEqual(provider.seen, [['purchase', { targetingKey: 'u' }, { value: 2 }]]);
+  assert.equal(requests[0].metrics.length, 1);
+});
+
+test('one unreadable event does not spoil the others', async () => {
+  const events = create();
+  events.track('m', 'u', NaN);
+  events.track('m', 5);
+  events.track('', 'u');
+  events.track('a\0', 'u');
+  events.track('m'.repeat(101), 'u');
+  events.track('ж'.repeat(60), 'u');
+  evaluated(events, 5);
+  events.track('good', 'u', 2);
+  await events.close();
+  assert.deepEqual(requests.map((r) => [r.exposures.length, r.metrics]), [[0, [{ name: 'good', targetingKey: 'u', value: 2 }]]]);
+});
+
+test('large queues are split, nothing is sent without events', async () => {
+  const events = create();
+  await events.flush();
+  assert.equal(requests.length, 0);
+  for (let i = 0; i < 2_500; i++) events.track('m', String(i));
+  await events.close();
+  assert.deepEqual(requests.map((r) => r.metrics.length), [1000, 1000, 500]);
+});
+
+test('events survive an outage and too many requests, but not a refusal', async () => {
+  for (const problem of [503, 429]) {
+    const events = create();
+    events.track('m', 'u');
+    status = problem;
+    await events.flush();
+    status = 202;
+    requests = [];
+    await events.close();
+    assert.equal(requests[0].metrics.length, 1, String(problem));
+  }
+  const refused = create();
+  refused.track('m', 'u');
+  status = 401;
+  await refused.flush();
+  requests = [];
+  await refused.close();
+  assert.equal(requests.length, 0);
+
+  const offline = create({ baseUrl: 'http://127.0.0.1:1' });
+  offline.track('m', 'u');
+  await offline.close();
+});
+
+test('the queue is limited', async () => {
+  const events = create();
+  for (let i = 0; i < 10_050; i++) events.track('m', 'u');
+  await events.close();
+  assert.equal(requests.reduce((sum, r) => sum + r.metrics.length, 0), 10_000);
+});
+
+test('events are delivered by themselves', async () => {
+  const events = create({ flushInterval: 10 });
+  events.track('m', 'u');
+  const end = Date.now() + 5_000;
+  while (!requests.length && Date.now() < end) await new Promise((done) => setTimeout(done, 10));
+  assert.equal(requests.length, 1);
+  await events.close();
+});

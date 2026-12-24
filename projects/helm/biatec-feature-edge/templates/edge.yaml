@@ -58,6 +58,8 @@ spec:
             - { name: PEERS, value: "{{ $name }}-peers:9090" }
             - { name: DATA_DIR, value: /data }
             - { name: CORS_ORIGINS, value: {{ join "," .Values.corsOrigins | quote }} }
+            - { name: RATE_LIMIT_PER_SECOND, value: {{ .Values.rateLimitPerSecond | int64 | quote }} }
+            - { name: CONTEXT_VALUES, value: {{ toJson (default dict .Values.contextValues) | quote }} }
             {{- if .Values.flagd.enabled }}
             - { name: FLAGD_ADDR, value: "0.0.0.0:8013" }
             - { name: FLAGD_REQUIRE_KEY, value: {{ .Values.flagd.requireKey | quote }} }

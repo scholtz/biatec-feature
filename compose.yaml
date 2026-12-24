@@ -42,6 +42,7 @@ x-edge: &edge
     EDGE_KEY: ${EDGE_KEY:-create-a-key-in-the-gui}
     PEERS: edge:9090
     FLAGD_ADDR: 0.0.0.0:8013
+    CONTEXT_VALUES: '{"edgeRegion":"local"}'
   restart: unless-stopped
   networks:
     default: { aliases: [edge] }

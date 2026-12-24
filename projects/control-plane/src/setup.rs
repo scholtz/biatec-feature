@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use tracing::{info, warn};
 
 use crate::auth::hash_password;
-use crate::change::{Approval, create_flag};
+use crate::change::{Approval, create_flag, lock_project, republish};
 use crate::config::Config;
 use crate::error::Result;
 use crate::model::{FlagConfig, FlagKind, FlagType, NewFlag, Serve};
@@ -90,6 +90,7 @@ fn own_flags() -> Vec<NewFlag> {
         description: description.into(),
         owner: "platform".into(),
         tags: vec!["self".into()],
+        metadata: BTreeMap::new(),
         variants: variants.into_iter().map(|(k, v)| (k.to_owned(), v)).collect::<BTreeMap<_, _>>(),
         client_visible: true,
     };
@@ -129,12 +130,38 @@ pub async fn housekeeping(db: PgPool) {
         "delete from edges where seen_at < now() - interval '1 day'",
         "delete from usage where day < current_date - 400",
     ];
+    // The second run comes soon, after an upgrade has stopped the old replicas.
+    let mut pause = Duration::from_secs(300);
     loop {
         for task in TASKS {
             if let Err(error) = sqlx::query(task).execute(&db).await {
                 warn!(%error, "housekeeping failed");
             }
         }
-        tokio::time::sleep(Duration::from_secs(3600)).await;
+        republish_projects(&db).await;
+        tokio::time::sleep(pause).await;
+        pause = Duration::from_secs(3600);
+    }
+}
+
+/// During an upgrade a replica of the previous version may publish a project
+/// without what it does not know yet. Does nothing for unchanged projects.
+pub async fn republish_projects(db: &PgPool) {
+    let projects = sqlx::query_scalar("select key from projects order by key").fetch_all(db).await;
+    let projects: Vec<String> = projects.unwrap_or_else(|error| {
+        warn!(%error, "projects could not be checked");
+        vec![]
+    });
+    for project in projects {
+        let result: Result<()> = async {
+            let mut tx = db.begin().await?;
+            lock_project(&mut tx, &project).await?;
+            republish(&mut tx, &project).await?;
+            Ok(tx.commit().await?)
+        }
+        .await;
+        if let Err(error) = result {
+            warn!(%error, project, "project could not be published again");
+        }
     }
 }

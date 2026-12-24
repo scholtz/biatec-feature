@@ -157,6 +157,10 @@ messages! {
     ValueNotText { attribute },
     ValueNotNumber { attribute },
     NotANumber { value },
+    NotATime { value },
+    MetadataLimits,
+    MetadataValue { name },
+    MetadataReserved { name },
     SegmentInSegment,
     DefinitionNeedsFlags,
     UnknownVariantType,
@@ -178,6 +182,15 @@ static CATALOGS: LazyLock<Vec<(&str, Catalog)>> = LazyLock::new(|| {
 });
 
 impl Message {
+    /// Whether a snapshot has too many bytes, in whichever environment.
+    pub fn is_too_large(&self) -> bool {
+        match self {
+            Self::DefinitionTooLarge { .. } => true,
+            Self::InEnvironment { problem: Part::Message(problem), .. } => problem.is_too_large(),
+            _ => false,
+        }
+    }
+
     fn render(&self, catalog: &Catalog) -> String {
         let (name, parts) = self.parts();
         let mut rest = catalog.get(name).map_or(name, String::as_str);

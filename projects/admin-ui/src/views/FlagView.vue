@@ -77,8 +77,8 @@ function change(to: string) {
 
 async function save(config: FlagConfig, title: string) {
   saving.value = true;
-  await submit(props.project, { kind: 'flag_config', flag: props.flag, environment: tab.value, config, version: saved.value!.version }, title);
-  await load();
+  const done = await submit(props.project, { kind: 'flag_config', flag: props.flag, environment: tab.value, config, version: saved.value!.version }, title);
+  if (done !== undefined) await load();
   saving.value = false;
 }
 function toggle(event: Event) {
@@ -137,7 +137,7 @@ function restore(entry: AuditEntry) {
       <button role="tab" :aria-selected="tab === 'properties'" @click="change('properties')">{{ t('flag.properties') }}</button>
     </div>
 
-    <FlagProperties v-if="tab === 'properties'" :project="project" :flag="data" @changed="load" @deleted="router.push(`/projects/${project}/flags`)" />
+    <FlagProperties :key="data.version" v-if="tab === 'properties'" :project="project" :flag="data" @changed="load" @deleted="router.push(`/projects/${project}/flags`)" />
 
     <div v-else-if="draft && environment" class="columns">
       <form class="stack" @submit.prevent="save(result!, t('proposal.change', { flag, environment: environment!.name }))">

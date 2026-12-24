@@ -69,7 +69,12 @@ impl IntoResponse for Error {
             error!(details, "request failed");
         }
         let (status, code) = self.describe();
-        let body = json!({ "error": { "code": code, "message": self.message().localized() } });
+        let message = self.message();
+        let mut body = json!({ "error": { "code": code, "message": message.localized() } });
+        // Loading the new version helps only after this conflict.
+        if matches!(message, Message::ChangedMeanwhile { .. }) {
+            body["error"]["outdated"] = true.into();
+        }
         (status, Json(body)).into_response()
     }
 }
