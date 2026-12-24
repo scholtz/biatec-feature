@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, FolderTree, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
 import WavingFlag from '../components/WavingFlag.vue';
@@ -17,15 +17,21 @@ const included = Object.entries(icons).map(([id, icon]) => ({
   text: t(`home.included.${id}.text` as TextKey),
 }));
 
-// The hero moves until somebody stops it, and the choice stays.
+// The hero moves until somebody stops it, and the choice stays. The setting of the
+// system wins, also when it changes while the page is open.
 const flying = ref(true);
 const moving = ref(true);
 const motion = ref(false);
+let reduced: MediaQueryList | undefined;
+const follow = () => (motion.value = !reduced!.matches);
 onMounted(() => {
-  motion.value = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  reduced.addEventListener('change', follow);
+  follow();
   // Some browsers block the storage. The choice then lasts until the next page.
   try { moving.value = localStorage.getItem('motion') !== 'off'; } catch { /* moving */ }
 });
+onBeforeUnmount(() => reduced?.removeEventListener('change', follow));
 function toggle() {
   moving.value = !moving.value;
   try { localStorage.setItem('motion', moving.value ? 'on' : 'off'); } catch { /* not kept */ }
@@ -42,7 +48,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
       <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
       </div>
       <div class="flag">
-        <WavingFlag :flying="flying" :moving="moving" />
+        <WavingFlag :flying="flying" :moving="motion && moving" />
         <button v-if="motion" type="button" :aria-label="t(moving ? 'home.motion.pause' : 'home.motion.play')" :title="t(moving ? 'home.motion.pause' : 'home.motion.play')" @click="toggle"><component :is="moving ? Pause : Play" :size="16" aria-hidden="true" /></button>
       </div></div>
       <OutageModel @edges="(count) => (flying = count > 0)" />

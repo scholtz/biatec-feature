@@ -43,7 +43,7 @@ function draw(time: number, down: number) {
 
 const picture = shallowRef(draw(0.9, 0));
 const box = ref<SVGElement>();
-let time = 0.9, down = 0, last = 0, frame = 0, visible = true, still = false;
+let time = 0.9, down = 0, last = 0, frame = 0, visible = true;
 let observer: IntersectionObserver | undefined;
 
 function next(now: number) {
@@ -56,7 +56,7 @@ function next(now: number) {
 }
 function update() {
   cancelAnimationFrame(frame);
-  if (props.moving && visible && !still) {
+  if (props.moving && visible) {
     last = performance.now();
     frame = requestAnimationFrame(next);
   } else {
@@ -66,7 +66,6 @@ function update() {
 }
 watch(props, update);
 onMounted(() => {
-  still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   observer = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     update();
