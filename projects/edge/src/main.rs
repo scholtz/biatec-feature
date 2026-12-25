@@ -51,7 +51,7 @@ async fn main() -> Result<()> {
     background.spawn(upstream.clone().follow());
     background.spawn(upstream.clone().report());
     if let Some(peers) = config.peers.clone() {
-        background.spawn(upstream.clone().bootstrap_from_peers(peers, config.edge_key.clone()));
+        background.spawn(upstream.clone().follow_peers(peers, config.edge_key.clone()));
     } else {
         store.set_alone();
     }

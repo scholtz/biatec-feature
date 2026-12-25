@@ -133,6 +133,8 @@ pub struct State {
     ready: bool,
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
+    /// The last list of the upstream, also after the connection is lost.
+    last_expected: Option<Vec<String>>,
     /// The upstream itself may be out of date.
     uncertain: bool,
     /// Projects whose last snapshot from the upstream was not usable.
@@ -306,21 +308,29 @@ impl Store {
     }
 
     /// Uses a snapshot of a peer, unless the upstream has already sent the
-    /// project or a list without it. Its state is at least as recent.
+    /// project or a list without it. Its state is at least as recent. A project that
+    /// was created after the last list waits for the upstream too: a neighbour cannot
+    /// tell it from a deleted one, whose keys must not work again.
     pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
         let name = snapshot.project.clone();
+        let wanted = |state: &State| {
+            let listed = state.last_expected.as_ref().is_none_or(|names| names.contains(&name));
+            listed && !state.projects.contains_key(&name)
+        };
+        if !wanted(&self.state()) {
+            return Ok(());
+        }
         let project = Project::load(snapshot, &self.trust).inspect_err(|_| {
             lock(&self.refused).insert(id(&name));
         })?;
         let project = Arc::new(project);
         self.update(|state| {
-            let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
-            if !deleted && !state.projects.contains_key(&name) {
+            if wanted(state) {
                 self.persist(&project.snapshot);
                 if !state.rejected.contains(&name) {
                     lock(&self.errors).remove(&id(&name));
                 }
-                state.projects.insert(name, project);
+                state.projects.insert(name.clone(), project);
             }
             Ok(())
         })
@@ -360,6 +370,7 @@ impl Store {
             lock(&self.errors).retain(|id, _| missing.contains(id));
             lock(&self.refused).retain(|id| missing.contains(id));
             state.expected = Some(names.to_vec());
+            state.last_expected = Some(names.to_vec());
             state.uncertain = !certain;
             Ok(())
         })
@@ -677,6 +688,11 @@ pub mod tests {
         assert!(store.project("deleted").is_none() && store.project("b").is_some());
         assert!(!store.state().is_complete(), "b is old");
         assert_eq!(store.state().known_projects().unwrap().len(), 2);
+        store.disconnected();
+        store.install_missing(snapshot("deleted", 1, FLAGS)).unwrap();
+        assert!(store.project("deleted").is_none(), "the neighbour did not hear of it");
+        store.install_missing(snapshot("deleted", 1, "{")).unwrap();
+        assert!(!store.needs_peers(), "nobody wants it");
     }
 
     #[test]
