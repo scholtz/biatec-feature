@@ -17,15 +17,13 @@ use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, any_is_on, audit, compiled, create_flag, create_flags, current_config,
-    execute, lock_project, turns_off,
+    execute, find_flag, lock_project, turns_off,
 };
 use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
-use crate::model::{
-    Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Operator, Segment, Serve,
-};
+use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
 
 #[derive(Deserialize)]
 pub struct Version {
@@ -40,7 +38,9 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     let mut flags: Vec<Value> = db::query_as(
-        "select f.*, (select max(day) from usage u where u.project = f.project and u.flag = f.key)
+        "select project, key, type, kind, description, owner, tags, variants, client_visible,
+             archived, version, metadata, created_at, updated_at,
+             (select max(day) from usage u where u.project = f.project and u.flag = f.key)
              as last_evaluated
          from flags f where project = $1 order by f.key",
     )
@@ -86,13 +86,9 @@ pub async fn read(
     Path((project, flag)): Path<(String, String)>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let row: Option<Value> = db::query_as("select * from flags where project = $1 and key = $2")
-        .bind(&project)
-        .bind(&flag)
-        .fetch_optional(&app.db)
-        .await?;
-    let mut out =
-        row.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: (&flag).into() }))?;
+    let mut out = find_flag(&app.db, &project, &flag)
+        .await?
+        .ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: (&flag).into() }))?;
     let environments: Vec<String> =
         db::query_scalar("select key from environments order by position, key")
             .fetch_all(&app.db)
@@ -176,12 +172,7 @@ pub async fn delete(
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
-    let before: Option<Value> =
-        db::query_as("select * from flags where project = $1 and key = $2 and archived for update")
-            .bind(&project)
-            .bind(&flag)
-            .fetch_optional(&mut tx)
-            .await?;
+    let before = find_flag(&mut tx, &project, &flag).await?.filter(|f| f["archived"] == true);
     let before = before.ok_or(Error::Conflict(Message::FlagNotArchived))?;
     db::query("delete from flags where project = $1 and key = $2")
         .bind(&project)
@@ -395,31 +386,31 @@ pub async fn segments(
     Path(project): Path<String>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let mut segments: Vec<Value> =
-        db::query_as("select * from segments where project = $1 order by key")
-            .bind(&project)
-            .fetch_all(&app.db)
-            .await?;
-    let configs: Vec<(String, Jsonb<FlagConfig>)> = db::query_as(
-        "select flag, config from flag_configs
-         where project = $1 and config::text like '%in_segment%' order by flag",
+    let mut segments: Vec<Value> = db::query_as(
+        "select project, key, name, description, rule, version, updated_at
+             from segments where project = $1 order by key",
     )
     .bind(&project)
     .fetch_all(&app.db)
     .await?;
-    let mut users: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (flag, config) in &configs {
-        for condition in config.0.rules.iter().flat_map(|rule| &rule.when.conditions) {
-            if matches!(condition.operator, Operator::InSegment | Operator::NotInSegment) {
-                for segment in condition.values.iter().filter_map(Value::as_str) {
-                    users.entry(segment).or_default().insert(flag);
-                }
-            }
-        }
+    // Only the names, because the configurations of all flags can be large.
+    let uses: Vec<(String, String)> = db::query_as(
+        "select distinct s.key, c.flag from flag_configs c
+         cross join lateral jsonb_path_query(c.config, '$.rules[*].conditions[*]
+             ? (@.operator == \"in_segment\" || @.operator == \"not_in_segment\").values[*]') v
+         join segments s on s.project = c.project and s.key = v #>> '{}'
+         where c.project = $1",
+    )
+    .bind(&project)
+    .fetch_all(&app.db)
+    .await?;
+    let mut users: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (segment, flag) in uses {
+        users.entry(segment).or_default().insert(flag);
     }
     for segment in &mut segments {
         let key = segment["key"].as_str().unwrap_or_default();
-        segment["used_by"] = json!(users.get(key).cloned().unwrap_or_default());
+        segment["used_by"] = json!(users.remove(key).unwrap_or_default());
     }
     Ok(Json(segments.into()))
 }

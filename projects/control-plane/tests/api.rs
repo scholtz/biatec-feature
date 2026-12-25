@@ -2115,8 +2115,12 @@ async fn lists_are_complete() {
     furnish(&test, &acme, "acme.web").await;
     let base = "/projects/acme.web";
     let none = json!({});
+    let segment = json!({"key": "123", "name": "n", "rule": {"conditions": [
+        {"attribute": "a", "operator": "exists"}]}});
+    test.ok(&acme, "PUT", &format!("{base}/segments/123?version=0"), segment).await;
+    // A number names a segment too.
     let config = json!({"enabled": true, "fallthrough": {"variant": "on"}, "rules": [
-        {"name": "r", "conditions": [{"operator": "not_in_segment", "values": ["secret-segment"]}],
+        {"name": "r", "conditions": [{"operator": "not_in_segment", "values": ["secret-segment", 123]}],
          "serve": {"variant": "off"}}]});
     let path = format!("{base}/flags/secret-flag/environments/staging?version=0");
     test.ok(&acme, "PUT", &path, config).await;
@@ -2165,8 +2169,11 @@ async fn lists_are_complete() {
     );
     let matcher = json!({"match": "all",
         "conditions": [{"attribute": "a", "operator": "one_of", "values": ["b"]}]});
+    let mut segments = list(&format!("{base}/segments")).await;
+    let number = segments.as_array_mut().unwrap().remove(0);
+    assert_eq!((&number["key"], &number["used_by"]), (&json!("123"), &json!(["secret-flag"])));
     assert_eq!(
-        list(&format!("{base}/segments")).await,
+        segments,
         json!([{"project": "acme.web", "key": "secret-segment", "name": "s", "description": "",
             "rule": matcher, "version": 1, "updated_at": "time", "used_by": ["secret-flag"]}])
     );
@@ -2202,4 +2209,9 @@ async fn lists_are_complete() {
             "created_at": "time", "flags": 1, "open_change_requests": 2,
             "running_experiments": 0}])
     );
+    // The database knows later years than this program.
+    let token = json!({"name": "late", "role": "viewer", "expires_in_days": 3_000_000});
+    test.ok(&acme, "POST", "/tokens", token).await;
+    let tokens = test.ok(&acme, "GET", "/tokens", none.clone()).await;
+    assert_eq!(tokens[1]["expires_at"], "9999-12-31T23:59:59.999999+00:00");
 }

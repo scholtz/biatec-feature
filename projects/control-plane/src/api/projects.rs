@@ -21,7 +21,7 @@ use crate::setup::{OWN_PROJECT, erase_soon};
 
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     let all: Vec<Value> = db::query_as(
-        "select p.*,
+        "select key, name, description, organization, created_at,
              (select count(*) from flags where project = p.key and not archived) as flags,
              (select count(*) from change_requests where project = p.key and status = 'open')
                  as open_change_requests,
@@ -37,7 +37,9 @@ pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<V
 }
 
 async fn read(tx: &mut Tx, project: &str) -> Result<Value> {
-    let row = db::query_as("select * from projects where key = $1");
+    let row = db::query_as(
+        "select key, name, description, organization, created_at from projects where key = $1",
+    );
     Ok(row.bind(project).fetch_one(tx).await?)
 }
 
@@ -185,11 +187,13 @@ pub async fn sdk_keys(
     Path(project): Path<String>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let rows: Vec<Value> =
-        db::query_as("select * from sdk_keys where project = $1 order by environment, created_at")
-            .bind(project)
-            .fetch_all(&app.db)
-            .await?;
+    let rows: Vec<Value> = db::query_as(
+        "select id, project, environment, kind, name, hint, created_by, created_at
+         from sdk_keys where project = $1 order by environment, created_at",
+    )
+    .bind(project)
+    .fetch_all(&app.db)
+    .await?;
     Ok(Json(rows.into()))
 }
 

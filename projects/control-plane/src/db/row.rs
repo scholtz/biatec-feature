@@ -2,8 +2,8 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use sqlx::postgres::PgRow;
-use sqlx::{Column as _, Row as _, TypeInfo as _};
-use time::{Date, OffsetDateTime};
+use sqlx::{Column as _, Row as _, TypeInfo as _, ValueRef as _};
+use time::{Date, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
 use super::{Error, Json, Result};
@@ -61,8 +61,9 @@ pub trait FromRow: Sized {
     fn from_row(row: &Row) -> Result<Self>;
 }
 
-/// A row as a JSON object with the names of the columns. Bytes are left out: they are
-/// hashes of secrets and compiled content, which no answer contains.
+/// A row as a JSON object with the names of the columns. The statement has to name them
+/// too: with `select *` a column that the next version adds would break this one, which
+/// still runs during an upgrade. Bytes are not supported, so no hash gets into an answer.
 impl FromRow for Value {
     fn from_row(row: &Row) -> Result<Self> {
         let mut object = Map::new();
@@ -110,7 +111,6 @@ fn cells(row: &Row) -> Result<Vec<(&str, Cell<'_>)>> {
     let mut cells = Vec::with_capacity(row.columns().len());
     for (index, column) in row.columns().iter().enumerate() {
         let value: Option<Value> = match column.type_info().name() {
-            "BYTEA" => continue,
             "JSONB" => {
                 let json: Option<sqlx::types::Json<&RawValue>> = row.try_get(index)?;
                 let cell = json.map_or(Cell::Value(Value::Null), |json| Cell::Text(json.0.get()));
@@ -126,7 +126,11 @@ fn cells(row: &Row) -> Result<Vec<(&str, Cell<'_>)>> {
             "UUID" => row.try_get::<Option<Uuid>, _>(index)?.map(|id| id.to_string().into()),
             "DATE" => row.try_get::<Option<Date>, _>(index)?.map(|day| day.to_string().into()),
             "TIMESTAMPTZ" => {
-                row.try_get::<Option<OffsetDateTime>, _>(index)?.map(|at| timestamp(at).into())
+                let at = row.try_get_raw(index)?;
+                match at.is_null() {
+                    true => None,
+                    false => Some(timestamp(since_2000(at.as_bytes())?).into()),
+                }
             }
             other => {
                 let name = column.name();
@@ -136,6 +140,16 @@ fn cells(row: &Row) -> Result<Vec<(&str, Cell<'_>)>> {
         cells.push((column.name(), Cell::Value(value.unwrap_or(Value::Null))));
     }
     Ok(cells)
+}
+
+/// PostgreSQL sends microseconds. It knows years after 9999, `time` does not: a token
+/// that expires so late is still shown.
+fn since_2000(bytes: Result<&[u8], sqlx::error::BoxDynError>) -> Result<OffsetDateTime> {
+    let micros = bytes.ok().and_then(|bytes| bytes.try_into().ok()).map(i64::from_be_bytes);
+    let micros = micros.ok_or_else(|| Error::Other("a timestamp in another form".into()))?;
+    let since_1970 = i128::from(micros) + 946_684_800_000_000;
+    let last = PrimitiveDateTime::MAX.assume_utc();
+    Ok(OffsetDateTime::from_unix_timestamp_nanos(since_1970 * 1_000).unwrap_or(last))
 }
 
 /// The form that PostgreSQL uses in JSON, in UTC.
@@ -178,5 +192,8 @@ mod tests {
         assert_eq!(at(0), "1970-01-01T00:00:00+00:00");
         assert_eq!(at(1_500_000_000), "1970-01-01T00:00:01.5+00:00");
         assert_eq!(at(1_000_010_000), "1970-01-01T00:00:01.00001+00:00");
+        let sent = |micros: i64| timestamp(since_2000(Ok(&micros.to_be_bytes())).unwrap());
+        assert_eq!(sent(-1), "1999-12-31T23:59:59.999999+00:00");
+        assert_eq!(sent(400_000_000_000_000_000), "9999-12-31T23:59:59.999999+00:00");
     }
 }

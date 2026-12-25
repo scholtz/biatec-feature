@@ -148,7 +148,8 @@ pub async fn update_user(
 pub async fn bindings(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require(Role::Admin, None, None)?;
     let rows: Vec<Value> = db::query_as(
-        "select b.*, (select username || ' (' || provider || ')' from users
+        "select id, user_id, group_name, role, project, environment, organization, created_at,
+             (select username || ' (' || provider || ')' from users
                       where id = b.user_id) as username
          from organization_roles b where organization = $1 order by created_at",
     )
@@ -213,10 +214,13 @@ pub async fn create_binding(
     .bind(&principal.organization)
     .execute(&mut tx)
     .await?;
-    let row: Value = db::query_as("select * from organization_roles where id = $1")
-        .bind(id)
-        .fetch_one(&mut tx)
-        .await?;
+    let row: Value = db::query_as(
+        "select id, user_id, group_name, role, project, environment, organization, created_at
+         from organization_roles where id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut tx)
+    .await?;
     let target = group.or(body.user_id.map(|id| id.to_string())).unwrap_or_default();
     let entry = AuditEntry {
         organization: Some(&principal.organization),
@@ -244,7 +248,8 @@ pub async fn delete_binding(
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, None, None).await?;
     let before: Value = db::query_as(
-        "select * from organization_roles where organization = $1 and id = $2 for update",
+        "select id, user_id, group_name, role, project, environment, organization, created_at
+         from organization_roles where organization = $1 and id = $2 for update",
     )
     .bind(&principal.organization)
     .bind(id)
@@ -277,7 +282,9 @@ pub async fn delete_binding(
 pub async fn tokens(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require(Role::Admin, None, None)?;
     let rows: Vec<Value> = db::query_as(
-        "select * from organization_tokens where organization = $1 order by created_at",
+        "select id, name, hint, role, project, environment, organization, created_by, created_at,
+             expires_at
+         from organization_tokens where organization = $1 order by created_at",
     )
     .bind(&principal.organization)
     .fetch_all(&app.db)

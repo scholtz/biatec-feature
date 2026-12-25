@@ -32,7 +32,8 @@ pub async fn environments(State(app): State<App>, principal: Principal) -> Resul
         return Ok(Json(json!([])));
     }
     let rows: Vec<Value> = db::query_as(
-        "select e.*, e.protected and o.approvals as needs_approval
+        "select e.key, e.name, e.protected, e.position, e.created_at,
+             e.protected and o.approvals as needs_approval
          from environments e, organizations o where o.key = $1 order by e.position, e.key",
     )
     .bind(&principal.organization)
@@ -54,7 +55,10 @@ pub struct NewEnvironment {
 }
 
 async fn lock_environment(tx: &mut Tx, key: &str) -> Result<Value> {
-    let row = db::query_as("select * from environments where key = $1 for update");
+    let row = db::query_as(
+        "select key, name, protected, position, created_at from environments
+         where key = $1 for update",
+    );
     Ok(row.bind(key).fetch_one(tx).await?)
 }
 
@@ -216,7 +220,7 @@ pub async fn signing_key(State(app): State<App>, _principal: Principal) -> Json<
 pub async fn edge_keys(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require_operator()?;
     let rows: Vec<Value> =
-        db::query_as("select * from edge_keys order by created_at").fetch_all(&app.db).await?;
+        db::query_as("select id, environment, name, hint, created_by, created_at from edge_keys order by created_at").fetch_all(&app.db).await?;
     Ok(Json(rows.into()))
 }
 

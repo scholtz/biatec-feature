@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::db::Json;
-use crate::db::{self, Db, Tx};
+use crate::db::{self, Db, Executor, Tx};
 use biatec_engine::MAX_EXPANDED_BYTES;
 use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
 use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION, sha256};
@@ -455,13 +455,20 @@ async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Resul
     }
 }
 
-async fn find_flag(tx: &mut Tx, project: &str, flag: &str) -> Result<Option<Value>> {
-    let row = db::query_as("select * from flags where project = $1 and key = $2");
-    Ok(row.bind(project).bind(flag).fetch_optional(tx).await?)
+pub async fn find_flag(on: impl Executor, project: &str, flag: &str) -> Result<Option<Value>> {
+    let row = db::query_as(
+        "select project, key, type, kind, description, owner, tags, variants, client_visible,
+             archived, version, metadata, created_at, updated_at
+         from flags where project = $1 and key = $2",
+    );
+    Ok(row.bind(project).bind(flag).fetch_optional(on).await?)
 }
 
 async fn find_segment(tx: &mut Tx, project: &str, segment: &str) -> Result<Option<Value>> {
-    let row = db::query_as("select * from segments where project = $1 and key = $2");
+    let row = db::query_as(
+        "select project, key, name, description, rule, version, updated_at
+         from segments where project = $1 and key = $2",
+    );
     Ok(row.bind(project).bind(segment).fetch_optional(tx).await?)
 }
 
@@ -595,7 +602,7 @@ async fn apply_flag(
     version: i64,
 ) -> Result<()> {
     let missing = || Error::NotFound(Message::FlagNotFound { flag: flag.into() });
-    let before = find_flag(tx, project, flag).await?.ok_or_else(missing)?;
+    let before = find_flag(&mut *tx, project, flag).await?.ok_or_else(missing)?;
     check_version(version, before["version"].as_i64().unwrap_or_default())?;
     let flag_type: FlagType = serde_json::from_value(before["type"].clone())?;
     if let Some(variants) = &update.variants {
@@ -638,7 +645,7 @@ async fn apply_flag(
     .bind(update.metadata.map(Json))
     .execute(&mut *tx)
     .await?;
-    let after = find_flag(tx, project, flag).await?.ok_or_else(missing)?;
+    let after = find_flag(&mut *tx, project, flag).await?.ok_or_else(missing)?;
     let entry = AuditEntry {
         actor,
         // Only a real change of the state: archiving does not count for the
@@ -765,7 +772,7 @@ async fn insert_flag(
         db::Error::Unique(_) => exists(),
         error => error.into(),
     })?;
-    let created = find_flag(tx, project, &flag.key).await?;
+    let created = find_flag(&mut *tx, project, &flag.key).await?;
     limits::in_project(tx, project, Limit::Flags).await?;
     let entry = AuditEntry {
         actor,

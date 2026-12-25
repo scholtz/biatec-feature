@@ -32,7 +32,9 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     let rows: Vec<Value> = db::query_as(
-        "select e.*, (select count(*) from exposures where experiment = e.id) as units
+        "select id, project, key, name, hypothesis, environment, flag, control_variant, metrics,
+             status, allocation, created_at, started_at, stopped_at,
+             (select count(*) from exposures where experiment = e.id) as units
          from experiments e where project = $1 order by created_at desc",
     )
     .bind(project)
@@ -82,8 +84,14 @@ pub async fn create(
     .bind(Jsonb(&body.metrics))
     .execute(&mut tx)
     .await?;
-    let row: Value =
-        db::query_as("select * from experiments where id = $1").bind(id).fetch_one(&mut tx).await?;
+    let row: Value = db::query_as(
+        "select id, project, key, name, hypothesis, environment, flag, control_variant, metrics,
+             status, allocation, created_at, started_at, stopped_at
+         from experiments where id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut tx)
+    .await?;
     limits::in_project(&mut tx, &project, Limit::Experiments).await?;
     let entry = AuditEntry {
         actor: &principal.name,
