@@ -402,6 +402,16 @@ pub async fn execute(
     finish(tx, project, before, approval, within_limits).await
 }
 
+/// Environments do not wait for projects: one can be added, moved or protected
+/// between the two states.
+fn changes_protected(before: &Project, after: &Project) -> bool {
+    after.environments.iter().any(|(environment, new)| {
+        let old = before.environments.iter().find(|(old, _)| old.key == environment.key);
+        let protected = environment.protected || old.is_some_and(|(old, _)| old.protected);
+        protected && old.is_none_or(|(_, old)| observable(old) != observable(new))
+    })
+}
+
 async fn finish(
     tx: &mut PgConnection,
     project: &str,
@@ -416,12 +426,7 @@ async fn finish(
     let limited = within_limits && limits::is_limited(tx, project).await?;
     // Comparing results instead of listing sensitive operations also covers
     // indirect effects, such as a segment that is used by a flag.
-    let protected_change = before.environments.iter().zip(&after.environments).any(
-        |((environment, old), (_, new))| {
-            environment.protected && observable(old) != observable(new)
-        },
-    );
-    if protected_change && approval == Approval::Missing {
+    if approval == Approval::Missing && changes_protected(&before, &after) {
         return Err(Error::ApprovalRequired);
     }
     publish(tx, project, after, limited).await
@@ -795,4 +800,41 @@ pub async fn compiled(db: &PgPool, project: &str, environment: &str) -> Result<S
     state.environments.pop().map(|(_, content)| content).ok_or_else(|| {
         Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_environment_does_not_hide_a_change_of_production() {
+        let project = |environments: &[(&str, bool, bool)]| Project {
+            environments: environments
+                .iter()
+                .map(|(key, protected, on)| {
+                    let state = if *on { "on" } else { "off" };
+                    let flags =
+                        json!({"flags": {"f": {"state": "ENABLED", "defaultVariant": state}}});
+                    let environment = Environment { key: (*key).into(), protected: *protected };
+                    let flag_configuration = flags.to_string();
+                    (environment, SnapshotContent { flag_configuration, ..Default::default() })
+                })
+                .collect(),
+            expanded: 0,
+        };
+        let before = project(&[("staging", false, true), ("production", true, true)]);
+        let after = |production| {
+            project(&[
+                ("qa", false, true),
+                ("staging", false, true),
+                ("production", true, production),
+            ])
+        };
+        assert!(changes_protected(&before, &after(false)));
+        assert!(!changes_protected(&before, &after(true)));
+        // Protected only before, only after, or new.
+        let open = project(&[("staging", false, true), ("production", false, false)]);
+        assert!(changes_protected(&before, &open) && changes_protected(&open, &before));
+        assert!(changes_protected(&project(&[]), &before));
+    }
 }
