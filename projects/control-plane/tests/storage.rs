@@ -738,8 +738,10 @@ async fn an_edge_can_say_anything() {
     };
     tx.insert_snapshot(&snapshot).await.unwrap();
     tx.commit().await.unwrap();
+    // The longest name that a report can have.
+    let faulty = "\u{1f680}".repeat(200);
     // The second report replaces the first one.
-    for (instance, revision) in [("good", 9), ("good", 1), ("faulty", u64::MAX)] {
+    for (instance, revision) in [("good", 9), ("good", 1), (&faulty, u64::MAX)] {
         let status = EdgeStatus {
             environment: "production".into(),
             instance: instance.into(),
@@ -751,7 +753,7 @@ async fn an_edge_can_say_anything() {
     }
     let edges = db.edges().await.unwrap();
     let revisions: Vec<u64> = edges.iter().map(|edge| edge.revisions["a"]).collect();
-    assert_eq!(revisions, [u64::MAX, 1]);
+    assert_eq!(revisions, [1, u64::MAX]);
     let counts = db.edge_counts().await.unwrap();
     let production = counts.iter().find(|c| c.environment == "production").unwrap();
     assert_eq!((counts.len(), production.online, production.behind), (2, 2, 1));

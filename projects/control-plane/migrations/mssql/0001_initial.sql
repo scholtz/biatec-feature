@@ -301,12 +301,13 @@ end;
 go
 create table edges (
     environment nvarchar(100) collate Latin1_General_100_BIN2 not null references environments,
-    instance_id nvarchar(200) collate Latin1_General_100_BIN2 not null,
+    -- 200 characters, of which some need two places.
+    instance_id nvarchar(400) collate Latin1_General_100_BIN2 not null,
     version nvarchar(max) collate Latin1_General_100_BIN2 not null,
     revisions nvarchar(max) collate Latin1_General_100_BIN2 not null check (isjson(revisions) = 1),
     last_error nvarchar(max) collate Latin1_General_100_BIN2 not null,
     seen_at datetime2(6) not null default sysutcdatetime(),
-    primary key (environment, instance_id)
+    primary key nonclustered (environment, instance_id)
 );
 
 create table event_batches (
