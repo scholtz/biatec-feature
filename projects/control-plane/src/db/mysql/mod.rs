@@ -55,11 +55,14 @@ impl MySql {
                     Ok(())
                 })
             })
-            // Those of `Results::limit_time` must not stay for the next transaction.
+            // Those of `Results::limit_time` must not stay for the next transaction. And a
+            // server that was replaced by another one may keep its connections, but it only
+            // reads. A new connection finds the other one.
             .after_release(|connection, _| {
                 Box::pin(async move {
-                    sqlx::raw_sql(USUAL_LIMITS).execute(connection).await?;
-                    Ok(true)
+                    sqlx::raw_sql(USUAL_LIMITS).execute(&mut *connection).await?;
+                    let writes = sqlx::query_scalar("select not @@global.read_only");
+                    writes.fetch_one(connection).await
                 })
             });
         Ok(Self { pool: pool.connect_with(options).await? })
@@ -130,9 +133,9 @@ fn added<T>(result: Result<T, sqlx::Error>) -> Result<bool> {
 /// Which kind of error a number is.
 pub(super) fn meaning(number: u16) -> fn(String) -> Error {
     match number {
-        // Too many connections, shutdown, too long for a lock, deadlock, stopped, or too long
-        // for a query.
-        1040 | 1053 | 1205 | 1213 | 1317 | 3024 => Error::Unavailable,
+        // Too many connections, shutdown, too long for a lock, deadlock, a server that only
+        // reads, stopped, or too long for a query.
+        1040 | 1053 | 1205 | 1213 | 1290 | 1317 | 1836 | 3024 => Error::Unavailable,
         // Null, out of range, no date, wrong characters, too long, a date or a number out of
         // range in a calculation, no valid JSON or too many levels of it, or a check that
         // failed. What does not fit becomes null in `json_table`.

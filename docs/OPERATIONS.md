@@ -36,6 +36,8 @@ The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@ho
 - Two triggers keep the audit log append-only. With binary logging, MySQL lets only administrators create triggers, so set `log_bin_trust_function_creators=1` for the first start. MySQL runs triggers with the rights of the account that created them, so this account has to stay. If the start failed with error 1419, create the empty database again.
 - MySQL cannot notify the replicas about changes. Each one asks twice a second, so a change reaches edges at other replicas up to half a second later.
 - Texts have a limited length, for example 700 characters for a directory group or the identifier of an account, and JSON values at most 100 levels. The API answers longer ones with 422.
+- The limit of 10 MiB of audit entries a day counts the length of the texts. PostgreSQL counts them compressed, so an organization with large flags reaches the limit earlier on MySQL.
+- After the primary server was changed, the first requests may fail with 503. The control plane then drops its connections to the old one and connects again.
 - API tokens expire at the latest at the end of the year 9999.
 - MySQL cannot undo a migration that stops halfway. Restore the backup before you try again.
 

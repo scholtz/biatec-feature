@@ -18,7 +18,8 @@ impl Server {
 #[async_trait]
 impl super::Server for Server {
     async fn create(&self, name: &str) {
-        self.run(format!("create database {name}")).await;
+        // Nothing may depend on the default of the server.
+        self.run(format!("create database {name} character set latin1")).await;
     }
 
     async fn delete(&self, name: &str) {
