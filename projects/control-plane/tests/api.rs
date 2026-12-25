@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::change::AuditEntry;
-use biatec_control_plane::config::{AuthConfig, Config};
+use biatec_control_plane::config::{AuthConfig, Config, LdapConfig};
 use biatec_control_plane::db::{
     EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
 };
@@ -395,6 +395,43 @@ async fn permissions_are_scoped() {
     test.ok(&admin, "DELETE", &format!("/tokens/{}", created["id"].as_str().unwrap()), json!({}))
         .await;
     test.fails(&token, "GET", "/projects/shop/flags", json!({}), "unauthorized").await;
+}
+
+/// A local administrator has to be able to look into it.
+#[tokio::test]
+async fn a_directory_without_an_answer_keeps_out_no_local_account() {
+    let (mut test, _) = Test::new().await;
+    // Connections arrive, but nobody accepts them.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ldap = LdapConfig {
+        url: format!("ldap://{}", silent.local_addr().unwrap()),
+        starttls: false,
+        ca: None,
+        bind_dn: "cn=x".into(),
+        bind_password: "x".into(),
+        base_dn: "dc=x".into(),
+        user_filter: "(uid={username})".into(),
+        group_filter: "(member={dn})".into(),
+        group_attribute: "cn".into(),
+    };
+    test.app.auth = Arc::new(AuthConfig { ldap: Some(ldap), ..closed() });
+    test.router = api::router(test.app.clone());
+    let sign_in = |method: &str| {
+        let body = json!({"method": method, "username": "admin", "password": PASSWORD});
+        let request = Request::post("/api/v1/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()));
+        test.send(request.unwrap())
+    };
+    let directory = futures::future::join_all([sign_in("ldap"), sign_in("ldap")]);
+    let local = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        sign_in("local").await.0
+    };
+    tokio::select! {
+        answers = directory => panic!("the directory answered: {answers:?}"),
+        status = local => assert_eq!(status, StatusCode::NO_CONTENT),
+    }
 }
 
 #[tokio::test]

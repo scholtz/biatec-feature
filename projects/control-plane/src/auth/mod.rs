@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::App;
 use crate::change::{AuditEntry, audit};
+use crate::config::LdapConfig;
 use crate::db::{Access, Accounts, GrantRecord, NewIdentity, NewSession};
 use crate::error::{Error, Result};
 use crate::limits::Turn;
@@ -43,6 +44,13 @@ pub const OPERATOR: &str = "default";
 const SESSION_HOURS: i32 = 12;
 const MAX_FAILURES: i64 = 10;
 const FAILURE_MINUTES: i32 = 15;
+/// Passwords that a replica compares at the same moment. Each check needs 19 MiB, and
+/// everybody can ask for one.
+static LOCAL_CHECKS: Semaphore = Semaphore::const_new(4);
+/// Those that the directory compares.
+static DIRECTORY_CHECKS: Semaphore = Semaphore::const_new(16);
+/// For one check with everything that belongs to it, longer than for a directory alone.
+const ATTEMPT_TIME: Duration = Duration::from_secs(30);
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -353,56 +361,63 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
         return Err(Error::TooManyAttempts);
     }
+    let places = match (method, &app.auth.ldap) {
+        ("local", _) => &LOCAL_CHECKS,
+        ("ldap", Some(_)) => &DIRECTORY_CHECKS,
+        _ => return Err(Error::Invalid(Message::UnknownSignInMethod)),
+    };
     // One after the other, so that each one knows how those before it have ended. Other
-    // replicas can check one more at the same moment.
-    let turn = app.turns.sign_in(&username).await?;
+    // replicas can check one more at the same moment. A directory without an answer must not
+    // keep out local accounts.
+    let turn = app.turns.sign_in(&format!("{method} {username}")).await?;
+    let place = tokio::time::timeout(Duration::from_secs(10), places.acquire())
+        .await
+        .map_err(|_| Error::Unavailable("too many sign-ins at once".into()))?
+        .map_err(|e| Error::Internal(e.to_string()))?;
     let (app, method, password) = (app.clone(), method.to_owned(), password.to_owned());
-    // Goes on when the caller leaves, because a failure counts also then.
+    // From here on it goes on when the caller leaves, because a failure counts also then.
     let attempt = tokio::spawn(async move {
-        let _turn = turn;
-        if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
-            return Err(Error::TooManyAttempts);
-        }
-        let result = check(&app, &method, &username, &password).await;
-        if let Err(Error::InvalidCredentials) = result {
-            app.db.sign_in_failed(&username).await?;
-        }
-        result
+        let _until_the_end = (turn, place);
+        tokio::time::timeout(ATTEMPT_TIME, attempt(&app, &method, &username, &password))
+            .await
+            .map_err(|_| Error::Unavailable("the sign-in took too long".into()))?
     });
     attempt.await.map_err(|e| Error::Internal(e.to_string()))?
 }
 
-async fn check(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
-    match (method, &app.auth.ldap) {
-        ("local", _) => login_local(app, username, password).await,
-        ("ldap", Some(config)) => {
-            let identity = tokio::time::timeout(
-                Duration::from_secs(15),
-                ldap::authenticate(config, username, password),
-            )
-            .await
-            .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
-            register(&*app.db, identity).await
-        }
-        _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
+async fn attempt(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
+    if app.db.failed_sign_ins(username, FAILURE_MINUTES).await? >= MAX_FAILURES {
+        return Err(Error::TooManyAttempts);
     }
+    let result = match &app.auth.ldap {
+        Some(config) if method == "ldap" => login_ldap(app, config, username, password).await,
+        _ => login_local(app, username, password).await,
+    };
+    if let Err(Error::InvalidCredentials) = result {
+        app.db.sign_in_failed(username).await?;
+    }
+    result
+}
+
+async fn login_ldap(
+    app: &App,
+    config: &LdapConfig,
+    username: &str,
+    password: &str,
+) -> Result<SignedIn> {
+    let identity = ldap::authenticate(config, username, password);
+    let identity = tokio::time::timeout(Duration::from_secs(15), identity)
+        .await
+        .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
+    register(&*app.db, identity).await
 }
 
 async fn login_local(app: &App, username: &str, password: &str) -> Result<SignedIn> {
     let row = app.db.local_account(username).await?;
     let (id, hash) = row.map_or((None, None), |(id, hash)| (Some(id), hash));
     let password = password.to_owned();
-    // Each check needs 19 MiB, and everybody can ask for one.
-    static CHECKS: Semaphore = Semaphore::const_new(4);
-    let permit = tokio::time::timeout(Duration::from_secs(10), CHECKS.acquire())
-        .await
-        .map_err(|_| Error::Unavailable("too many sign-ins at once".into()))?
-        .map_err(|e| Error::Internal(e.to_string()))?;
     // Hashing is slow on purpose and must not block other requests.
-    let check = move || {
-        let _permit = permit;
-        verify_password(&password, hash.as_deref()).then_some(hash)
-    };
+    let check = move || verify_password(&password, hash.as_deref()).then_some(hash);
     let password_hash =
         tokio::task::spawn_blocking(check).await.map_err(|e| Error::Internal(e.to_string()))?;
     match (id, password_hash) {

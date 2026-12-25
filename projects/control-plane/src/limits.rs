@@ -90,8 +90,8 @@ impl Turns {
     }
 
     /// Until the permit is dropped, nobody else in this replica signs in with the name.
-    pub async fn sign_in(&self, username: &str) -> Result<OwnedSemaphorePermit> {
-        let turn = shared(&self.sign_ins, username, || Semaphore::new(1));
+    pub async fn sign_in(&self, name: &str) -> Result<OwnedSemaphorePermit> {
+        let turn = shared(&self.sign_ins, name, || Semaphore::new(1));
         let busy = || Error::Unavailable("too many sign-ins with one name at once".into());
         let permit = tokio::time::timeout(Duration::from_secs(20), turn.acquire_owned()).await;
         permit.map_err(|_| busy())?.map_err(|_| busy())
