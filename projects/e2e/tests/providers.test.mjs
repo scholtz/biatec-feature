@@ -7,7 +7,7 @@ import { OFREPWebProvider } from '@openfeature/ofrep-web-provider';
 import { AsyncLocalStorageTransactionContextPropagator, OpenFeature } from '@openfeature/server-sdk';
 import { OpenFeature as WebOpenFeature, ProviderEvents } from '@openfeature/web-sdk';
 import { EventSource } from 'eventsource';
-import { Session, adminPassword, edge, evaluate, unique, until, variant } from '../lib.mjs';
+import { Session, adminPassword, edge, evaluate, inGroups, unique, until, variant } from '../lib.mjs';
 
 globalThis.EventSource ??= EventSource;
 
@@ -172,7 +172,7 @@ test('reasons', async () => {
 
 test('all providers put a user into the same group', async () => {
   const counts = { A: 0, B: 0, C: 0 };
-  const check = async (i) => {
+  await inGroups(1000, async (i) => {
     const targetingKey = `user-${i}-ž`;
     const context = { targetingKey, company: `company-${i % 100}` };
     for (const flag of ['ab', 'company']) {
@@ -181,11 +181,7 @@ test('all providers put a user into the same group', async () => {
       assert.equal(new Set(values).size, 1, `${flag} ${targetingKey}: ${JSON.stringify(details)}`);
       if (flag === 'ab') counts[values[0]] += 1;
     }
-  };
-  // In groups: Docker Desktop refuses connections when 1000 are opened at once.
-  for (let first = 0; first < 1000; first += 50) {
-    await Promise.all(Array.from({ length: 50 }, (_, i) => check(first + i)));
-  }
+  });
   assert.ok(Math.abs(counts.A - 123) < 40 && Math.abs(counts.B - 377) < 60, JSON.stringify(counts));
 });
 
