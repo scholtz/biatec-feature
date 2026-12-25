@@ -158,10 +158,13 @@ impl Access for Session {
     }
 
     async fn open_invitation(&mut self, hash: &[u8]) -> Result<Option<OpenInvitation>> {
+        // The row before its place in the index, as when somebody deletes it.
+        let id = sql("select id from invitations where hash = @P1").bind(hash);
+        let Some(id) = id.optional::<Uuid>(&mut self.db).await? else { return Ok(None) };
         let row = sql("select id, creator, organization, role, project
              from invitations with (updlock, rowlock)
-             where hash = @P1 and expires_at > sysutcdatetime()");
-        row.bind(hash).optional(&mut self.db).await
+             where id = @P1 and expires_at > sysutcdatetime()");
+        row.bind(id).optional(&mut self.db).await
     }
 
     async fn invited_to(&mut self, hash: &[u8]) -> Result<Option<(String, Option<String>)>> {

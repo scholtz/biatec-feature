@@ -162,11 +162,15 @@ impl Access for Session {
     }
 
     async fn open_invitation(&mut self, hash: &[u8]) -> Result<Option<OpenInvitation>> {
+        // The row before its place in the index, as when somebody deletes it.
+        let id = sqlx::query_scalar("select id from invitations where hash = ?").bind(hash);
+        let id: Option<Uuid> = id.fetch_optional(&mut *self.0).await?;
+        let Some(id) = id else { return Ok(None) };
         let row = sqlx::query_as(
             "select id, creator, organization, role, project from invitations
-             where hash = ? and expires_at > now(6) for update",
+             where id = ? and expires_at > now(6) for update",
         );
-        Ok(row.bind(hash).fetch_optional(&mut *self.0).await?)
+        Ok(row.bind(id).fetch_optional(&mut *self.0).await?)
     }
 
     async fn invited_to(&mut self, hash: &[u8]) -> Result<Option<(String, Option<String>)>> {

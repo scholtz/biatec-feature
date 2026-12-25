@@ -1,19 +1,34 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use super::connection::Connection;
 use super::statement::Statement;
 use super::{Session, SqlServer, sql};
-use crate::db::{Housekeeping, Outdated, Result};
+use crate::db::{Housekeeping, Outdated, People, Result};
 
 /// Rows that a statement deletes at most. With more than 5000 locks, it would lock the
 /// whole table.
 const PART: u64 = 2_000;
 
 impl SqlServer {
+    /// For work that can also be done later. When it and a request wait for each other, the
+    /// server ends this one.
+    async fn background(&self) -> Result<Connection> {
+        let mut db = self.connection().await?;
+        db.patient = true;
+        sql("set deadlock_priority low").run(&mut db).await?;
+        Ok(db)
+    }
+
+    async fn background_session(&self) -> Result<Session> {
+        let mut db = self.background().await?;
+        db.begin().await?;
+        Ok(Session { db, today: String::new() })
+    }
+
     /// Repeats the statement as long as there is more.
     async fn remove_all(&self, query: impl Fn() -> Statement) -> Result<u64> {
-        let db = &mut self.connection().await?;
-        db.patient = true;
+        let db = &mut self.background().await?;
         let mut removed = 0;
         loop {
             let part = query().run(db).await?;
@@ -35,12 +50,9 @@ async fn remove_person(session: &mut Session, person: Uuid, days: i32) -> Result
     if unused.is_none() {
         return Ok(0);
     }
-    for query in [
-        "delete from sessions where user_id = @P1",
-        "update organizations set created_by = null where created_by = @P1",
-    ] {
-        sql(query).bind(person).run(&mut session.db).await?;
-    }
+    session.end_sessions_of(person).await?;
+    let query = sql("update organizations set created_by = null where created_by = @P1");
+    query.bind(person).run(&mut session.db).await?;
     sql("delete from users where id = @P1").bind(person).run(&mut session.db).await
 }
 
@@ -85,7 +97,7 @@ impl SqlServer {
         let people: Vec<Uuid> = people.bind(days).all(&mut self.connection().await?).await?;
         let mut removed = 0;
         for person in people {
-            let mut session = self.session().await?;
+            let mut session = self.background_session().await?;
             removed += remove_person(&mut session, person, days).await?;
             session.db.commit().await?;
         }
@@ -149,8 +161,7 @@ impl Housekeeping for SqlServer {
 
     async fn erase_metrics(&self, limit: i64) -> Result<u64> {
         let mut erased = 0;
-        let mut db = self.connection().await?;
-        db.patient = true;
+        let mut db = self.background().await?;
         // Whoever stores events keeps the project and the environment, so there are none that
         // are newer than the note. Those are of a new one with the same key.
         for (gone, query) in [
@@ -176,8 +187,7 @@ impl Housekeeping for SqlServer {
         let gone: Vec<String> = gone.all(&mut db).await?;
         drop(db);
         for environment in gone {
-            let mut session = self.session().await?;
-            session.db.patient = true;
+            let mut session = self.background_session().await?;
             session.lock_usage(&environment).await?;
             let query = sql("delete top (@P2) from usage where environment = @P1
                      and not exists (select 1 from environments where [key] = @P1)");
@@ -189,8 +199,7 @@ impl Housekeeping for SqlServer {
     }
 
     async fn erase_exposures(&self, limit: i64) -> Result<u64> {
-        let db = &mut self.connection().await?;
-        db.patient = true;
+        let db = &mut self.background().await?;
         let gone = sql("select distinct experiment from erasures where experiment is not null");
         let mut erased = 0;
         for experiment in gone.all::<Uuid>(db).await? {

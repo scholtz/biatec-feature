@@ -9,8 +9,8 @@ use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
     AuditFilter, Database, EdgeStatus, Error, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity,
-    NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSnapshot, NewUsage, NewUser,
-    Outdated, Published, Task, Transaction,
+    NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSnapshot, NewToken, NewUsage,
+    NewUser, Outdated, Published, Task, Transaction,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use futures::StreamExt;
@@ -494,6 +494,66 @@ async fn an_environment_can_be_deleted_while_somebody_uses_it() {
     }
     assert!(db.list_edge_keys().await.unwrap().is_empty());
     assert!(db.edges().await.unwrap().is_empty());
+}
+
+/// Both would delete the same rows.
+#[tokio::test]
+async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() {
+    let (db, _own) = prepared().await;
+    let (key, token) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut tx = db.begin().await.unwrap();
+    let new = NewEdgeKey {
+        id: key,
+        environment: "development",
+        name: "",
+        hash: b"key",
+        hint: "",
+        created_by: "",
+    };
+    tx.insert_edge_key(&new).await.unwrap();
+    let role = NewRole {
+        organization: OPERATOR,
+        user_id: None,
+        group_name: Some("staff"),
+        role: "editor",
+        project: None,
+        environment: Some("development"),
+    };
+    let role = tx.insert_role(&role).await.unwrap().id;
+    let new = NewToken {
+        id: token,
+        organization: OPERATOR,
+        name: "",
+        hash: b"token",
+        hint: "",
+        role: "editor",
+        project: None,
+        environment: Some("development"),
+        created_by: "",
+        expires_in_days: None,
+    };
+    tx.insert_token(&new).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut revoking = db.begin().await.unwrap();
+    revoking.edge_key(key).await.unwrap();
+    revoking.role(OPERATOR, role).await.unwrap();
+    revoking.token_name(OPERATOR, token).await.unwrap();
+    let revoke = async {
+        tokio::time::sleep(WHILE).await;
+        revoking.delete_edge_key(key).await?;
+        revoking.delete_role(role).await?;
+        revoking.delete_token(token).await?;
+        revoking.commit().await
+    };
+    let delete = async {
+        let mut tx = db.begin().await?;
+        tx.delete_environment("development").await?;
+        tx.commit().await
+    };
+    let (revoked, deleted) = tokio::join!(revoke, delete);
+    revoked.unwrap();
+    deleted.unwrap();
 }
 
 /// It is not among the projects that whoever deletes the organization has claimed.

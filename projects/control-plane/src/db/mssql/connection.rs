@@ -23,6 +23,7 @@ pub struct Manager(pub Config);
 /// be different by default: the server has to say how many rows have changed, and an error of
 /// one statement does not always end the transaction.
 const PREPARE: &str = "set nocount, xact_abort, implicit_transactions off;
+     set deadlock_priority normal;
      set transaction isolation level read committed;
      set lock_timeout 30000;
      if databasepropertyex(db_name(), 'Updateability') <> 'READ_WRITE'

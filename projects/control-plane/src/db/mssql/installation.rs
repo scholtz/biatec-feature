@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use uuid::Uuid;
 
 use super::quotas::Lock;
 use super::statement::Text;
@@ -77,15 +78,33 @@ impl Environments for Session {
             "delete from experiments where environment = @P1",
             "delete from flag_configs where environment = @P1",
             "delete from sdk_keys where environment = @P1",
-            "delete from edge_keys where environment = @P1",
             "delete from snapshots where environment = @P1",
-            "delete from organization_roles where environment = @P1",
-            "delete from organization_tokens where environment = @P1",
             "delete from edges where environment = @P1",
-            "delete from environments where [key] = @P1",
         ] {
             sql(query).bind(key).run(&mut self.db).await?;
         }
+        // Others delete these without the lock of a project. They lock the row before its place
+        // in an index, so this must not find it there.
+        for (rows, delete) in [
+            (
+                "select id from edge_keys where environment = @P1 order by id",
+                "delete from edge_keys where id = @P1",
+            ),
+            (
+                "select id from organization_roles where environment = @P1 order by id",
+                "delete from organization_roles where id = @P1",
+            ),
+            (
+                "select id from organization_tokens where environment = @P1 order by id",
+                "delete from organization_tokens where id = @P1",
+            ),
+        ] {
+            for id in sql(rows).bind(key).all::<Uuid>(&mut self.db).await? {
+                sql(delete).bind(id).run(&mut self.db).await?;
+            }
+        }
+        let query = sql("delete from environments where [key] = @P1");
+        query.bind(key).run(&mut self.db).await?;
         Ok(())
     }
 }

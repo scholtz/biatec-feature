@@ -54,7 +54,13 @@ impl People for Session {
     }
 
     async fn end_sessions_of(&mut self, person: Uuid) -> Result<()> {
-        sql("delete from sessions where user_id = @P1").bind(person).run(&mut self.db).await?;
+        // By their key, as when one of them ends. Found with another index, that would be
+        // locked first, and the two could wait for each other.
+        let sessions = sql("select hash from sessions where user_id = @P1 order by hash");
+        for session in sessions.bind(person).all::<Vec<u8>>(&mut self.db).await? {
+            let query = sql("delete from sessions where hash = @P1");
+            query.bind(session.as_slice()).run(&mut self.db).await?;
+        }
         Ok(())
     }
 }
