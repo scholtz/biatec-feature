@@ -30,6 +30,11 @@ controlPlane:
   cookieSecure: true
   extraEnv: []
 
+database:
+  # ConfigMap with the key ca.crt, for a database with a private CA. The file is
+  # /etc/database-ca/ca.crt; how DATABASE_URL names it is in docs/OPERATIONS.md.
+  caConfigMap: ""
+
 # Active Directory. Use ldaps:// or StartTLS.
 ldap:
   url: ""

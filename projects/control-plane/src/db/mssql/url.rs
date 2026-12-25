@@ -6,8 +6,9 @@ use reqwest::Url;
 
 use crate::db::{Error, Result};
 
-/// The certificate of the server is checked, unless `trustServerCertificate=true`. With
-/// `certificate=/path`, it has to be signed by the one in that file.
+/// The certificate of the server is checked with the authorities that OpenSSL knows, unless
+/// `trustServerCertificate=true`. With `serverCertificate=/path`, it has to be the one in
+/// that file.
 pub fn parse(url: &str) -> Result<Config> {
     // None of the messages has the URL, because of its password.
     let invalid = |what: &str| Error::Other(format!("the database URL has {what}"));
@@ -29,12 +30,14 @@ pub fn parse(url: &str) -> Result<Config> {
         .database(database)
         .authentication(AuthMethod::sql_server(decode(url.username())?, password))
         .encryption(EncryptionLevel::Required)
+        // A name can have addresses of which only one answers, as after a failover.
+        .multi_subnet_failover(true)
         .application_name("biatec-feature");
     for (option, value) in url.query_pairs() {
         match (&*option, &*value) {
             ("trustServerCertificate", "true") => config.trust_cert(),
             ("trustServerCertificate", "false") => &mut config,
-            ("certificate", path) => config.trust_cert_ca(path),
+            ("serverCertificate", path) => config.trust_cert_ca(path),
             ("encrypt", "true") => &mut config,
             ("encrypt", "strict") => config.encryption(EncryptionLevel::Strict),
             _ => return Err(invalid(&format!("an unknown option or value: {option}"))),

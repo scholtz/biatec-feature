@@ -370,11 +370,25 @@ create table signals (
     at datetime2(6) not null default sysutcdatetime()
 );
 
--- Many rows are deleted at once here. A lock on the whole table would stop all reports.
+-- Many rows can be deleted at once here, with a project, an environment or an organization.
+-- A lock on the whole table would stop everybody else.
 alter table exposures set (lock_escalation = disable);
 alter table metric_events set (lock_escalation = disable);
 alter table usage set (lock_escalation = disable);
 alter table audit set (lock_escalation = disable);
+alter table flags set (lock_escalation = disable);
+alter table flag_configs set (lock_escalation = disable);
+alter table segments set (lock_escalation = disable);
+alter table experiments set (lock_escalation = disable);
+alter table sdk_keys set (lock_escalation = disable);
+alter table snapshots set (lock_escalation = disable);
+alter table change_requests set (lock_escalation = disable);
+alter table organization_roles set (lock_escalation = disable);
+alter table organization_tokens set (lock_escalation = disable);
+alter table invitations set (lock_escalation = disable);
+alter table sessions set (lock_escalation = disable);
+alter table stored_events set (lock_escalation = disable);
+alter table erasures set (lock_escalation = disable);
 go
 -- What a person may do. Directory groups never apply to other accounts or organizations.
 create view granted_roles as
@@ -384,7 +398,7 @@ create view granted_roles as
     select u.id, b.organization, b.role, b.project, b.environment
     from users u
     cross apply (select distinct cast(value as varbinary(1400)) as name
-                 from openjson(u.groups) where len(value) <= 700) g
+                 from openjson(u.groups) where datalength(value) <= 1400) g
     join organization_roles b on b.organization = 'default' and b.group_name is not null
         and cast(b.group_name as varbinary(1400)) = g.name
     where u.provider in ('ldap', 'oidc');

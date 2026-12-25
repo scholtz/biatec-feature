@@ -7,7 +7,7 @@ This chart installs the management part: the control plane (API and distribution
 ## Requirements
 
 - Kubernetes 1.30 or later
-- PostgreSQL 15 or later, MySQL 8.4, or SQL Server 2022. The chart does not install it. What differs is in [Operations](../../../docs/OPERATIONS.md#mysql).
+- PostgreSQL 15 or later, MySQL 8.4, or SQL Server 2022. The chart does not install it. What differs is in [Operations](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md#mysql).
 
 ## Install
 
@@ -33,6 +33,7 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 | `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `SIGNING_KEY` |
 | `ingress.*` | disabled | GUI and REST API |
 | `syncIngress.*` | disabled | gRPC for edges in other clusters; the ingress controller must support gRPC |
+| `database.caConfigMap` | | ConfigMap with `ca.crt`, for a database with a private CA. The file is `/etc/database-ca/ca.crt` |
 | `ldap.*` | | Sign-in with Active Directory |
 | `oidc.*` | | Sign-in with Entra ID, Keycloak or another OpenID Connect provider |
 | `github.clientId` | | Sign-in with an OAuth app of GitHub |

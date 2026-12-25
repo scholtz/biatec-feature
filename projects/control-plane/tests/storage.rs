@@ -98,6 +98,9 @@ async fn errors_tell_what_is_wrong() {
     let mut report = db.report().await.unwrap();
     let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
     let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    // One strange number must not cost the whole report.
+    let smallest = NewMetric { value: f64::from_bits(1), at: 0, ..unusable.clone() };
+    report.add_metrics("production", &[smallest]).await.unwrap();
     let unusable = report.add_metrics("production", &[unusable]).await;
     assert!(matches!(unusable, Err(Error::Data(_))), "{unusable:?}");
 }

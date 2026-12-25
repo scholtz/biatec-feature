@@ -53,12 +53,24 @@ The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@ho
   ```
 
 - The user needs the role `db_owner` in the database, or `db_ddladmin`, `db_datareader` and `db_datawriter`. Only accounts of SQL Server itself can sign in, not those of Windows or Entra ID.
-- The connection is always encrypted, and the certificate of the server is checked. For one that your own authority has signed, mount the certificate and add `?certificate=/path/to/ca.pem`. `?trustServerCertificate=true` turns the check off, which is only for tests. `encrypt=strict` uses TDS 8.
+- The connection is always encrypted, and the certificate of the server is checked. For one of a private authority, see [below](#a-private-authority). `?trustServerCertificate=true` turns the check off, which is only for tests. `encrypt=strict` uses TDS 8.
 - The tests use the Developer edition of SQL Server 2022. Older versions do not work, because they lack functions for JSON. Azure SQL Database should work, but is not tested.
 - SQL Server cannot notify the replicas about changes. Each one asks twice a second, so a change reaches edges at other replicas up to half a second later.
 - Names of directory groups and identifiers of accounts can have 700 characters, and JSON values about 125 levels. The API answers longer ones with 422.
 - The limit of 10 MiB of audit entries a day counts the length of the texts, as with MySQL. API tokens expire at the latest at the end of the year 9999.
 - After a failover, the first requests may fail with 503. The control plane then drops its connections to the old server and connects again.
+
+### A private authority
+
+When the certificate of the database comes from an authority of your own, put its certificate into a ConfigMap with the key `ca.crt` and set `database.caConfigMap` in the chart. `DATABASE_URL` then needs:
+
+| Engine | |
+|---|---|
+| PostgreSQL | `?sslmode=verify-full&sslrootcert=/etc/database-ca/ca.crt` |
+| MySQL | `?ssl-mode=VERIFY_IDENTITY&ssl-ca=/etc/database-ca/ca.crt` |
+| SQL Server | nothing, but the variable `SSL_CERT_FILE=/etc/database-ca/ca.crt` in `controlPlane.extraEnv` |
+
+`SSL_CERT_FILE` replaces the public authorities. With GitHub or OpenID Connect, the file also has to contain those that signed their certificates. Or give SQL Server a certificate of its own and pin it: `?serverCertificate=/etc/database-ca/ca.crt` accepts exactly the one in the file, so the file has to change together with it.
 
 There is no tool that moves an installation from one engine to another.
 
