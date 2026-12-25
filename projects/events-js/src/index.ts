@@ -70,7 +70,7 @@ export class FeatureEvents {
   /** Records something that an experiment measures, such as a purchase. */
   track(name: string, targetingKey: string, value = 1): void {
     // The edge refuses a whole batch for one unreadable event.
-    if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !(Math.abs(value) <= MAX_VALUE)) return;
+    if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !Number.isFinite(value) || Math.abs(value) > MAX_VALUE) return;
     this.push(this.metrics, { name, targetingKey, value });
   }
 

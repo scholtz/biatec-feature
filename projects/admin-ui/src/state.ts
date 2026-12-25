@@ -11,6 +11,13 @@ export const state = reactive({
   methods: null as Methods | null,
 });
 
+/** A list that a server of the previous version, during an upgrade, does not know. */
+export const getNew = <T>(path: string) =>
+  get<T[]>(path).catch((error): T[] => {
+    if (error instanceof ApiError && error.status === 404) return [];
+    throw error;
+  });
+
 export async function loadShared() {
   // The first answer decides the organization of this page, the others follow it.
   const me = await get<Principal>('/auth/me');
@@ -19,11 +26,7 @@ export async function loadShared() {
   const [projects, environments, organizations, methods] = await Promise.all([
     get<Project[]>('/projects'),
     get<Environment[]>('/environments'),
-    // A server of the previous version, during an upgrade, does not know this address.
-    get<Organization[]>('/organizations').catch((error) => {
-      if (error instanceof ApiError && error.status === 404) return [];
-      throw error;
-    }),
+    getNew<Organization>('/organizations'),
     get<Methods>('/auth/methods'),
   ]);
   // Neither does it send this.

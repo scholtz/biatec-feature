@@ -20,8 +20,10 @@ chart_of() { [[ $1 == biatec-feature-edge* ]] && echo biatec-feature-edge || ech
 charts=
 for chart in ${CHARTS:-$order}; do
   [[ " $order " == *" $chart "* ]] || { echo "Unknown chart $chart" >&2; exit 1; }
-  # The edge of the stage itself has the short name, so each stage has other names.
-  if [ -f "$(values "$stage" "$chart")" ]; then charts+=" $chart"; fi
+  # The edge of the stage itself has the short name.
+  [ "$chart" != "biatec-feature-edge-$stage" ] || chart=biatec-feature-edge
+  [ -f "$(values "$stage" "$chart")" ] || { echo "There is no $(values "$stage" "$chart")" >&2; exit 1; }
+  [[ " $charts " == *" $chart "* ]] || charts+=" $chart"
 done
 
 host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }

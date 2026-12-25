@@ -100,7 +100,7 @@ The GitHub environments `Stage` and `Production` have these settings:
 
 The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
 
-`DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage.
+`DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage, and the long name for it means the same.
 
 Before you add the control plane and the edges to `DEPLOY_CHARTS`:
 

@@ -1305,6 +1305,22 @@ async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
     while let Some(answer) = slow.join_next().await {
         assert_eq!(answer.unwrap().unwrap().status(), StatusCode::OK);
     }
+
+    // Whoever is removed while waiting gets nothing.
+    let mut lock = test.db.begin().await.unwrap();
+    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
+    let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
+        .header(header::COOKIE, &acme.0)
+        .body(Body::empty())
+        .unwrap();
+    let late = tokio::spawn(test.router.clone().oneshot(request));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sqlx::query("delete from organization_roles where organization = 'acme'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    lock.rollback().await.unwrap();
+    assert_eq!(late.await.unwrap().unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 /// A new environment publishes all projects, but never holds two of them.

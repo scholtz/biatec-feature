@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Binding, Invitation, Role, Token, User } from '../api';
-import { attempt, isOperator, state } from '../state';
+import { attempt, getNew, isOperator, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import { t, time } from '../i18n';
@@ -30,7 +30,7 @@ const token = reactive({ name: '', expires_in_days: 90 as number | null, ...scop
 
 async function load() {
   [users.value, bindings.value, tokens.value, invitations.value] = await Promise.all([
-    get<User[]>('/users'), get<Binding[]>('/role-bindings'), get<Token[]>('/tokens'), get<Invitation[]>('/invitations'),
+    get<User[]>('/users'), get<Binding[]>('/role-bindings'), get<Token[]>('/tokens'), getNew<Invitation>('/invitations'),
   ]);
 }
 onMounted(() => attempt(load));

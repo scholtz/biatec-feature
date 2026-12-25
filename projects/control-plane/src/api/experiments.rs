@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::Response;
 use biatec_proto::MAX_METRIC_VALUE;
 use serde_json::{Value, json};
@@ -14,7 +15,7 @@ use uuid::Uuid;
 use super::installation::own_flag;
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role};
+use crate::auth::{Checked, Principal, Role};
 use crate::change::{
     AuditEntry, audit, current_config, lock_project, republish, republish_within_limits,
 };
@@ -228,14 +229,21 @@ pub async fn results(
     State(app): State<App>,
     principal: Principal,
     Path((project, key)): Path<(String, String)>,
+    parts: Parts,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     let name = format!("{project} {key}");
     let Some(turn) = &principal.turn else {
         return calculate(&app.db, &project, &key, None).await.map(Json);
     };
-    let work = async move { calculate(&app.db, &project, &key, Some(RESULTS_TIME)).await };
-    turn.results(name, work).await.map(Json)
+    let db = app.db.clone();
+    let work = async move { calculate(&db, &project, &key, Some(RESULTS_TIME)).await };
+    let results = turn.results(name, work).await?;
+    // It can have taken a minute, and the caller can have lost the rights meanwhile.
+    if let Some(checked) = parts.extensions.get::<Checked>() {
+        checked.again(&parts, &app).await?;
+    }
+    Ok(Json(results))
 }
 
 /// The next statement ends in time.
