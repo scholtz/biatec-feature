@@ -1306,6 +1306,10 @@ async fn a_value_that_cannot_be_stored_is_a_mistake_of_the_caller() {
     let group = if database::is_postgres() { "a\0b".into() } else { "x".repeat(701) };
     let binding = json!({"group_name": group, "role": "viewer"});
     test.fails(&operator, "POST", "/role-bindings", binding, "invalid").await;
+    let name = if database::is_postgres() { "a\0b".into() } else { "x".repeat(70_000) };
+    let acme = stranger(&test, &operator, "acme").await;
+    let flag = json!({"key": "f", "type": "object", "variants": {"on": {name: 1}}});
+    test.fails(&acme, "POST", "/projects/acme.web/flags", flag, "invalid").await;
 }
 
 /// The rights are read before the body, and it can take its time. After a while they are read

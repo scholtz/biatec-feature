@@ -134,9 +134,11 @@ pub(super) fn meaning(number: u16) -> fn(String) -> Error {
         // for a query.
         1040 | 1053 | 1205 | 1213 | 1317 | 3024 => Error::Unavailable,
         // Null, out of range, no date, wrong characters, too long, a date or a number out of
-        // range in a calculation, or no valid JSON. What does not fit becomes null in
-        // `json_table`.
-        1048 | 1264 | 1292 | 1366 | 1406 | 1441 | 1690 | 3140 | 3141 | 3157 => Error::Data,
+        // range in a calculation, no valid JSON, or JSON that is too large, has too long keys
+        // or too many levels. What does not fit becomes null in `json_table`.
+        1048 | 1264 | 1292 | 1366 | 1406 | 1441 | 1690 | 3140 | 3141 | 3150 | 3151 | 3157 => {
+            Error::Data
+        }
         _ => Error::Other,
     }
 }
