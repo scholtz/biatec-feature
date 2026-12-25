@@ -154,6 +154,9 @@ routes! {
         "Organizations of the installation, for its operator";
     patch "/all-organizations/{organization}" organizations::block, private,
         "Block an organization, or allow it again. For the operator", organizations::Blocking;
+    delete "/all-organizations/{organization}" organizations::delete_blocked, private,
+        "Delete a blocked organization with everything in it. Its people can then create a new \
+         one, unless their accounts are disabled. For the operator";
 
     get "/environments" installation::environments, private, "List environments";
     post "/environments" installation::create_environment, private, "Create an environment",
@@ -163,6 +166,8 @@ routes! {
     delete "/environments/{environment}" installation::delete_environment, private,
         "Delete an environment with all of its configuration";
     get "/edges" installation::edges, private, "Edge instances seen in the last day";
+    get "/signing-key" installation::signing_key, private,
+        "Public key that checks the signatures of flag data";
     get "/edge-keys" installation::edge_keys, private, "List edge keys";
     post "/edge-keys" installation::create_edge_key, private,
         "Create an edge key. The secret is returned once", installation::NewEdgeKey;

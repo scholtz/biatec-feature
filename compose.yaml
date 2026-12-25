@@ -30,6 +30,7 @@ x-control-plane: &control-plane
     GITHUB_URL: http://github:8095
     GITHUB_API_URL: http://github:8095
     SIGN_UP: ${SIGN_UP:-false}
+    SIGNING_KEY: ${SIGNING_KEY:-}
   volumes: ["./projects/e2e/.tmp:/certificates:ro"]
   depends_on: { postgres: { condition: service_healthy } }
   restart: unless-stopped
@@ -46,6 +47,8 @@ x-edge: &edge
     UPSTREAM_URL: http://control-plane:9090
     EDGE_KEY: ${EDGE_KEY:-create-a-key-in-the-gui}
     PEERS: edge:9090
+    EDGE_ENVIRONMENT: ${EDGE_ENVIRONMENT:-}
+    TRUSTED_KEYS: ${TRUSTED_KEYS:-}
     FLAGD_ADDR: 0.0.0.0:8013
     CONTEXT_VALUES: '{"edgeRegion":"local"}'
   restart: unless-stopped

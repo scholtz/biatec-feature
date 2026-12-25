@@ -200,7 +200,7 @@
   "status.exposure.name": "Automatické zaznamenávanie zobrazení pre in-process providery",
   "status.exposure.note": "In-process providery sa zatiaľ nemôžu zúčastniť na experimentoch. Použite pre ne OFREP alebo režim RPC.",
   "status.signed.name": "Podpísané údaje flagov",
-  "status.signed.note": "Edge servery dnes overujú kontrolný súčet, nie podpis.",
+  "status.signed.note": "Podpisy Falcon-1024, ktoré odolajú aj kvantovým počítačom. Edge servery s dôveryhodným kľúčom odmietnu všetko, čo riadiaci server nepodpísal.",
   "status.warehouse.name": "Analýza v dátovom sklade a CUPED",
   "status.warehouse.note": "Analyzujú sa len udalosti odoslané na edge server.",
 

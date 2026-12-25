@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 
 use anyhow::{Context, Result, bail};
+use biatec_signing::Signer;
 
 /// Settings, read from environment variables.
 pub struct Config {
@@ -19,6 +20,8 @@ pub struct Config {
     pub admin_group: Option<String>,
     /// `SELF_ENVIRONMENT`: environment that controls this product's own flags.
     pub self_environment: String,
+    /// `SIGNING_KEY`: signs the snapshots, 32 random bytes in Base64.
+    pub signer: Option<Signer>,
     pub auth: AuthConfig,
 }
 
@@ -99,6 +102,10 @@ fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
+pub fn signer_from_env() -> Result<Option<Signer>> {
+    var("SIGNING_KEY").map(|key| key.parse()).transpose().context("SIGNING_KEY")
+}
+
 fn required(name: &str) -> Result<String> {
     var(name).with_context(|| format!("{name} is required"))
 }
@@ -172,6 +179,7 @@ impl Config {
             bootstrap_password: var("BOOTSTRAP_ADMIN_PASSWORD"),
             admin_group: var("ADMIN_GROUP"),
             self_environment: var("SELF_ENVIRONMENT").unwrap_or_else(|| "production".into()),
+            signer: signer_from_env()?,
             auth: AuthConfig {
                 cookie_secure: flag("COOKIE_SECURE", true)?,
                 ldap,

@@ -1,0 +1,16 @@
+[package]
+name = "biatec-signing"
+description = "Signatures of flag data that also resist quantum computers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+algo-falcon.workspace = true
+base64.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -41,7 +41,19 @@ Members of `controlPlane.adminGroup` are administrators. Assign other groups und
 
 An installation has one organization. With `signUp.enabled=true`, everybody who can sign in may create more, each with its own projects, members, tokens and audit log. Set `signUp.termsUrl` and `signUp.privacyUrl` when you offer this to the public, and `publicEdgeUrl`, so that the examples in the GUI work.
 
-You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `rateLimitPerSecond` and the open browser tabs with `streamsPerProject` in the edge chart. Sign-up closes at `signUp.maxOrganizations`; give every edge 10 MiB of memory for each organization, 2 GiB for the default of 200, and every replica of the control plane 5 MiB. After 10 wrong passwords an account is locked for 15 minutes, and everybody knows the name `admin`. Before you open the sign-in page to the public, create a second local administrator with a name that nobody can guess, or sign in with OIDC. To stop abuse, block an organization with an administrator token of `default`: `GET /api/v1/all-organizations` lists them, and `PATCH /api/v1/all-organizations/{key}` with `{"blocked": true}` blocks one. Its tokens and SDK keys stop working too, and nothing is deleted. Disabling an account alone does not stop its tokens. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
+You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `rateLimitPerSecond` and the open browser tabs with `streamsPerProject` in the edge chart. Sign-up closes at `signUp.maxOrganizations`; give every edge 10 MiB of memory for each organization, 2 GiB for the default of 200, and every replica of the control plane 5 MiB. After 10 wrong passwords an account is locked for 15 minutes, and everybody knows the name `admin`. Before you open the sign-in page to the public, create a second local administrator with a name that nobody can guess, or sign in with OIDC. To stop abuse, block an organization with an administrator token of `default`: `GET /api/v1/all-organizations` lists them, and `PATCH /api/v1/all-organizations/{key}` with `{"blocked": true}` blocks one. Its tokens and SDK keys stop working too, and nothing is deleted. `DELETE` with the same address deletes a blocked organization with everything in it, also the block: disable the accounts of people who should not open a new one (`PATCH /api/v1/users/{id}` with `{"disabled": true}`). Disabling an account alone does not stop its tokens. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
+
+### Signed flag data
+
+The control plane can sign all flag data with Falcon-1024. An edge that knows the public key then uses nothing else, so nobody between the control plane and the evaluation can invent flags or change their rules: not on a parent edge, not in the network and not on a disk.
+
+A signature does not say that data is the newest. Somebody who controls that way can still hold back changes, send an older state that was signed once, or report a project as deleted. Use `https://` with edges in other clusters, and watch `biatec_edge_snapshot_revision`.
+
+1. Create a key: `openssl rand -base64 32`. Store it as `SIGNING_KEY` in the secret of the control plane, and keep a copy in a safe place.
+2. Get the public key, where the private one is: `docker run --rm -e SIGNING_KEY ghcr.io/scholtz/biatec-feature/control-plane:<version> public-key`. `GET /api/v1/signing-key` shows it too, but whoever controls the control plane could exchange it there.
+3. Upgrade all edges, parents before their children, because an older edge does not pass signatures on. Then set `trustedKeys` and `environment` in the edge chart. An edge that gets no signed flags does not become ready, and Kubernetes keeps the old replicas.
+
+To change the key, first give the edges both public keys, then change `SIGNING_KEY`. Wait until `biatec_edge_snapshot_signed` names the new key for every project on every edge: what an edge has on its disk is refused without the old public key. Then remove it. An edge that restarts without contact to the control plane serves the projects whose files it accepts, and answers requests for the others with status 503. An error of a signature appears in the GUI under *Environments*, and flags stay at the last good state.
 
 ### Access to flagd ports
 
@@ -69,6 +81,7 @@ Both services write JSON logs and serve `/livez`, `/readyz` and `/metrics` on po
 |---|---|
 | `biatec_edge_upstream_connected` | 0 for 10 minutes: this edge gets no changes |
 | `biatec_edge_snapshot_error` | 1: the edge refused a new state and serves the previous one |
+| `biatec_edge_snapshot_signed` | 0, if you sign flag data: this edge does not check signatures. The label `key` names the key |
 | `biatec_edge_snapshot_revision` | replicas of one environment differ for 5 minutes |
 | `biatec_edge_events_dropped_total` | increases: experiment data is lost |
 | `biatec_control_plane_database_up` | 0 for 2 minutes |

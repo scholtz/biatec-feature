@@ -200,7 +200,7 @@
   "status.exposure.name": "Automatyczne śledzenie ekspozycji dla providerów in-process",
   "status.exposure.note": "Providery in-process nie mogą jeszcze brać udziału w eksperymentach. Użyj do nich OFREP lub trybu RPC.",
   "status.signed.name": "Podpisane dane flag",
-  "status.signed.note": "Serwery edge sprawdzają obecnie sumę kontrolną, a nie podpis.",
+  "status.signed.note": "Podpisy Falcon-1024, odporne także na komputery kwantowe. Serwery edge z zaufanym kluczem odrzucają wszystko, czego nie podpisała warstwa sterowania.",
   "status.warehouse.name": "Analiza w hurtowni danych oraz CUPED",
   "status.warehouse.note": "Analizowane są tylko zdarzenia wysłane do serwera edge.",
 

@@ -1,5 +1,6 @@
 // Starts the environment of compose.yaml and prepares directory accounts.
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Session, adminPassword, api, compose, state, until } from './lib.mjs';
@@ -34,6 +35,8 @@ const env = {
   ADMIN_GROUP: 'feature-admins',
   GITHUB_CLIENT_ID: 'biatec-feature',
   SIGN_UP: 'true',
+  SIGNING_KEY: randomBytes(32).toString('base64'),
+  EDGE_ENVIRONMENT: 'development',
 };
 const save = () => writeFileSync(state, JSON.stringify({ env }));
 save();
@@ -66,6 +69,8 @@ const prepareEdges = async () => {
   const admin = await Session.login('admin', adminPassword);
   const { key } = await admin.call('POST', '/edge-keys', { environment: 'development', name: 'e2e' });
   env.EDGE_KEY = key;
+  // The edges only accept what this control plane signed.
+  env.TRUSTED_KEYS = compose(['exec', '-T', 'control-plane-1', '/app', 'public-key']).trim();
   save();
   compose(['up', '-d', '--no-build', '--no-deps', 'edge-1', 'edge-2', 'admin-ui']);
   for (const port of [19101, 19102]) {

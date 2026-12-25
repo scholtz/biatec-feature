@@ -31,6 +31,8 @@ The replicas become ready when they have received their flags. Applications then
 | `existingSecret` | | Required. Secret with the key `EDGE_KEY` |
 | `upstream.url` | | Required. Control plane or another edge; `https://` across clusters |
 | `upstream.caConfigMap` | | ConfigMap with `ca.crt`, for a private CA |
+| `environment` | | Key of the environment. The edge then refuses flags of any other one |
+| `trustedKeys` | `[]` | Public keys of the control plane. The edge then only uses [signed flags](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md#signed-flag-data) |
 | `replicas` | `3` | |
 | `persistence.*` | 1Gi | Cache of the last state, so that the edge starts without any other component |
 | `ingress.*` | disabled | OFREP for browsers and mobile apps |

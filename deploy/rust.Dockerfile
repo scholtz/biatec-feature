@@ -18,16 +18,18 @@ ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
 COPY Cargo.toml Cargo.lock ./
 COPY projects/engine projects/engine
 COPY projects/proto projects/proto
+COPY projects/signing projects/signing
 COPY projects/control-plane projects/control-plane
 COPY projects/edge projects/edge
 # Both platforms build at the same time and must not unpack into the same cache.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-$TARGETARCH \
+    --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-$TARGETARCH \
     --mount=type=cache,target=/target,id=target-$TARGETARCH,sharing=locked \
     CARGO_TARGET_DIR=/target cargo build --release --locked --target "$(cat /triple)" -p "$PACKAGE" \
     && cp "/target/$(cat /triple)/release/$PACKAGE" /app
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /app /app
-COPY LICENSE /LICENSE
+COPY LICENSE NOTICE.md /
 USER 65532:65532
 ENTRYPOINT ["/app"]

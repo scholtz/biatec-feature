@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["projects/engine", "projects/proto", "projects/control-plane", "projects/edge"]
+members = ["projects/engine", "projects/proto", "projects/signing", "projects/control-plane", "projects/edge"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,9 +13,13 @@ publish = false
 [workspace.dependencies]
 biatec-engine = { path = "projects/engine" }
 biatec-proto = { path = "projects/proto" }
+biatec-signing = { path = "projects/signing" }
+# Only this crate of the repository, and only its part in Rust. See NOTICE.md.
+algo-falcon = { git = "https://github.com/xarmian/algod-rust", rev = "b002fae4744f6f082396e698795fe53eb3131e3f", default-features = false }
 anyhow = "1"
 arc-swap = "1.9"
 axum = "0.8"
+base64 = "0.22"
 futures = "0.3"
 prost = "0.14"
 prost-types = "0.14"

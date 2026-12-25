@@ -200,7 +200,7 @@
   "status.exposure.name": "Süreç içi sağlayıcılar için otomatik gösterim izleme",
   "status.exposure.note": "Süreç içi sağlayıcılar henüz deneylere katılamaz. Deneyler için OFREP veya RPC modunu kullanın.",
   "status.signed.name": "İmzalı bayrak verileri",
-  "status.signed.note": "Edge sunucuları şu anda imzayı değil, sağlama toplamını denetler.",
+  "status.signed.note": "Kuantum bilgisayarlara da dayanıklı Falcon-1024 imzaları. Güvenilen anahtarı olan edge sunucuları, kontrol düzleminin imzalamadığı her şeyi reddeder.",
   "status.warehouse.name": "Veri ambarında analiz ve CUPED",
   "status.warehouse.note": "Yalnızca edge sunucusuna gönderilen olaylar analiz edilir.",
 

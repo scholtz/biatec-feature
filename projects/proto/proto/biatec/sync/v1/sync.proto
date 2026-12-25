@@ -30,6 +30,9 @@ message WatchRequest {
   map<string, uint64> held_revisions = 5;
   // Whether the client knows `SyncComplete.incomplete`.
   bool accepts_incomplete = 6;
+  // SHA-256 of Snapshot.signature of what is already held, by project key, empty
+  // for unsigned ones. After a change of the signing key the content is the same.
+  map<string, bytes> held_signatures = 7;
 }
 
 message WatchResponse {
@@ -52,6 +55,11 @@ message Snapshot {
   bytes content = 6;
   // Unix time in seconds. 0 when unknown.
   int64 published_at = 7;
+  // Falcon-1024 signature of the control plane, see projects/signing. Covers
+  // everything but published_at. Empty when the control plane has no key.
+  bytes signature = 8;
+  // Short name of the key.
+  string signing_key = 9;
 }
 
 message SnapshotContent {

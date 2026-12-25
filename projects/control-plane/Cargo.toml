@@ -11,9 +11,10 @@ anyhow.workspace = true
 arc-swap.workspace = true
 argon2 = { version = "0.5", features = ["std"] }
 axum.workspace = true
-base64 = "0.22"
+base64.workspace = true
 biatec-engine.workspace = true
 biatec-proto.workspace = true
+biatec-signing.workspace = true
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto", "use_pem"] }
 ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 prost.workspace = true

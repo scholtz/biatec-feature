@@ -196,7 +196,7 @@
   "status.exposure.name": "Automatic exposure tracking for in-process providers",
   "status.exposure.note": "In-process providers cannot take part in experiments yet. Use OFREP or RPC mode for them.",
   "status.signed.name": "Signed flag data",
-  "status.signed.note": "Edges check a checksum now, not a signature.",
+  "status.signed.note": "Falcon-1024 signatures, which also resist quantum computers. Edges with a trusted key refuse everything that the control plane did not sign.",
   "status.warehouse.name": "Analysis in a data warehouse, and CUPED",
   "status.warehouse.note": "Only events that are sent to the edge are analysed.",
   "compare.title": "Biatec Feature compared with other OpenFeature products",

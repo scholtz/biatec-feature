@@ -200,7 +200,7 @@
   "status.exposure.name": "인프로세스 프로바이더의 자동 노출 추적",
   "status.exposure.note": "인프로세스 프로바이더는 아직 실험에 참여할 수 없습니다. 실험에는 OFREP 또는 RPC 모드를 사용하세요.",
   "status.signed.name": "서명된 플래그 데이터",
-  "status.signed.note": "현재 엣지는 서명이 아니라 체크섬을 확인합니다.",
+  "status.signed.note": "양자 컴퓨터에도 견디는 Falcon-1024 서명입니다. 신뢰하는 키가 설정된 엣지는 컨트롤 플레인이 서명하지 않은 데이터를 모두 거부합니다.",
   "status.warehouse.name": "데이터 웨어하우스에서의 분석 및 CUPED",
   "status.warehouse.note": "엣지로 전송된 이벤트만 분석합니다.",
 

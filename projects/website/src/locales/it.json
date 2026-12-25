@@ -200,7 +200,7 @@
   "status.exposure.name": "Tracking automatico delle esposizioni per i provider in-process",
   "status.exposure.note": "I provider in-process non possono ancora partecipare agli esperimenti. Per gli esperimenti usa OFREP o la modalità RPC.",
   "status.signed.name": "Dati dei flag firmati",
-  "status.signed.note": "Attualmente gli edge verificano un checksum, non una firma.",
+  "status.signed.note": "Firme Falcon-1024, che resistono anche ai computer quantistici. Gli edge con una chiave attendibile rifiutano tutto ciò che il control plane non ha firmato.",
   "status.warehouse.name": "Analisi in un data warehouse e CUPED",
   "status.warehouse.note": "Vengono analizzati solo gli eventi inviati all'edge.",
 

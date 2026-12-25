@@ -30,7 +30,7 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET` |
+| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `SIGNING_KEY` |
 | `ingress.*` | disabled | GUI and REST API |
 | `syncIngress.*` | disabled | gRPC for edges in other clusters; the ingress controller must support gRPC |
 | `ldap.*` | | Sign-in with Active Directory |

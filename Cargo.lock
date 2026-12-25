@@ -18,6 +18,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "algo-falcon"
+version = "0.1.0"
+source = "git+https://github.com/xarmian/algod-rust?rev=b002fae4744f6f082396e698795fe53eb3131e3f#b002fae4744f6f082396e698795fe53eb3131e3f"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -232,6 +240,7 @@ dependencies = [
  "base64 0.22.1",
  "biatec-engine",
  "biatec-proto",
+ "biatec-signing",
  "futures",
  "jsonwebtoken",
  "ldap3",
@@ -265,6 +274,7 @@ dependencies = [
  "axum",
  "biatec-engine",
  "biatec-proto",
+ "biatec-signing",
  "futures",
  "prost",
  "prost-types",
@@ -305,6 +315,16 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+]
+
+[[package]]
+name = "biatec-signing"
+version = "0.1.0"
+dependencies = [
+ "algo-falcon",
+ "base64 0.22.1",
+ "sha2 0.11.3",
+ "thiserror",
 ]
 
 [[package]]

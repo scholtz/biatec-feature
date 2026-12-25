@@ -200,7 +200,7 @@
   "status.exposure.name": "Automatische Erfassung der gesehenen Varianten bei In-Process-Providern",
   "status.exposure.note": "In-Process-Provider können noch nicht an Experimenten teilnehmen. Verwenden Sie dafür OFREP oder den RPC-Modus.",
   "status.signed.name": "Signierte Flag-Daten",
-  "status.signed.note": "Edges prüfen derzeit eine Prüfsumme, keine Signatur.",
+  "status.signed.note": "Falcon-1024-Signaturen, die auch Quantencomputern standhalten. Edges mit einem vertrauenswürdigen Schlüssel lehnen alles ab, was die Control Plane nicht signiert hat.",
   "status.warehouse.name": "Analyse in einem Data Warehouse und CUPED",
   "status.warehouse.note": "Analysiert werden nur Ereignisse, die an die Edge gesendet werden.",
 

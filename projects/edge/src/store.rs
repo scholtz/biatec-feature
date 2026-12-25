@@ -10,6 +10,7 @@ use arc_swap::ArcSwap;
 use biatec_engine::{Condition, FlagSet};
 use biatec_proto::sync::{SdkKeyKind, Snapshot, SnapshotContent};
 use biatec_proto::{SCHEMA_VERSION, sha256};
+use biatec_signing::{Statement, TrustedKeys};
 use prost::Message;
 use serde_json::Value;
 use tokio::sync::{Semaphore, watch};
@@ -21,9 +22,17 @@ pub struct Experiment {
     eligibility: Condition,
 }
 
-/// One project, ready for evaluation.
 const MAX_WAITING: usize = 10_000;
 
+/// What a snapshot needs, wherever it comes from: the upstream, a peer or the disk.
+#[derive(Default)]
+pub struct Trust {
+    /// Without any, signatures are not checked.
+    pub keys: TrustedKeys,
+    pub environment: Option<String>,
+}
+
+/// One project, ready for evaluation.
 pub struct Project {
     pub snapshot: Arc<Snapshot>,
     pub definition: String,
@@ -40,7 +49,14 @@ pub struct Project {
 }
 
 impl Project {
-    fn load(snapshot: Snapshot) -> Result<Self> {
+    fn load(snapshot: Snapshot, trust: &Trust) -> Result<Self> {
+        if let Some(environment) = &trust.environment {
+            ensure!(
+                snapshot.environment == *environment,
+                "it is for the environment '{}'",
+                snapshot.environment
+            );
+        }
         ensure!(
             (1..=SCHEMA_VERSION).contains(&snapshot.schema_version),
             "schema version {} is not supported",
@@ -48,6 +64,17 @@ impl Project {
         );
         ensure!(sha256(&snapshot.content) == snapshot.checksum, "checksum mismatch");
         let content = SnapshotContent::decode(snapshot.content.as_slice())?;
+        if !trust.keys.is_empty() {
+            let statement = Statement {
+                project: &snapshot.project,
+                environment: &snapshot.environment,
+                revision: snapshot.revision,
+                schema_version: snapshot.schema_version,
+                content: &snapshot.checksum,
+                definition: &sha256(&content.flag_configuration),
+            };
+            trust.keys.verify(&statement, &snapshot.signing_key, &snapshot.signature)?;
+        }
         let flags = FlagSet::load(&content.flag_configuration)?;
         let mut experiments = HashMap::new();
         for e in content.experiments {
@@ -150,17 +177,25 @@ pub struct Store {
     write: Mutex<()>,
     changes: watch::Sender<u64>,
     dir: Option<PathBuf>,
-    last_error: Mutex<String>,
+    trust: Trust,
+    /// By `id` of the project. An empty one stands for the list of projects.
+    errors: Mutex<BTreeMap<String, String>>,
 }
 
 impl Store {
+    #[cfg(test)]
     pub fn open(dir: Option<PathBuf>) -> Self {
+        Self::with_trust(dir, Trust::default())
+    }
+
+    pub fn with_trust(dir: Option<PathBuf>, trust: Trust) -> Self {
         let store = Self {
             state: ArcSwap::default(),
             write: Mutex::new(()),
             changes: watch::Sender::new(0),
             dir,
-            last_error: Mutex::default(),
+            trust,
+            errors: Mutex::default(),
         };
         store.load_from_disk();
         store
@@ -177,9 +212,13 @@ impl Store {
             let loaded = std::fs::read(&path)
                 .context("read")
                 .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
-                .and_then(|snapshot| self.install(snapshot, false));
+                .and_then(|snapshot| Project::load(snapshot, &self.trust))
+                .and_then(|project| self.activate(project, false));
             if let Err(error) = loaded {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
+                // The name of the file is the id, also when nothing in it can be read.
+                let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                lock(&self.errors).insert(id, format!("stored snapshot refused: {error:#}"));
             }
         }
         self.set_ready();
@@ -211,13 +250,14 @@ impl Store {
 
     /// Validates and activates a snapshot. On error the previous one stays.
     pub fn install(&self, snapshot: Snapshot, persist: bool) -> Result<()> {
-        let (name, revision) = (snapshot.project.clone(), snapshot.revision);
-        let project = match Project::load(snapshot) {
-            Ok(project) => Arc::new(project),
+        let name = snapshot.project.clone();
+        let revision = snapshot.revision;
+        let project = match Project::load(snapshot, &self.trust) {
+            Ok(project) => project,
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
-                *lock(&self.last_error) = message;
+                lock(&self.errors).insert(id(&name), message);
                 self.update(|state| {
                     state.rejected.insert(name);
                     Ok(())
@@ -225,6 +265,14 @@ impl Store {
                 return Err(error);
             }
         };
+        self.activate(project, persist)?;
+        lock(&self.errors).remove(&id(&name));
+        Ok(())
+    }
+
+    fn activate(&self, project: Project, persist: bool) -> Result<()> {
+        let project = Arc::new(project);
+        let (name, revision) = (project.snapshot.project.clone(), project.snapshot.revision);
         self.update(|state| {
             state.rejected.remove(&name);
             if persist {
@@ -233,7 +281,6 @@ impl Store {
             state.projects.insert(name.clone(), project);
             Ok(())
         })?;
-        lock(&self.last_error).clear();
         info!(project = name, revision, "snapshot active");
         Ok(())
     }
@@ -241,12 +288,15 @@ impl Store {
     /// Uses a snapshot of a peer, unless the upstream has already sent the
     /// project or a list without it. Its state is at least as recent.
     pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
-        let project = Arc::new(Project::load(snapshot)?);
+        let project = Arc::new(Project::load(snapshot, &self.trust)?);
         let name = project.snapshot.project.clone();
         self.update(|state| {
             let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
             if !deleted && !state.projects.contains_key(&name) {
                 self.persist(&project.snapshot);
+                if !state.rejected.contains(&name) {
+                    lock(&self.errors).remove(&id(&name));
+                }
                 state.projects.insert(name, project);
             }
             Ok(())
@@ -262,20 +312,29 @@ impl Store {
     /// `certain` is false when the upstream may be out of date itself.
     pub fn retain_from(&self, names: &[String], certain: bool) -> Result<()> {
         self.update(|state| {
-            if names.is_empty() && !state.projects.is_empty() {
-                // More likely a broken or empty upstream database than the
+            let had_some = !state.projects.is_empty() || !lock(&self.errors).is_empty();
+            if names.is_empty() && had_some {
+                // Every environment has at least the project of this product itself, so this
+                // is more likely a broken or empty upstream database than the
                 // deletion of every project.
                 bail!("upstream reports no projects, keeping the current ones");
             }
             state.projects.retain(|name, _| {
                 let keep = names.contains(name);
-                if !keep && let Some(path) = self.path(name) {
+                if !keep {
                     info!(project = name, "project removed");
-                    let _ = std::fs::remove_file(path);
                 }
                 keep
             });
+            self.remove_files_except(names);
             state.rejected.retain(|name| names.contains(name));
+            // The upstream has sent everything that differs. What it did not send again
+            // is in order.
+            let missing = |name: &&String| {
+                !state.projects.contains_key(*name) || state.rejected.contains(*name)
+            };
+            let missing: HashSet<String> = names.iter().filter(missing).map(|n| id(n)).collect();
+            lock(&self.errors).retain(|id, _| missing.contains(id));
             state.expected = Some(names.to_vec());
             state.uncertain = !certain;
             state.synced = true;
@@ -283,10 +342,20 @@ impl Store {
         })
     }
 
+    /// Also those of projects that were refused at the start: with other keys they
+    /// would come back.
+    fn remove_files_except(&self, names: &[String]) {
+        let Some(dir) = self.dir.as_ref().filter(|_| !names.is_empty()) else { return };
+        let kept: HashSet<PathBuf> = names.iter().filter_map(|name| self.path(name)).collect();
+        for file in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path()) {
+            if file.extension().is_some_and(|e| e == "snap") && !kept.contains(&file) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+
     fn path(&self, project: &str) -> Option<PathBuf> {
-        // Hashing keeps names from upstream out of the file system.
-        let name: String = sha256(project)[..16].iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.as_ref().map(|dir| dir.join(name + ".snap"))
+        self.dir.as_ref().map(|dir| dir.join(id(project) + ".snap"))
     }
 
     fn persist(&self, snapshot: &Snapshot) {
@@ -323,6 +392,10 @@ impl Store {
         });
     }
 
+    pub fn checks_signatures(&self) -> bool {
+        !self.trust.keys.is_empty()
+    }
+
     pub fn is_ready(&self) -> bool {
         self.state.load().ready
     }
@@ -332,11 +405,13 @@ impl Store {
     }
 
     pub fn last_error(&self) -> String {
-        lock(&self.last_error).clone()
+        // A few are enough to find the reason.
+        let errors: Vec<_> = lock(&self.errors).values().take(5).cloned().collect();
+        errors.join("; ")
     }
 
     pub fn set_error(&self, message: String) {
-        *lock(&self.last_error) = message;
+        lock(&self.errors).insert(String::new(), message);
     }
 
     pub fn projects(&self) -> Vec<Arc<Project>> {
@@ -350,6 +425,11 @@ impl Store {
     pub fn authenticate(&self, key: &str) -> Option<(Arc<Project>, SdkKeyKind)> {
         self.state.load().authenticate(key)
     }
+}
+
+/// Hashing keeps names from upstream out of the file system.
+fn id(project: &str) -> String {
+    sha256(project)[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -374,6 +454,7 @@ pub fn unix_now() -> i64 {
 pub mod tests {
     use super::*;
     use biatec_proto::sync::SdkKey;
+    use biatec_signing::Signer;
 
     pub fn snapshot(project: &str, revision: u64, flags: &str) -> Snapshot {
         let key = |key: &str, kind: SdkKeyKind| SdkKey { hash: sha256(key), kind: kind.into() };
@@ -394,8 +475,73 @@ pub mod tests {
             revision,
             checksum: sha256(&content),
             content,
-            published_at: 0,
+            ..Default::default()
         }
+    }
+
+    pub fn signed(mut snapshot: Snapshot, signer: &Signer) -> Snapshot {
+        let content = SnapshotContent::decode(snapshot.content.as_slice()).unwrap();
+        let statement = Statement {
+            project: &snapshot.project,
+            environment: &snapshot.environment,
+            revision: snapshot.revision,
+            schema_version: snapshot.schema_version,
+            content: &snapshot.checksum,
+            definition: &sha256(&content.flag_configuration),
+        };
+        snapshot.signature = signer.sign(&statement).unwrap();
+        snapshot.signing_key = signer.public_key().id().into();
+        snapshot
+    }
+
+    pub fn signer() -> Signer {
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".parse().unwrap()
+    }
+
+    pub fn trusting(signer: &Signer, dir: Option<PathBuf>) -> Store {
+        let keys = signer.public_key().to_string().parse().unwrap();
+        Store::with_trust(dir, Trust { keys, environment: Some("test".into()) })
+    }
+
+    #[test]
+    fn only_signed_snapshots_of_the_environment_are_used() {
+        let signer = signer();
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = trusting(&signer, Some(dir.clone()));
+        store.install(signed(snapshot("shop", 1, FLAGS), &signer), true).unwrap();
+
+        let mut relabelled = signed(snapshot("shop", 2, FLAGS), &signer);
+        relabelled.revision = 3;
+        let mut exchanged = signed(snapshot("shop", 4, FLAGS), &signer);
+        exchanged.content = snapshot("shop", 4, "{\"flags\":{}}").content;
+        exchanged.checksum = sha256(&exchanged.content);
+        let mut elsewhere = snapshot("shop", 5, FLAGS);
+        elsewhere.environment = "staging".into();
+        let elsewhere = signed(elsewhere, &signer);
+        for bad in [snapshot("shop", 6, FLAGS), relabelled, exchanged, elsewhere] {
+            store.install(bad.clone(), true).unwrap_err();
+            assert!(!store.last_error().is_empty());
+            let mut other = bad;
+            other.project = "other".into();
+            store.install_missing(other).unwrap_err();
+            assert_eq!(store.projects().len(), 1);
+            assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
+        }
+
+        // The disk is checked as well.
+        let from_disk = || {
+            let restarted = trusting(&signer, Some(dir.clone()));
+            let count = restarted.projects().len();
+            assert_eq!(restarted.last_error().is_empty(), count > 0);
+            count
+        };
+        assert_eq!(from_disk(), 1);
+        Store::open(Some(dir.clone())).install(snapshot("shop", 9, FLAGS), true).unwrap();
+        assert_eq!(from_disk(), 0);
+        // The project is deleted while its file is not trusted.
+        trusting(&signer, Some(dir.clone())).retain(&["other".into()]).unwrap();
+        assert_eq!(Store::open(Some(dir.clone())).projects().len(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     pub const FLAGS: &str = r#"{"flags":{
@@ -415,6 +561,19 @@ pub mod tests {
             assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
             assert!(!store.last_error().is_empty());
         }
+        // An error stays until its own project is repaired or deleted.
+        store.install(snapshot("web", 1, FLAGS), false).unwrap();
+        assert!(store.last_error().contains("shop@5"));
+        store.install(snapshot("web", 2, "{"), false).unwrap_err();
+        store.install(snapshot("shop", 6, FLAGS), false).unwrap();
+        assert!(store.last_error().starts_with("snapshot web@2"));
+        store.retain(&["shop".into()]).unwrap();
+        assert_eq!(store.last_error(), "");
+        // The upstream takes a change back and has nothing to send after that.
+        store.install(snapshot("shop", 7, "{"), false).unwrap_err();
+        store.disconnected();
+        store.retain(&["shop".into()]).unwrap();
+        assert_eq!(store.last_error(), "");
     }
 
     #[test]

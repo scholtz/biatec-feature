@@ -15,6 +15,13 @@ upstream:
 # Secret with the key EDGE_KEY. The key selects the environment.
 existingSecret: ""
 
+# Key of the environment. If it is given, the edge refuses flags of any other one.
+# Required with trustedKeys.
+environment: ""
+# Public keys of the control plane (falcon1024:…). If there is one, the edge only
+# uses flags that are signed with it. Give two while you change the key.
+trustedKeys: []
+
 replicas: 3
 autoscaling: { enabled: false, maxReplicas: 20, targetCPU: 70 }
 resources:

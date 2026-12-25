@@ -200,7 +200,7 @@
   "status.exposure.name": "进程内 Provider 的自动曝光跟踪",
   "status.exposure.note": "进程内 Provider 尚不能参与实验。如需进行实验，请使用 OFREP 或 RPC 模式。",
   "status.signed.name": "签名的标志数据",
-  "status.signed.note": "边缘节点目前检查的是校验和，而不是签名。",
+  "status.signed.note": "采用同样能抵御量子计算机的 Falcon-1024 签名。配置了受信任密钥的边缘节点会拒绝控制平面未签名的一切数据。",
   "status.warehouse.name": "在数据仓库中分析，以及 CUPED",
   "status.warehouse.note": "仅分析发送到边缘节点的事件。",
 

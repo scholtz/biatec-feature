@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use anyhow::{Context, Result, ensure};
+use biatec_signing::TrustedKeys;
 use serde_json::{Map, Value};
 
 /// Settings, read from environment variables.
@@ -13,6 +14,12 @@ pub struct Config {
     pub upstream_ca: Option<String>,
     /// `EDGE_KEY`: secret that selects the environment.
     pub edge_key: String,
+    /// `TRUSTED_KEYS`: public keys of the control plane, separated by commas. The edge
+    /// then only uses flags that are signed with one of them.
+    pub trusted_keys: TrustedKeys,
+    /// `EDGE_ENVIRONMENT`: the edge refuses flags of any other one. Required with
+    /// `TRUSTED_KEYS`, because the control plane signs all environments with one key.
+    pub environment: Option<String>,
     /// `INSTANCE_ID`: defaults to the host name, which is the pod name.
     pub instance_id: String,
     /// `DATA_DIR`: directory for the last known good snapshots.
@@ -55,12 +62,16 @@ where
 
 impl Config {
     pub fn from_env() -> Result<Self> {
+        let (trusted_keys, environment) =
+            trust(parsed("TRUSTED_KEYS", "")?, var("EDGE_ENVIRONMENT"))?;
         Ok(Self {
             upstream_url: var("UPSTREAM_URL").context("UPSTREAM_URL is required")?,
             upstream_ca: var("UPSTREAM_CA_FILE")
                 .map(|path| std::fs::read_to_string(&path).with_context(|| path))
                 .transpose()?,
             edge_key: var("EDGE_KEY").context("EDGE_KEY is required")?,
+            trusted_keys,
+            environment,
             instance_id: var("INSTANCE_ID")
                 .or_else(|| var("HOSTNAME"))
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
@@ -83,6 +94,14 @@ impl Config {
     }
 }
 
+fn trust(keys: TrustedKeys, environment: Option<String>) -> Result<(TrustedKeys, Option<String>)> {
+    ensure!(
+        keys.is_empty() || environment.is_some(),
+        "TRUSTED_KEYS needs EDGE_ENVIRONMENT, the key of the environment"
+    );
+    Ok((keys, environment))
+}
+
 fn context_values(text: &str) -> Result<Map<String, Value>> {
     let values: Map<String, Value> =
         serde_json::from_str(text).context("CONTEXT_VALUES must be a JSON object")?;
@@ -94,6 +113,16 @@ fn context_values(text: &str) -> Result<Map<String, Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trusted_keys_need_an_environment() {
+        let signer: biatec_signing::Signer =
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".parse().unwrap();
+        let keys: TrustedKeys = signer.public_key().to_string().parse().unwrap();
+        assert!(trust(keys.clone(), None).is_err());
+        assert!(trust(keys, Some("production".into())).is_ok());
+        assert!(trust(TrustedKeys::default(), None).is_ok());
+    }
 
     #[test]
     fn context_values_are_an_object_without_a_targeting_key() {

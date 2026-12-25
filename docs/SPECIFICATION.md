@@ -77,6 +77,8 @@ What works well elsewhere and is kept: local evaluation (Unleash, LaunchDarkly),
 
 **D7. REST for people and automation, gRPC between components.** Browsers, `curl` and Terraform get JSON and OpenAPI. Component traffic is Protobuf over HTTP/2.
 
+**D8. Snapshots are signed with Falcon-1024.** Falcon also resists attacks with quantum computers. We use the deterministic variant of Algorand (`projects/signing`): replicas sign the same snapshot with the same result, and nothing about signatures is stored. The signature covers the project, the environment, the revision, the version of the schema, the hash of the content, and the hash of the flag definition alone, so that a provider which receives only the definition can check it too. Edges with `TRUSTED_KEYS` refuse everything else, from the control plane, a parent edge, a peer or their own disk, and keep the last good state. This protects the content on the way from the control plane to the evaluation, not its age: an old snapshot with a valid signature stays valid, because a restored backup has older revisions too, and neither the list of existing projects nor the time of publishing, which clients see as `lastModified`, is signed. It does not protect against somebody who controls the control plane or its database.
+
 ### 3.3 Protocol versioning
 
 - Packages carry a major version (`biatec.sync.v1`). A breaking change means `v2` served next to `v1` for at least two minor releases.
@@ -92,7 +94,7 @@ What works well elsewhere and is kept: local evaluation (Unleash, LaunchDarkly),
 | PostgreSQL down | None | API returns 503, readiness fails |
 | One edge replica down | Kubernetes routes to others | Visible in Connected edges |
 | All edges down | OpenFeature provider uses its cache or in-code defaults | Alert |
-| Invalid snapshot | None, previous revision stays active | Error shown for that edge |
+| Invalid snapshot, or one without a trusted signature | None, previous revision stays active | Error shown for that edge |
 | Event ingestion down | None. Edge buffers up to a bound, then drops and counts | Gaps in experiment data |
 
 SDK key revocation and kill switches do not reach an edge that is disconnected from the control plane. This is inherent to serving while disconnected.
@@ -252,9 +254,9 @@ This table is the source of truth for claims on the website.
 | Helm, GitHub Actions, two deployment stages | ✔ | |
 | GUI, website and API messages in 17 languages | ✔ | |
 | Organizations, sign-up with GitHub, invitations, limits | ✔ | |
+| Signed snapshots (Falcon-1024) | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout, webhooks | | ✔ |
-| Signed snapshots (Ed25519) | | ✔ |
 | Terraform provider, SCIM | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |
