@@ -100,6 +100,11 @@ pub async fn create(
     .await?;
     if principal.require_operator().is_err() {
         limits::of_person(&mut tx, user).await?;
+        let all: i64 =
+            sqlx::query_scalar("select count(*) from organizations").fetch_one(&mut *tx).await?;
+        if all > app.auth.max_organizations {
+            return Err(Error::Forbidden(Message::SignUpClosed));
+        }
     }
     sqlx::query(
         "insert into organization_roles (organization, user_id, role) values ($1, $2, 'admin')",

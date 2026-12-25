@@ -29,6 +29,9 @@ router.beforeEach(async (to) => {
     // After the sign-in.
     return pendingInvitation.value && to.path !== '/invitation' ? '/invitation' : true;
   } catch {
+    // The next attempt starts from the beginning, also with the organization.
+    state.me = null;
+    actIn(undefined);
     return { path: '/login', query: to.fullPath === '/' ? {} : { next: to.fullPath } };
   }
 });

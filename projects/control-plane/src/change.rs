@@ -308,10 +308,25 @@ pub struct AuditEntry<'a> {
 
 pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     let organization: String = sqlx::query_scalar(
-        "insert into audit (actor, action, project, environment, target, before, after, organization)
-         values ($1, $2, $3, $4, $5, $6, $7, coalesce(
-             $8, (select organization from projects where key = $3), 'default'))
-         returning organization",
+        "select coalesce($1, (select organization from projects where key = $2), 'default')",
+    )
+    .bind(entry.organization)
+    .bind(entry.project)
+    .fetch_one(&mut *tx)
+    .await?;
+    // Turning something off or taking it away has to work at any time. There
+    // cannot be more of that than of what was added before. The changes of an
+    // approved request have entries of their own.
+    let verb = entry.action.rsplit('.').next().unwrap_or_default();
+    let free = ["disable", "stop", "archive", "delete", "revoke", "approve", "reject"];
+    let quota = match free.contains(&verb) {
+        true => None,
+        false => limits::quota(tx, &organization, entry.urgent).await?,
+    };
+    sqlx::query(
+        "insert into audit (actor, action, project, environment, target, before, after,
+             organization, quota)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(entry.actor)
     .bind(entry.action)
@@ -320,18 +335,11 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
     .bind(entry.target)
     .bind(entry.before)
     .bind(entry.after)
-    .bind(entry.organization)
-    .fetch_one(&mut *tx)
+    .bind(organization)
+    .bind(quota)
+    .execute(tx)
     .await?;
-    // Turning something off or taking it away has to work at any time. There
-    // cannot be more of that than of what was added before. The changes of an
-    // approved request have entries of their own.
-    let verb = entry.action.rsplit('.').next().unwrap_or_default();
-    if ["disable", "stop", "archive", "delete", "revoke", "approve", "reject"].contains(&verb) {
-        return Ok(());
-    }
-    let limit = limits::CHANGES_PER_DAY + if entry.urgent { limits::URGENT_PER_DAY } else { 0 };
-    limits::changes_per_day(tx, &organization, limit).await
+    Ok(())
 }
 
 /// Whether the changes do nothing but turn flags off.
@@ -436,7 +444,9 @@ async fn apply_config(
     let (before, current) = current_config(tx, project, flag, environment).await?;
     check_version(version, current)?;
     let size = serde_json::to_string(&config)?.len();
-    if size > limits::CONFIG_BYTES && limits::is_limited(tx, project).await? {
+    // One can always turn a flag off.
+    let off = config == FlagConfig { enabled: false, ..before.clone() };
+    if size > limits::CONFIG_BYTES && !off && limits::is_limited(tx, project).await? {
         return Err(Error::Invalid(Message::DefinitionTooLarge {
             size: size.to_string().into(),
             limit: limits::CONFIG_BYTES.to_string().into(),

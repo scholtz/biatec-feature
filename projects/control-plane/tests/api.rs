@@ -48,6 +48,7 @@ impl Test {
                 oidc: None,
                 github: None,
                 sign_up: true,
+                max_organizations: 200,
                 links: Default::default(),
             },
         };
@@ -940,7 +941,7 @@ async fn no_route_reaches_another_organization(db: PgPool) {
 
 #[sqlx::test]
 async fn organizations_work_alone(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+    let (mut test, operator) = Test::new(db).await;
     let acme = stranger(&test, &operator, "acme").await;
     let bob = stranger(&test, &operator, "bob").await;
     let none = json!({});
@@ -1021,6 +1022,12 @@ async fn organizations_work_alone(db: PgPool) {
     }
     let organization = json!({"key": "bob3", "name": "x"});
     test.fails(&bob, "POST", "/organizations", organization, "conflict").await;
+    let auth = AuthConfig { sign_up: true, max_organizations: 4, ..closed() };
+    let full = App { auth: Arc::new(auth), ..test.app.clone() };
+    let router = std::mem::replace(&mut test.router, api::router(full));
+    let organization = json!({"key": "late", "name": "x"});
+    test.fails(&acme, "POST", "/organizations", organization, "forbidden").await;
+    test.router = router;
 
     // Leaving removes everything, also the history, and nothing of others.
     let wrong = json!({"organization": "bob"});
@@ -1035,18 +1042,22 @@ async fn organizations_work_alone(db: PgPool) {
     assert!(sqlx::query("delete from audit").execute(&test.db).await.is_err());
 }
 
-#[sqlx::test]
-async fn organizations_can_be_closed_to_the_public(db: PgPool) {
-    let (mut test, admin) = Test::new(db).await;
-    let auth = AuthConfig {
+fn closed() -> AuthConfig {
+    AuthConfig {
         cookie_secure: true,
         ldap: None,
         oidc: None,
         github: None,
         sign_up: false,
+        max_organizations: 200,
         links: Default::default(),
-    };
-    test.app.auth = Arc::new(auth);
+    }
+}
+
+#[sqlx::test]
+async fn organizations_can_be_closed_to_the_public(db: PgPool) {
+    let (mut test, admin) = Test::new(db).await;
+    test.app.auth = Arc::new(closed());
     test.router = api::router(test.app.clone());
     let user = test.user(&admin, "dev", "editor", json!({})).await;
     let body = |n: usize| json!({"key": format!("acme{n}"), "name": "Acme"});
@@ -1117,6 +1128,7 @@ async fn sign_in_with_github(db: PgPool) {
             api_url: url,
         }),
         sign_up: true,
+        max_organizations: 200,
         links: Default::default(),
     });
     test.router = api::router(test.app.clone());
@@ -1288,8 +1300,8 @@ async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
         true), metadata = jsonb_build_object('text', repeat('x', 270000)) where key = 'other'";
     sqlx::query(snapshot).execute(&test.db).await.unwrap();
     sqlx::query(
-        "insert into audit (actor, action, target, organization)
-         select 'x', 'x', 'x', 'acme' from generate_series(1, 1000)",
+        "insert into audit (actor, action, target, organization, quota)
+         select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
     )
     .execute(&test.db)
     .await
@@ -1560,7 +1572,7 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
                 {"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]}})
     };
     test.fails(&acme, "PUT", &path, config(4_000), "invalid").await;
-    test.ok(&acme, "PUT", &path, config(5)).await;
+    test.ok(&acme, "PUT", &path, config(2)).await;
 
     // An experiment writes the segments out.
     let experiment = json!({"key": "e", "name": "e", "environment": "development", "flag": "f",
@@ -1575,7 +1587,7 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     let dates = |n: usize| json!({"key": format!("d{n}"), "type": "boolean", "variants": {"on": true, "off": false}});
     let config = json!({"enabled": false, "fallthrough": {"variant": "on"},
         "rules": [{"name": "r", "match": "any", "serve": {"variant": "on"}, "conditions": [
-            {"attribute": "a", "operator": "before", "values": vec!["2027-01-31"; 1_500]}]}]});
+            {"attribute": "a", "operator": "before", "values": vec!["2027-01-31"; 450]}]}]});
     for n in 0..3 {
         test.ok(&acme, "POST", &format!("{base}/flags"), dates(n)).await;
         let path = format!("{base}/flags/d{n}/environments/staging?version=0");
@@ -1586,7 +1598,7 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     }
 
     // An import writes references out. Later requests have to send all of it.
-    let long: Vec<String> = (0..9_000).map(|n| format!("user-{n}")).collect();
+    let long: Vec<String> = (0..1_000).map(|n| format!("{n:0>100}")).collect();
     let import = |times: usize| {
         let parts = vec![json!({"$ref": "long"}); times];
         json!({"environments": ["development"], "definition": {
@@ -1635,13 +1647,22 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     let accept = json!({"invitation": invitation["invitation"]});
     test.ok(&bob, "POST", "/invitations/accept", accept).await;
     sqlx::query(
-        "insert into audit (actor, action, target, organization)
-         select 'x', 'x', 'x', 'acme' from generate_series(1, 1000)",
+        "insert into audit (actor, action, target, organization, quota)
+         select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
     )
     .execute(&test.db)
     .await
     .unwrap();
 
+    // Neither what is always allowed nor other urgent proposals use up the reserve.
+    sqlx::query(
+        "insert into audit (actor, action, target, organization, quota)
+         select 'x', 'flag.archive', 'x', 'acme', null from generate_series(1, 300)
+         union all select 'x', 'x', 'x', 'acme', 'urgent' from generate_series(1, 199)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
     // As many proposals as can be open.
     sqlx::query(
         "insert into change_requests (project, title, change, author_id, author)

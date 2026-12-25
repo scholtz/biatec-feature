@@ -15,7 +15,7 @@ use crate::messages::Message;
 pub const SNAPSHOT_BYTES: usize = 256 * 1024;
 /// Memory for the rules of one snapshot, in which segments are copied to every
 /// place that uses them.
-pub const EXPANDED_BYTES: usize = 4 * 1024 * 1024;
+pub const EXPANDED_BYTES: usize = 1024 * 1024;
 /// One request. Bounds every text and every entry of the audit log.
 pub const BODY_BYTES: usize = 128 * 1024;
 /// Configuration of a flag in one environment. An import can write out more than
@@ -173,24 +173,35 @@ pub async fn lock(tx: &mut PgConnection, organization: &str, project: Option<&st
     lock_organization(tx, organization).await
 }
 
-/// Call this after an entry in the audit log.
-pub async fn changes_per_day(tx: &mut PgConnection, organization: &str, limit: i64) -> Result<()> {
+/// Which limit the next entry in the audit log counts for. Only urgent ones can
+/// use what is reserved for them, when the ordinary limit is reached.
+pub async fn quota(
+    tx: &mut PgConnection,
+    organization: &str,
+    urgent: bool,
+) -> Result<Option<&'static str>> {
     if organization == OPERATOR {
-        return Ok(());
+        return Ok(None);
     }
-    let reached: Option<bool> = sqlx::query_scalar(
-        "select at > now() - interval '1 day' from audit where organization = $1
-         order by id desc offset $2 limit 1",
-    )
-    .bind(organization)
-    .bind(limit)
-    .fetch_optional(tx)
-    .await?;
-    if reached == Some(true) {
-        let limit = limit.to_string().into();
-        return Err(Error::Conflict(Message::DailyLimitReached { limit }));
+    for (quota, limit) in [("change", CHANGES_PER_DAY), ("urgent", URGENT_PER_DAY)] {
+        let reached: Option<bool> = sqlx::query_scalar(
+            "select at > now() - interval '1 day' from audit
+             where organization = $1 and quota = $2 order by id desc offset $3 limit 1",
+        )
+        .bind(organization)
+        .bind(quota)
+        .bind(limit - 1)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if reached != Some(true) {
+            return Ok(Some(quota));
+        }
+        if !urgent {
+            break;
+        }
     }
-    Ok(())
+    let limit = CHANGES_PER_DAY.to_string().into();
+    Err(Error::Conflict(Message::DailyLimitReached { limit }))
 }
 
 /// Call this after adding something. An error rolls the addition back.

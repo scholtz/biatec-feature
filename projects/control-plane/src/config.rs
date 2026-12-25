@@ -30,6 +30,9 @@ pub struct AuthConfig {
     pub github: Option<GithubConfig>,
     /// `SIGN_UP`: whether everybody who can sign in may create an organization.
     pub sign_up: bool,
+    /// `MAX_ORGANIZATIONS`: sign-up closes at this number. Every edge has the
+    /// flags of all of them in memory.
+    pub max_organizations: i64,
     pub links: Links,
 }
 
@@ -175,6 +178,10 @@ impl Config {
                 oidc,
                 github,
                 sign_up: flag("SIGN_UP", false)?,
+                max_organizations: match var("MAX_ORGANIZATIONS") {
+                    None => 200,
+                    Some(number) => number.parse().context("MAX_ORGANIZATIONS is not a number")?,
+                },
                 links: Links {
                     edge_url: var("PUBLIC_EDGE_URL"),
                     terms_url: var("TERMS_URL"),

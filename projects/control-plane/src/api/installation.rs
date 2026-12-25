@@ -286,7 +286,7 @@ pub async fn audit_log(
     }
     Ok(Json(
         sqlx::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(t) order by id desc), '[]') from (
+            "select coalesce(jsonb_agg(to_jsonb(t) - 'quota' order by id desc), '[]') from (
                  select * from audit
                  where organization = $6 and ($1::text is null or project = $1) and ($2::text is null or target = $2)
                    and ($3::text is null or environment = $3) and ($4::bigint is null or id < $4)

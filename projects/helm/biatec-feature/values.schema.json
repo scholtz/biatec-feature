@@ -224,6 +224,12 @@
           "description": "Everybody who can sign in may create an organization",
           "default": false
         },
+        "maxOrganizations": {
+          "type": "integer",
+          "description": "Sign-up closes at this number of organizations",
+          "minimum": 1,
+          "default": 200
+        },
         "termsUrl": {
           "type": "string",
           "description": "Terms of use, shown on the sign-in page",

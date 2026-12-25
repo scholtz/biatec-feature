@@ -3,6 +3,7 @@ export const sponsors = 'https://github.com/sponsors/scholtz';
 /**
  * The service for everybody. The pages about it appear when `operator` says who is
  * responsible for it, because the terms and the privacy notice have to name them.
+ * Sign-up is opened in deploy/environments, in biatec-feature.yaml of each stage.
  */
 export const service = {
   app: 'https://app.features.biatec.io',

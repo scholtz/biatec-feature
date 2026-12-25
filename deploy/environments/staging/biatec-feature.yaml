@@ -12,8 +12,10 @@ ingress:
 # Free for everybody. The client ID is the one of our OAuth app on GitHub. Without it,
 # nobody new can sign in.
 github: { clientId: "" }
+# Open it together with `service.operator` in projects/website/src/site.ts, because the
+# terms and the privacy notice exist only with the name of the operator.
 signUp:
-  enabled: true
+  enabled: false
   termsUrl: https://feature-stage.biatec.io/terms
   privacyUrl: https://feature-stage.biatec.io/privacy
 publicEdgeUrl: "https://{environment}.staging.flags.features.biatec.io"

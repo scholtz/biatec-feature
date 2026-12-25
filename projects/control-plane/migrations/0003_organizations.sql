@@ -66,6 +66,9 @@ create table stored_events (
 -- Without a reference, because entries outlive what they describe.
 alter table audit add column organization text not null default 'default';
 create index audit_by_organization on audit (organization, id desc);
+-- Which daily limit the entry counts for, 'change' or 'urgent'.
+alter table audit add column quota text;
+create index audit_by_quota on audit (organization, quota, id desc) where quota is not null;
 create or replace function audit_is_append_only() returns trigger language plpgsql as $$
 begin
     -- Only deleting a whole organization sets this, for its transaction.

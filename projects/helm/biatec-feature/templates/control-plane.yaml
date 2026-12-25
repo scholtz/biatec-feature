@@ -65,6 +65,7 @@ spec:
             - { name: GITHUB_CLIENT_ID, value: {{ . | quote }} }
             {{- end }}
             - { name: SIGN_UP, value: {{ .Values.signUp.enabled | quote }} }
+            - { name: MAX_ORGANIZATIONS, value: {{ .Values.signUp.maxOrganizations | quote }} }
             - { name: TERMS_URL, value: {{ .Values.signUp.termsUrl | quote }} }
             - { name: PRIVACY_URL, value: {{ .Values.signUp.privacyUrl | quote }} }
             - { name: PUBLIC_EDGE_URL, value: {{ .Values.publicEdgeUrl | quote }} }
