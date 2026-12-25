@@ -20,6 +20,7 @@ impl Experiments for Session {
         project: &str,
         experiment: &NewExperiment,
     ) -> Result<ExperimentRecord> {
+        self.keep_environment(&experiment.environment).await?;
         sql("insert into experiments (id, project, [key], name, hypothesis, environment, flag,
                  control_variant, metrics)
              output inserted.*

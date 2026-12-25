@@ -11,7 +11,7 @@ use super::statement::Text;
 use super::{Session, SqlServer, added, sql};
 use crate::db::{
     EdgeStatus, Error, NewExposure, NewMetric, NewUsage, Report, Result, RunningExperiment,
-    Telemetry,
+    Telemetry, UnitOfWork,
 };
 
 /// Rows that a statement reads with `openjson`.
@@ -34,7 +34,8 @@ impl Telemetry for SqlServer {
     }
 
     async fn save_status(&self, status: &EdgeStatus) -> Result<()> {
-        let db = &mut self.connection().await?;
+        let mut session = self.session().await?;
+        session.keep_environment(&status.environment).await?;
         for query in [
             "update edges set version = @P3, revisions = @P4, last_error = @P5,
                  seen_at = sysutcdatetime()
@@ -44,13 +45,13 @@ impl Telemetry for SqlServer {
         ] {
             let query = sql(query).bind(&status.environment).bind(Text(&status.instance));
             let query = query.bind(Text(&status.version)).bind(Json(&status.revisions));
-            let done = query.bind(Text(&status.last_error)).run(db).await;
+            let done = query.bind(Text(&status.last_error)).run(&mut session.db).await;
             // The same edge may just have added it on another connection.
             if !matches!(done, Err(Error::Unique(_))) && done? > 0 {
                 break;
             }
         }
-        Ok(())
+        session.commit().await
     }
 }
 
@@ -196,6 +197,7 @@ impl Report for Session {
     }
 
     async fn add_usage(&mut self, environment: &str, usage: &[NewUsage]) -> Result<()> {
+        self.keep_environment(environment).await?;
         for query in [
             "update u set count = u.count + n.count
              from openjson(@P2) with (project nvarchar(201) '$.project',

@@ -34,6 +34,7 @@ impl Keys for Session {
     }
 
     async fn insert_sdk_key(&mut self, key: &NewSdkKey<'_>) -> Result<()> {
+        self.keep_environment(key.environment).await?;
         sql("insert into sdk_keys (id, project, environment, kind, name, hash, hint, created_by)
              values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8)")
         .bind(key.id)

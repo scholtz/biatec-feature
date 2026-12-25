@@ -52,9 +52,9 @@ impl Session {
         Ok(())
     }
 
-    /// Before adding a row that refers to an environment, unless the transaction has locked a
-    /// project that is not new. The row would be there before the server looks for the
-    /// environment, and whoever deletes the environment would wait for the row.
+    /// Whether the environment exists. Always before adding a row that refers to it: the row
+    /// would be there before the server looks for the environment, and whoever deletes the
+    /// environment would wait for the row.
     pub(super) async fn keep_environment(&mut self, key: &str) -> Result<bool> {
         let row = sql("select 1 from environments with (repeatableread, rowlock)
              where [key] = @P1");

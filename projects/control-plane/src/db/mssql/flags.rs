@@ -109,6 +109,7 @@ impl Flags for Session {
         config: &FlagConfig,
         updated_by: &str,
     ) -> Result<()> {
+        self.keep_environment(environment).await?;
         for query in [
             "update flag_configs set config = @P4, version = version + 1,
                  updated_at = sysutcdatetime(), updated_by = @P5

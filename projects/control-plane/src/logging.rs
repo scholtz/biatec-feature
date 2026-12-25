@@ -13,13 +13,10 @@ pub fn filter(wanted: &str, quiet: &[&str]) -> EnvFilter {
     EnvFilter::new(directives)
 }
 
-/// Whether a directive is for this whole crate. One for a module of it also works while the
-/// rest is off.
+/// Whether a directive is for this whole crate. One for a module or a span of it also works
+/// while the rest is off.
 fn names(directives: &str, name: &str) -> bool {
-    directives.split(',').any(|directive| {
-        let target = directive.trim().split(['=', '[']).next().unwrap_or_default();
-        target == name
-    })
+    directives.split(',').any(|directive| directive.trim().split('=').next() == Some(name))
 }
 
 #[cfg(test)]
@@ -38,6 +35,10 @@ mod tests {
             (
                 "info,driver::token=warn",
                 vec!["info", "driver::token=warn", "driver=off", "pool=off"],
+            ),
+            (
+                "info,driver[execute]=debug",
+                vec!["info", "driver[execute]=debug", "driver=off", "pool=off"],
             ),
         ] {
             let filter = filter(wanted, &["driver", "pool"]).to_string();
