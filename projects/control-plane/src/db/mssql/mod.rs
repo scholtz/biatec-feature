@@ -24,8 +24,6 @@ mod statement;
 mod telemetry;
 mod url;
 
-use std::time::Duration;
-
 use async_trait::async_trait;
 use serde::Serialize;
 
@@ -46,13 +44,8 @@ struct Session {
 
 impl SqlServer {
     pub async fn connect(url: &str, connections: u32) -> Result<Self> {
-        let time = Some(Duration::from_secs(5));
         let pool = Pool::builder(Manager(url::parse(url)?))
             .max_size(connections as usize)
-            .runtime(deadpool::Runtime::Tokio1)
-            .wait_timeout(time)
-            .create_timeout(time)
-            .recycle_timeout(time)
             .build()
             .map_err(|error| Error::Other(error.to_string()))?;
         let server = Self { pool };
@@ -62,7 +55,7 @@ impl SqlServer {
 
     /// Every statement is a transaction of its own.
     async fn connection(&self) -> Result<Connection> {
-        Ok(Connection::new(self.pool.get().await?))
+        Connection::take(&self.pool).await
     }
 
     async fn session(&self) -> Result<Box<Session>> {

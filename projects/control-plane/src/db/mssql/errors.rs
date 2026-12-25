@@ -8,7 +8,10 @@ pub fn error(error: Tds) -> Error {
     match &error {
         Tds::SqlServerError { diagnostics } => {
             // A statement can have several, for example one of a trigger.
-            let known = diagnostics.errors.iter().map(|e| meaning(e.number, &e.message));
+            let errors = &diagnostics.errors;
+            let text = errors.iter().map(|e| format!("{}: {}", e.number, public(&e.message)));
+            let text = text.collect::<Vec<_>>().join(" ");
+            let known = errors.iter().map(|e| meaning(e.number, &e.message));
             known.flatten().next().unwrap_or(Error::Other)(text)
         }
         Tds::EncodedValueTooLong { .. } => Error::Data(text),
@@ -20,6 +23,15 @@ pub fn error(error: Tds) -> Error {
         // Everything else is about the connection.
         _ => Error::Unavailable(text),
     }
+}
+
+/// Without the stored value that some messages have at their end: this text is logged.
+fn public(message: &str) -> &str {
+    ["The duplicate key value is", "Truncated value:", "converting the"]
+        .iter()
+        .filter_map(|value| message.find(value))
+        .min()
+        .map_or(message, |end| message[..end].trim_end())
 }
 
 /// Thrown by our own statements when a lock takes too long.
@@ -52,6 +64,28 @@ impl From<PoolError<Error>> for Error {
             PoolError::Timeout(_) => Self::Unavailable("no free connection in time".into()),
             PoolError::Closed => Self::Unavailable("the pool is closed".into()),
             error => Self::Other(error.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_have_no_stored_values() {
+        for (message, text) in [
+            (
+                "Violation of UNIQUE KEY constraint 'x'. The duplicate key value is (local, eva).",
+                "Violation of UNIQUE KEY constraint 'x'.",
+            ),
+            (
+                "String or binary data would be truncated in table 'x'. Truncated value: 'eva'.",
+                "String or binary data would be truncated in table 'x'.",
+            ),
+            ("Transaction was deadlocked.", "Transaction was deadlocked."),
+        ] {
+            assert_eq!(public(message), text);
         }
     }
 }

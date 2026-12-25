@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use mssql_rs::row::{Row, RowSchema};
 use mssql_rs::{Client, Config};
@@ -6,6 +8,7 @@ use mssql_tds::datatypes::sqltypes::SqlType;
 use mssql_tds::error::Error as Tds;
 use mssql_tds::message::parameters::rpc_parameters::{RpcParameter, StatusFlags};
 use tokio::runtime::Handle;
+use tokio::time::timeout;
 
 use super::errors::error;
 use super::statement::sql;
@@ -58,8 +61,21 @@ pub struct Connection {
     pub limit: Option<u32>,
 }
 
+/// Until a request gets a connection. The pool asks one idle connection after the other
+/// whether it still works, and each of them could take that long.
+const PATIENCE: Duration = Duration::from_secs(5);
+
 impl Connection {
-    pub fn new(client: managed::Object<Manager>) -> Self {
+    pub async fn take(pool: &Pool) -> Result<Self> {
+        let Ok(client) = timeout(PATIENCE, pool.get()).await else {
+            // The server may be gone without a word. The next request then opens a new one.
+            pool.retain(|_, _| false);
+            return Err(Error::Unavailable("no connection in time".into()));
+        };
+        Ok(Self::new(client?))
+    }
+
+    fn new(client: managed::Object<Manager>) -> Self {
         Self { client: Some(client), transaction: false, failed: None, limit: None }
     }
 

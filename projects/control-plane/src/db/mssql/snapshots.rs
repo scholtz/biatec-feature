@@ -50,7 +50,7 @@ struct Watcher {
 type Signals = (i64, Option<i64>);
 
 async fn signals(pool: &Pool) -> Result<Signals> {
-    let mut db = Connection::new(pool.get().await?);
+    let mut db = Connection::take(pool).await?;
     sql("select count_big(*), max(id) from signals").one(&mut db).await
 }
 

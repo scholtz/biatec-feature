@@ -13,11 +13,12 @@ pub fn filter(wanted: &str, quiet: &[&str]) -> EnvFilter {
     EnvFilter::new(directives)
 }
 
-/// Whether a directive is for this crate or a module of it.
+/// Whether a directive is for this whole crate. One for a module of it also works while the
+/// rest is off.
 fn names(directives: &str, name: &str) -> bool {
     directives.split(',').any(|directive| {
         let target = directive.trim().split(['=', '[']).next().unwrap_or_default();
-        target.split("::").next() == Some(name)
+        target == name
     })
 }
 
@@ -31,9 +32,13 @@ mod tests {
             ("", vec!["info", "driver=off", "pool=off"]),
             // With a mistake.
             ("biatec_control_plane=verbose", vec!["info", "driver=off", "pool=off"]),
+            ("debug,driver=warn", vec!["debug", "driver=warn", "pool=off"]),
             ("debug", vec!["debug", "driver=off", "pool=off"]),
             ("info,a::driver=debug", vec!["info", "a::driver=debug", "driver=off", "pool=off"]),
-            ("info,driver::token=warn", vec!["info", "driver::token=warn", "pool=off"]),
+            (
+                "info,driver::token=warn",
+                vec!["info", "driver::token=warn", "driver=off", "pool=off"],
+            ),
         ] {
             let filter = filter(wanted, &["driver", "pool"]).to_string();
             let mut found: Vec<&str> = filter.split(',').collect();
