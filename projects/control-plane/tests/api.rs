@@ -1419,11 +1419,12 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     assert_eq!(report(0..18).await, (18, 24, 100_000));
 }
 
-/// Two edges report the same projects in the opposite order.
+/// Two edges report the same projects in the opposite order, also while one
+/// organization is deleted and somebody joins it.
 #[sqlx::test]
 async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     let (test, operator) = Test::new(db).await;
-    let mut experiments = vec![];
+    let (mut experiments, mut users) = (vec![], vec![]);
     for name in ["acme", "bob"] {
         let user = stranger(&test, &operator, name).await;
         let project = format!("{name}.web");
@@ -1436,12 +1437,13 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
             .await
             .unwrap();
         experiments.push((project, id));
+        users.push(user);
     }
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
     test.app.hub.refresh(&test.db).await.unwrap();
     let bearer = format!("Bearer {}", key.as_str().unwrap());
-    let results = futures_join((0..40).map(|n| {
+    let report = |n: usize| {
         let (exposed, measured) = (&experiments[n % 2], &experiments[(n + 1) % 2]);
         let batch = ReportEventsRequest {
             batch_id: uuid::Uuid::new_v4().to_string(),
@@ -1464,14 +1466,26 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
         let mut request = tonic::Request::new(batch);
         request.metadata_mut().insert("authorization", bearer.parse().unwrap());
         async move { sync.report_events(request).await.map(|_| ()) }
-    }))
-    .await;
+    };
+    let results = futures_join((0..40).map(report)).await;
     assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
     let stored: i64 = sqlx::query_scalar("select sum(count)::bigint from stored_events")
         .fetch_one(&test.db)
         .await
         .unwrap();
     assert_eq!(stored, 80);
+
+    let invitation = json!({"role": "viewer", "project": "bob.web"});
+    let invitation = test.ok(&users[1], "POST", "/invitations", invitation).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    let (results, _, (joined, body)) = tokio::join!(
+        futures_join((40..80).map(report)),
+        test.ok(&users[1], "DELETE", "/organization", json!({"organization": "bob"})),
+        test.call(&users[0], "POST", "/invitations/accept", accept),
+    );
+    assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
+    assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
 }
 
 /// Small requests that would need a lot of memory in every edge.
@@ -1504,6 +1518,24 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     test.fails(&acme, "POST", &start, json!({}), "invalid").await;
     let listed = test.ok(&acme, "GET", &format!("{base}/experiments"), json!({})).await;
     assert_eq!(listed[0]["status"], "draft");
+
+    // An import writes references out. Later requests have to send all of it.
+    let long: Vec<String> = (0..9_000).map(|n| format!("user-{n}")).collect();
+    let import = |times: usize| {
+        let parts = vec![json!({"$ref": "long"}); times];
+        json!({"environments": ["development"], "definition": {
+            "$evaluators": {"long": {"in": [{"var": "a"}, long]}},
+            "flags": {format!("long{times}"): {"state": "ENABLED",
+                "variants": {"on": true, "off": false}, "defaultVariant": "off",
+                "targeting": {"if": [{"or": parts}, "on", "off"]}}}}})
+    };
+    test.fails(&acme, "POST", &format!("{base}/import/flagd"), import(2), "invalid").await;
+    test.ok(&acme, "POST", &format!("{base}/import/flagd"), import(1)).await;
+    let long = test.ok(&acme, "GET", &format!("{base}/flags/long1"), json!({})).await;
+    let mut config = long["environments"]["development"]["config"].clone();
+    config["enabled"] = false.into();
+    let path = format!("{base}/flags/long1/environments/development?version=1");
+    test.ok(&acme, "PUT", &path, config).await;
 
     // A date is short, but the rule for it is not.
     let segment = json!({"key": "dates", "name": "x", "rule": {"match": "any",

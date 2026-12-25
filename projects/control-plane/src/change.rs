@@ -421,6 +421,13 @@ async fn apply_config(
 ) -> Result<()> {
     let (before, current) = current_config(tx, project, flag, environment).await?;
     check_version(version, current)?;
+    let size = serde_json::to_string(&config)?.len();
+    if size > limits::CONFIG_BYTES && limits::is_limited(tx, project).await? {
+        return Err(Error::Invalid(Message::DefinitionTooLarge {
+            size: size.to_string().into(),
+            limit: limits::CONFIG_BYTES.to_string().into(),
+        }));
+    }
     let running: Option<String> = sqlx::query_scalar(
         "select key from experiments
          where project = $1 and flag = $2 and environment = $3 and status = 'running'",

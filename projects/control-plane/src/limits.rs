@@ -18,6 +18,9 @@ pub const SNAPSHOT_BYTES: usize = 256 * 1024;
 pub const EXPANDED_BYTES: usize = 4 * 1024 * 1024;
 /// One request. Bounds every text and every entry of the audit log.
 pub const BODY_BYTES: usize = 128 * 1024;
+/// Configuration of a flag in one environment. An import can write out more than
+/// it had, but every request that changes the flag has to send all of it.
+pub const CONFIG_BYTES: usize = BODY_BYTES - 8 * 1024;
 /// Changes in 24 hours, so that the audit log cannot grow without an end.
 pub const CHANGES_PER_DAY: i64 = 1000;
 /// On top of that, for proposals to turn something off.

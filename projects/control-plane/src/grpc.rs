@@ -101,11 +101,29 @@ impl SyncService for SyncApi {
             return Ok(Response::new(ReportEventsResponse {}));
         }
 
+        // The deletion of a project takes its row first, and then those below.
+        let mut named: Vec<&str> = request.metrics.iter().map(|m| m.project.as_str()).collect();
+        named.extend(request.evaluations.iter().map(|e| e.project.as_str()));
+        named.sort_unstable();
+        named.dedup();
+        let mut running: Vec<&str> =
+            request.exposures.iter().map(|e| e.experiment_id.as_str()).collect();
+        running.sort_unstable();
+        running.dedup();
+        sqlx::query(
+            "select 1 from projects where key = any($1)
+                 or key in (select project from experiments where id::text = any($2))
+             order by key for key share",
+        )
+        .bind(named)
+        .bind(&running)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
+
         // Counted twice below. Locking the rows of all projects in one order first
         // keeps the reports of two edges from waiting for each other.
         let mentioned: Vec<&str> = request.metrics.iter().map(|m| m.project.as_str()).collect();
-        let running: Vec<&str> =
-            request.exposures.iter().map(|e| e.experiment_id.as_str()).collect();
         sqlx::query(
             "insert into stored_events as q (project, day, count)
              select key, current_date, 0 from projects
