@@ -61,6 +61,12 @@ impl Session {
         Ok(row.bind(key).optional::<i64>(&mut self.db).await?.is_some())
     }
 
+    /// Against creating the environment while the counts of an old one with the same key are
+    /// deleted.
+    pub(super) async fn lock_usage(&mut self, environment: &str) -> Result<()> {
+        self.lock_name(&format!("usage:{environment}")).await
+    }
+
     /// Of something that is not a row. It waits as long as a statement does for a row.
     pub(super) async fn lock_name(&mut self, name: &str) -> Result<()> {
         sql("declare @time int = @@lock_timeout, @result int;

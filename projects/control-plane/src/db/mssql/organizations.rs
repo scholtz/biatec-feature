@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use super::quotas::Lock;
 use super::statement::Text;
 use super::{Session, sql};
 use crate::db::{OrganizationRecord, Organizations, Result};
@@ -79,6 +80,8 @@ impl Organizations for Session {
         self.leave_organization(key).await?;
         let projects = sql("select [key] from projects where organization = @P1 order by [key]");
         for project in projects.bind(key).all::<String>(&mut self.db).await? {
+            // It may be newer than the claim on the others.
+            self.lock_row(&project, Lock::Alone).await?;
             self.empty_project(&project).await?;
         }
         for query in [

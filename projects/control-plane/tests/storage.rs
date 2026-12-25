@@ -496,6 +496,50 @@ async fn an_environment_can_be_deleted_while_somebody_uses_it() {
     assert!(db.edges().await.unwrap().is_empty());
 }
 
+/// It is not among the projects that whoever deletes the organization has claimed.
+#[tokio::test]
+async fn an_organization_can_be_deleted_with_a_project_that_is_new() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let person = Uuid::new_v4();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "", false, person).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut deleting = db.begin().await.unwrap();
+    deleting.claim_projects_of("acme").await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let new = NewProject { key: "acme.new", name: "", description: "", organization: "acme" };
+    tx.insert_project(&new).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut using = db.begin().await.unwrap();
+    assert!(using.lock_project("acme.new").await.unwrap());
+    let use_it = async {
+        tokio::time::sleep(WHILE).await;
+        let key = NewSdkKey {
+            id: Uuid::new_v4(),
+            project: "acme.new",
+            environment: "development",
+            kind: "server",
+            name: "",
+            hash: b"key",
+            hint: "",
+            created_by: "",
+        };
+        using.insert_sdk_key(&key).await?;
+        using.commit().await
+    };
+    let delete = async {
+        deleting.lock_organization("acme").await?;
+        deleting.delete_organization("acme").await?;
+        deleting.commit().await
+    };
+    let (used, deleted) = tokio::join!(use_it, delete);
+    used.unwrap();
+    deleted.unwrap();
+    assert!(!exists(&*db, "acme.new").await);
+}
+
 #[tokio::test]
 async fn an_environment_that_exists_is_found_at_once() {
     let (db, _own) = prepared().await;

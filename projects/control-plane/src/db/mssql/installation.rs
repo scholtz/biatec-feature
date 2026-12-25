@@ -12,6 +12,7 @@ impl Environments for Session {
     }
 
     async fn insert_environment(&mut self, environment: &NewEnvironment<'_>) -> Result<()> {
+        self.lock_usage(environment.key).await?;
         // The insert would wait until nobody uses the one with this key.
         if self.keep_environment(environment.key).await? {
             return Err(Error::Unique(format!("environment {}", environment.key)));

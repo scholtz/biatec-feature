@@ -148,31 +148,42 @@ impl Housekeeping for SqlServer {
     }
 
     async fn erase_metrics(&self, limit: i64) -> Result<u64> {
-        let db = &mut self.connection().await?;
-        db.patient = true;
-        let gone = sql("select distinct project from erasures where project is not null");
         let mut erased = 0;
-        for project in gone.all::<String>(db).await? {
-            let query = sql("delete top (@P2) from metric_events where project = @P1
-                     and (stored_at <= (select max(at) from erasures where project = @P1)
-                          or not exists (select 1 from projects where [key] = @P1))");
-            let left = limit.saturating_sub_unsigned(erased);
-            erased += query.bind(&project).bind(left).run(db).await?;
+        let mut db = self.connection().await?;
+        db.patient = true;
+        // Whoever stores events keeps the project and the environment, so there are none that
+        // are newer than the note. Those are of a new one with the same key.
+        for (gone, query) in [
+            (
+                "select distinct project from erasures where project is not null",
+                "delete top (@P2) from metric_events where project = @P1
+                     and stored_at <= (select max(at) from erasures where project = @P1)",
+            ),
+            (
+                "select distinct environment from erasures where environment is not null",
+                "delete top (@P2) from metric_events where environment = @P1
+                     and stored_at <= (select max(at) from erasures where environment = @P1)",
+            ),
+        ] {
+            for key in sql(gone).all::<String>(&mut db).await? {
+                let query = sql(query).bind(&key).bind(limit.saturating_sub_unsigned(erased));
+                erased += query.run(&mut db).await?;
+            }
         }
-        let gone = sql("select distinct environment from erasures where environment is not null");
-        for environment in gone.all::<String>(db).await? {
-            let query = sql("delete top (@P2) from metric_events where environment = @P1
-                     and stored_at <= (
-                         select iif(exists (select 1 from environments where [key] = @P1),
-                             max(at), '9999-12-31')
-                         from erasures where environment = @P1)");
-            let left = limit.saturating_sub_unsigned(erased);
-            erased += query.bind(&environment).bind(left).run(db).await?;
-            // A new one with the same key starts without any.
+        // `insert_environment` deletes what is left.
+        let gone = sql("select distinct environment from erasures e where environment is not null
+             and not exists (select 1 from environments where [key] = e.environment)");
+        let gone: Vec<String> = gone.all(&mut db).await?;
+        drop(db);
+        for environment in gone {
+            let mut session = self.session().await?;
+            session.db.patient = true;
+            session.lock_usage(&environment).await?;
             let query = sql("delete top (@P2) from usage where environment = @P1
                      and not exists (select 1 from environments where [key] = @P1)");
-            let left = limit.saturating_sub_unsigned(erased);
-            erased += query.bind(&environment).bind(left).run(db).await?;
+            let query = query.bind(&environment).bind(limit.saturating_sub_unsigned(erased));
+            erased += query.run(&mut session.db).await?;
+            session.db.commit().await?;
         }
         Ok(erased)
     }
