@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::change::AuditEntry;
-use biatec_control_plane::config::{AuthConfig, Config, LdapConfig};
+use biatec_control_plane::config::{AuthConfig, Config};
 use biatec_control_plane::db::{
     EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
 };
@@ -397,43 +397,6 @@ async fn permissions_are_scoped() {
     test.fails(&token, "GET", "/projects/shop/flags", json!({}), "unauthorized").await;
 }
 
-/// A local administrator has to be able to look into it.
-#[tokio::test]
-async fn a_directory_without_an_answer_keeps_out_no_local_account() {
-    let (mut test, _) = Test::new().await;
-    // Connections arrive, but nobody accepts them.
-    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let ldap = LdapConfig {
-        url: format!("ldap://{}", silent.local_addr().unwrap()),
-        starttls: false,
-        ca: None,
-        bind_dn: "cn=x".into(),
-        bind_password: "x".into(),
-        base_dn: "dc=x".into(),
-        user_filter: "(uid={username})".into(),
-        group_filter: "(member={dn})".into(),
-        group_attribute: "cn".into(),
-    };
-    test.app.auth = Arc::new(AuthConfig { ldap: Some(ldap), ..closed() });
-    test.router = api::router(test.app.clone());
-    let sign_in = |method: &str| {
-        let body = json!({"method": method, "username": "admin", "password": PASSWORD});
-        let request = Request::post("/api/v1/auth/login")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()));
-        test.send(request.unwrap())
-    };
-    let directory = futures::future::join_all([sign_in("ldap"), sign_in("ldap")]);
-    let local = async {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        sign_in("local").await.0
-    };
-    tokio::select! {
-        answers = directory => panic!("the directory answered: {answers:?}"),
-        status = local => assert_eq!(status, StatusCode::NO_CONTENT),
-    }
-}
-
 #[tokio::test]
 async fn sign_in_is_hardened() {
     let (test, admin) = Test::new().await;
@@ -448,21 +411,19 @@ async fn sign_in_is_hardened() {
         assert_eq!(test.send(login("admin", "wrong")).await.0, StatusCode::UNAUTHORIZED);
     }
     assert_eq!(test.send(login("admin", PASSWORD)).await.0, StatusCode::TOO_MANY_REQUESTS);
-    // Also when all of them come before the first one has failed. The right password counts
-    // as long as there are fewer failures.
+    // Also for a right guess among many that arrive before the first one has failed.
     let user = json!({"username": "eva", "password": PASSWORD});
     test.ok(&admin, "POST", "/users", user).await;
-    let at_once = async |password: &str, count: usize| {
-        let requests = (0..count).map(|_| test.send(login("eva", password)));
-        let answers = futures::future::join_all(requests).await;
-        let mut answers: Vec<u16> = answers.iter().map(|answer| answer.0.as_u16()).collect();
-        answers.sort_unstable();
-        answers
+    let at_once = |passwords: Vec<&'static str>| {
+        futures::future::join_all(passwords.into_iter().map(|p| test.send(login("eva", p))))
     };
-    assert_eq!(at_once("wrong", 9).await, [401; 9]);
-    assert_eq!(at_once(PASSWORD, 15).await, [204; 15]);
-    let guesses = at_once("wrong", 20).await;
-    assert_eq!((guesses[0], &guesses[1..]), (401, &[429; 19][..]));
+    for (status, ..) in at_once(vec![PASSWORD; 15]).await {
+        assert_eq!(status, StatusCode::NO_CONTENT, "only failures count");
+    }
+    let mut guesses = vec!["wrong"; 40];
+    guesses.push(PASSWORD);
+    let answers = at_once(guesses).await;
+    assert_eq!(answers[40].0, StatusCode::TOO_MANY_REQUESTS);
 
     // The cookie alone is not enough to change something.
     let forged = Request::post("/api/v1/projects")

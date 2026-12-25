@@ -60,10 +60,9 @@ struct Results {
 type Slot = tokio::sync::Mutex<Option<Results>>;
 
 /// Lets the requests of an organization wait for each other, before they take
-/// anything that others need. And the sign-ins with a name.
+/// anything that others need.
 #[derive(Debug, Default)]
 pub struct Turns {
-    sign_ins: Mutex<HashMap<String, Weak<Semaphore>>>,
     requests: Mutex<HashMap<String, Weak<Semaphore>>>,
     results: Mutex<HashMap<String, Weak<Slot>>>,
 }
@@ -87,14 +86,6 @@ fn shared<T>(
 impl Turns {
     fn slot(&self, organization: &str) -> Arc<Slot> {
         shared(&self.results, organization, Slot::default)
-    }
-
-    /// Until the permit is dropped, nobody else in this replica signs in with the name.
-    pub async fn sign_in(&self, name: &str) -> Result<OwnedSemaphorePermit> {
-        let turn = shared(&self.sign_ins, name, || Semaphore::new(1));
-        let busy = || Error::Unavailable("too many sign-ins with one name at once".into());
-        let permit = tokio::time::timeout(Duration::from_secs(20), turn.acquire_owned()).await;
-        permit.map_err(|_| busy())?.map_err(|_| busy())
     }
 
     /// The request is in progress until the permit is dropped.
