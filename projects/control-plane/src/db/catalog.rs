@@ -135,7 +135,7 @@ pub struct EdgeRecord {
     pub seen_at: Timestamp,
     pub last_error: String,
     /// By project.
-    pub revisions: BTreeMap<String, i64>,
+    pub revisions: BTreeMap<String, u64>,
     pub online: bool,
 }
 

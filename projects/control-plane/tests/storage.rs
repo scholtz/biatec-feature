@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::db::{
-    Database, Error, NewEnvironment, NewExposure, NewMetric, NewProject, NewUsage, NewUser,
-    Outdated, Published, Task, Transaction,
+    Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewMetric, NewProject, NewSnapshot,
+    NewUsage, NewUser, Outdated, Published, Task, Transaction,
 };
 use biatec_control_plane::model::{Metric, MetricKind, NewExperiment};
 use tokio::time::timeout;
@@ -349,4 +349,37 @@ async fn a_snapshot_that_is_gone_is_no_error() {
     let gone = Published { environment, project, revision: 1 };
     assert!(db.snapshot(&gone).await.unwrap().is_none());
     assert!(db.published().await.unwrap().is_empty() && db.edge_keys().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_edge_can_say_anything() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let snapshot = NewSnapshot {
+        project: "a",
+        environment: "production",
+        revision: 1,
+        schema_version: 1,
+        checksum: b"",
+        content: b"",
+    };
+    tx.insert_snapshot(&snapshot).await.unwrap();
+    tx.commit().await.unwrap();
+    // The second report replaces the first one.
+    for (instance, revision) in [("good", 9), ("good", 1), ("faulty", u64::MAX)] {
+        let status = EdgeStatus {
+            environment: "production".into(),
+            instance: instance.into(),
+            version: "1".into(),
+            revisions: [("a".into(), revision)].into(),
+            last_error: String::new(),
+        };
+        db.save_status(&status).await.unwrap();
+    }
+    let edges = db.edges().await.unwrap();
+    let revisions: Vec<u64> = edges.iter().map(|edge| edge.revisions["a"]).collect();
+    assert_eq!(revisions, [u64::MAX, 1]);
+    let counts = db.edge_counts().await.unwrap();
+    let production = counts.iter().find(|c| c.environment == "production").unwrap();
+    assert_eq!((counts.len(), production.online, production.behind), (2, 2, 1));
 }

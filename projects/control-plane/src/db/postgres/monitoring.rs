@@ -21,7 +21,7 @@ impl Monitoring for Postgres {
                         select 1 from snapshots s where s.environment = v.key
                         group by s.project
                         having max(s.revision) is distinct from
-                            (e.revisions->>s.project)::bigint)) as behind
+                            (e.revisions->>s.project)::numeric)) as behind
              from environments v
              left join edges e on e.environment = v.key
                  and e.seen_at > now() - interval '30 seconds'
