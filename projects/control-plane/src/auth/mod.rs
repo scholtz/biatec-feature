@@ -353,23 +353,34 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
         return Err(Error::TooManyAttempts);
     }
-    let result = match (method, &app.auth.ldap) {
-        ("local", _) => login_local(app, &username, password).await,
+    // Others may be on the way at this moment, so it counts before the password is checked.
+    // That is also so when the caller does not wait for the answer.
+    let attempt = app.db.begin_sign_in(&username).await?;
+    let result = match app.db.failed_sign_ins(&username, FAILURE_MINUTES).await {
+        Ok(..=MAX_FAILURES) => check(app, method, &username, password).await,
+        Ok(_) => Err(Error::TooManyAttempts),
+        Err(error) => Err(error.into()),
+    };
+    if !matches!(result, Err(Error::InvalidCredentials)) {
+        app.db.forget_sign_in(attempt).await?;
+    }
+    result
+}
+
+async fn check(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
+    match (method, &app.auth.ldap) {
+        ("local", _) => login_local(app, username, password).await,
         ("ldap", Some(config)) => {
             let identity = tokio::time::timeout(
                 Duration::from_secs(15),
-                ldap::authenticate(config, &username, password),
+                ldap::authenticate(config, username, password),
             )
             .await
             .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
             register(&*app.db, identity).await
         }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
-    };
-    if let Err(Error::InvalidCredentials) = result {
-        app.db.sign_in_failed(&username).await?;
     }
-    result
 }
 
 async fn login_local(app: &App, username: &str, password: &str) -> Result<SignedIn> {

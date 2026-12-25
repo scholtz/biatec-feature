@@ -58,11 +58,15 @@ impl Accounts for MySql {
         Ok(count.bind(username).bind(minutes).fetch_one(&self.pool).await?)
     }
 
-    async fn sign_in_failed(&self, username: &str) -> Result<()> {
-        sqlx::query("insert into login_failures (username) values (?)")
-            .bind(username)
-            .execute(&self.pool)
-            .await?;
+    async fn begin_sign_in(&self, username: &str) -> Result<i64> {
+        let new = sqlx::query("insert into login_failures (username) values (?)");
+        let new = new.bind(username).execute(&self.pool).await?;
+        Ok(new.last_insert_id().cast_signed())
+    }
+
+    async fn forget_sign_in(&self, attempt: i64) -> Result<()> {
+        let query = sqlx::query("delete from login_failures where id = ?");
+        query.bind(attempt).execute(&self.pool).await?;
         Ok(())
     }
 

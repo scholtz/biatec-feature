@@ -20,10 +20,12 @@ pub trait Accounts: Send + Sync {
 
     async fn end_session(&self, hash: &[u8]) -> Result<()>;
 
-    /// Within the last `minutes`.
+    /// Within the last `minutes`, with those that have not ended.
     async fn failed_sign_ins(&self, username: &str, minutes: i32) -> Result<i64>;
 
-    async fn sign_in_failed(&self, username: &str) -> Result<()>;
+    /// Counts as a failed one until `forget_sign_in` gets the number that this returns.
+    async fn begin_sign_in(&self, username: &str) -> Result<i64>;
+    async fn forget_sign_in(&self, attempt: i64) -> Result<()>;
 
     /// The id and the hash of the password.
     async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>>;

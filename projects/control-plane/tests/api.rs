@@ -411,6 +411,20 @@ async fn sign_in_is_hardened() {
         assert_eq!(test.send(login("admin", "wrong")).await.0, StatusCode::UNAUTHORIZED);
     }
     assert_eq!(test.send(login("admin", PASSWORD)).await.0, StatusCode::TOO_MANY_REQUESTS);
+    // Also when all of them come before the first one has failed.
+    let guesses = (0..40).map(|_| async { test.send(login("other", "wrong")).await.0 });
+    let answers = futures::future::join_all(guesses).await;
+    let checked = answers.iter().filter(|&&status| status == StatusCode::UNAUTHORIZED).count();
+    let refused = answers.iter().filter(|&&s| s == StatusCode::TOO_MANY_REQUESTS).count();
+    assert!(checked <= 10 && checked + refused == 40, "{answers:?}");
+    // Only a failure counts.
+    let failures = "select count(*) from login_failures where username = 'other'";
+    assert_eq!(test.direct.number(failures).await, checked as i64);
+    let user = json!({"username": "often", "password": PASSWORD});
+    test.ok(&admin, "POST", "/users", user).await;
+    for _ in 0..12 {
+        assert_eq!(test.send(login("often", PASSWORD)).await.0, StatusCode::NO_CONTENT);
+    }
 
     // The cookie alone is not enough to change something.
     let forged = Request::post("/api/v1/projects")
