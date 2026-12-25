@@ -219,6 +219,9 @@ test('import, archive and delete', async () => {
   await page.getByLabel('Tags').fill('寿司、天ぷら, shop');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await until('both tags', async () => (await admin.call('GET', `/projects/${project}/flags/imported`)).tags.join('|') === '寿司、天ぷら|shop');
+  // The page may still have the previous version.
+  await page.reload();
+  await tab('Variants and settings');
   await page.getByRole('button', { name: 'Archive' }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByText('Flag deleted').waitFor();
