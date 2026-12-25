@@ -60,7 +60,7 @@ test('a provider keeps its own tracking', async () => {
 
 test('one unreadable event does not spoil the others', async () => {
   const events = create();
-  events.track('m', 'u', NaN);
+  for (const value of [NaN, Infinity, -1.8e18]) events.track('m', 'u', value);
   events.track('m', 5);
   events.track('', 'u');
   events.track('a\0', 'u');

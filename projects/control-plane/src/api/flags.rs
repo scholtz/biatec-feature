@@ -16,8 +16,8 @@ use super::{Body, created, raw_json};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
-    Approval, AuditEntry, audit, compiled, create_flag, create_flags, current_config, execute,
-    lock_project, turns_off,
+    Approval, AuditEntry, any_is_on, audit, compiled, create_flag, create_flags, current_config,
+    execute, lock_project, turns_off,
 };
 use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
@@ -471,7 +471,8 @@ pub async fn propose(
 
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
-    let urgent = turns_off(&mut tx, &project, &body.changes).await?;
+    let urgent = turns_off(&mut tx, &project, &body.changes).await?
+        && any_is_on(&mut tx, &project, &body.changes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ($1, $2, $3, $4, $5) returning id",
@@ -483,9 +484,8 @@ pub async fn propose(
     .bind(&principal.name)
     .fetch_one(&mut *tx)
     .await?;
-    if !urgent {
-        limits::in_project(&mut tx, &project, Limit::ChangeRequests).await?;
-    }
+    let limit = if urgent { Limit::UrgentChangeRequests } else { Limit::ChangeRequests };
+    limits::in_project(&mut tx, &project, limit).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.create",

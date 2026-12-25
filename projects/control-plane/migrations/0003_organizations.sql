@@ -57,9 +57,10 @@ create view api_tokens as
 alter table sessions add column organization text references organizations on delete set null;
 alter table users add column last_organization text references organizations on delete set null;
 
--- Events of experiments, for the daily limit of a project.
+-- Events of experiments, for the daily limit of a project. Without a reference: a
+-- project that is deleted and created again continues to count.
 create table stored_events (
-    project text not null references projects on delete cascade,
+    project text not null,
     day date not null,
     count bigint not null,
     primary key (project, day)

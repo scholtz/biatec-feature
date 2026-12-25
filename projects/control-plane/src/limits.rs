@@ -159,6 +159,9 @@ impl Turn {
     }
 }
 
+const OPEN_REQUESTS: &str =
+    "select count(*) from change_requests where project = $1 and status = 'open'";
+
 #[derive(Clone, Copy)]
 pub enum Limit {
     // In an organization
@@ -172,6 +175,8 @@ pub enum Limit {
     SdkKeys,
     Experiments,
     ChangeRequests,
+    /// With the ones that turn something off, which are not refused before.
+    UrgentChangeRequests,
 }
 
 impl Limit {
@@ -197,9 +202,8 @@ impl Limit {
             Self::Segments => (50, "select count(*) from segments where project = $1"),
             Self::SdkKeys => (20, "select count(*) from sdk_keys where project = $1"),
             Self::Experiments => (20, "select count(*) from experiments where project = $1"),
-            Self::ChangeRequests => {
-                (50, "select count(*) from change_requests where project = $1 and status = 'open'")
-            }
+            Self::ChangeRequests => (50, OPEN_REQUESTS),
+            Self::UrgentChangeRequests => (200, OPEN_REQUESTS),
         }
     }
 }
@@ -257,21 +261,21 @@ pub async fn quota(
     if organization == OPERATOR {
         return Ok(None);
     }
-    if !urgent {
-        let stored: i64 = sqlx::query_scalar(
-            "select coalesce(sum(coalesce(pg_column_size(before), 0)
-                 + coalesce(pg_column_size(after), 0)), 0)::bigint
-             from (select * from audit where organization = $1 order by id desc limit $2) a
-             where at > now() - interval '1 day'",
-        )
-        .bind(organization)
-        .bind(CHANGES_PER_DAY + URGENT_PER_DAY)
-        .fetch_one(&mut *tx)
-        .await?;
-        if stored > AUDIT_BYTES_PER_DAY {
-            let limit = format!("{} MiB", AUDIT_BYTES_PER_DAY >> 20).into();
-            return Err(Error::Conflict(Message::DailyLimitReached { limit }));
-        }
+    let stored: i64 = sqlx::query_scalar(
+        "select coalesce(sum(coalesce(pg_column_size(before), 0)
+             + coalesce(pg_column_size(after), 0)), 0)::bigint
+         from (select * from audit where organization = $1 order by id desc limit $2) a
+         where at > now() - interval '1 day'",
+    )
+    .bind(organization)
+    .bind(CHANGES_PER_DAY + URGENT_PER_DAY)
+    .fetch_one(&mut *tx)
+    .await?;
+    // The second half is only for urgent ones.
+    let bytes = AUDIT_BYTES_PER_DAY * if urgent { 2 } else { 1 };
+    if stored > bytes {
+        let limit = format!("{} MiB", bytes >> 20).into();
+        return Err(Error::Conflict(Message::DailyLimitReached { limit }));
     }
     for (quota, limit) in [("change", CHANGES_PER_DAY), ("urgent", URGENT_PER_DAY)] {
         let reached: Option<bool> = sqlx::query_scalar(
@@ -312,6 +316,19 @@ async fn count(tx: &mut PgConnection, owner: &str, limit: Limit) -> Result<()> {
     let (max, query) = limit.rule();
     let count: i64 = sqlx::query_scalar(query).bind(owner).fetch_one(tx).await?;
     if count > max { Err(reached(max)) } else { Ok(()) }
+}
+
+/// Whether the operator has blocked an organization that this person created or
+/// administers. A new one would only continue the abuse.
+pub async fn is_blocked(tx: &mut PgConnection, user: uuid::Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "select exists (select 1 from organizations o where blocked and (created_by = $1
+             or exists (select 1 from organization_roles r where r.organization = o.key
+                 and r.user_id = $1 and r.role = 'admin' and r.project is null)))",
+    )
+    .bind(user)
+    .fetch_one(tx)
+    .await?)
 }
 
 /// Organizations that this person has created, including a new one.

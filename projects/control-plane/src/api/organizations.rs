@@ -110,6 +110,9 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
     if principal.require_operator().is_err() {
+        if limits::is_blocked(&mut tx, user).await? {
+            return Err(Error::Forbidden(Message::SignUpClosed));
+        }
         limits::of_person(&mut tx, user).await?;
         let all: i64 =
             sqlx::query_scalar("select count(*) from organizations").fetch_one(&mut *tx).await?;

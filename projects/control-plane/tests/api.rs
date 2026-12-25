@@ -1152,6 +1152,8 @@ async fn the_operator_can_block_an_organization(db: PgPool) {
     test.fails(&token, "GET", "/projects", json!({}), "unauthorized").await;
     test.fails(&acme, "GET", "/projects/acme.web/flags", json!({}), "not_found").await;
     assert_eq!(keys().await, 0);
+    let next = json!({"key": "acme2", "name": "x"});
+    test.fails(&acme, "POST", "/organizations", next, "forbidden").await;
     test.ok(&operator, "PATCH", path, block(false)).await;
     test.ok(&token, "GET", "/projects/acme.web/flags", json!({})).await;
     assert_eq!(keys().await, before);
@@ -1721,6 +1723,14 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     // Units that are stored already need no room.
     sqlx::query("update stored_events set count = 19998").execute(&test.db).await.unwrap();
     assert_eq!(report(0..18).await, (18, 14, 20_000));
+    // Creating the project again does not start from zero.
+    test.ok(&acme, "DELETE", "/projects/acme.web", json!({})).await;
+    let counted: i64 =
+        sqlx::query_scalar("select count from stored_events where project = 'acme.web'")
+            .fetch_one(&test.db)
+            .await
+            .unwrap();
+    assert_eq!(counted, 20_000);
 }
 
 /// Two edges report the same projects in the opposite order, also while one
@@ -2003,5 +2013,10 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     let approve = format!("{requests}/{}/approve", request["id"].as_str().unwrap());
     test.ok(&bob, "POST", &approve, json!({})).await;
     let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;
-    assert_eq!(current["environments"]["production"]["config"]["enabled"], false);
+    let config = &current["environments"]["production"]["config"];
+    assert_eq!(config["enabled"], false);
+    // It is off, so there is no hurry any more.
+    let mut again = propose(config);
+    again["changes"][0]["version"] = 2.into();
+    test.fails(&acme, "POST", requests, again, "conflict").await;
 }

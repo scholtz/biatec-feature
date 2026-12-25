@@ -30,6 +30,7 @@ interface Metric {
 
 const MAX_BATCH = 1000;
 const MAX_QUEUE = 10_000;
+const MAX_VALUE = 1e15;
 const utf8 = new TextEncoder();
 
 /**
@@ -69,7 +70,7 @@ export class FeatureEvents {
   /** Records something that an experiment measures, such as a purchase. */
   track(name: string, targetingKey: string, value = 1): void {
     // The edge refuses a whole batch for one unreadable event.
-    if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !Number.isFinite(value)) return;
+    if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !(Math.abs(value) <= MAX_VALUE)) return;
     this.push(this.metrics, { name, targetingKey, value });
   }
 

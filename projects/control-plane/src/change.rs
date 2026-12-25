@@ -368,6 +368,18 @@ pub async fn turns_off(tx: &mut PgConnection, project: &str, changes: &[Change])
     Ok(true)
 }
 
+/// Whether one of the flags is on now. Turning off what is off is not urgent.
+pub async fn any_is_on(tx: &mut PgConnection, project: &str, changes: &[Change]) -> Result<bool> {
+    for change in changes {
+        if let Change::FlagConfig { flag, environment, .. } = change
+            && current_config(tx, project, flag, environment).await?.0.enabled
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Applies changes, checks protection and publishes, all in one transaction.
 pub async fn execute(
     tx: &mut PgConnection,
