@@ -137,8 +137,9 @@ pub async fn delete(
     // and then wait for the organization.
     sqlx::query("select 1 from projects where key = $1 for update")
         .bind(&project)
-        .execute(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: (&project).into() }))?;
     let live: i64 = sqlx::query_scalar(
         "select count(*) from flags f join flag_configs c on c.project = f.project and c.flag = f.key
              join environments e on e.key = c.environment

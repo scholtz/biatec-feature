@@ -167,6 +167,7 @@ pub async fn create_binding(
     }
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
+    principal.still_administrator(&mut tx).await?;
     if principal.organization != OPERATOR {
         // Others join with an invitation. This also keeps their names private.
         let member: bool = sqlx::query_scalar(
@@ -218,6 +219,7 @@ pub async fn delete_binding(
     let mut tx = app.db.begin().await?;
     // Otherwise two administrators could remove each other at the same moment.
     limits::lock(&mut tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut tx).await?;
     let before: Value = sqlx::query_scalar(
         "delete from organization_roles b where organization = $1 and id = $2 returning to_jsonb(b)",
     )
@@ -283,6 +285,7 @@ pub async fn create_token(
     let token = secret("bft_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
+    principal.still_administrator(&mut tx).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into organization_tokens (name, hash, hint, role, project, environment, created_by,
              expires_at, organization)
@@ -323,6 +326,7 @@ pub async fn delete_token(
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut tx).await?;
     let token: String = sqlx::query_scalar(
         "delete from organization_tokens where organization = $1 and id = $2 returning name",
     )

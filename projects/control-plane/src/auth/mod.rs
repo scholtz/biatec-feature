@@ -19,7 +19,7 @@ use biatec_proto::sha256;
 use rand::RngExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::App;
@@ -139,6 +139,19 @@ impl Principal {
             (Some(project), None) => Message::ProjectRoleRequired { role, project: project.into() },
             _ => Message::RoleRequired { role },
         }))
+    }
+
+    /// The rights were read before the body arrived. Call this with the lock of the
+    /// organization before giving somebody access: whoever was removed meanwhile
+    /// must not leave a way back.
+    pub async fn still_administrator(&self, tx: &mut PgConnection) -> Result<()> {
+        let still: bool = sqlx::query_scalar("select is_administrator($1, $2)")
+            .bind(&self.id)
+            .bind(&self.organization)
+            .fetch_one(tx)
+            .await?;
+        let role = Part::from(Message::RoleAdmin);
+        still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))
     }
 
     /// Reading needs any role that touches the project.

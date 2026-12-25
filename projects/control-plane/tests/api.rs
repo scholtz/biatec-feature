@@ -1088,6 +1088,33 @@ async fn organizations_can_be_closed_to_the_public(db: PgPool) {
     }
 }
 
+/// The rights are read before the body, and it can take its time.
+#[sqlx::test]
+async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.ok(&bob, "POST", "/invitations/accept", accept).await;
+    let db = test.db.clone();
+    let late = futures::stream::once(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let remove = "delete from organization_roles where organization = 'acme' and user_id =
+            (select id from users where username = 'bob')";
+        sqlx::query(remove).execute(&db).await.unwrap();
+        Ok::<_, std::io::Error>(json!({"name": "back", "role": "admin"}).to_string())
+    });
+    let request = Request::post("/api/v1/tokens")
+        .header("x-biatec-client", "test")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, &bob.0)
+        .body(Body::from_stream(late));
+    assert_eq!(test.send(request.unwrap()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(test.ok(&acme, "GET", "/tokens", json!({})).await, json!([]));
+    test.fails(&acme, "DELETE", "/projects/acme.none", json!({}), "not_found").await;
+}
+
 /// Requests whose body never arrives do not take the turns of the others.
 #[sqlx::test]
 async fn slow_senders_do_not_block_their_organization(db: PgPool) {
@@ -1099,7 +1126,7 @@ async fn slow_senders_do_not_block_their_organization(db: PgPool) {
             .header("x-biatec-client", "test")
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::COOKIE, &acme.0)
-            .body(Body::from_stream(tokio_stream::pending::<Result<Vec<u8>, std::io::Error>>()))
+            .body(Body::from_stream(futures::stream::pending::<Result<Vec<u8>, std::io::Error>>()))
             .unwrap();
         slow.spawn(test.router.clone().oneshot(request));
     }
@@ -1627,6 +1654,18 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     test.fails(&acme, "POST", &start, json!({}), "invalid").await;
     let listed = test.ok(&acme, "GET", &format!("{base}/experiments"), json!({})).await;
     assert_eq!(listed[0]["status"], "draft");
+
+    // A project that is over the limit can become smaller, but not larger.
+    sqlx::query("update flag_configs set config = $1 where flag = 'f'")
+        .bind(sqlx::types::Json(config(10)))
+        .execute(&test.db)
+        .await
+        .unwrap();
+    let path = |version: i32| format!("{base}/flags/f/environments/development?version={version}");
+    test.fails(&acme, "PUT", &path(1), config(11), "invalid").await;
+    test.ok(&acme, "PUT", &path(1), config(8)).await;
+    test.fails(&acme, "PUT", &path(2), config(9), "invalid").await;
+    test.ok(&acme, "PUT", &path(2), config(2)).await;
 
     // Disabled flags count together, because each change checks all of them.
     let dates = |n: usize| json!({"key": format!("d{n}"), "type": "boolean", "variants": {"on": true, "off": false}});

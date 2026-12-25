@@ -156,6 +156,8 @@ pub struct FlagSet {
     /// A flag that cannot be used keeps the reason why.
     flags: BTreeMap<String, Result<Flag, RuleError>>,
     pub metadata: Map<String, Value>,
+    /// Memory in bytes for the rules, with a copy for every reference.
+    pub expanded: usize,
 }
 
 impl FlagSet {
@@ -165,7 +167,8 @@ impl FlagSet {
         Self::load_within(json, MAX_EXPANDED_BYTES)
     }
 
-    fn load_within(json: &str, mut budget: usize) -> Result<Self, DefinitionError> {
+    fn load_within(json: &str, max_expanded: usize) -> Result<Self, DefinitionError> {
+        let mut budget = max_expanded;
         if json.len() > MAX_DEFINITION_BYTES {
             return Err(DefinitionError::TooLarge(json.len()));
         }
@@ -184,7 +187,7 @@ impl FlagSet {
                 (key, flag)
             })
             .collect();
-        Ok(Self { flags, metadata: raw.metadata })
+        Ok(Self { flags, metadata: raw.metadata, expanded: max_expanded - budget })
     }
 
     /// Loads a document and rejects it if any flag is invalid. Used before

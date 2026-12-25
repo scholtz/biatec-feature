@@ -40,6 +40,11 @@ pub struct Source {
 type Result<T> = std::result::Result<T, Message>;
 
 pub fn compile(source: &Source) -> Result<SnapshotContent> {
+    compile_sized(source).map(|(content, _)| content)
+}
+
+/// Also returns the size that `max_expanded` limits.
+pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
     // Disabled flags are not in the snapshot, but they are checked as well.
     let segments: usize = source.segments.values().map(least).sum();
     let size = segments + source.flags.iter().map(least_of_flag).sum::<usize>();
@@ -82,8 +87,9 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     }
     let flag_configuration = document.to_string();
     // The edge loads snapshots with the same code. What passes here is served.
-    FlagSet::parse_within(&flag_configuration, source.max_expanded)?;
-    Ok(SnapshotContent {
+    let set = FlagSet::parse_within(&flag_configuration, source.max_expanded)?;
+    let size = size.max(set.expanded).max(source.max_expanded - budget);
+    let content = SnapshotContent {
         flag_configuration,
         client_visible_flags: source
             .flags
@@ -93,7 +99,8 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
             .collect(),
         sdk_keys: source.sdk_keys.clone(),
         experiments,
-    })
+    };
+    Ok((content, size))
 }
 
 /// The part of a snapshot that applications can observe. Disabled flags are

@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 
-use crate::compile::{self, Flag, RunningExperiment, Source, compile, matcher_logic, observable};
+use crate::compile::{
+    self, Flag, RunningExperiment, Source, compile_sized, matcher_logic, observable,
+};
 use crate::error::{Error, Result};
 use crate::hub::CHANNEL;
 use crate::limits::{self, Limit};
@@ -44,6 +46,8 @@ struct Environment {
 
 struct Project {
     environments: Vec<(Environment, SnapshotContent)>,
+    /// The largest size of an environment, see `Source::max_expanded`.
+    expanded: usize,
 }
 
 fn text<T: DeserializeOwned>(value: String) -> Result<T> {
@@ -72,12 +76,18 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
     load_from(tx, project, None, usize::MAX).await
 }
 
-async fn load_within_limits(tx: &mut PgConnection, project: &str) -> Result<Project> {
+/// `before` is how large it was: a project that is over the limit can still become
+/// smaller.
+async fn load_within_limits(
+    tx: &mut PgConnection,
+    project: &str,
+    before: usize,
+) -> Result<Project> {
     let max_expanded = match limits::is_limited(tx, project).await? {
         true => limits::EXPANDED_BYTES,
         false => MAX_EXPANDED_BYTES,
     };
-    load_from(tx, project, None, max_expanded).await
+    load_from(tx, project, None, max_expanded.max(before)).await
 }
 
 /// Without `environment`, all of them.
@@ -136,7 +146,7 @@ async fn load_from(
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut out = Vec::new();
+    let (mut out, mut expanded) = (Vec::new(), 0);
     for (key, protected) in environments {
         let mut compiled = Vec::new();
         for (flag, flag_type, variants, metadata, client_visible) in &flags {
@@ -178,13 +188,14 @@ async fn load_from(
                 })
                 .collect(),
         };
-        let content = compile(&source).map_err(|problem| {
+        let (content, size) = compile_sized(&source).map_err(|problem| {
             let environment = Part::from(&key);
             Error::Invalid(Message::InEnvironment { environment, problem: problem.into() })
         })?;
+        expanded = expanded.max(size);
         out.push((Environment { key, protected }, content));
     }
-    Ok(Project { environments: out })
+    Ok(Project { environments: out, expanded })
 }
 
 /// New flags are off and leave the decision to the application.
@@ -283,7 +294,7 @@ pub async fn republish(tx: &mut PgConnection, project: &str) -> Result<()> {
 
 /// Like `republish`, for changes that can make a snapshot much larger.
 pub async fn republish_within_limits(tx: &mut PgConnection, project: &str) -> Result<()> {
-    let state = load_within_limits(tx, project).await?;
+    let state = load_within_limits(tx, project, 0).await?;
     let limited = limits::is_limited(tx, project).await?;
     publish(tx, project, state, limited).await
 }
@@ -394,7 +405,7 @@ async fn finish(
     within_limits: bool,
 ) -> Result<()> {
     let after = match within_limits {
-        true => load_within_limits(tx, project).await?,
+        true => load_within_limits(tx, project, before.expanded).await?,
         false => load(tx, project).await?,
     };
     let limited = within_limits && limits::is_limited(tx, project).await?;

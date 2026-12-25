@@ -267,6 +267,7 @@ pub async fn invite(
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
+    principal.still_administrator(&mut tx).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into invitations (organization, hash, role, project, created_by, creator)
          values ($1, $2, $3, $4, $5, $6) returning id",
@@ -302,6 +303,7 @@ pub async fn revoke_invitation(
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut tx).await?;
     sqlx::query_scalar::<_, Uuid>(
         "delete from invitations where organization = $1 and id = $2 returning id",
     )
@@ -346,16 +348,8 @@ pub async fn accept(
     // Deleting makes each invitation usable once. A removed administrator must
     // not be able to return with an invitation of their own.
     let row: Option<(String, String, Option<String>)> = sqlx::query_as(
-        "delete from invitations i where hash = $1 and expires_at > now() and (
-             exists (select 1 from organization_roles b join users u on b.user_id = u.id
-                 or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
-                     and b.group_name = any(u.groups))
-                 where i.creator = 'user:' || u.id and not u.disabled
-                   and b.organization = i.organization and b.role = 'admin'
-                   and b.project is null and b.environment is null)
-             or exists (select 1 from organization_tokens t
-                 where i.creator = 'token:' || t.id and t.organization = i.organization
-                   and (t.expires_at is null or t.expires_at > now())))
+        "delete from invitations where hash = $1 and expires_at > now()
+             and is_administrator(creator, organization)
          returning organization, role, project",
     )
     .bind(&hash)

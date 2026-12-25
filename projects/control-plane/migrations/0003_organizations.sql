@@ -124,6 +124,20 @@ create table invitations (
 
 -- Where a person is a member. Directory groups count only in `default`, and
 -- never for local accounts.
+-- `person` is the id of a principal, 'user:' or 'token:' and a UUID.
+create function is_administrator(person text, wanted text) returns boolean
+language sql stable as $$
+    select exists (select 1 from organization_roles b join users u on b.user_id = u.id
+            or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
+                and b.group_name = any(u.groups))
+        where person = 'user:' || u.id and not u.disabled and b.organization = wanted
+          and b.role = 'admin' and b.project is null and b.environment is null)
+    or exists (select 1 from organization_tokens t
+        where person = 'token:' || t.id and t.organization = wanted
+          and t.role = 'admin' and t.project is null and t.environment is null
+          and (t.expires_at is null or t.expires_at > now()))
+$$;
+
 create function organization_of(person uuid) returns setof text language sql stable as $$
     select distinct b.organization from organization_roles b join users u on u.id = person
     where b.user_id = person
