@@ -3,7 +3,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::Router;
-use biatec_control_plane::{App, api, config::Config, grpc::SyncApi, hub::Hub, internal, setup};
+use biatec_control_plane::{
+    App, api,
+    config::{Config, signer_from_env},
+    grpc::SyncApi,
+    hub::Hub,
+    internal, setup,
+};
 use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::sync::sync_service_server::SyncServiceServer;
 use sqlx::PgPool;
@@ -30,6 +36,12 @@ async fn main() -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&api::document())?);
         return Ok(());
     }
+    // Prints the key that edges and applications need to check the signatures.
+    if std::env::args().nth(1).as_deref() == Some("public-key") {
+        let signer = signer_from_env()?.context("SIGNING_KEY is required")?;
+        println!("{}", signer.public_key());
+        return Ok(());
+    }
     let config = Config::from_env()?;
     let db = connect(&config.database_url).await?;
     // Migrations only add things, so that the previous version still works with
@@ -38,7 +50,10 @@ async fn main() -> Result<()> {
     migrations.set_ignore_missing(true).run(&db).await.context("database migration")?;
     setup::prepare(&db, &config).await?;
 
-    let hub = Arc::new(Hub::default());
+    if let Some(signer) = &config.signer {
+        info!(key = signer.public_key().id(), "snapshots are signed");
+    }
+    let hub = Arc::new(Hub::new(config.signer));
     hub.refresh(&db).await?;
     let mut background = tokio::task::JoinSet::new();
     background.spawn(hub.clone().run(db.clone()));

@@ -42,6 +42,7 @@ where
     tokio::spawn(async move {
         let mut held: HashMap<String, Vec<u8>> = request.held;
         let mut revisions: HashMap<String, u64> = request.held_revisions;
+        let mut signing_keys: HashMap<String, String> = request.held_signing_keys;
         let mut announced: Option<(BTreeSet<String>, bool)> = None;
         loop {
             changes.borrow_and_update();
@@ -57,18 +58,23 @@ where
                 if snapshot.schema_version > request.max_schema_version
                     || (held.get(&snapshot.project) == Some(&snapshot.checksum)
                         // Older clients do not say which revision they hold.
-                        && revisions.get(&snapshot.project).is_none_or(|r| *r == snapshot.revision))
+                        && revisions.get(&snapshot.project).is_none_or(|r| *r == snapshot.revision)
+                        && signing_keys
+                            .get(&snapshot.project)
+                            .is_none_or(|k| *k == snapshot.signing_key))
                 {
                     continue;
                 }
                 revisions.insert(snapshot.project.clone(), snapshot.revision);
                 held.insert(snapshot.project.clone(), snapshot.checksum.clone());
+                signing_keys.insert(snapshot.project.clone(), snapshot.signing_key.clone());
                 if send(&tx, Message::Snapshot(snapshot.as_ref().clone())).await.is_err() {
                     return;
                 }
             }
             held.retain(|project, _| present.contains(project));
             revisions.retain(|project, _| present.contains(project));
+            signing_keys.retain(|project, _| present.contains(project));
             // Without a list, nobody can say that the state is complete.
             let complete = complete && projects.is_some();
             // Older clients take an empty list for a broken server.

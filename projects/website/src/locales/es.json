@@ -200,7 +200,7 @@
   "status.exposure.name": "Registro automático de exposiciones para proveedores in-process",
   "status.exposure.note": "Los proveedores in-process aún no pueden participar en experimentos. Use para ellos OFREP o el modo RPC.",
   "status.signed.name": "Datos de flags firmados",
-  "status.signed.note": "Por ahora, los edges comprueban una suma de verificación, no una firma.",
+  "status.signed.note": "Firmas Falcon-1024, que también resisten a los ordenadores cuánticos. Los edges con una clave de confianza rechazan todo lo que el plano de control no haya firmado.",
   "status.warehouse.name": "Análisis en un almacén de datos y CUPED",
   "status.warehouse.note": "Solo se analizan los eventos que se envían al edge.",
 

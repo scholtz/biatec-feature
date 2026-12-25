@@ -75,6 +75,17 @@
       "description": "Required. Secret with the key EDGE_KEY. The key selects the environment",
       "default": ""
     },
+    "environment": {
+      "type": "string",
+      "description": "Key of the environment. If it is given, the edge refuses flags of any other one",
+      "default": ""
+    },
+    "trustedKeys": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^falcon1024:[A-Za-z0-9+/]+=*$" },
+      "description": "Public keys of the control plane. If there is one, the edge only uses flags that are signed with it",
+      "default": []
+    },
     "replicas": {
       "type": "integer",
       "minimum": 1,

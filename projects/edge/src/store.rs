@@ -10,6 +10,7 @@ use arc_swap::ArcSwap;
 use biatec_engine::{Condition, FlagSet};
 use biatec_proto::sync::{SdkKeyKind, Snapshot, SnapshotContent};
 use biatec_proto::{SCHEMA_VERSION, sha256};
+use biatec_signing::{Statement, TrustedKeys};
 use prost::Message;
 use serde_json::Value;
 use tokio::sync::{Semaphore, watch};
@@ -21,9 +22,17 @@ pub struct Experiment {
     eligibility: Condition,
 }
 
-/// One project, ready for evaluation.
 const MAX_WAITING: usize = 10_000;
 
+/// What a snapshot needs, wherever it comes from: the upstream, a peer or the disk.
+#[derive(Default)]
+pub struct Trust {
+    /// Without any, signatures are not checked.
+    pub keys: TrustedKeys,
+    pub environment: Option<String>,
+}
+
+/// One project, ready for evaluation.
 pub struct Project {
     pub snapshot: Arc<Snapshot>,
     pub definition: String,
@@ -40,7 +49,14 @@ pub struct Project {
 }
 
 impl Project {
-    fn load(snapshot: Snapshot) -> Result<Self> {
+    fn load(snapshot: Snapshot, trust: &Trust) -> Result<Self> {
+        if let Some(environment) = &trust.environment {
+            ensure!(
+                snapshot.environment == *environment,
+                "it is for the environment '{}'",
+                snapshot.environment
+            );
+        }
         ensure!(
             (1..=SCHEMA_VERSION).contains(&snapshot.schema_version),
             "schema version {} is not supported",
@@ -48,6 +64,17 @@ impl Project {
         );
         ensure!(sha256(&snapshot.content) == snapshot.checksum, "checksum mismatch");
         let content = SnapshotContent::decode(snapshot.content.as_slice())?;
+        if !trust.keys.is_empty() {
+            let statement = Statement {
+                project: &snapshot.project,
+                environment: &snapshot.environment,
+                revision: snapshot.revision,
+                schema_version: snapshot.schema_version,
+                content: &snapshot.checksum,
+                definition: &sha256(&content.flag_configuration),
+            };
+            trust.keys.verify(&statement, &snapshot.signing_key, &snapshot.signature)?;
+        }
         let flags = FlagSet::load(&content.flag_configuration)?;
         let mut experiments = HashMap::new();
         for e in content.experiments {
@@ -150,16 +177,23 @@ pub struct Store {
     write: Mutex<()>,
     changes: watch::Sender<u64>,
     dir: Option<PathBuf>,
+    trust: Trust,
     last_error: Mutex<String>,
 }
 
 impl Store {
+    #[cfg(test)]
     pub fn open(dir: Option<PathBuf>) -> Self {
+        Self::with_trust(dir, Trust::default())
+    }
+
+    pub fn with_trust(dir: Option<PathBuf>, trust: Trust) -> Self {
         let store = Self {
             state: ArcSwap::default(),
             write: Mutex::new(()),
             changes: watch::Sender::new(0),
             dir,
+            trust,
             last_error: Mutex::default(),
         };
         store.load_from_disk();
@@ -212,7 +246,7 @@ impl Store {
     /// Validates and activates a snapshot. On error the previous one stays.
     pub fn install(&self, snapshot: Snapshot, persist: bool) -> Result<()> {
         let (name, revision) = (snapshot.project.clone(), snapshot.revision);
-        let project = match Project::load(snapshot) {
+        let project = match Project::load(snapshot, &self.trust) {
             Ok(project) => Arc::new(project),
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
@@ -241,7 +275,7 @@ impl Store {
     /// Uses a snapshot of a peer, unless the upstream has already sent the
     /// project or a list without it. Its state is at least as recent.
     pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
-        let project = Arc::new(Project::load(snapshot)?);
+        let project = Arc::new(Project::load(snapshot, &self.trust)?);
         let name = project.snapshot.project.clone();
         self.update(|state| {
             let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
@@ -374,6 +408,7 @@ pub fn unix_now() -> i64 {
 pub mod tests {
     use super::*;
     use biatec_proto::sync::SdkKey;
+    use biatec_signing::Signer;
 
     pub fn snapshot(project: &str, revision: u64, flags: &str) -> Snapshot {
         let key = |key: &str, kind: SdkKeyKind| SdkKey { hash: sha256(key), kind: kind.into() };
@@ -394,8 +429,65 @@ pub mod tests {
             revision,
             checksum: sha256(&content),
             content,
-            published_at: 0,
+            ..Default::default()
         }
+    }
+
+    pub fn signed(mut snapshot: Snapshot, signer: &Signer) -> Snapshot {
+        let content = SnapshotContent::decode(snapshot.content.as_slice()).unwrap();
+        let statement = Statement {
+            project: &snapshot.project,
+            environment: &snapshot.environment,
+            revision: snapshot.revision,
+            schema_version: snapshot.schema_version,
+            content: &snapshot.checksum,
+            definition: &sha256(&content.flag_configuration),
+        };
+        snapshot.signature = signer.sign(&statement).unwrap();
+        snapshot.signing_key = signer.public_key().id().into();
+        snapshot
+    }
+
+    pub fn signer() -> Signer {
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".parse().unwrap()
+    }
+
+    pub fn trusting(signer: &Signer, dir: Option<PathBuf>) -> Store {
+        let keys = signer.public_key().to_string().parse().unwrap();
+        Store::with_trust(dir, Trust { keys, environment: Some("test".into()) })
+    }
+
+    #[test]
+    fn only_signed_snapshots_of_the_environment_are_used() {
+        let signer = signer();
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = trusting(&signer, Some(dir.clone()));
+        store.install(signed(snapshot("shop", 1, FLAGS), &signer), true).unwrap();
+
+        let mut relabelled = signed(snapshot("shop", 2, FLAGS), &signer);
+        relabelled.revision = 3;
+        let mut exchanged = signed(snapshot("shop", 4, FLAGS), &signer);
+        exchanged.content = snapshot("shop", 4, "{\"flags\":{}}").content;
+        exchanged.checksum = sha256(&exchanged.content);
+        let mut elsewhere = snapshot("shop", 5, FLAGS);
+        elsewhere.environment = "staging".into();
+        let elsewhere = signed(elsewhere, &signer);
+        for bad in [snapshot("shop", 6, FLAGS), relabelled, exchanged, elsewhere] {
+            store.install(bad.clone(), true).unwrap_err();
+            assert!(!store.last_error().is_empty());
+            let mut other = bad;
+            other.project = "other".into();
+            store.install_missing(other).unwrap_err();
+            assert_eq!(store.projects().len(), 1);
+            assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
+        }
+
+        // The disk is checked as well.
+        let from_disk = || trusting(&signer, Some(dir.clone())).projects().len();
+        assert_eq!(from_disk(), 1);
+        Store::open(Some(dir.clone())).install(snapshot("shop", 9, FLAGS), true).unwrap();
+        assert_eq!(from_disk(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     pub const FLAGS: &str = r#"{"flags":{

@@ -194,6 +194,15 @@ pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<
     ))
 }
 
+/// The key is public. It should still reach edges in another way than through the
+/// control plane, because otherwise whoever controls that could exchange both.
+pub async fn signing_key(State(app): State<App>, _principal: Principal) -> Json<Value> {
+    Json(app.hub.signer().map_or(Value::Null, |signer| {
+        let key = signer.public_key();
+        json!({ "algorithm": "falcon-det1024", "id": key.id(), "public_key": key.to_string() })
+    }))
+}
+
 pub async fn edge_keys(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require_operator()?;
     Ok(Json(

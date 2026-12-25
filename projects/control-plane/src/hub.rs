@@ -8,7 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
-use biatec_proto::sync::Snapshot;
+use biatec_proto::sha256;
+use biatec_proto::sync::{Snapshot, SnapshotContent};
+use biatec_signing::{Signer, Statement};
+use prost::Message;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 use tokio::sync::watch;
@@ -31,9 +34,18 @@ struct State {
 pub struct Hub {
     state: ArcSwap<State>,
     changes: watch::Sender<u64>,
+    signer: Option<Signer>,
 }
 
 impl Hub {
+    pub fn new(signer: Option<Signer>) -> Self {
+        Self { signer, ..Default::default() }
+    }
+
+    pub fn signer(&self) -> Option<&Signer> {
+        self.signer.as_ref()
+    }
+
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
     }
@@ -74,7 +86,7 @@ impl Hub {
             let snapshot = match known {
                 Some(snapshot) => snapshot.clone(),
                 None => match load(db, &key, revision).await? {
-                    Some(snapshot) => Arc::new(snapshot),
+                    Some(snapshot) => Arc::new(self.signed(snapshot)),
                     // Replaced or deleted since the first query. The
                     // notification for that starts another refresh.
                     None => match old.snapshots.get(&key) {
@@ -95,6 +107,36 @@ impl Hub {
             self.changes.send_modify(|n| *n += 1);
         }
         Ok(())
+    }
+
+    /// Signing takes less than a millisecond and always gives the same result, so
+    /// it is repeated after a start instead of stored. A new key needs no more.
+    fn signed(&self, mut snapshot: Snapshot) -> Snapshot {
+        let Some(signer) = &self.signer else { return snapshot };
+        let content = match SnapshotContent::decode(snapshot.content.as_slice()) {
+            Ok(content) if sha256(&snapshot.content) == snapshot.checksum => content,
+            // Edges refuse it anyway.
+            _ => {
+                warn!(project = snapshot.project, "a damaged snapshot is not signed");
+                return snapshot;
+            }
+        };
+        let signature = signer.sign(&Statement {
+            project: &snapshot.project,
+            environment: &snapshot.environment,
+            revision: snapshot.revision,
+            schema_version: snapshot.schema_version,
+            content: &snapshot.checksum,
+            definition: &sha256(&content.flag_configuration),
+        });
+        match signature {
+            Ok(signature) => {
+                snapshot.signature = signature;
+                snapshot.signing_key = signer.public_key().id().into();
+            }
+            Err(error) => warn!(project = snapshot.project, %error, "not signed"),
+        }
+        snapshot
     }
 
     /// Keeps the copy current. Never returns.
@@ -156,5 +198,6 @@ async fn load(db: &PgPool, key: &Key, revision: i64) -> sqlx::Result<Option<Snap
         checksum,
         content,
         published_at,
+        ..Default::default()
     }))
 }

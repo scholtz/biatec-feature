@@ -85,11 +85,14 @@ impl Upstream {
         let held = |p: Arc<crate::store::Project>| {
             (p.snapshot.project.clone(), p.snapshot.checksum.clone())
         };
+        let projects = self.store.projects();
+        let keys = projects.iter().map(|p| &p.snapshot);
         WatchRequest {
+            held_signing_keys: keys.map(|s| (s.project.clone(), s.signing_key.clone())).collect(),
             instance_id: self.instance_id.clone(),
             client_version: env!("CARGO_PKG_VERSION").into(),
             max_schema_version: SCHEMA_VERSION,
-            held: self.store.projects().into_iter().map(held).collect(),
+            held: projects.into_iter().map(held).collect(),
             held_revisions: self.revisions(),
             accepts_incomplete: true,
         }
@@ -236,7 +239,7 @@ async fn next(stream: &mut Streaming<WatchResponse>) -> Result<Option<Message>> 
 pub mod tests {
     use super::*;
     use crate::relay::Relay;
-    use crate::store::tests::{FLAGS, snapshot};
+    use crate::store::tests::{FLAGS, signed, signer, snapshot};
     use biatec_proto::sha256;
     use biatec_proto::sync::sync_service_server::SyncServiceServer;
     use biatec_proto::watch;
@@ -251,6 +254,8 @@ pub mod tests {
             upstream_url: format!("http://{address}"),
             upstream_ca: None,
             edge_key: key.into(),
+            trusted_keys: Default::default(),
+            environment: None,
             instance_id: "test".into(),
             data_dir: None,
             peers: None,
@@ -325,6 +330,11 @@ pub mod tests {
         store.retain(&["c".into()]).unwrap();
         until("a removed project", || child.store.project("a").is_none()).await;
         assert!(child.store.project("c").is_some() && !child.store.state().is_complete());
+
+        // The control plane got a key. Nothing else in the snapshot has changed, but
+        // those who check signatures need it.
+        store.install(signed(snapshot("c", 1, FLAGS), &signer()), false).unwrap();
+        until("signed", || !child.store.project("c").unwrap().snapshot.signature.is_empty()).await;
 
         // The parent cannot deliver the events, so they are kept.
         child.events.count("a", "f", None);

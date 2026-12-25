@@ -200,7 +200,7 @@
   "status.exposure.name": "インプロセスのプロバイダーでの表示の自動記録",
   "status.exposure.note": "インプロセスのプロバイダーは、まだ実験に参加できません。実験にはOFREPまたはRPCモードを使用してください。",
   "status.signed.name": "フラグデータの署名",
-  "status.signed.note": "現在、エッジが検証するのは署名ではなくチェックサムです。",
+  "status.signed.note": "量子コンピューターにも耐えるFalcon-1024署名です。信頼する鍵を設定したエッジは、コントロールプレーンが署名していないデータをすべて拒否します。",
   "status.warehouse.name": "データウェアハウスでの分析とCUPED",
   "status.warehouse.note": "分析の対象は、エッジに送信されたイベントだけです。",
 

@@ -225,20 +225,56 @@ pub async fn delete(
         return Err(Error::Conflict(Message::OrganizationNotConfirmed));
     }
     let mut tx = app.db.begin().await?;
-    sqlx::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
-    // In the order of `limits::lock`.
+    lock_everything(&mut tx, &principal.organization).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
+    erase(&mut tx, &principal.organization).await?;
+    tx.commit().await?;
+    erase_soon(&app.db);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// In the order of `limits::lock`.
+async fn lock_everything(tx: &mut PgConnection, organization: &str) -> Result<()> {
     sqlx::query("select 1 from projects where organization = $1 order by key for update")
-        .bind(&principal.organization)
+        .bind(organization)
         .execute(&mut *tx)
         .await?;
-    limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
+    limits::lock(tx, organization, None).await
+}
+
+async fn erase(tx: &mut PgConnection, organization: &str) -> Result<()> {
+    sqlx::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
     for query in
         ["delete from organizations where key = $1", "delete from audit where organization = $1"]
     {
-        sqlx::query(query).bind(&principal.organization).execute(&mut *tx).await?;
+        sqlx::query(query).bind(organization).execute(&mut *tx).await?;
     }
-    notify(&mut tx).await?;
+    notify(tx).await
+}
+
+/// Its own administrators cannot do it any more. The operator has to block an
+/// organization first, so that nobody deletes one that is in use by mistake.
+pub async fn delete_blocked(
+    State(app): State<App>,
+    principal: Principal,
+    Path(organization): Path<String>,
+) -> Result<StatusCode> {
+    principal.require_operator()?;
+    let mut tx = app.db.begin().await?;
+    lock_everything(&mut tx, &organization).await?;
+    sqlx::query_scalar::<_, String>("select key from organizations where key = $1 and blocked")
+        .bind(&organization)
+        .fetch_one(&mut *tx)
+        .await?;
+    erase(&mut tx, &organization).await?;
+    let entry = AuditEntry {
+        organization: Some(OPERATOR),
+        actor: &principal.name,
+        action: "organization.delete",
+        target: &organization,
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)

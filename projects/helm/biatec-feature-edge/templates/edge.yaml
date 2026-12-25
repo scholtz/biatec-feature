@@ -55,6 +55,8 @@ spec:
             - name: INSTANCE_ID
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - { name: UPSTREAM_URL, value: {{ required "upstream.url is required" .Values.upstream.url | quote }} }
+            - { name: ENVIRONMENT, value: {{ .Values.environment | quote }} }
+            - { name: TRUSTED_KEYS, value: {{ join "," .Values.trustedKeys | quote }} }
             - { name: PEERS, value: "{{ $name }}-peers:9090" }
             - { name: DATA_DIR, value: /data }
             - { name: CORS_ORIGINS, value: {{ join "," .Values.corsOrigins | quote }} }

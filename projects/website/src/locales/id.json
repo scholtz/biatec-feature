@@ -200,7 +200,7 @@
   "status.exposure.name": "Pelacakan paparan otomatis untuk provider in-process",
   "status.exposure.note": "Provider in-process belum dapat mengikuti eksperimen. Gunakan OFREP atau mode RPC untuk eksperimen.",
   "status.signed.name": "Data flag bertanda tangan",
-  "status.signed.note": "Saat ini edge memeriksa checksum, bukan tanda tangan.",
+  "status.signed.note": "Tanda tangan Falcon-1024, yang juga tahan terhadap komputer kuantum. Edge dengan kunci tepercaya menolak semua yang tidak ditandatangani control plane.",
   "status.warehouse.name": "Analisis di gudang data, dan CUPED",
   "status.warehouse.note": "Hanya peristiwa yang dikirim ke edge yang dianalisis.",
 

@@ -38,7 +38,10 @@ async fn main() -> Result<()> {
         )
         .init();
     let config = Config::from_env()?;
-    let store = Arc::new(store::Store::open(config.data_dir.clone()));
+    let store = Arc::new(store::Store::with_trust(
+        config.data_dir.clone(),
+        store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },
+    ));
     let events = Arc::new(events::Events::default());
     let upstream = Arc::new(upstream::Upstream::new(&config, store.clone(), events.clone())?);
     let stop = shutdown_signal();

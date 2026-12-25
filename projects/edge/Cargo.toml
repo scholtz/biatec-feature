@@ -12,6 +12,7 @@ arc-swap.workspace = true
 axum.workspace = true
 biatec-engine.workspace = true
 biatec-proto.workspace = true
+biatec-signing.workspace = true
 futures.workspace = true
 prost.workspace = true
 prost-types.workspace = true

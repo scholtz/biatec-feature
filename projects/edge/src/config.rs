@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use anyhow::{Context, Result, ensure};
+use biatec_signing::TrustedKeys;
 use serde_json::{Map, Value};
 
 /// Settings, read from environment variables.
@@ -13,6 +14,11 @@ pub struct Config {
     pub upstream_ca: Option<String>,
     /// `EDGE_KEY`: secret that selects the environment.
     pub edge_key: String,
+    /// `TRUSTED_KEYS`: public keys of the control plane, separated by commas. The edge
+    /// then only uses flags that are signed with one of them.
+    pub trusted_keys: TrustedKeys,
+    /// `ENVIRONMENT`: the edge refuses flags of any other one.
+    pub environment: Option<String>,
     /// `INSTANCE_ID`: defaults to the host name, which is the pod name.
     pub instance_id: String,
     /// `DATA_DIR`: directory for the last known good snapshots.
@@ -61,6 +67,8 @@ impl Config {
                 .map(|path| std::fs::read_to_string(&path).with_context(|| path))
                 .transpose()?,
             edge_key: var("EDGE_KEY").context("EDGE_KEY is required")?,
+            trusted_keys: parsed("TRUSTED_KEYS", "")?,
+            environment: var("ENVIRONMENT"),
             instance_id: var("INSTANCE_ID")
                 .or_else(|| var("HOSTNAME"))
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),

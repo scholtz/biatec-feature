@@ -12,10 +12,12 @@ use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::{App, api, internal, setup};
 use biatec_engine::FlagSet;
+use biatec_proto::sha256;
 use biatec_proto::sync::sync_service_server::SyncService;
 use biatec_proto::sync::{
     EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, SnapshotContent,
 };
+use biatec_signing::{Statement, TrustedKeys};
 use prost::Message;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -42,6 +44,7 @@ impl Test {
             bootstrap_password: Some(PASSWORD.into()),
             admin_group: None,
             self_environment: "production".into(),
+            signer: None,
             auth: AuthConfig {
                 cookie_secure: true,
                 ldap: None,
@@ -57,7 +60,7 @@ impl Test {
         setup::prepare(&db, &config).await.unwrap();
         let app = App {
             db: db.clone(),
-            hub: Arc::new(Hub::default()),
+            hub: Arc::new(Hub::new(config.signer)),
             auth: Arc::new(config.auth),
             self_environment: config.self_environment.into(),
             turns: Default::default(),
@@ -1157,6 +1160,54 @@ async fn the_operator_can_block_an_organization(db: PgPool) {
     test.ok(&operator, "PATCH", path, block(false)).await;
     test.ok(&token, "GET", "/projects/acme.web/flags", json!({})).await;
     assert_eq!(keys().await, before);
+
+    test.fails(&acme, "DELETE", path, json!({}), "forbidden").await;
+    test.fails(&operator, "DELETE", path, json!({}), "not_found").await;
+    test.fails(&operator, "DELETE", "/all-organizations/default", json!({}), "not_found").await;
+    test.ok(&operator, "PATCH", path, block(true)).await;
+    test.ok(&operator, "DELETE", path, json!({})).await;
+    let left: i64 = sqlx::query_scalar(
+        "select (select count(*) from organizations where key = 'acme')
+             + (select count(*) from projects where organization = 'acme')
+             + (select count(*) from audit where organization = 'acme')",
+    )
+    .fetch_one(&test.db)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    let log = test.ok(&operator, "GET", "/audit", json!({})).await;
+    assert_eq!(log[0]["action"], "organization.delete");
+}
+
+#[sqlx::test]
+async fn snapshots_are_signed(db: PgPool) {
+    let (mut test, admin) = Test::new(db).await;
+    assert_eq!(test.ok(&admin, "GET", "/signing-key", json!({})).await, Value::Null);
+    test.app.hub.refresh(&test.db).await.unwrap();
+    let unsigned = test.app.hub.snapshot("production", setup::OWN_PROJECT).unwrap();
+    assert!(unsigned.signature.is_empty() && unsigned.signing_key.is_empty());
+
+    let signer = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".parse().unwrap();
+    test.app.hub = Arc::new(Hub::new(Some(signer)));
+    test.router = api::router(test.app.clone());
+    let key = test.ok(&admin, "GET", "/signing-key", json!({})).await;
+    let trusted: TrustedKeys = key["public_key"].as_str().unwrap().parse().unwrap();
+    test.app.hub.refresh(&test.db).await.unwrap();
+    let snapshots = test.app.hub.snapshots("production");
+    assert!(!snapshots.is_empty());
+    for s in snapshots {
+        assert_eq!(s.signing_key, key["id"]);
+        let content = SnapshotContent::decode(s.content.as_slice()).unwrap();
+        let statement = Statement {
+            project: &s.project,
+            environment: "production",
+            revision: s.revision,
+            schema_version: s.schema_version,
+            content: &sha256(&s.content),
+            definition: &sha256(&content.flag_configuration),
+        };
+        trusted.verify(&statement, &s.signing_key, &s.signature).unwrap();
+    }
 }
 
 /// Small requests with a large effect.
@@ -1359,7 +1410,8 @@ async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
     assert_eq!(count("bob.web").await, 0);
 }
 
-/// An account alone, which anybody can get with GitHub, shows nothing.
+/// An account alone, which anybody can get with GitHub, shows nothing. The key that
+/// checks signatures is public.
 #[sqlx::test]
 async fn people_without_a_role_see_nothing(db: PgPool) {
     let (test, operator) = Test::new(db).await;
@@ -1370,7 +1422,7 @@ async fn people_without_a_role_see_nothing(db: PgPool) {
             continue;
         }
         let (status, answer) = test.call(&eve, "GET", route.path, json!({})).await;
-        let own = matches!(route.path, "/me" | "/auth/me");
+        let own = matches!(route.path, "/me" | "/auth/me" | "/signing-key");
         let nothing = status == StatusCode::FORBIDDEN || answer == json!([]);
         assert!(own || nothing, "{}: {status} {answer}", route.path);
     }
