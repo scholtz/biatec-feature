@@ -41,6 +41,13 @@ test('Active Directory: wrong input is refused', async () => {
   }
 });
 
+test('Active Directory: guesses are limited', async () => {
+  // A new name each time, because it stays locked for a while.
+  const name = `guess-${Date.now()}`;
+  for (let guess = 0; guess < 10; guess++) await assert.rejects(Session.login(name, 'wrong', 'ldap'), /401/);
+  await assert.rejects(Session.login(name, 'wrong', 'ldap'), /429/);
+});
+
 /** Follows the flow like a browser. Only this machine needs name mapping. */
 async function signIn(username, claims) {
   const local = (url) => url.replace('http://identity:8090', 'http://127.0.0.1:18090');

@@ -353,31 +353,30 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
         return Err(Error::TooManyAttempts);
     }
-    let result = match (method, &app.auth.ldap) {
-        ("local", _) => login_local(app, &username, password).await,
+    let result = check(app, method, &username, password).await;
+    // Many guesses at the same moment all start below the limit. After the others have reached
+    // it, every one gets the same answer, so that nobody learns which one was right.
+    if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
+        return Err(Error::TooManyAttempts);
+    }
+    if let Err(Error::InvalidCredentials) = result {
+        app.db.sign_in_failed(&username).await?;
+    }
+    result
+}
+
+async fn check(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
+    match (method, &app.auth.ldap) {
+        ("local", _) => login_local(app, username, password).await,
         ("ldap", Some(config)) => {
-            let identity = tokio::time::timeout(
-                Duration::from_secs(15),
-                ldap::authenticate(config, &username, password),
-            )
-            .await
-            .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
+            let identity = ldap::authenticate(config, username, password);
+            let identity = tokio::time::timeout(Duration::from_secs(15), identity)
+                .await
+                .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
             register(&*app.db, identity).await
         }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
-    };
-    let mut allowed = MAX_FAILURES;
-    if let Err(Error::InvalidCredentials) = result {
-        app.db.sign_in_failed(&username).await?;
-        // This one.
-        allowed += 1;
     }
-    // Many guesses at the same moment all start below the limit. After the others have reached
-    // it, every one gets the same answer, so that nobody learns which one was right.
-    if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= allowed {
-        return Err(Error::TooManyAttempts);
-    }
-    result
 }
 
 async fn login_local(app: &App, username: &str, password: &str) -> Result<SignedIn> {
