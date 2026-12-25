@@ -178,10 +178,10 @@ pub struct Store {
     changes: watch::Sender<u64>,
     dir: Option<PathBuf>,
     trust: Trust,
-    /// By project. An empty name stands for the list of projects.
+    /// By `id` of the project. An empty one stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
-    /// Projects that this edge had to refuse on its disk.
-    refused: Mutex<BTreeSet<String>>,
+    /// Ids of projects that this edge had to refuse from its disk or a peer.
+    refused: Mutex<HashSet<String>>,
 }
 
 impl Store {
@@ -212,24 +212,23 @@ impl Store {
         }
         let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path());
         for path in files.filter(|p| p.extension().is_some_and(|e| e == "snap")) {
-            let mut name = String::new();
             let loaded = std::fs::read(&path)
                 .context("read")
                 .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
-                .and_then(|snapshot| {
-                    name.clone_from(&snapshot.project);
-                    Project::load(snapshot, &self.trust)
-                })
+                .and_then(|snapshot| Project::load(snapshot, &self.trust))
                 .and_then(|project| self.activate(project, false));
             if let Err(error) = loaded {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
-                if !name.is_empty() {
-                    lock(&self.refused).insert(name.clone());
-                }
-                lock(&self.errors).insert(name, format!("stored snapshot refused: {error:#}"));
+                // The name of the file is the id, also when nothing in it can be read.
+                let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                lock(&self.refused).insert(id.clone());
+                lock(&self.errors).insert(id, format!("stored snapshot refused: {error:#}"));
             }
         }
-        self.set_ready();
+        // Otherwise the neighbours get a chance to deliver the rest first.
+        if lock(&self.refused).is_empty() {
+            self.set_ready();
+        }
         info!(projects = self.projects().len(), "loaded snapshots from disk");
     }
 
@@ -265,7 +264,7 @@ impl Store {
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
-                lock(&self.errors).insert(name.clone(), message);
+                lock(&self.errors).insert(id(&name), message);
                 self.update(|state| {
                     state.rejected.insert(name);
                     Ok(())
@@ -274,7 +273,7 @@ impl Store {
             }
         };
         self.activate(project, persist)?;
-        lock(&self.errors).remove(&name);
+        lock(&self.errors).remove(&id(&name));
         Ok(())
     }
 
@@ -296,14 +295,17 @@ impl Store {
     /// Uses a snapshot of a peer, unless the upstream has already sent the
     /// project or a list without it. Its state is at least as recent.
     pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
-        let project = Arc::new(Project::load(snapshot, &self.trust)?);
-        let name = project.snapshot.project.clone();
+        let name = snapshot.project.clone();
+        let project = Project::load(snapshot, &self.trust).inspect_err(|_| {
+            lock(&self.refused).insert(id(&name));
+        })?;
+        let project = Arc::new(project);
         self.update(|state| {
             let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
             if !deleted && !state.projects.contains_key(&name) {
                 self.persist(&project.snapshot);
                 if !state.rejected.contains(&name) {
-                    lock(&self.errors).remove(&name);
+                    lock(&self.errors).remove(&id(&name));
                 }
                 state.projects.insert(name, project);
             }
@@ -320,7 +322,8 @@ impl Store {
     /// `certain` is false when the upstream may be out of date itself.
     pub fn retain_from(&self, names: &[String], certain: bool) -> Result<()> {
         self.update(|state| {
-            if names.is_empty() && !state.projects.is_empty() {
+            let had_some = !state.projects.is_empty() || !lock(&self.refused).is_empty();
+            if names.is_empty() && had_some {
                 // More likely a broken or empty upstream database than the
                 // deletion of every project.
                 bail!("upstream reports no projects, keeping the current ones");
@@ -336,11 +339,12 @@ impl Store {
             state.rejected.retain(|name| names.contains(name));
             // The upstream has sent everything that differs. What it did not send again
             // is in order.
-            lock(&self.errors).retain(|name, _| {
-                let missing = names.contains(name) && !state.projects.contains_key(name);
-                missing || state.rejected.contains(name)
-            });
-            lock(&self.refused).retain(|name| names.contains(name));
+            let missing = |name: &&String| {
+                !state.projects.contains_key(*name) || state.rejected.contains(*name)
+            };
+            let missing: HashSet<String> = names.iter().filter(missing).map(|n| id(n)).collect();
+            lock(&self.errors).retain(|id, _| missing.contains(id));
+            lock(&self.refused).retain(|id| missing.contains(id));
             state.expected = Some(names.to_vec());
             state.uncertain = !certain;
             state.synced = true;
@@ -361,9 +365,7 @@ impl Store {
     }
 
     fn path(&self, project: &str) -> Option<PathBuf> {
-        // Hashing keeps names from upstream out of the file system.
-        let name: String = sha256(project)[..16].iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.as_ref().map(|dir| dir.join(name + ".snap"))
+        self.dir.as_ref().map(|dir| dir.join(id(project) + ".snap"))
     }
 
     fn persist(&self, snapshot: &Snapshot) {
@@ -402,8 +404,14 @@ impl Store {
 
     /// Whether a neighbour could still have something that this edge lacks.
     pub fn needs_peers(&self) -> bool {
+        !self.is_ready() || !self.has_everything()
+    }
+
+    /// Whether nothing is missing that this edge had to refuse before.
+    pub fn has_everything(&self) -> bool {
         let state = self.state();
-        !state.ready || lock(&self.refused).iter().any(|name| !state.projects.contains_key(name))
+        let present: HashSet<String> = state.projects.keys().map(|name| id(name)).collect();
+        lock(&self.refused).is_subset(&present)
     }
 
     pub fn checks_signatures(&self) -> bool {
@@ -439,6 +447,11 @@ impl Store {
     pub fn authenticate(&self, key: &str) -> Option<(Arc<Project>, SdkKeyKind)> {
         self.state.load().authenticate(key)
     }
+}
+
+/// Hashing keeps names from upstream out of the file system.
+fn id(project: &str) -> String {
+    sha256(project)[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -654,7 +667,10 @@ pub mod tests {
         std::fs::write(dir.join("broken.snap"), b"garbage").unwrap();
 
         let restarted = Store::open(Some(dir.clone()));
-        assert!(restarted.is_ready());
+        assert!(!restarted.is_ready() && restarted.needs_peers(), "a neighbour may have the rest");
+        restarted.retain(&[]).unwrap_err();
+        restarted.set_ready();
+        assert!(restarted.is_ready() && restarted.needs_peers());
         assert_eq!(restarted.project("a").unwrap().snapshot.revision, 7);
         assert!(restarted.authenticate("server-b").is_some());
 

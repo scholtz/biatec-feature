@@ -67,7 +67,7 @@ where
                         && revisions.get(&snapshot.project).is_none_or(|r| *r == snapshot.revision)
                         && signatures
                             .get(&snapshot.project)
-                            .is_none_or(|h| *h == signature_hash(&snapshot)))
+                            .is_none_or(|h| snapshot.signature.is_empty() || *h == signature_hash(&snapshot)))
                 {
                     continue;
                 }

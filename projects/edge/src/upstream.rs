@@ -195,8 +195,8 @@ impl Upstream {
             if !self.store.needs_peers() {
                 return;
             }
-            let Ok(addresses) = tokio::net::lookup_host(&peers).await else { continue };
-            for address in addresses {
+            let addresses = tokio::net::lookup_host(&peers).await;
+            for address in addresses.into_iter().flatten() {
                 match self.copy_from(&format!("http://{address}"), &key).await {
                     // The address can also be the one of this edge.
                     Ok(()) if self.store.needs_peers() => {}
@@ -207,6 +207,8 @@ impl Upstream {
                     Err(error) => info!(%address, "peer not usable: {error:#}"),
                 }
             }
+            // Everybody was asked. What this edge has is better than nothing.
+            self.store.set_ready();
         }
     }
 
@@ -223,8 +225,10 @@ impl Upstream {
                     }
                 }
                 Message::SyncComplete(_) => {
-                    self.store.set_ready();
-                    ensure!(self.store.is_ready(), "it has no usable flags");
+                    ensure!(!self.store.projects().is_empty(), "it has no usable flags");
+                    if self.store.has_everything() {
+                        self.store.set_ready();
+                    }
                     return Ok(());
                 }
                 Message::Heartbeat(_) => {}
@@ -373,7 +377,7 @@ pub mod tests {
         let mut replica = upstream("127.0.0.1:1", KEY);
         let store = Arc::new(trusting(&signer(), Some(dir.clone())));
         Arc::get_mut(&mut replica).unwrap().store = store.clone();
-        assert!(store.is_ready() && store.needs_peers() && store.last_error().contains("refused"));
+        assert!(!store.is_ready() && store.needs_peers() && store.last_error().contains("refused"));
 
         // The first neighbour lacks the project as well.
         let poor = Arc::new(Store::open(None));
@@ -395,6 +399,7 @@ pub mod tests {
         assert_eq!(store.project("shop").unwrap().snapshot.revision, 2);
         assert_eq!(store.project("web").unwrap().snapshot.revision, 1);
         assert_eq!(store.last_error(), "");
+        assert!(store.is_ready() && !store.needs_peers());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
