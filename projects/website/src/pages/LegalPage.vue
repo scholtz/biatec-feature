@@ -91,7 +91,7 @@ const privacy = [
   '## {#time} How long',
   '- Data of experiments: 90 days. Counts of evaluations: 400 days.',
   '- An organization with everything in it, also its log: until an administrator deletes it, or we delete it because it is [blocked](/terms#rules). Then it is gone at once from the running system, events of its experiments within an hour, and from backups when they expire.',
-  '- An account without an organization: 30 days after the last sign-in.',
+  '- An account without an organization: 30 days after the last sign-in. We keep a blocked account for as long as the block is needed to protect the service.',
   '## {#others} Who else receives data',
   'GitHub, a company in the USA, learns that you sign in with it. The provider of our servers processes the data on our behalf. We do not sell data and do not give it to anybody else, unless the law requires it.',
   '## {#rights} Your rights',
