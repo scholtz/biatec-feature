@@ -20,8 +20,11 @@ test('exposures and metrics become a result', async () => {
     metrics: [{ event: 'click', kind: 'conversion' }],
   });
   await admin.call('POST', `/projects/${project}/experiments/button/start`);
-  await until('experiment on the edge', async () =>
-    (await evaluate(edge[0], keys.server, 'button', { targetingKey: 'probe', staff: false })).body?.metadata?.experiment);
+  // Both, as one evaluates and the other one gets the clicks. It would leave them out before.
+  for (const url of [edge[0], edge[1]]) {
+    await until('experiment on the edge', async () =>
+      (await evaluate(url, keys.server, 'button', { targetingKey: 'probe', staff: false })).body?.metadata?.experiment);
+  }
 
   const events = new FeatureEvents({ baseUrl: edge[1], key: keys.client, flushInterval: 200 });
   await OpenFeature.setProviderAndWait('experiment', events.withTracking(new OFREPProvider({
@@ -29,21 +32,29 @@ test('exposures and metrics become a result', async () => {
   })));
   const client = OpenFeature.getClient('experiment');
   client.addHooks(events.hook);
+  const clicks = { on: 0, off: 0 };
   await inGroups(400, async (i) => {
     const targetingKey = `person-${i}@example.com`;
     const answer = await client.getBooleanDetails('button', false, { targetingKey, staff: i >= 380 });
     assert.ok(!answer.errorCode, `${answer.errorCode}: ${answer.errorMessage}`);
     const on = answer.value;
-    if (i % 10 < (on ? 6 : 2)) client.track('click', { targetingKey });
+    if (i % 10 < (on ? 6 : 2)) {
+      client.track('click', { targetingKey });
+      // Staff got a fixed variant and does not count.
+      if (i < 380) clicks[on ? 'on' : 'off'] += 1;
+    }
   });
   await events.close();
 
   const results = await until('results', async () => {
     const r = await admin.call('GET', `/projects/${project}/experiments/button/results`);
     const total = (r.units.on ?? 0) + (r.units.off ?? 0);
-    return total >= 381 && r.metrics[0].variants.every((v) => v.mean > 0) && r;
+    // Exposures and clicks can come in different batches.
+    const complete = r.metrics[0].variants.every((v) =>
+      Math.round(v.mean * r.units[v.variant]) === clicks[v.variant]);
+    return total >= 381 && complete && r;
   }, 40_000);
-  // 380 people and the probe. Staff got a fixed variant and does not count.
+  // 380 people and the probe.
   assert.equal(results.units.on + results.units.off, 381);
   assert.equal(results.excluded_units, 0);
   assert.equal(results.sample_ratio.mismatch, false);
