@@ -353,18 +353,23 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
         return Err(Error::TooManyAttempts);
     }
-    // Others may be on the way at this moment, so it counts before the password is checked.
-    // That is also so when the caller does not wait for the answer.
-    let attempt = app.db.begin_sign_in(&username).await?;
-    let result = match app.db.failed_sign_ins(&username, FAILURE_MINUTES).await {
-        Ok(..=MAX_FAILURES) => check(app, method, &username, password).await,
-        Ok(_) => Err(Error::TooManyAttempts),
-        Err(error) => Err(error.into()),
-    };
-    if !matches!(result, Err(Error::InvalidCredentials)) {
-        app.db.forget_sign_in(attempt).await?;
-    }
-    result
+    // One after the other, so that each one knows how those before it have ended. Other
+    // replicas can check one more at the same moment.
+    let turn = app.turns.sign_in(&username).await?;
+    let (app, method, password) = (app.clone(), method.to_owned(), password.to_owned());
+    // Goes on when the caller leaves, because a failure counts also then.
+    let attempt = tokio::spawn(async move {
+        let _turn = turn;
+        if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
+            return Err(Error::TooManyAttempts);
+        }
+        let result = check(&app, &method, &username, &password).await;
+        if let Err(Error::InvalidCredentials) = result {
+            app.db.sign_in_failed(&username).await?;
+        }
+        result
+    });
+    attempt.await.map_err(|e| Error::Internal(e.to_string()))?
 }
 
 async fn check(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {

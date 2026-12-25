@@ -53,14 +53,9 @@ impl Accounts for SqlServer {
         count.bind(Text(username)).bind(minutes).one(&mut self.connection().await?).await
     }
 
-    async fn begin_sign_in(&self, username: &str) -> Result<i64> {
-        let new = sql("insert into login_failures (username) output inserted.id values (@P1)");
-        new.bind(Text(username)).one(&mut self.connection().await?).await
-    }
-
-    async fn forget_sign_in(&self, attempt: i64) -> Result<()> {
-        let query = sql("delete from login_failures where id = @P1");
-        query.bind(attempt).run(&mut self.connection().await?).await?;
+    async fn sign_in_failed(&self, username: &str) -> Result<()> {
+        let query = sql("insert into login_failures (username) values (@P1)");
+        query.bind(Text(username)).run(&mut self.connection().await?).await?;
         Ok(())
     }
 

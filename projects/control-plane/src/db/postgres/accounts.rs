@@ -57,14 +57,11 @@ impl Accounts for Postgres {
         Ok(count.bind(username).bind(minutes).fetch_one(&self.pool).await?)
     }
 
-    async fn begin_sign_in(&self, username: &str) -> Result<i64> {
-        let new = "insert into login_failures (username) values ($1) returning id";
-        Ok(sqlx::query_scalar(new).bind(username).fetch_one(&self.pool).await?)
-    }
-
-    async fn forget_sign_in(&self, attempt: i64) -> Result<()> {
-        let query = sqlx::query("delete from login_failures where id = $1");
-        query.bind(attempt).execute(&self.pool).await?;
+    async fn sign_in_failed(&self, username: &str) -> Result<()> {
+        sqlx::query("insert into login_failures (username) values ($1)")
+            .bind(username)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

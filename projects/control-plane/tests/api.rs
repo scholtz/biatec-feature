@@ -411,20 +411,21 @@ async fn sign_in_is_hardened() {
         assert_eq!(test.send(login("admin", "wrong")).await.0, StatusCode::UNAUTHORIZED);
     }
     assert_eq!(test.send(login("admin", PASSWORD)).await.0, StatusCode::TOO_MANY_REQUESTS);
-    // Also when all of them come before the first one has failed.
-    let guesses = (0..40).map(|_| async { test.send(login("other", "wrong")).await.0 });
-    let answers = futures::future::join_all(guesses).await;
-    let checked = answers.iter().filter(|&&status| status == StatusCode::UNAUTHORIZED).count();
-    let refused = answers.iter().filter(|&&s| s == StatusCode::TOO_MANY_REQUESTS).count();
-    assert!(checked <= 10 && checked + refused == 40, "{answers:?}");
-    // Only a failure counts.
-    let failures = "select count(*) from login_failures where username = 'other'";
-    assert_eq!(test.direct.number(failures).await, checked as i64);
-    let user = json!({"username": "often", "password": PASSWORD});
+    // Also when all of them come before the first one has failed. The right password counts
+    // as long as there are fewer failures.
+    let user = json!({"username": "eva", "password": PASSWORD});
     test.ok(&admin, "POST", "/users", user).await;
-    for _ in 0..12 {
-        assert_eq!(test.send(login("often", PASSWORD)).await.0, StatusCode::NO_CONTENT);
-    }
+    let at_once = async |password: &str, count: usize| {
+        let requests = (0..count).map(|_| test.send(login("eva", password)));
+        let answers = futures::future::join_all(requests).await;
+        let mut answers: Vec<u16> = answers.iter().map(|answer| answer.0.as_u16()).collect();
+        answers.sort_unstable();
+        answers
+    };
+    assert_eq!(at_once("wrong", 9).await, [401; 9]);
+    assert_eq!(at_once(PASSWORD, 15).await, [204; 15]);
+    let guesses = at_once("wrong", 20).await;
+    assert_eq!((guesses[0], &guesses[1..]), (401, &[429; 19][..]));
 
     // The cookie alone is not enough to change something.
     let forged = Request::post("/api/v1/projects")
