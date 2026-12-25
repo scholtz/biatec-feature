@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use sqlx::PgConnection;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, SemaphorePermit};
 
 use crate::auth::OPERATOR;
 use crate::error::{Error, Result};
@@ -37,6 +37,12 @@ pub const ORGANIZATIONS: i64 = 3;
 /// Requests that one organization can have in progress in a replica. Each one
 /// can hold a connection to the database, and all organizations share those.
 const PARALLEL_REQUESTS: usize = 4;
+/// Results of experiments that all organizations together can have calculated in a
+/// replica, and each one of them only one. They can take much longer than anything
+/// else.
+static RESULTS: Semaphore = Semaphore::const_new(4);
+/// Time for the results of one experiment.
+pub const RESULTS_TIME: Duration = Duration::from_secs(30);
 
 /// Lets the requests of an organization wait for each other, before they take
 /// anything that others need.
@@ -45,14 +51,14 @@ pub struct Turns(Mutex<HashMap<String, Weak<Semaphore>>>);
 
 impl Turns {
     /// The request is in progress until the permit is dropped.
-    async fn wait(&self, organization: &str) -> Result<OwnedSemaphorePermit> {
+    async fn wait(&self, organization: &str, places: usize) -> Result<OwnedSemaphorePermit> {
         let turns = {
             let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             match all.get(organization).and_then(Weak::upgrade) {
                 Some(turns) => turns,
                 None => {
                     all.retain(|_, turns| turns.strong_count() > 0);
-                    let turns = Arc::new(Semaphore::new(PARALLEL_REQUESTS));
+                    let turns = Arc::new(Semaphore::new(places));
                     all.insert(organization.to_owned(), Arc::downgrade(&turns));
                     turns
                 }
@@ -74,7 +80,7 @@ pub struct Turn {
 
 impl Turn {
     pub async fn new(turns: Arc<Turns>, organization: &str) -> Result<Arc<Self>> {
-        let permit = Mutex::new(Some(turns.wait(organization).await?));
+        let permit = Mutex::new(Some(turns.wait(organization, PARALLEL_REQUESTS).await?));
         Ok(Arc::new(Self { turns, organization: organization.to_owned(), permit }))
     }
 
@@ -84,8 +90,18 @@ impl Turn {
     }
 
     pub async fn again(&self) -> Result<()> {
-        self.set(Some(self.turns.wait(&self.organization).await?));
+        self.set(Some(self.turns.wait(&self.organization, PARALLEL_REQUESTS).await?));
         Ok(())
+    }
+
+    /// Gives up the place among the ordinary requests for one that is only for
+    /// results, so that they never hold up a change.
+    pub async fn for_results(&self) -> Result<(OwnedSemaphorePermit, SemaphorePermit<'static>)> {
+        self.leave();
+        let own = self.turns.wait(&format!("{} results", self.organization), 1).await?;
+        let busy = || Error::Unavailable("too many results at once".into());
+        let shared = tokio::time::timeout(Duration::from_secs(20), RESULTS.acquire()).await;
+        Ok((own, shared.map_err(|_| busy())?.map_err(|_| busy())?))
     }
 
     fn set(&self, permit: Option<OwnedSemaphorePermit>) {
@@ -270,14 +286,14 @@ mod tests {
         let turns = Turns::default();
         let mut busy = vec![];
         for _ in 0..PARALLEL_REQUESTS {
-            busy.push(turns.wait("acme").await.unwrap());
+            busy.push(turns.wait("acme", PARALLEL_REQUESTS).await.unwrap());
         }
-        assert!(turns.wait("acme").await.is_err());
-        let _ = turns.wait("other").await.unwrap();
+        assert!(turns.wait("acme", PARALLEL_REQUESTS).await.is_err());
+        let _ = turns.wait("other", PARALLEL_REQUESTS).await.unwrap();
         busy.pop();
-        let _ = turns.wait("acme").await.unwrap();
+        let _ = turns.wait("acme", PARALLEL_REQUESTS).await.unwrap();
         busy.clear();
-        let _ = turns.wait("new").await.unwrap();
+        let _ = turns.wait("new", PARALLEL_REQUESTS).await.unwrap();
         assert_eq!(turns.0.lock().unwrap().len(), 1, "forgets those without requests");
     }
 }

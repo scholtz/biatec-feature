@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -6,6 +7,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
 use sqlx::types::Json as Jsonb;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::installation::own_flag;
@@ -16,7 +18,7 @@ use crate::change::{
     AuditEntry, audit, current_config, lock_project, republish, republish_within_limits,
 };
 use crate::error::{Error, Result};
-use crate::limits::{self, Limit};
+use crate::limits::{self, Limit, RESULTS_TIME};
 use crate::messages::Message;
 use crate::model::{Metric, MetricKind, NewExperiment, Serve, valid_key};
 use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
@@ -227,15 +229,43 @@ pub async fn results(
     Path((project, key)): Path<(String, String)>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let mut tx = app.db.begin().await?;
-    sqlx::query("set local statement_timeout = '30s'").execute(&mut *tx).await?;
+    let Some(turn) = &principal.turn else {
+        return calculate(&app.db, &project, &key, None).await.map(Json);
+    };
+    let places = turn.for_results().await?;
+    // The database goes on with a query when the caller leaves, so the places have
+    // to be held until it is done.
+    let work = tokio::spawn(async move {
+        let _places = places;
+        calculate(&app.db, &project, &key, Some(Instant::now() + RESULTS_TIME)).await
+    });
+    work.await.map_err(|e| Error::Internal(e.to_string()))?.map(Json)
+}
+
+/// The next statement ends in time.
+async fn hurry(tx: &mut PgConnection, end: Option<Instant>) -> Result<()> {
+    let Some(end) = end else { return Ok(()) };
+    let left = end.saturating_duration_since(Instant::now()).as_millis();
+    if left == 0 {
+        return Err(Error::Unavailable("the results take too long".into()));
+    }
+    sqlx::query("select set_config('statement_timeout', $1, true)")
+        .bind(left.to_string())
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+async fn calculate(db: &PgPool, project: &str, key: &str, end: Option<Instant>) -> Result<Value> {
+    let mut tx = db.begin().await?;
+    hurry(&mut tx, end).await?;
     type Row = (Uuid, String, String, Jsonb<Vec<Metric>>, Option<Jsonb<BTreeMap<String, u32>>>);
     let row: Option<Row> = sqlx::query_as(
         "select id, environment, control_variant, metrics, allocation from experiments
          where project = $1 and key = $2",
     )
-    .bind(&project)
-    .bind(&key)
+    .bind(project)
+    .bind(key)
     .fetch_optional(&mut *tx)
     .await?;
     let (id, environment, control, metrics, allocation) =
@@ -249,6 +279,7 @@ pub async fn results(
     .fetch_all(&mut *tx)
     .await?;
     let units: BTreeMap<String, i64> = units.into_iter().collect();
+    hurry(&mut tx, end).await?;
     let excluded: i64 =
         sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple")
             .bind(id)
@@ -262,6 +293,7 @@ pub async fn results(
 
     let mut out = Vec::new();
     for metric in &metrics.0 {
+        hurry(&mut tx, end).await?;
         // Only events after the exposure can be an effect of it.
         let rows: Vec<(String, i64, f64, f64)> = sqlx::query_as(
             "select x.variant, count(*), sum(t.value), sum(t.value * t.value)
@@ -274,7 +306,7 @@ pub async fn results(
              where x.experiment = $1 and not x.multiple group by 1",
         )
         .bind(id)
-        .bind(&project)
+        .bind(project)
         .bind(&environment)
         .bind(&metric.event)
         .bind(metric.kind == MetricKind::Conversion)
@@ -307,11 +339,11 @@ pub async fn results(
             .collect();
         out.push(json!({ "metric": metric, "variants": variants }));
     }
-    Ok(Json(json!({
+    Ok(json!({
         "control": control,
         "units": units,
         "excluded_units": excluded,
         "sample_ratio": { "p_value": ratio, "mismatch": ratio.is_some_and(|p| p < SRM_THRESHOLD) },
         "metrics": out,
-    })))
+    }))
 }

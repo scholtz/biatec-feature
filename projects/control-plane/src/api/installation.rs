@@ -24,6 +24,10 @@ use crate::setup::OWN_PROJECT;
 /// Everybody uses the same environments, but organizations decide whether the
 /// protected ones need a second person: `needs_approval` tells the result.
 pub async fn environments(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+    // Everybody with an account at GitHub can sign in, but that gives no rights.
+    if principal.grants.is_empty() {
+        return Ok(Json(json!([])));
+    }
     Ok(Json(
         sqlx::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object(

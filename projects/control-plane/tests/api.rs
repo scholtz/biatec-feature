@@ -1254,6 +1254,51 @@ async fn slow_senders_do_not_block_their_organization(db: PgPool) {
     assert!(slow.try_join_next().is_none(), "they still wait");
 }
 
+/// Slow results have a place of their own, and turning off never waits for them.
+#[sqlx::test]
+async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let base = "/projects/acme.web";
+    let mut lock = test.db.begin().await.unwrap();
+    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
+    let mut slow = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
+            .header(header::COOKIE, &acme.0)
+            .body(Body::empty())
+            .unwrap();
+        slow.spawn(test.router.clone().oneshot(request));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let path = format!("{base}/flags/secret-flag/environments/development/kill");
+    let kill = test.ok(&acme, "POST", &path, json!({}));
+    tokio::time::timeout(Duration::from_secs(10), kill).await.unwrap();
+    assert!(slow.try_join_next().is_none(), "they still wait");
+    lock.rollback().await.unwrap();
+    while let Some(answer) = slow.join_next().await {
+        assert_eq!(answer.unwrap().unwrap().status(), StatusCode::OK);
+    }
+}
+
+/// An account alone, which anybody can get with GitHub, shows nothing.
+#[sqlx::test]
+async fn people_without_a_role_see_nothing(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    test.ok(&operator, "POST", "/users", json!({"username": "eve", "password": PASSWORD})).await;
+    let eve = test.login("eve").await;
+    for route in api::ROUTES.iter().filter(|r| r.method == "get" && !r.public) {
+        if route.path.contains('{') {
+            continue;
+        }
+        let (status, answer) = test.call(&eve, "GET", route.path, json!({})).await;
+        let own = matches!(route.path, "/me" | "/auth/me");
+        let nothing = status == StatusCode::FORBIDDEN || answer == json!([]);
+        assert!(own || nothing, "{}: {status} {answer}", route.path);
+    }
+}
+
 /// GitHub signs people in, and never by the name that they can choose.
 #[sqlx::test]
 async fn sign_in_with_github(db: PgPool) {

@@ -19,9 +19,13 @@ async function load() {
     if (props.project) query.set('project', props.project);
     if (entries.value.length) query.set('before', String(entries.value.at(-1)!.id));
     const page = await get<AuditEntry[]>(`/audit?${query}`);
+    // The server ends a page early when the next entry is very large.
+    if (page.length && page.length < 50) {
+      query.set('limit', '1');
+      query.set('before', String(page.at(-1)!.id));
+      more.value = (await get<AuditEntry[]>(`/audit?${query}`)).length > 0;
+    } else more.value = page.length > 0;
     entries.value.push(...page);
-    // The server ends a page early when its entries are very large.
-    more.value = page.length === 50 || JSON.stringify(page).length > 1_000_000;
   });
 }
 onMounted(load);
