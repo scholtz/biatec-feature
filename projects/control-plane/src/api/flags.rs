@@ -23,7 +23,9 @@ use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
-use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
+use crate::model::{
+    Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Operator, Segment, Serve,
+};
 
 #[derive(Deserialize)]
 pub struct Version {
@@ -37,22 +39,31 @@ pub async fn list(
     Path(project): Path<String>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(f) || jsonb_build_object(
-                 'environments', (
-                     select coalesce(jsonb_object_agg(c.environment, jsonb_build_object(
-                         'enabled', c.config -> 'enabled', 'version', c.version)), '{}')
-                     from flag_configs c where c.project = f.project and c.flag = f.key),
-                 'last_evaluated', (select max(day) from usage u
-                                    where u.project = f.project and u.flag = f.key))
-                 order by f.key), '[]')
-             from flags f where project = $1",
-        )
-        .bind(project)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let mut flags: Vec<Value> = db::query_as(
+        "select f.*, (select max(day) from usage u where u.project = f.project and u.flag = f.key)
+             as last_evaluated
+         from flags f where project = $1 order by f.key",
+    )
+    .bind(&project)
+    .fetch_all(&app.db)
+    .await?;
+    let configs: Vec<(String, String, Option<Value>, i64)> = db::query_as(
+        "select flag, environment, config -> 'enabled', version from flag_configs
+         where project = $1",
+    )
+    .bind(&project)
+    .fetch_all(&app.db)
+    .await?;
+    let mut environments: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
+    for (flag, environment, enabled, version) in configs {
+        let config = json!({ "enabled": enabled, "version": version });
+        environments.entry(flag).or_default().insert(environment, config);
+    }
+    for flag in &mut flags {
+        let key = flag["key"].as_str().unwrap_or_default();
+        flag["environments"] = environments.remove(key).unwrap_or_default().into();
+    }
+    Ok(Json(flags.into()))
 }
 
 pub async fn create(
@@ -75,12 +86,11 @@ pub async fn read(
     Path((project, flag)): Path<(String, String)>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let row: Option<Value> =
-        db::query_scalar("select to_jsonb(f) from flags f where project = $1 and key = $2")
-            .bind(&project)
-            .bind(&flag)
-            .fetch_optional(&app.db)
-            .await?;
+    let row: Option<Value> = db::query_as("select * from flags where project = $1 and key = $2")
+        .bind(&project)
+        .bind(&flag)
+        .fetch_optional(&app.db)
+        .await?;
     let mut out =
         row.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: (&flag).into() }))?;
     let environments: Vec<String> =
@@ -166,14 +176,18 @@ pub async fn delete(
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
-    let before: Option<Value> = db::query_scalar(
-        "delete from flags f where project = $1 and key = $2 and archived returning to_jsonb(f)",
-    )
-    .bind(&project)
-    .bind(&flag)
-    .fetch_optional(&mut tx)
-    .await?;
+    let before: Option<Value> =
+        db::query_as("select * from flags where project = $1 and key = $2 and archived for update")
+            .bind(&project)
+            .bind(&flag)
+            .fetch_optional(&mut tx)
+            .await?;
     let before = before.ok_or(Error::Conflict(Message::FlagNotArchived))?;
+    db::query("delete from flags where project = $1 and key = $2")
+        .bind(&project)
+        .bind(&flag)
+        .execute(&mut tx)
+        .await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "flag.delete",
@@ -193,17 +207,15 @@ pub async fn usage(
     Path((project, flag)): Path<(String, String)>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(jsonb_build_object('environment', environment,
-                 'variant', variant, 'day', day, 'count', count) order by day, variant), '[]')
-             from usage where project = $1 and flag = $2 and day > current_date - 30",
-        )
-        .bind(project)
-        .bind(flag)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let rows: Vec<Value> = db::query_as(
+        "select environment, variant, day, count from usage
+         where project = $1 and flag = $2 and day > current_date - 30 order by day, variant",
+    )
+    .bind(project)
+    .bind(flag)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(rows.into()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -383,20 +395,33 @@ pub async fn segments(
     Path(project): Path<String>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('used_by', (
-                 select coalesce(jsonb_agg(distinct c.flag), '[]') from flag_configs c,
-                     jsonb_path_query(c.config, '$.rules[*].conditions[*] ?
-                         (@.operator == \"in_segment\" || @.operator == \"not_in_segment\")
-                         .values[*]') v
-                 where c.project = s.project and v #>> '{}' = s.key)) order by key), '[]')
-             from segments s where project = $1",
-        )
-        .bind(project)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let mut segments: Vec<Value> =
+        db::query_as("select * from segments where project = $1 order by key")
+            .bind(&project)
+            .fetch_all(&app.db)
+            .await?;
+    let configs: Vec<(String, Jsonb<FlagConfig>)> = db::query_as(
+        "select flag, config from flag_configs
+         where project = $1 and config::text like '%in_segment%' order by flag",
+    )
+    .bind(&project)
+    .fetch_all(&app.db)
+    .await?;
+    let mut users: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (flag, config) in &configs {
+        for condition in config.0.rules.iter().flat_map(|rule| &rule.when.conditions) {
+            if matches!(condition.operator, Operator::InSegment | Operator::NotInSegment) {
+                for segment in condition.values.iter().filter_map(Value::as_str) {
+                    users.entry(segment).or_default().insert(flag);
+                }
+            }
+        }
+    }
+    for segment in &mut segments {
+        let key = segment["key"].as_str().unwrap_or_default();
+        segment["used_by"] = json!(users.get(key).cloned().unwrap_or_default());
+    }
+    Ok(Json(segments.into()))
 }
 
 pub async fn save_segment(
@@ -428,18 +453,19 @@ pub async fn change_requests(
 ) -> Result<Response> {
     principal.require_view(&project)?;
     // All that can be open at the same time, and as many others as fit.
-    let list: String = db::query_scalar(
-        "select coalesce(jsonb_agg(to_jsonb(t) - 'bytes' order by created_at desc), '[]')::text
+    let list = db::query_as(
+        "select id, project, title, change, status, author_id, author, reviewer, comment,
+             created_at, resolved_at
          from (select *, sum(octet_length(change::text))
                       over (order by status = 'open' desc, created_at desc, id) as bytes
                from (select * from change_requests where project = $1
                      order by status = 'open' desc, created_at desc limit 200) r) t
-         where bytes <= 8388608 or status = 'open'",
+         where bytes <= 8388608 or status = 'open' order by created_at desc",
     )
     .bind(project)
-    .fetch_one(&app.db)
+    .fetch_all(&app.db)
     .await?;
-    Ok(raw_json(list))
+    Ok(raw_json(&list))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -471,16 +497,18 @@ pub async fn propose(
     lock_project(&mut tx, &project).await?;
     let urgent = turns_off(&mut tx, &project, &body.changes).await?
         && any_is_on(&mut tx, &project, &body.changes).await?;
-    let id: Uuid = db::query_scalar(
-        "insert into change_requests (project, title, change, author_id, author)
-         values ($1, $2, $3, $4, $5) returning id",
+    let id = Uuid::new_v4();
+    db::query(
+        "insert into change_requests (id, project, title, change, author_id, author)
+         values ($1, $2, $3, $4, $5, $6)",
     )
+    .bind(id)
     .bind(&project)
     .bind(body.title.trim())
     .bind(Jsonb(&body.changes))
     .bind(&principal.id)
     .bind(&principal.name)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
     let limit = if urgent { Limit::UrgentChangeRequests } else { Limit::ChangeRequests };
     limits::in_project(&mut tx, &project, limit).await?;

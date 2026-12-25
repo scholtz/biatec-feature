@@ -52,22 +52,28 @@ fn valid_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+/// Without the person who created it.
+async fn read(tx: &mut Tx, organization: &str) -> Result<Value> {
+    let row = db::query_as(
+        "select key, name, approvals, blocked, created_at from organizations where key = $1",
+    );
+    Ok(row.bind(organization).fetch_one(tx).await?)
+}
+
 /// The organizations of the caller.
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     let Ok(user) = person(&principal) else {
         return Ok(Json(json!([{ "key": principal.organization, "current": true }])));
     };
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(jsonb_build_object('key', o.key, 'name', o.name,
-                 'approvals', o.approvals, 'current', o.key = $2) order by o.name, o.key), '[]')
-             from organizations o where o.key in (select organization_of($1))",
-        )
-        .bind(user)
-        .bind(&principal.organization)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let rows: Vec<Value> = db::query_as(
+        "select key, name, approvals, key = $2 as current from organizations
+         where key in (select organization_of($1)) order by name, key",
+    )
+    .bind(user)
+    .bind(&principal.organization)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(rows.into()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -97,15 +103,15 @@ pub async fn create(
         tx.lock_number(CREATION_LOCK).await?;
     }
     // A person alone could otherwise never change production.
-    let row: Value = db::query_scalar(
-        "insert into organizations as o (key, name, approvals, created_by)
-         values ($1, $2, false, $3) returning to_jsonb(o) - 'created_by'",
+    db::query(
+        "insert into organizations (key, name, approvals, created_by) values ($1, $2, false, $3)",
     )
     .bind(&body.key)
     .bind(valid_name(&body.name)?)
     .bind(user)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
+    let row = read(&mut tx, &body.key).await?;
     if principal.require_operator().is_err() {
         if limits::is_blocked(&mut tx, user).await? {
             return Err(Error::Forbidden(Message::SignUpClosed));
@@ -184,18 +190,18 @@ pub async fn update(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    let (before, after): (Value, Value) = db::query_as(
-        "with old as (select * from organizations where key = $1 for no key update)
-         update organizations o set name = coalesce($2, o.name),
-             approvals = coalesce($3, o.approvals)
-         from old where o.key = old.key
-         returning to_jsonb(old) - 'created_by', to_jsonb(o) - 'created_by'",
+    // `limits::lock` keeps others from changing it between the two.
+    let before = read(&mut tx, &principal.organization).await?;
+    db::query(
+        "update organizations set name = coalesce($2, name), approvals = coalesce($3, approvals)
+         where key = $1",
     )
     .bind(&principal.organization)
     .bind(body.name.as_deref().map(valid_name).transpose()?)
     .bind(body.approvals)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
+    let after = read(&mut tx, &principal.organization).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
@@ -280,15 +286,14 @@ pub async fn delete_blocked(
 
 pub async fn invitations(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require(Role::Admin, None, None)?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(i) - 'hash' - 'creator' order by created_at), '[]')
-             from invitations i where organization = $1 and expires_at > now()",
-        )
-        .bind(&principal.organization)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let rows: Vec<Value> = db::query_as(
+        "select id, organization, role, project, created_by, created_at, expires_at
+         from invitations where organization = $1 and expires_at > now() order by created_at",
+    )
+    .bind(&principal.organization)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(rows.into()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -309,17 +314,19 @@ pub async fn invite(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    let id: Uuid = db::query_scalar(
-        "insert into invitations (organization, hash, role, project, created_by, creator)
-         values ($1, $2, $3, $4, $5, $6) returning id",
+    let id = Uuid::new_v4();
+    db::query(
+        "insert into invitations (id, organization, hash, role, project, created_by, creator)
+         values ($1, $2, $3, $4, $5, $6, $7)",
     )
+    .bind(id)
     .bind(&principal.organization)
     .bind(sha256(&invitation))
     .bind(name(body.role)?)
     .bind(&body.project)
     .bind(&principal.name)
     .bind(&principal.id)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
     limits::in_organization(&mut tx, &principal.organization, Limit::Invitations).await?;
     let entry = AuditEntry {
@@ -345,13 +352,14 @@ pub async fn revoke_invitation(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    db::query_scalar::<Uuid>(
-        "delete from invitations where organization = $1 and id = $2 returning id",
-    )
-    .bind(&principal.organization)
-    .bind(id)
-    .fetch_one(&mut tx)
-    .await?;
+    let revoked = db::query("delete from invitations where organization = $1 and id = $2")
+        .bind(&principal.organization)
+        .bind(id)
+        .execute(&mut tx)
+        .await?;
+    if revoked == 0 {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
@@ -388,15 +396,17 @@ pub async fn accept(
     limits::lock(&mut tx, &organization, project.as_deref()).await?;
     // Deleting makes each invitation usable once. A removed administrator must
     // not be able to return with an invitation of their own.
-    let row: Option<(String, String, Option<String>)> = db::query_as(
-        "delete from invitations where hash = $1 and expires_at > now()
-             and is_administrator(creator, organization, null, null)
-         returning organization, role, project",
+    let row: Option<(Uuid, String, String, Option<String>)> = db::query_as(
+        "select id, organization, role, project from invitations
+         where hash = $1 and expires_at > now()
+             and is_administrator(creator, organization, null, null) for update",
     )
     .bind(&hash)
     .fetch_optional(&mut tx)
     .await?;
-    let (organization, role, project) = row.ok_or(Error::NotFound(Message::InvitationInvalid))?;
+    let (id, organization, role, project) =
+        row.ok_or(Error::NotFound(Message::InvitationInvalid))?;
+    db::query("delete from invitations where id = $1").bind(id).execute(&mut tx).await?;
     db::query(
         "insert into organization_roles (organization, user_id, role, project) values ($1, $2, $3, $4)
          on conflict do nothing",
@@ -426,19 +436,16 @@ pub async fn accept(
 /// Without the projects and flags of others.
 pub async fn all(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require_operator()?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(jsonb_build_object('key', o.key, 'name', o.name,
-                 'blocked', o.blocked, 'created_at', o.created_at,
-                 'created_by', (select username || ' (' || provider || ')' from users
-                                where id = o.created_by),
-                 'projects', (select count(*) from projects where organization = o.key))
-                 order by o.created_at desc, o.key), '[]')
-             from organizations o",
-        )
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let rows: Vec<Value> = db::query_as(
+        "select key, name, blocked, created_at,
+             (select username || ' (' || provider || ')' from users where id = o.created_by)
+                 as created_by,
+             (select count(*) from projects where organization = o.key) as projects
+         from organizations o order by o.created_at desc, o.key",
+    )
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(rows.into()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -464,14 +471,15 @@ pub async fn block(
     .bind(&organization)
     .fetch_all(&mut tx)
     .await?;
-    db::query_scalar::<String>(
-        "update organizations set blocked = $2 where key = $1 and key <> $3 returning key",
-    )
-    .bind(&organization)
-    .bind(body.blocked)
-    .bind(OPERATOR)
-    .fetch_one(&mut tx)
-    .await?;
+    let found = db::query("update organizations set blocked = $2 where key = $1 and key <> $3")
+        .bind(&organization)
+        .bind(body.blocked)
+        .bind(OPERATOR)
+        .execute(&mut tx)
+        .await?;
+    if found == 0 {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
     for project in &projects {
         republish(&mut tx, project).await?;
     }

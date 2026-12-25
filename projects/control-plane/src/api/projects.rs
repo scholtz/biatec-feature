@@ -1,4 +1,4 @@
-use crate::db;
+use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -20,13 +20,13 @@ use crate::model::valid_key;
 use crate::setup::{OWN_PROJECT, erase_soon};
 
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
-    let all: Vec<Value> = db::query_scalar(
-        "select to_jsonb(p) || jsonb_build_object(
-             'flags', (select count(*) from flags where project = p.key and not archived),
-             'open_change_requests', (select count(*) from change_requests
-                                      where project = p.key and status = 'open'),
-             'running_experiments', (select count(*) from experiments
-                                     where project = p.key and status = 'running'))
+    let all: Vec<Value> = db::query_as(
+        "select p.*,
+             (select count(*) from flags where project = p.key and not archived) as flags,
+             (select count(*) from change_requests where project = p.key and status = 'open')
+                 as open_change_requests,
+             (select count(*) from experiments where project = p.key and status = 'running')
+                 as running_experiments
          from projects p where organization = $1 order by name",
     )
     .bind(&principal.organization)
@@ -34,6 +34,11 @@ pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<V
     .await?;
     let visible = |p: &Value| p["key"].as_str().is_some_and(|k| principal.require_view(k).is_ok());
     Ok(Json(all.into_iter().filter(visible).collect()))
+}
+
+async fn read(tx: &mut Tx, project: &str) -> Result<Value> {
+    let row = db::query_as("select * from projects where key = $1");
+    Ok(row.bind(project).fetch_one(tx).await?)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -61,16 +66,16 @@ pub async fn create(
         organization => format!("{organization}.{}", body.key),
     };
     let mut tx = app.db.begin().await?;
-    let row: Value = db::query_scalar(
-        "insert into projects as p (key, name, description, organization) values ($1, $2, $3, $4)
-         returning to_jsonb(p)",
+    db::query(
+        "insert into projects (key, name, description, organization) values ($1, $2, $3, $4)",
     )
     .bind(&key)
     .bind(&body.name)
     .bind(&body.description)
     .bind(&principal.organization)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
+    let row = read(&mut tx, &key).await?;
     limits::in_organization(&mut tx, &principal.organization, Limit::Projects).await?;
     let entry = AuditEntry {
         actor: &principal.name,
@@ -101,15 +106,16 @@ pub async fn update(
 ) -> Result<Json<Value>> {
     principal.require(Role::Admin, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
-    let row: Value = db::query_scalar(
-        "update projects p set name = coalesce($2, name), description = coalesce($3, description)
-         where key = $1 returning to_jsonb(p)",
+    db::query(
+        "update projects set name = coalesce($2, name), description = coalesce($3, description)
+         where key = $1",
     )
     .bind(&project)
     .bind(body.name)
     .bind(body.description)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
+    let row = read(&mut tx, &project).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "project.update",
@@ -179,15 +185,12 @@ pub async fn sdk_keys(
     Path(project): Path<String>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(k) - 'hash' order by environment, created_at), '[]')
-             from sdk_keys k where project = $1",
-        )
-        .bind(project)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let rows: Vec<Value> =
+        db::query_as("select * from sdk_keys where project = $1 order by environment, created_at")
+            .bind(project)
+            .fetch_all(&app.db)
+            .await?;
+    Ok(Json(rows.into()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -223,10 +226,12 @@ pub async fn create_sdk_key(
     lock_project(&mut tx, &project).await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, Some(&project), Some(&body.environment)).await?;
-    let id: Uuid = db::query_scalar(
-        "insert into sdk_keys (project, environment, kind, name, hash, hint, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7) returning id",
+    let id = Uuid::new_v4();
+    db::query(
+        "insert into sdk_keys (id, project, environment, kind, name, hash, hint, created_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
+    .bind(id)
     .bind(&project)
     .bind(&body.environment)
     .bind(kind)
@@ -234,7 +239,7 @@ pub async fn create_sdk_key(
     .bind(sha256(&key))
     .bind(hint(&key))
     .bind(&principal.name)
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
     limits::in_project(&mut tx, &project, Limit::SdkKeys).await?;
     let entry = AuditEntry {
@@ -260,14 +265,14 @@ pub async fn delete_sdk_key(
     principal.require_view(&project)?;
     lock_project(&mut tx, &project).await?;
     let (environment, name): (String, String) = db::query_as(
-        "delete from sdk_keys where project = $1 and id = $2 returning environment, name",
+        "select environment, name from sdk_keys where project = $1 and id = $2 for update",
     )
     .bind(&project)
     .bind(id)
     .fetch_one(&mut tx)
     .await?;
-    // Leaving here without the permission rolls the deletion back.
     principal.require(Role::Admin, Some(&project), Some(&environment))?;
+    db::query("delete from sdk_keys where id = $1").bind(id).execute(&mut tx).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "sdk_key.revoke",

@@ -28,6 +28,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::App;
 use crate::auth::{Checked, Unlimited};
+use crate::db::RawJson;
 use crate::error::Error;
 use crate::limits::{BODY_BYTES, Turn};
 use crate::messages::{self, Message};
@@ -68,8 +69,9 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
     }
 }
 
-/// JSON from the database, for long lists: as values they need many times the memory.
-pub fn raw_json(text: String) -> Response {
+pub fn raw_json(rows: &[RawJson]) -> Response {
+    let rows: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
+    let text = format!("[{}]", rows.join(","));
     ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 

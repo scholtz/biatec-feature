@@ -24,8 +24,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 schemars = { version = "1", features = ["uuid1"] }
 serde.workspace = true
-serde_json.workspace = true
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "migrate", "macros", "json", "uuid"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "migrate", "macros", "json", "uuid", "time"] }
 statrs = { version = "0.18", default-features = false }
 time = { version = "0.3", features = ["parsing"] }
 tokio.workspace = true

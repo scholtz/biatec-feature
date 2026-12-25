@@ -14,7 +14,7 @@ use std::time::Duration;
 
 pub use error::{Error, Result};
 pub use postgres::migrate;
-pub use row::{Column, FromRow, Row};
+pub use row::{Column, FromRow, RawJson, Row};
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 pub use value::{Bind, Json, Param};

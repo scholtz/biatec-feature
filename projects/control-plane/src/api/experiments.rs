@@ -31,17 +31,14 @@ pub async fn list(
     Path(project): Path<String>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    Ok(Json(
-        db::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object('units',
-                 (select count(*) from exposures where experiment = e.id))
-                 order by created_at desc), '[]')
-             from experiments e where project = $1",
-        )
-        .bind(project)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    let rows: Vec<Value> = db::query_as(
+        "select e.*, (select count(*) from exposures where experiment = e.id) as units
+         from experiments e where project = $1 order by created_at desc",
+    )
+    .bind(project)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(rows.into()))
 }
 
 pub async fn create(
@@ -68,11 +65,13 @@ pub async fn create(
     if body.metrics.len() > limits::METRICS && limits::is_limited(&mut tx, &project).await? {
         return Err(limits::reached(limits::METRICS as i64));
     }
-    let row: Value = db::query_scalar(
-        "insert into experiments as e (project, key, name, hypothesis, environment, flag,
+    let id = Uuid::new_v4();
+    db::query(
+        "insert into experiments (id, project, key, name, hypothesis, environment, flag,
              control_variant, metrics)
-         values ($1, $2, $3, $4, $5, $6, $7, $8) returning to_jsonb(e)",
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
+    .bind(id)
     .bind(&project)
     .bind(&body.key)
     .bind(&body.name)
@@ -81,8 +80,10 @@ pub async fn create(
     .bind(&body.flag)
     .bind(&body.control_variant)
     .bind(Jsonb(&body.metrics))
-    .fetch_one(&mut tx)
+    .execute(&mut tx)
     .await?;
+    let row: Value =
+        db::query_as("select * from experiments where id = $1").bind(id).fetch_one(&mut tx).await?;
     limits::in_project(&mut tx, &project, Limit::Experiments).await?;
     let entry = AuditEntry {
         actor: &principal.name,
