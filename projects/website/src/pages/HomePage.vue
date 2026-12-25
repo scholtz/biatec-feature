@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, FolderTree, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
+import { ArrowRight, FolderTree, Heart, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
@@ -7,7 +7,7 @@ import WavingFlag from '../components/WavingFlag.vue';
 import { samples } from '../code';
 import { useSite } from '../i18n';
 import type { TextKey } from '../i18n';
-import { repository, service } from '../site';
+import { repository, service, sponsors } from '../site';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
@@ -45,12 +45,13 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
       <div class="top"><div>
       <h1>{{ t('home.hero') }}</h1>
       <p class="lead">{{ t('home.lead') }}</p>
-      <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a v-if="service.operator" class="button plain" :href="link('/docs/hosted')">{{ t('docs.hosted.title') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
+      <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a class="button plain" :href="sponsors"><Heart :size="17" aria-hidden="true" />{{ t('sponsor.button') }}</a><a v-if="service.live" class="button plain" :href="link('/docs/hosted')">{{ t('docs.hosted.title') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
       </div>
       <div class="flag">
         <WavingFlag :flying="flying" :moving="motion && moving" />
         <button v-if="motion" type="button" :aria-label="t(moving ? 'home.motion.pause' : 'home.motion.play')" :title="t(moving ? 'home.motion.pause' : 'home.motion.play')" @click="toggle"><component :is="moving ? Pause : Play" :size="16" aria-hidden="true" /></button>
       </div></div>
+      <div class="outage"><h2>{{ t('home.outage.title') }}</h2><p>{{ t('home.outage.text') }}</p></div>
       <OutageModel @edges="(count) => (flying = count > 0)" />
     </div>
   </div>
@@ -118,6 +119,8 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
 .hero h1 { max-width: 17ch; }
 .hero h1:is(:lang(ja), :lang(ko), :lang(zh)) { max-width: 15em; }
 .hero .lead { color: #cfdab8; margin: 22px 0 28px; }
+.outage { display: grid; gap: 10px; margin-bottom: 26px; color: #cfdab8; }
+.outage h2 { color: #fff; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 section.wrap { padding-block: clamp(52px, 8vw, 96px) 0; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 56px; align-items: center; }

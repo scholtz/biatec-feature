@@ -5,9 +5,9 @@ import type { Cell, Observation } from '../comparison';
 import { useSite } from '../i18n';
 import { service } from '../site';
 import { planned, text } from '../status';
-import { RichText } from '../text';
+import { Article, RichText } from '../text';
 
-const { t, number, language } = useSite();
+const { t, article, number, language } = useSite();
 const others = ['launchdarkly', 'growthbook', 'flipt', 'flagd'];
 const all = Object.entries(products);
 const names = all.map(([, product]) => product.name);
@@ -69,6 +69,10 @@ const seen = all.map(([id, p]) => ({
       </details>
     </div>
 
+    <!-- The guide has the same texts and tables. -->
+    <h2 id="benchmarks">{{ t('docs.benchmarks.title') }}</h2>
+    <Article :blocks="article('docs.benchmarks').slice(1)" sub />
+
     <h2 id="improve">{{ t('compare.improve') }}</h2>
     <p>{{ t('compare.improveText') }}</p>
     <ol class="improve"><li v-for="id in improvements" :key="id"><b>{{ t(key('improve', id, 'title')) }}</b> <RichText :text="t(key('improve', id, 'text'))" /></li></ol>
@@ -85,14 +89,14 @@ const seen = all.map(([id, p]) => ({
     <CompareTable :first="t('compare.productColumn')" :columns="[t('compare.hosted.provider'), 'OFREP']" :groups="services" />
 
     <h2 id="others">{{ t('compare.others') }}</h2>
-    <dl class="others"><div v-for="id in others" :key="id"><dt>{{ t(key(id, 'title')) }}</dt><dd>{{ t(key(id, 'text')) }}<template v-if="id === 'launchdarkly' && !service.operator"> {{ t('compare.notHosted') }}</template></dd></div></dl>
+    <dl class="others"><div v-for="id in others" :key="id"><dt>{{ t(key(id, 'title')) }}</dt><dd>{{ t(key(id, 'text')) }}<template v-if="id === 'launchdarkly' && !service.live"> {{ t('compare.notHosted') }}</template></dd></div></dl>
   </div>
 </template>
 
 <style scoped>
 .page { padding-block: 56px 88px; display: grid; gap: 20px; }
 .page > * { min-width: 0; }
-.page > p, .page > ul, .improve { max-width: 70ch; }
+.page > :is(p, ul), .page > :deep(ul), .improve { max-width: 70ch; }
 h1 { font-size: clamp(2.1rem, 4.5vw, 3rem); }
 h2 { font-size: 1.6rem; margin-top: 36px; scroll-margin-top: 24px; }
 h3 { font-size: 1.15rem; margin: 12px 0 0; }

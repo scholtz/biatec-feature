@@ -82,3 +82,5 @@ docker build -f deploy/web.Dockerfile --build-arg APP=website -t biatec-feature/
 ## Support the project
 
 There is no paid edition. The development is paid by [GitHub sponsorships](https://github.com/sponsors/scholtz), and every amount helps. A star, a [bug report](https://github.com/scholtz/biatec-feature/issues) or a corrected translation helps too.
+
+The software comes without any warranty, as the [MIT licence](LICENSE) says: check whether it fits your purpose before you use it. The [terms of use](https://feature.biatec.io/terms) are for the website and the hosted service.

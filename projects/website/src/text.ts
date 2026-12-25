@@ -43,8 +43,9 @@ export const headings = (blocks: string[]) =>
  * One block per text: `# title`, `> introduction`, `## {#id} heading`,
  * `1. step`, `- item`, `!name| description` for a screenshot, `$name` for a
  * code sample, `@name` for a table of benchmarks, and everything else is a paragraph.
+ * With `sub`, the article is a part of a page and its headings are one level lower.
  */
-export const Article: FunctionalComponent<{ blocks: string[] }> = (props) => {
+export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> = (props) => {
   const { link } = useSite();
   const out: VNodeChild[] = [];
   let list: { tag: string; items: VNodeChild[] } | undefined;
@@ -64,7 +65,7 @@ export const Article: FunctionalComponent<{ blocks: string[] }> = (props) => {
     flush();
     const heading = /^## \{#([\w-]+)\} (.+)$/.exec(block);
     const image = /^!([\w-]+)\| (.+)$/.exec(block);
-    if (heading) out.push(h('h2', { id: heading[1] }, heading[2]));
+    if (heading) out.push(h(props.sub ? 'h3' : 'h2', { id: heading[1] }, heading[2]));
     else if (image) {
       const src = images[`./screenshots/${image[1]}.png`];
       out.push(h('figure', [
@@ -80,4 +81,4 @@ export const Article: FunctionalComponent<{ blocks: string[] }> = (props) => {
   flush();
   return out;
 };
-Article.props = ['blocks'];
+Article.props = { blocks: Array, sub: Boolean };

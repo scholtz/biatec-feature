@@ -1,12 +1,15 @@
 export const site = 'https://feature.biatec.io';
 export const sponsors = 'https://github.com/sponsors/scholtz';
+export const repository = 'https://github.com/scholtz/biatec-feature';
+/** Who publishes this website and runs the service, as in the Slovak company register. */
+export const company = {
+  name: 'Scholtz & Company, j.s.a.',
+  address: 'Švabinského 21, 851 01 Bratislava - mestská časť Petržalka, Slovakia',
+  register: 'Company number (IČO) 51 882 272, commercial register of the City Court Bratislava III, section Sja, file 54/B',
+  contact: `${repository}/issues`,
+};
 /**
- * The service for everybody. The pages about it appear when `operator` says who is
- * responsible for it, because the terms and the privacy notice have to name them.
+ * The service for everybody. Its guide appears when it is `live`.
  * Sign-up is opened in deploy/environments, in biatec-feature.yaml of each stage.
  */
-export const service = {
-  app: 'https://app.features.biatec.io',
-  operator: null as { name: string; address: string; contact: string } | null,
-};
-export const repository = 'https://github.com/scholtz/biatec-feature';
+export const service = { app: 'https://app.features.biatec.io', live: false as boolean };
