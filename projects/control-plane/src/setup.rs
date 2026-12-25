@@ -120,6 +120,36 @@ fn own_flags() -> Vec<NewFlag> {
     ]
 }
 
+/// Deletes the events of projects and experiments that are gone, a few at a time.
+/// A new project can have the key of an old one, and keeps its own events.
+pub async fn erase(db: &PgPool) -> Result<()> {
+    const QUERIES: [&str; 2] = [
+        "delete from metric_events where ctid = any(array(
+             select m.ctid from metric_events m where m.project in (select project from erasures)
+               and (m.at <= (select max(at) from erasures e where e.project = m.project)
+                    or not exists (select 1 from projects where key = m.project))
+             limit 10000))",
+        "delete from exposures where ctid = any(array(
+             select x.ctid from exposures x
+             where x.experiment in (select experiment from erasures) limit 10000))",
+    ];
+    for query in QUERIES {
+        while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
+    }
+    // Kept for a while, for what a replica of the previous version still adds.
+    sqlx::query("delete from erasures where at < now() - interval '1 day'").execute(db).await?;
+    Ok(())
+}
+
+pub fn erase_soon(db: &PgPool) {
+    let db = db.clone();
+    tokio::spawn(async move {
+        if let Err(error) = erase(&db).await {
+            warn!(%error, "events are deleted later");
+        }
+    });
+}
+
 /// Removes data that is no longer needed. Safe to run on every replica.
 pub async fn housekeeping(db: PgPool) {
     const TASKS: [&str; 11] = [
@@ -151,6 +181,7 @@ pub async fn housekeeping(db: PgPool) {
                 warn!(%error, "housekeeping failed");
             }
         }
+        erase_soon(&db);
         republish_projects(&db).await;
         tokio::time::sleep(pause).await;
         pause = Duration::from_secs(3600);

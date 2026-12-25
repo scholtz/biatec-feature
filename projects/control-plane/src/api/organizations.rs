@@ -19,6 +19,7 @@ use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
 use crate::model::valid_key;
+use crate::setup::erase_soon;
 
 /// The person behind a session. Tokens belong to an organization, so they
 /// cannot join or create one.
@@ -26,6 +27,9 @@ fn person(principal: &Principal) -> Result<Uuid> {
     let id = principal.id.strip_prefix("user:").and_then(|id| id.parse().ok());
     id.ok_or(Error::Forbidden(Message::PersonRequired))
 }
+
+/// Any number that nothing else uses.
+const CREATION_LOCK: i64 = 0x6f72_6773;
 
 async fn enter(tx: &mut PgConnection, headers: &HeaderMap, organization: &str) -> Result<()> {
     let session = sha256(auth::cookie(headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?);
@@ -88,6 +92,13 @@ pub async fn create(
         return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
+    if principal.require_operator().is_err() {
+        // One after the other, so that they count each other.
+        sqlx::query("select pg_advisory_xact_lock($1)")
+            .bind(CREATION_LOCK)
+            .execute(&mut *tx)
+            .await?;
+    }
     // A person alone could otherwise never change production.
     let row: Value = sqlx::query_scalar(
         "insert into organizations as o (key, name, approvals, created_by)
@@ -222,6 +233,7 @@ pub async fn delete(
     }
     notify(&mut tx).await?;
     tx.commit().await?;
+    erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1027,6 +1027,24 @@ async fn organizations_work_alone(db: PgPool) {
     let router = std::mem::replace(&mut test.router, api::router(full));
     let organization = json!({"key": "late", "name": "x"});
     test.fails(&acme, "POST", "/organizations", organization, "forbidden").await;
+    // Also when several people take the last place at once.
+    let mut people = vec![];
+    for n in 0..4 {
+        let name = format!("person{n}");
+        let account = json!({"username": name, "password": PASSWORD});
+        test.ok(&operator, "POST", "/users", account).await;
+        people.push(test.login(&name).await);
+    }
+    let places: i64 =
+        sqlx::query_scalar("select count(*) from organizations").fetch_one(&test.db).await.unwrap();
+    let auth = AuthConfig { sign_up: true, max_organizations: places + 1, ..closed() };
+    test.router = api::router(App { auth: Arc::new(auth), ..test.app.clone() });
+    let answers = futures_join(people.iter().enumerate().map(|(n, person)| {
+        let body = json!({"key": format!("p{n}"), "name": "x"});
+        test.call(person, "POST", "/organizations", body)
+    }))
+    .await;
+    assert_eq!(answers.iter().filter(|(s, _)| s.is_success()).count(), 1, "{answers:?}");
     test.router = router;
 
     // Leaving removes everything, also the history, and nothing of others.
@@ -1550,6 +1568,16 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     assert!(others.iter().all(|(status, _)| status.as_u16() < 500), "{others:?}");
     assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
     assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
+    setup::erase(&test.db).await.unwrap();
+    let left: Vec<String> = sqlx::query_scalar(
+        "select distinct project from metric_events
+         union select distinct coalesce(e.project, 'none')
+         from exposures x left join experiments e on e.id = x.experiment",
+    )
+    .fetch_all(&test.db)
+    .await
+    .unwrap();
+    assert_eq!(left, ["acme.web"]);
 }
 
 /// Small requests that would need a lot of memory in every edge.

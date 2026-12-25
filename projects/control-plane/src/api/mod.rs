@@ -12,6 +12,7 @@ mod projects;
 mod sign_in;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -31,6 +32,8 @@ use crate::error::Error;
 use crate::limits::{BODY_BYTES, Turn};
 use crate::messages::{self, Message};
 
+const BODY_TIME: Duration = Duration::from_secs(20);
+
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
 
@@ -43,12 +46,16 @@ impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequest<S> for Body<T> {
             None => BODY_BYTES,
         };
         DefaultBodyLimit::max(limit).apply(&mut request);
-        // A sender can take as long as it likes.
+        // Others do not wait for a slow sender. The rights were checked before, so
+        // it cannot take as long as it likes.
         let turn = request.extensions().get::<Arc<Turn>>().cloned();
         if let Some(turn) = &turn {
             turn.leave();
         }
-        let result: Result<Json<T>, JsonRejection> = Json::from_request(request, state).await;
+        let result: Result<Json<T>, JsonRejection> =
+            tokio::time::timeout(BODY_TIME, Json::from_request(request, state))
+                .await
+                .map_err(|_| Error::Invalid(Message::InvalidBody { detail: "timeout".into() }))?;
         if let Some(turn) = turn {
             turn.again().await?;
         }

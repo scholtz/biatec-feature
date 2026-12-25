@@ -63,6 +63,28 @@ create table stored_events (
     primary key (project, day)
 );
 
+-- A project can have millions of events. They are deleted in the background, so that
+-- nobody has to wait for that, neither the administrator nor the reports of edges.
+create table erasures (
+    id bigint generated always as identity primary key,
+    project text,
+    experiment uuid,
+    at timestamptz not null default now()
+);
+alter table metric_events drop constraint metric_events_project_fkey;
+alter table exposures drop constraint exposures_experiment_fkey;
+create function erase_events() returns trigger language plpgsql as $$
+begin
+    if tg_table_name = 'projects' then
+        insert into erasures (project) values (old.key);
+    else
+        insert into erasures (experiment) values (old.id);
+    end if;
+    return null;
+end $$;
+create trigger erase_events after delete on projects for each row execute function erase_events();
+create trigger erase_events after delete on experiments for each row execute function erase_events();
+
 -- Without a reference, because entries outlive what they describe.
 alter table audit add column organization text not null default 'default';
 create index audit_by_organization on audit (organization, id desc);

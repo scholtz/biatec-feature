@@ -51,7 +51,7 @@ const privacy = [
   '- For experiments, we store the targeting key, the variant and the metrics that you send. Send a random identifier as the targeting key, not a name or an e-mail address.',
   '## {#time} How long',
   '- Data of experiments: 90 days. Counts of evaluations: 400 days.',
-  '- An organization with everything in it, also its log: until an administrator deletes it. Then it is gone at once from the running system, and from backups when they expire.',
+  '- An organization with everything in it, also its log: until an administrator deletes it. Then it is gone at once from the running system, events of its experiments within an hour, and from backups when they expire.',
   '- An account without an organization: 30 days after the last sign-in.',
   '## {#others} Who else receives data',
   'GitHub learns that you sign in here. The provider of our servers processes the data on our behalf. We do not sell data and do not give it to anybody else, unless the law requires it.',

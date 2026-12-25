@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
 use crate::model::valid_key;
-use crate::setup::OWN_PROJECT;
+use crate::setup::{OWN_PROJECT, erase_soon};
 
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     let all: Vec<Value> = sqlx::query_scalar(
@@ -167,6 +167,7 @@ pub async fn delete(
     audit(&mut tx, entry).await?;
     notify(&mut tx).await?;
     tx.commit().await?;
+    erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
 }
 
