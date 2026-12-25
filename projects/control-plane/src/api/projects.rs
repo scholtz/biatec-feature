@@ -1,3 +1,4 @@
+use crate::db;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -19,7 +20,7 @@ use crate::model::valid_key;
 use crate::setup::{OWN_PROJECT, erase_soon};
 
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
-    let all: Vec<Value> = sqlx::query_scalar(
+    let all: Vec<Value> = db::query_scalar(
         "select to_jsonb(p) || jsonb_build_object(
              'flags', (select count(*) from flags where project = p.key and not archived),
              'open_change_requests', (select count(*) from change_requests
@@ -60,7 +61,7 @@ pub async fn create(
         organization => format!("{organization}.{}", body.key),
     };
     let mut tx = app.db.begin().await?;
-    let row: Value = sqlx::query_scalar(
+    let row: Value = db::query_scalar(
         "insert into projects as p (key, name, description, organization) values ($1, $2, $3, $4)
          returning to_jsonb(p)",
     )
@@ -68,7 +69,7 @@ pub async fn create(
     .bind(&body.name)
     .bind(&body.description)
     .bind(&principal.organization)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     limits::in_organization(&mut tx, &principal.organization, Limit::Projects).await?;
     let entry = AuditEntry {
@@ -100,14 +101,14 @@ pub async fn update(
 ) -> Result<Json<Value>> {
     principal.require(Role::Admin, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
-    let row: Value = sqlx::query_scalar(
+    let row: Value = db::query_scalar(
         "update projects p set name = coalesce($2, name), description = coalesce($3, description)
          where key = $1 returning to_jsonb(p)",
     )
     .bind(&project)
     .bind(body.name)
     .bind(body.description)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let entry = AuditEntry {
         actor: &principal.name,
@@ -135,19 +136,19 @@ pub async fn delete(
     let mut tx = app.db.begin().await?;
     // The strongest lock at once: others can get one that allows `lock_project`,
     // and then wait for the organization.
-    sqlx::query("select 1 from projects where key = $1 for update")
+    db::query_scalar::<i32>("select 1 from projects where key = $1 for update")
         .bind(&project)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut tx)
         .await?
         .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: (&project).into() }))?;
-    let live: i64 = sqlx::query_scalar(
+    let live: i64 = db::query_scalar(
         "select count(*) from flags f join flag_configs c on c.project = f.project and c.flag = f.key
              join environments e on e.key = c.environment
          where f.project = $1 and not f.archived and e.protected
            and (c.config ->> 'enabled')::boolean",
     )
     .bind(&project)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     if live > 0 {
         return Err(Error::Conflict(Message::ProjectHasLiveFlags {
@@ -156,7 +157,7 @@ pub async fn delete(
     }
     // Roles, tokens and invitations for the project go with it.
     limits::lock(&mut tx, &principal.organization, None).await?;
-    sqlx::query("delete from projects where key = $1").bind(&project).execute(&mut *tx).await?;
+    db::query("delete from projects where key = $1").bind(&project).execute(&mut tx).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
@@ -179,7 +180,7 @@ pub async fn sdk_keys(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(k) - 'hash' order by environment, created_at), '[]')
              from sdk_keys k where project = $1",
         )
@@ -222,7 +223,7 @@ pub async fn create_sdk_key(
     lock_project(&mut tx, &project).await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, Some(&project), Some(&body.environment)).await?;
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = db::query_scalar(
         "insert into sdk_keys (project, environment, kind, name, hash, hint, created_by)
          values ($1, $2, $3, $4, $5, $6, $7) returning id",
     )
@@ -233,7 +234,7 @@ pub async fn create_sdk_key(
     .bind(sha256(&key))
     .bind(hint(&key))
     .bind(&principal.name)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     limits::in_project(&mut tx, &project, Limit::SdkKeys).await?;
     let entry = AuditEntry {
@@ -258,12 +259,12 @@ pub async fn delete_sdk_key(
     let mut tx = app.db.begin().await?;
     principal.require_view(&project)?;
     lock_project(&mut tx, &project).await?;
-    let (environment, name): (String, String) = sqlx::query_as(
+    let (environment, name): (String, String) = db::query_as(
         "delete from sdk_keys where project = $1 and id = $2 returning environment, name",
     )
     .bind(&project)
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     // Leaving here without the permission rolls the deletion back.
     principal.require(Role::Admin, Some(&project), Some(&environment))?;

@@ -1,5 +1,6 @@
 //! Organizations, their members and invitations.
 
+use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -8,7 +9,6 @@ use biatec_proto::sha256;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{Body, created};
@@ -31,7 +31,7 @@ fn person(principal: &Principal) -> Result<Uuid> {
 /// Any number that nothing else uses.
 const CREATION_LOCK: i64 = 0x6f72_6773;
 
-async fn enter(tx: &mut PgConnection, headers: &HeaderMap, organization: &str) -> Result<()> {
+async fn enter(tx: &mut Tx, headers: &HeaderMap, organization: &str) -> Result<()> {
     let session = sha256(auth::cookie(headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?);
     // The person before the session, as when an account is disabled.
     for query in [
@@ -39,7 +39,7 @@ async fn enter(tx: &mut PgConnection, headers: &HeaderMap, organization: &str) -
          where id = (select user_id from sessions where hash = $1)",
         "update sessions set organization = $2 where hash = $1",
     ] {
-        sqlx::query(query).bind(&session).bind(organization).execute(&mut *tx).await?;
+        db::query(query).bind(&session).bind(organization).execute(&mut *tx).await?;
     }
     Ok(())
 }
@@ -58,7 +58,7 @@ pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<V
         return Ok(Json(json!([{ "key": principal.organization, "current": true }])));
     };
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(jsonb_build_object('key', o.key, 'name', o.name,
                  'approvals', o.approvals, 'current', o.key = $2) order by o.name, o.key), '[]')
              from organizations o where o.key in (select organization_of($1))",
@@ -94,20 +94,17 @@ pub async fn create(
     let mut tx = app.db.begin().await?;
     if principal.require_operator().is_err() {
         // One after the other, so that they count each other.
-        sqlx::query("select pg_advisory_xact_lock($1)")
-            .bind(CREATION_LOCK)
-            .execute(&mut *tx)
-            .await?;
+        tx.lock_number(CREATION_LOCK).await?;
     }
     // A person alone could otherwise never change production.
-    let row: Value = sqlx::query_scalar(
+    let row: Value = db::query_scalar(
         "insert into organizations as o (key, name, approvals, created_by)
          values ($1, $2, false, $3) returning to_jsonb(o) - 'created_by'",
     )
     .bind(&body.key)
     .bind(valid_name(&body.name)?)
     .bind(user)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     if principal.require_operator().is_err() {
         if limits::is_blocked(&mut tx, user).await? {
@@ -115,17 +112,17 @@ pub async fn create(
         }
         limits::of_person(&mut tx, user).await?;
         let all: i64 =
-            sqlx::query_scalar("select count(*) from organizations").fetch_one(&mut *tx).await?;
+            db::query_scalar("select count(*) from organizations").fetch_one(&mut tx).await?;
         if all > app.auth.max_organizations {
             return Err(Error::Forbidden(Message::SignUpClosed));
         }
     }
-    sqlx::query(
+    db::query(
         "insert into organization_roles (organization, user_id, role) values ($1, $2, 'admin')",
     )
     .bind(&body.key)
     .bind(user)
-    .execute(&mut *tx)
+    .execute(&mut tx)
     .await?;
     let entry = AuditEntry {
         organization: Some(&body.key),
@@ -156,10 +153,10 @@ pub async fn select(
 ) -> Result<StatusCode> {
     let user = person(&principal)?;
     let mut tx = app.db.begin().await?;
-    let member: bool = sqlx::query_scalar("select $2 in (select organization_of($1))")
+    let member: bool = db::query_scalar("select $2 in (select organization_of($1))")
         .bind(user)
         .bind(&body.organization)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut tx)
         .await?;
     if !member {
         return Err(Error::NotFound(Message::ItemNotFound));
@@ -187,7 +184,7 @@ pub async fn update(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    let (before, after): (Value, Value) = sqlx::query_as(
+    let (before, after): (Value, Value) = db::query_as(
         "with old as (select * from organizations where key = $1 for no key update)
          update organizations o set name = coalesce($2, o.name),
              approvals = coalesce($3, o.approvals)
@@ -197,7 +194,7 @@ pub async fn update(
     .bind(&principal.organization)
     .bind(body.name.as_deref().map(valid_name).transpose()?)
     .bind(body.approvals)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
@@ -234,20 +231,20 @@ pub async fn delete(
 }
 
 /// In the order of `limits::lock`.
-async fn lock_everything(tx: &mut PgConnection, organization: &str) -> Result<()> {
-    sqlx::query("select 1 from projects where organization = $1 order by key for update")
+async fn lock_everything(tx: &mut Tx, organization: &str) -> Result<()> {
+    db::query("select 1 from projects where organization = $1 order by key for update")
         .bind(organization)
         .execute(&mut *tx)
         .await?;
     limits::lock(tx, organization, None).await
 }
 
-async fn erase(tx: &mut PgConnection, organization: &str) -> Result<()> {
-    sqlx::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
+async fn erase(tx: &mut Tx, organization: &str) -> Result<()> {
+    db::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
     for query in
         ["delete from organizations where key = $1", "delete from audit where organization = $1"]
     {
-        sqlx::query(query).bind(organization).execute(&mut *tx).await?;
+        db::query(query).bind(organization).execute(&mut *tx).await?;
     }
     notify(tx).await
 }
@@ -263,9 +260,9 @@ pub async fn delete_blocked(
     let mut tx = app.db.begin().await?;
     lock_everything(&mut tx, &organization).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    sqlx::query_scalar::<_, String>("select key from organizations where key = $1 and blocked")
+    db::query_scalar::<String>("select key from organizations where key = $1 and blocked")
         .bind(&organization)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut tx)
         .await?;
     erase(&mut tx, &organization).await?;
     let entry = AuditEntry {
@@ -284,7 +281,7 @@ pub async fn delete_blocked(
 pub async fn invitations(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require(Role::Admin, None, None)?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(i) - 'hash' - 'creator' order by created_at), '[]')
              from invitations i where organization = $1 and expires_at > now()",
         )
@@ -312,7 +309,7 @@ pub async fn invite(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = db::query_scalar(
         "insert into invitations (organization, hash, role, project, created_by, creator)
          values ($1, $2, $3, $4, $5, $6) returning id",
     )
@@ -322,7 +319,7 @@ pub async fn invite(
     .bind(&body.project)
     .bind(&principal.name)
     .bind(&principal.id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     limits::in_organization(&mut tx, &principal.organization, Limit::Invitations).await?;
     let entry = AuditEntry {
@@ -348,12 +345,12 @@ pub async fn revoke_invitation(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    sqlx::query_scalar::<_, Uuid>(
+    db::query_scalar::<Uuid>(
         "delete from invitations where organization = $1 and id = $2 returning id",
     )
     .bind(&principal.organization)
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
@@ -383,24 +380,24 @@ pub async fn accept(
     let mut tx = app.db.begin().await?;
     let hash = sha256(&body.invitation);
     let place: Option<(String, Option<String>)> =
-        sqlx::query_as("select organization, project from invitations where hash = $1")
+        db::query_as("select organization, project from invitations where hash = $1")
             .bind(&hash)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut tx)
             .await?;
     let (organization, project) = place.ok_or(Error::NotFound(Message::InvitationInvalid))?;
     limits::lock(&mut tx, &organization, project.as_deref()).await?;
     // Deleting makes each invitation usable once. A removed administrator must
     // not be able to return with an invitation of their own.
-    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+    let row: Option<(String, String, Option<String>)> = db::query_as(
         "delete from invitations where hash = $1 and expires_at > now()
              and is_administrator(creator, organization, null, null)
          returning organization, role, project",
     )
     .bind(&hash)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut tx)
     .await?;
     let (organization, role, project) = row.ok_or(Error::NotFound(Message::InvitationInvalid))?;
-    sqlx::query(
+    db::query(
         "insert into organization_roles (organization, user_id, role, project) values ($1, $2, $3, $4)
          on conflict do nothing",
     )
@@ -408,7 +405,7 @@ pub async fn accept(
     .bind(user)
     .bind(&role)
     .bind(&project)
-    .execute(&mut *tx)
+    .execute(&mut tx)
     .await?;
     limits::in_organization(&mut tx, &organization, Limit::Members).await?;
     let entry = AuditEntry {
@@ -430,7 +427,7 @@ pub async fn accept(
 pub async fn all(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require_operator()?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(jsonb_build_object('key', o.key, 'name', o.name,
                  'blocked', o.blocked, 'created_at', o.created_at,
                  'created_by', (select username || ' (' || provider || ')' from users
@@ -461,19 +458,19 @@ pub async fn block(
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     // In the order of `limits::lock`.
-    let projects: Vec<String> = sqlx::query_scalar(
+    let projects: Vec<String> = db::query_scalar(
         "select key from projects where organization = $1 order by key for no key update",
     )
     .bind(&organization)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut tx)
     .await?;
-    sqlx::query_scalar::<_, String>(
+    db::query_scalar::<String>(
         "update organizations set blocked = $2 where key = $1 and key <> $3 returning key",
     )
     .bind(&organization)
     .bind(body.blocked)
     .bind(OPERATOR)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     for project in &projects {
         republish(&mut tx, project).await?;

@@ -1,3 +1,4 @@
+use crate::db;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -29,7 +30,7 @@ pub async fn environments(State(app): State<App>, principal: Principal) -> Resul
         return Ok(Json(json!([])));
     }
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object(
                  'needs_approval', e.protected and o.approvals) order by position, e.key), '[]')
              from environments e, organizations o where o.key = $1",
@@ -62,7 +63,7 @@ pub async fn create_environment(
         return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
-    let row: Value = sqlx::query_scalar(
+    let row: Value = db::query_scalar(
         "insert into environments as e (key, name, protected, position) values ($1, $2, $3, $4)
          returning to_jsonb(e)",
     )
@@ -70,7 +71,7 @@ pub async fn create_environment(
     .bind(&body.name)
     .bind(body.protected)
     .bind(body.position)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let entry = AuditEntry {
         actor: &principal.name,
@@ -105,7 +106,7 @@ pub async fn update_environment(
 ) -> Result<Json<Value>> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    let (before, after): (Value, Value) = sqlx::query_as(
+    let (before, after): (Value, Value) = db::query_as(
         "with old as (select * from environments where key = $1 for update)
          update environments e set name = coalesce($2, e.name),
              protected = coalesce($3, e.protected), position = coalesce($4, e.position)
@@ -115,7 +116,7 @@ pub async fn update_environment(
     .bind(body.name)
     .bind(body.protected)
     .bind(body.position)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let entry = AuditEntry {
         actor: &principal.name,
@@ -139,14 +140,14 @@ pub async fn delete_environment(
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     let before: Value =
-        sqlx::query_scalar("select to_jsonb(e) from environments e where key = $1 for update")
+        db::query_scalar("select to_jsonb(e) from environments e where key = $1 for update")
             .bind(&key)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut tx)
             .await?;
     if before["protected"] == true {
         return Err(Error::Conflict(Message::EnvironmentProtected));
     }
-    sqlx::query("delete from environments where key = $1").bind(&key).execute(&mut *tx).await?;
+    db::query("delete from environments where key = $1").bind(&key).execute(&mut tx).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "environment.delete",
@@ -174,7 +175,7 @@ pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<
         }
     };
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(t) order by environment, instance_id), '[]') from (
                  select environment, instance_id, version, seen_at,
                      case when $1::text[] is null then last_error else '' end as last_error,
@@ -206,7 +207,7 @@ pub async fn signing_key(State(app): State<App>, _principal: Principal) -> Json<
 pub async fn edge_keys(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     principal.require_operator()?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(k) - 'hash' order by created_at), '[]')
              from edge_keys k",
         )
@@ -232,7 +233,7 @@ pub async fn create_edge_key(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
     principal.still_administrator(&mut tx, None, None).await?;
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = db::query_scalar(
         "insert into edge_keys (environment, name, hash, hint, created_by)
          values ($1, $2, $3, $4, $5) returning id",
     )
@@ -241,7 +242,7 @@ pub async fn create_edge_key(
     .bind(sha256(&key))
     .bind(hint(&key))
     .bind(&principal.name)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let entry = AuditEntry {
         actor: &principal.name,
@@ -264,9 +265,9 @@ pub async fn delete_edge_key(
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     let (environment, name): (String, String) =
-        sqlx::query_as("delete from edge_keys where id = $1 returning environment, name")
+        db::query_as("delete from edge_keys where id = $1 returning environment, name")
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut tx)
             .await?;
     let entry = AuditEntry {
         actor: &principal.name,
@@ -304,7 +305,7 @@ pub async fn audit_log(
         _ => principal.require(Role::Admin, None, None)?,
     }
     // A page ends early when its entries are large.
-    let page: String = sqlx::query_scalar(
+    let page: String = db::query_scalar(
         "select coalesce(jsonb_agg(to_jsonb(t) - '{quota,bytes,number}'::text[]
                                    order by id desc), '[]')::text
          from (select *, row_number() over (order by id desc) as number,

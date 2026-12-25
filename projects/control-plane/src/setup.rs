@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::db::{self, Db};
 use serde_json::json;
-use sqlx::PgPool;
 use tracing::{info, warn};
 
 use crate::auth::hash_password;
@@ -19,27 +19,27 @@ const SYSTEM: &str = "system";
 /// Lets one replica at a time do the setup.
 const LOCK: i64 = 0x6269_6174_6563;
 
-pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
+pub async fn prepare(db: &Db, config: &Config) -> Result<()> {
     let mut tx = db.begin().await?;
-    sqlx::query("select pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
+    tx.lock_number(LOCK).await?;
     let environments: i64 =
-        sqlx::query_scalar("select count(*) from environments").fetch_one(&mut *tx).await?;
+        db::query_scalar("select count(*) from environments").fetch_one(&mut tx).await?;
     if environments == 0 {
         info!("first start, creating environments and own flags");
-        sqlx::query(
+        db::query(
             "insert into environments (key, name, protected, position) values
                  ('development', 'Development', false, 1),
                  ('staging', 'Staging', false, 2),
                  ('production', 'Production', true, 3)",
         )
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await?;
-        sqlx::query(
+        db::query(
             "insert into projects (key, name, description)
              values ($1, 'Biatec Feature', 'Flags that control this installation')",
         )
         .bind(OWN_PROJECT)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await?;
         for flag in own_flags() {
             let served = Serve::Variant { variant: Some("default".into()) };
@@ -58,7 +58,7 @@ pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
     }
     if let Some(password) = &config.bootstrap_password {
         // Only without any local user, so that a changed password stays.
-        sqlx::query(
+        db::query(
             "with created as (
                  insert into users (provider, external_id, username, display_name, password_hash)
                  select 'local', 'admin', 'admin', 'Administrator', $1
@@ -66,16 +66,16 @@ pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
              insert into organization_roles (user_id, role) select id, 'admin' from created",
         )
         .bind(hash_password(password)?)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await?;
     }
     if let Some(group) = &config.admin_group {
-        sqlx::query(
+        db::query(
             "insert into organization_roles (group_name, role) values ($1, 'admin')
              on conflict do nothing",
         )
         .bind(group.to_lowercase())
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await?;
     }
     tx.commit().await?;
@@ -122,7 +122,7 @@ fn own_flags() -> Vec<NewFlag> {
 
 /// Deletes the events of projects and experiments that are gone, a few at a time.
 /// A new project can have the key of an old one, and keeps its own events.
-pub async fn erase(db: &PgPool) -> Result<()> {
+pub async fn erase(db: &Db) -> Result<()> {
     const QUERIES: [&str; 2] = [
         "delete from metric_events where ctid = any(array(
              select m.ctid from metric_events m where m.project in (select project from erasures)
@@ -134,14 +134,14 @@ pub async fn erase(db: &PgPool) -> Result<()> {
              where x.experiment in (select experiment from erasures) limit 10000))",
     ];
     for query in QUERIES {
-        while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
+        while db::query(query).execute(db).await? > 0 {}
     }
     // Kept for a while, for what a replica of the previous version still adds.
-    sqlx::query("delete from erasures where at < now() - interval '1 day'").execute(db).await?;
+    db::query("delete from erasures where at < now() - interval '1 day'").execute(db).await?;
     Ok(())
 }
 
-pub fn erase_soon(db: &PgPool) {
+pub fn erase_soon(db: &Db) {
     let db = db.clone();
     tokio::spawn(async move {
         if let Err(error) = erase(&db).await {
@@ -151,7 +151,7 @@ pub fn erase_soon(db: &PgPool) {
 }
 
 /// Removes data that is no longer needed. Safe to run on every replica.
-pub async fn housekeeping(db: PgPool) {
+pub async fn housekeeping(db: Db) {
     const TASKS: [&str; 11] = [
         "delete from sessions where expires_at < now()",
         "delete from oidc_flows where expires_at < now()",
@@ -177,7 +177,7 @@ pub async fn housekeeping(db: PgPool) {
     let mut pause = Duration::from_secs(300);
     loop {
         for task in TASKS {
-            if let Err(error) = sqlx::query(task).execute(&db).await {
+            if let Err(error) = db::query(task).execute(&db).await {
                 warn!(%error, "housekeeping failed");
             }
         }
@@ -190,8 +190,8 @@ pub async fn housekeeping(db: PgPool) {
 
 /// During an upgrade a replica of the previous version may publish a project
 /// without what it does not know yet. Does nothing for unchanged projects.
-pub async fn republish_projects(db: &PgPool) {
-    let projects = sqlx::query_scalar("select key from projects order by key").fetch_all(db).await;
+pub async fn republish_projects(db: &Db) {
+    let projects = db::query_scalar("select key from projects order by key").fetch_all(db).await;
     let mut projects: Vec<String> = projects.unwrap_or_else(|error| {
         warn!(%error, "projects could not be checked");
         vec![]
@@ -207,7 +207,7 @@ pub async fn republish_projects(db: &PgPool) {
 }
 
 /// Returns the projects that failed.
-async fn publish_each(db: &PgPool, projects: Vec<String>) -> Vec<String> {
+async fn publish_each(db: &Db, projects: Vec<String>) -> Vec<String> {
     let mut failed = vec![];
     for project in projects {
         let result: Result<()> = async {

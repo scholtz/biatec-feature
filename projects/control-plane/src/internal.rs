@@ -3,19 +3,19 @@
 use std::fmt::Write;
 use std::time::Duration;
 
+use crate::db::{self, Db};
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
-use sqlx::PgPool;
 
-pub fn router(db: PgPool) -> Router {
+pub fn router(db: Db) -> Router {
     let ready = db.clone();
     Router::new()
         .route("/livez", get(|| async { "ok" }))
         .route(
             "/readyz",
             get(move || async move {
-                let query = sqlx::query("select 1").execute(&ready);
+                let query = db::query("select 1").execute(&ready);
                 match tokio::time::timeout(Duration::from_secs(2), query).await {
                     Ok(Ok(_)) => (StatusCode::OK, "ready"),
                     _ => (StatusCode::SERVICE_UNAVAILABLE, "database is not available"),
@@ -26,15 +26,14 @@ pub fn router(db: PgPool) -> Router {
 }
 
 /// Edge numbers come from the database, so every replica reports the same.
-async fn metrics(db: &PgPool) -> String {
+async fn metrics(db: &Db) -> String {
+    let (total, idle) = db.connections();
     let mut out = format!(
         "# TYPE biatec_control_plane_database_connections gauge\n\
-         biatec_control_plane_database_connections{{state=\"open\"}} {}\n\
-         biatec_control_plane_database_connections{{state=\"idle\"}} {}\n",
-        db.size(),
-        db.num_idle(),
+         biatec_control_plane_database_connections{{state=\"open\"}} {total}\n\
+         biatec_control_plane_database_connections{{state=\"idle\"}} {idle}\n"
     );
-    let query = sqlx::query_as::<_, (String, i64, i64)>(
+    let query = db::query_as::<(String, i64, i64)>(
         "select v.key, count(e.instance_id),
                 count(e.instance_id) filter (where exists (
                     select 1 from snapshots s where s.environment = v.key

@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use crate::db::{self, Tx};
 use serde_json::Value;
-use sqlx::PgConnection;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
@@ -208,9 +208,9 @@ impl Limit {
     }
 }
 
-pub async fn is_limited(tx: &mut PgConnection, project: &str) -> Result<bool> {
+pub async fn is_limited(tx: &mut Tx, project: &str) -> Result<bool> {
     let owner: Option<String> =
-        sqlx::query_scalar("select organization from projects where key = $1")
+        db::query_scalar("select organization from projects where key = $1")
             .bind(project)
             .fetch_optional(tx)
             .await?;
@@ -223,15 +223,15 @@ pub fn reached(limit: i64) -> Error {
 
 /// Call this after adding something. An error rolls the addition back.
 /// The project has to be locked.
-pub async fn in_project(tx: &mut PgConnection, project: &str, limit: Limit) -> Result<()> {
+pub async fn in_project(tx: &mut Tx, project: &str, limit: Limit) -> Result<()> {
     if is_limited(tx, project).await? { count(tx, project, limit).await } else { Ok(()) }
 }
 
 /// Every row that belongs to an organization holds a share lock on it since its
 /// insert. `for update` would wait for the one of another writer, who waits for
 /// ours; this mode does not conflict with it.
-pub async fn lock_organization(tx: &mut PgConnection, organization: &str) -> Result<()> {
-    sqlx::query("select 1 from organizations where key = $1 for no key update")
+pub async fn lock_organization(tx: &mut Tx, organization: &str) -> Result<()> {
+    db::query("select 1 from organizations where key = $1 for no key update")
         .bind(organization)
         .execute(tx)
         .await?;
@@ -241,9 +241,9 @@ pub async fn lock_organization(tx: &mut PgConnection, organization: &str) -> Res
 /// Call this first when changing what belongs to an organization. All
 /// transactions take their locks in this order, so that they cannot wait for each
 /// other in a circle: projects by key, the organization, everything else.
-pub async fn lock(tx: &mut PgConnection, organization: &str, project: Option<&str>) -> Result<()> {
+pub async fn lock(tx: &mut Tx, organization: &str, project: Option<&str>) -> Result<()> {
     if let Some(project) = project {
-        sqlx::query("select 1 from projects where key = $1 for key share")
+        db::query("select 1 from projects where key = $1 for key share")
             .bind(project)
             .execute(&mut *tx)
             .await?;
@@ -253,15 +253,11 @@ pub async fn lock(tx: &mut PgConnection, organization: &str, project: Option<&st
 
 /// Which limit the next entry in the audit log counts for. Only urgent ones can
 /// use what is reserved for them, when the ordinary limit is reached.
-pub async fn quota(
-    tx: &mut PgConnection,
-    organization: &str,
-    urgent: bool,
-) -> Result<Option<&'static str>> {
+pub async fn quota(tx: &mut Tx, organization: &str, urgent: bool) -> Result<Option<&'static str>> {
     if organization == OPERATOR {
         return Ok(None);
     }
-    let stored: i64 = sqlx::query_scalar(
+    let stored: i64 = db::query_scalar(
         "select coalesce(sum(coalesce(pg_column_size(before), 0)
              + coalesce(pg_column_size(after), 0)), 0)::bigint
          from (select * from audit where organization = $1 order by id desc limit $2) a
@@ -278,7 +274,7 @@ pub async fn quota(
         return Err(Error::Conflict(Message::DailyLimitReached { limit }));
     }
     for (quota, limit) in [("change", CHANGES_PER_DAY), ("urgent", URGENT_PER_DAY)] {
-        let reached: Option<bool> = sqlx::query_scalar(
+        let reached: Option<bool> = db::query_scalar(
             "select at > now() - interval '1 day' from audit
              where organization = $1 and quota = $2 order by id desc offset $3 limit 1",
         )
@@ -299,11 +295,7 @@ pub async fn quota(
 }
 
 /// Call this after adding something. An error rolls the addition back.
-pub async fn in_organization(
-    tx: &mut PgConnection,
-    organization: &str,
-    limit: Limit,
-) -> Result<()> {
+pub async fn in_organization(tx: &mut Tx, organization: &str, limit: Limit) -> Result<()> {
     if organization == OPERATOR {
         return Ok(());
     }
@@ -312,16 +304,16 @@ pub async fn in_organization(
     count(tx, organization, limit).await
 }
 
-async fn count(tx: &mut PgConnection, owner: &str, limit: Limit) -> Result<()> {
+async fn count(tx: &mut Tx, owner: &str, limit: Limit) -> Result<()> {
     let (max, query) = limit.rule();
-    let count: i64 = sqlx::query_scalar(query).bind(owner).fetch_one(tx).await?;
+    let count: i64 = db::query_scalar(query).bind(owner).fetch_one(tx).await?;
     if count > max { Err(reached(max)) } else { Ok(()) }
 }
 
 /// Whether the operator has blocked an organization that this person created or
 /// administers. A new one would only continue the abuse.
-pub async fn is_blocked(tx: &mut PgConnection, user: uuid::Uuid) -> Result<bool> {
-    Ok(sqlx::query_scalar(
+pub async fn is_blocked(tx: &mut Tx, user: uuid::Uuid) -> Result<bool> {
+    Ok(db::query_scalar(
         "select exists (select 1 from organizations o where blocked and (created_by = $1
              or exists (select 1 from organization_roles r where r.organization = o.key
                  and r.user_id = $1 and r.role = 'admin' and r.project is null)))",
@@ -332,12 +324,12 @@ pub async fn is_blocked(tx: &mut PgConnection, user: uuid::Uuid) -> Result<bool>
 }
 
 /// Organizations that this person has created, including a new one.
-pub async fn of_person(tx: &mut PgConnection, user: uuid::Uuid) -> Result<()> {
-    sqlx::query("select 1 from users where id = $1 for no key update")
+pub async fn of_person(tx: &mut Tx, user: uuid::Uuid) -> Result<()> {
+    db::query("select 1 from users where id = $1 for no key update")
         .bind(user)
         .execute(&mut *tx)
         .await?;
-    let count: i64 = sqlx::query_scalar("select count(*) from organizations where created_by = $1")
+    let count: i64 = db::query_scalar("select count(*) from organizations where created_by = $1")
         .bind(user)
         .fetch_one(tx)
         .await?;

@@ -5,6 +5,7 @@ pub mod auth;
 pub mod change;
 pub mod compile;
 pub mod config;
+pub mod db;
 pub mod error;
 pub mod grpc;
 pub mod hub;
@@ -17,12 +18,10 @@ pub mod stats;
 
 use std::sync::Arc;
 
-use sqlx::PgPool;
-
 /// State shared by all requests.
 #[derive(Clone)]
 pub struct App {
-    pub db: PgPool,
+    pub db: db::Db,
     pub hub: Arc<hub::Hub>,
     pub auth: Arc<config::AuthConfig>,
     pub self_environment: Arc<str>,
