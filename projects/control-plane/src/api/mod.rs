@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::App;
-use crate::auth::Unlimited;
+use crate::auth::{Checked, Unlimited};
 use crate::error::Error;
 use crate::limits::{BODY_BYTES, Turn};
 use crate::messages::{self, Message};
@@ -37,27 +37,32 @@ const BODY_TIME: Duration = Duration::from_secs(20);
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
 
-impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequest<S> for Body<T> {
+impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
     type Rejection = Error;
 
-    async fn from_request(mut request: Request, state: &S) -> Result<Self, Error> {
+    async fn from_request(mut request: Request, app: &App) -> Result<Self, Error> {
         let limit = match request.extensions().get::<Unlimited>() {
             Some(_) => MAX_BODY_BYTES,
             None => BODY_BYTES,
         };
         DefaultBodyLimit::max(limit).apply(&mut request);
-        // Others do not wait for a slow sender. The rights were checked before, so
-        // it cannot take as long as it likes.
-        let turn = request.extensions().get::<Arc<Turn>>().cloned();
+        let checked = request.extensions().get::<Checked>().cloned();
+        let (parts, body) = request.into_parts();
+        let request = Request::from_parts(parts.clone(), body);
+        // Others do not wait for a slow sender.
+        let turn = parts.extensions.get::<Arc<Turn>>().cloned();
         if let Some(turn) = &turn {
             turn.leave();
         }
         let result: Result<Json<T>, JsonRejection> =
-            tokio::time::timeout(BODY_TIME, Json::from_request(request, state))
+            tokio::time::timeout(BODY_TIME, Json::from_request(request, app))
                 .await
                 .map_err(|_| Error::Invalid(Message::InvalidBody { detail: "timeout".into() }))?;
         if let Some(turn) = turn {
             turn.again().await?;
+        }
+        if let Some(checked) = checked {
+            checked.again(&parts, app).await?;
         }
         Ok(Self(result?.0))
     }

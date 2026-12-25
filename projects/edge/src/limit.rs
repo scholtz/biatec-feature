@@ -13,17 +13,22 @@ struct Bucket {
 }
 
 /// One token bucket per key. Only valid keys get one, so their number is
-/// bounded. Short bursts of twice the rate are allowed.
+/// bounded.
 pub struct RateLimit {
     per_second: f64,
+    burst: f64,
     buckets: Mutex<HashMap<String, Bucket>>,
     pub refused: AtomicU64,
 }
 
 impl RateLimit {
     pub fn new(per_second: u32) -> Self {
-        let per_second = f64::from(per_second);
-        Self { per_second, buckets: Mutex::default(), refused: AtomicU64::new(0) }
+        Self::with_burst(per_second, per_second.saturating_mul(2))
+    }
+
+    pub fn with_burst(per_second: u32, burst: u32) -> Self {
+        let (per_second, burst) = (f64::from(per_second), f64::from(burst));
+        Self { per_second, burst, buckets: Mutex::default(), refused: AtomicU64::new(0) }
     }
 
     /// Seconds to wait if the request is over the limit.
@@ -31,7 +36,7 @@ impl RateLimit {
         if self.per_second == 0.0 {
             return Ok(());
         }
-        let burst = self.per_second * 2.0;
+        let burst = self.burst;
         let mut buckets = lock(&self.buckets);
         if !buckets.contains_key(key) {
             buckets.insert(key.to_owned(), Bucket { tokens: burst, filled: now });

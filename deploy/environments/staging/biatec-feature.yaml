@@ -3,6 +3,10 @@ controlPlane:
   replicas: 2
   # The edge below serves this environment.
   selfEnvironment: staging
+  # Snapshots of all organizations are in memory.
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 2Gi }
 ingress:
   enabled: true
   className: cilium

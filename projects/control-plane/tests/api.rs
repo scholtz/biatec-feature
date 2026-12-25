@@ -1105,12 +1105,38 @@ async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
         sqlx::query(remove).execute(&db).await.unwrap();
         Ok::<_, std::io::Error>(json!({"name": "back", "role": "admin"}).to_string())
     });
-    let request = Request::post("/api/v1/tokens")
-        .header("x-biatec-client", "test")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::COOKIE, &bob.0)
-        .body(Body::from_stream(late));
-    assert_eq!(test.send(request.unwrap()).await.0, StatusCode::FORBIDDEN);
+    let request = |method: &str, path: &str, body: Body| {
+        Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header("x-biatec-client", "test")
+            .header("x-biatec-organization", "acme")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &bob.0)
+            .body(body)
+            .unwrap()
+    };
+    let later = |body: Value| {
+        Body::from_stream(futures::stream::once(async move {
+            tokio::time::sleep(Duration::from_millis(1_000)).await;
+            Ok::<_, std::io::Error>(body.to_string())
+        }))
+    };
+    let key = json!({"environment": "production", "kind": "server", "name": "x"});
+    let own = json!({"organization": "acme"});
+    let answers = futures_join(
+        [
+            request("POST", "/tokens", Body::from_stream(late)),
+            request("POST", "/projects/acme.web/sdk-keys", later(key)),
+            request("DELETE", "/organization", later(own)),
+        ]
+        .into_iter()
+        .map(|request| test.send(request)),
+    )
+    .await;
+    assert!(answers.iter().all(|a| a.0 == StatusCode::CONFLICT), "{answers:?}");
+    let keys = test.ok(&acme, "GET", "/projects/acme.web/sdk-keys", json!({})).await;
+    assert_eq!(keys, json!([]));
     assert_eq!(test.ok(&acme, "GET", "/tokens", json!({})).await, json!([]));
     test.fails(&acme, "DELETE", "/projects/acme.none", json!({}), "not_found").await;
 }

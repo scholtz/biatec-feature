@@ -37,17 +37,20 @@ const REFETCH_PERIOD: Duration = Duration::from_secs(60);
 /// All browsers share one key and fetch at the same time after a change. They do
 /// not try again after a 429 and would keep the old flags, even after an
 /// emergency. Therefore these requests have a budget of their own, which is this
-/// much larger.
+/// much larger for a moment. A client can pretend to answer a change, so it is much
+/// smaller for a longer time.
 const REFETCH_FACTOR: u32 = 100;
+const REFETCH_FACTOR_LATER: u32 = 10;
 /// Steps for all flags of one request.
 pub const BULK_STEPS: u64 = 20 * MAX_STEPS;
 /// Steps that a request may use before it counts as more than one.
 const STEPS_PER_REQUEST: u64 = 5_000;
-/// Refetches may use this much more computing time than ordinary requests.
-const REFETCH_STEPS_FACTOR: u32 = 10;
 
 pub fn refetches(per_second: u32) -> RateLimit {
-    RateLimit::new(per_second.saturating_mul(REFETCH_FACTOR))
+    RateLimit::with_burst(
+        per_second.saturating_mul(REFETCH_FACTOR_LATER),
+        per_second.saturating_mul(2 * REFETCH_FACTOR),
+    )
 }
 
 #[derive(Clone)]
@@ -63,7 +66,7 @@ impl App {
     /// Expensive rules use up more of the rate limit than one request, so the
     /// limit also bounds the computing time of a key.
     fn charge(&self, caller: &Caller, steps: u64) {
-        self.budget(caller).charge(&caller.key, caller.price(steps));
+        self.budget(caller).charge(&caller.key, price(steps));
     }
 
     fn budget(&self, caller: &Caller) -> &RateLimit {
@@ -141,6 +144,11 @@ fn metrics(app: &App, upstream: &Upstream) -> String {
     out
 }
 
+/// What expensive rules cost in a budget.
+fn price(steps: u64) -> f64 {
+    (steps / STEPS_PER_REQUEST) as f64
+}
+
 struct Caller {
     project: Arc<Project>,
     kind: SdkKeyKind,
@@ -150,15 +158,6 @@ struct Caller {
 }
 
 impl Caller {
-    /// What expensive rules cost in the budget of the caller.
-    fn price(&self, steps: u64) -> f64 {
-        let requests = (steps / STEPS_PER_REQUEST) as f64;
-        match self.refetch {
-            true => requests * f64::from(REFETCH_FACTOR / REFETCH_STEPS_FACTOR),
-            false => requests,
-        }
-    }
-
     fn may_see(&self, flag: &str) -> bool {
         self.kind == SdkKeyKind::Server || self.project.client_visible.contains(flag)
     }
@@ -414,7 +413,7 @@ async fn evaluate_all(
             tokio::task::yield_now().await;
             // Many such requests at once were all let in before the first cost anything.
             let budget = app.budget(&caller);
-            if budget.overdrawn(&caller.key, caller.price(BULK_STEPS - left))
+            if budget.overdrawn(&caller.key, price(BULK_STEPS - left))
                 && let Err(refused) = within(budget, &caller)
             {
                 return refused;

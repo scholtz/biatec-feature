@@ -182,6 +182,8 @@ pub async fn update(
 ) -> Result<Json<Value>> {
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
+    limits::lock(&mut tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut tx).await?;
     let (before, after): (Value, Value) = sqlx::query_as(
         "with old as (select * from organizations where key = $1 for no key update)
          update organizations o set name = coalesce($2, o.name),
@@ -226,6 +228,8 @@ pub async fn delete(
         .bind(&principal.organization)
         .execute(&mut *tx)
         .await?;
+    limits::lock(&mut tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut tx).await?;
     for query in
         ["delete from organizations where key = $1", "delete from audit where organization = $1"]
     {

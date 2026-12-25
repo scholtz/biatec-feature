@@ -54,8 +54,8 @@ github:
 # Lets everybody who can sign in create an organization of their own.
 signUp:
   enabled: false
-  # Closes at this number. Every edge has the flags of all organizations in memory,
-  # up to 10 MiB each.
+  # Closes at this number. The flags of all organizations are in memory, up to 10 MiB
+  # for each in every edge, and 5 MiB in every replica of the control plane.
   maxOrganizations: 200
   # Shown on the sign-in page. Give both, or none.
   termsUrl: ""

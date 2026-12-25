@@ -5,7 +5,7 @@ pub mod ldap;
 pub mod oidc;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
@@ -53,7 +53,7 @@ pub enum Role {
 }
 
 /// A role in a scope. `None` covers everything in the organization.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Grant {
     pub role: Role,
     pub project: Option<String>,
@@ -170,6 +170,7 @@ impl FromRequestParts<App> for Principal {
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let mut principal = authenticate(parts, app).await?;
+        let checked = Checked { at: Instant::now(), principal: principal.clone() };
         if principal.works_for_operator() {
             parts.extensions.insert(Unlimited);
         } else {
@@ -182,7 +183,32 @@ impl FromRequestParts<App> for Principal {
             parts.extensions.insert(turn.clone());
             principal.turn = Some(turn);
         }
+        checked.again(parts, app).await?;
+        parts.extensions.insert(checked);
         Ok(principal)
+    }
+}
+
+/// The rights of the caller, and when they were read.
+#[derive(Clone)]
+pub struct Checked {
+    at: Instant,
+    principal: Principal,
+}
+
+impl Checked {
+    /// A request can wait for its body and for others. Nobody may use rights that
+    /// were taken away meanwhile.
+    pub async fn again(&self, parts: &Parts, app: &App) -> Result<()> {
+        if self.at.elapsed() < Duration::from_millis(200) {
+            return Ok(());
+        }
+        let now = authenticate(parts, app).await?;
+        let (old, same) = (&self.principal, now.organization == self.principal.organization);
+        match same && now.id == old.id && now.grants == old.grants {
+            true => Ok(()),
+            false => Err(Error::Unavailable("the rights changed during the request".into())),
+        }
     }
 }
 
