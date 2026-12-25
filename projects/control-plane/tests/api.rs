@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::config::{AuthConfig, Config};
+use biatec_control_plane::db::{self, Db};
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::{App, api, internal, setup};
@@ -20,22 +21,25 @@ use biatec_proto::sync::{
 use biatec_signing::{Statement, TrustedKeys};
 use prost::Message;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use tower::ServiceExt;
+
+mod database;
 
 const PASSWORD: &str = "correct horse battery";
 
 struct Test {
-    db: PgPool,
+    db: Db,
     app: App,
     router: Router,
+    _own: database::Own,
 }
 
 #[derive(Clone)]
 struct User(String);
 
 impl Test {
-    async fn new(db: PgPool) -> (Self, User) {
+    async fn new() -> (Self, User) {
+        let (db, own) = database::create().await;
         let config = Config {
             database_url: String::new(),
             http_addr: "127.0.0.1:0".parse().unwrap(),
@@ -56,16 +60,16 @@ impl Test {
             },
         };
         // Twice, as with two replicas.
-        setup::prepare(&db.clone().into(), &config).await.unwrap();
-        setup::prepare(&db.clone().into(), &config).await.unwrap();
+        setup::prepare(&db, &config).await.unwrap();
+        setup::prepare(&db, &config).await.unwrap();
         let app = App {
-            db: db.clone().into(),
+            db: db.clone(),
             hub: Arc::new(Hub::new(config.signer)),
             auth: Arc::new(config.auth),
             self_environment: config.self_environment.into(),
             turns: Default::default(),
         };
-        let test = Self { db, router: api::router(app.clone()), app };
+        let test = Self { db, router: api::router(app.clone()), app, _own: own };
         let admin = test.login("admin").await;
         (test, admin)
     }
@@ -157,9 +161,9 @@ fn on() -> Value {
 const PRODUCTION: &str = "/projects/shop/flags/checkout/environments/production";
 const DEVELOPMENT: &str = "/projects/shop/flags/checkout/environments/development";
 
-#[sqlx::test]
-async fn every_route_needs_authentication(db: PgPool) {
-    let (test, _) = Test::new(db).await;
+#[tokio::test]
+async fn every_route_needs_authentication() {
+    let (test, _) = Test::new().await;
     for route in api::ROUTES {
         let path = route.path.replace("{id}", "00000000-0000-0000-0000-000000000000");
         let path = path.replace(['{', '}'], "");
@@ -175,9 +179,9 @@ async fn every_route_needs_authentication(db: PgPool) {
     }
 }
 
-#[sqlx::test]
-async fn protected_environment_needs_a_second_person(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn protected_environment_needs_a_second_person() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let editor = test.user(&admin, "eva", "editor", json!({"project": "shop"})).await;
     let approver = test.user(&admin, "adam", "approver", json!({"project": "shop"})).await;
@@ -211,9 +215,9 @@ async fn protected_environment_needs_a_second_person(db: PgPool) {
     assert_eq!(test.served("production", json!({})).await.1, None);
 }
 
-#[sqlx::test]
-async fn protection_covers_indirect_changes(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn protection_covers_indirect_changes() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let segment = |domain: &str| {
         json!({"key": "staff", "name": "Staff", "rule": {"conditions": [
@@ -252,9 +256,9 @@ async fn protection_covers_indirect_changes(db: PgPool) {
     assert_eq!(test.served("production", staff).await.0, revision);
 }
 
-#[sqlx::test]
-async fn concurrent_edits_conflict(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn concurrent_edits_conflict() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let path = format!("{DEVELOPMENT}?version=0");
     let edits = (0..8).map(|_| test.call(&admin, "PUT", &path, on()));
@@ -286,9 +290,9 @@ async fn futures_join<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Out
     done.into_iter().flatten().collect()
 }
 
-#[sqlx::test]
-async fn permissions_are_scoped(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn permissions_are_scoped() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let scope = json!({"project": "shop", "environment": "development"});
     let user = test.user(&admin, "dev", "editor", scope).await;
@@ -317,9 +321,9 @@ async fn permissions_are_scoped(db: PgPool) {
     test.fails(&token, "GET", "/projects/shop/flags", json!({}), "unauthorized").await;
 }
 
-#[sqlx::test]
-async fn sign_in_is_hardened(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn sign_in_is_hardened() {
+    let (test, admin) = Test::new().await;
     let login = |username: &str, password: &str| {
         Request::post("/api/v1/auth/login")
             .header(header::CONTENT_TYPE, "application/json")
@@ -344,9 +348,9 @@ async fn sign_in_is_hardened(db: PgPool) {
     test.fails(&admin, "GET", "/auth/me", json!({}), "unauthorized").await;
 }
 
-#[sqlx::test]
-async fn errors_use_the_language_of_the_caller(db: PgPool) {
-    let (test, _) = Test::new(db).await;
+#[tokio::test]
+async fn errors_use_the_language_of_the_caller() {
+    let (test, _) = Test::new().await;
     let slovak: Value = serde_json::from_str(include_str!("../locales/sk.json")).unwrap();
     let english: Value = serde_json::from_str(include_str!("../locales/en.json")).unwrap();
     assert_ne!(slovak["SignInRequired"], english["SignInRequired"]);
@@ -366,9 +370,9 @@ async fn errors_use_the_language_of_the_caller(db: PgPool) {
     }
 }
 
-#[sqlx::test]
-async fn audit_log_is_complete_and_append_only(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn audit_log_is_complete_and_append_only() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=0"), on()).await;
     let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
@@ -378,13 +382,13 @@ async fn audit_log_is_complete_and_append_only(db: PgPool) {
         (&log[0]["before"]["enabled"], &log[0]["after"]["enabled"]),
         (&json!(false), &json!(true))
     );
-    assert!(sqlx::query("delete from audit").execute(&test.db).await.is_err());
-    assert!(sqlx::query("update audit set actor = 'x'").execute(&test.db).await.is_err());
+    assert!(db::query("delete from audit").execute(&test.db).await.is_err());
+    assert!(db::query("update audit set actor = 'x'").execute(&test.db).await.is_err());
 }
 
-#[sqlx::test]
-async fn flagd_definitions_can_be_imported(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn flagd_definitions_can_be_imported() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let definition = json!({
         "$evaluators": {"staff": {"ends_with": [{"var": "email"}, "@a.io"]}},
@@ -437,7 +441,7 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     let path = format!("{path}?version={}", flag["version"]);
     test.fails(&admin, "PATCH", &path, update(json!({"revision": 1})), "invalid").await;
     test.ok(&admin, "PATCH", &path, update(json!({"owner": "eva"}))).await;
-    let snapshot: Vec<u8> = sqlx::query_scalar(
+    let snapshot: Vec<u8> = db::query_scalar(
         "select content from snapshots where project = 'shop' and environment = 'development'
          order by revision desc limit 1",
     )
@@ -451,19 +455,19 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
     // A replica of the previous version published something else.
     let revisions = "select revision from snapshots where project = 'shop'
         and environment = 'development' order by revision desc limit 1";
-    let last = async || sqlx::query_scalar::<_, i64>(revisions).fetch_one(&test.db).await.unwrap();
+    let last = async || db::query_scalar::<i64>(revisions).fetch_one(&test.db).await.unwrap();
     let before = last().await;
     setup::republish_projects(&test.app.db).await;
     assert_eq!(last().await, before, "nothing to do");
     let spoil = "update snapshots set content = '', checksum = '' where revision = $1";
-    sqlx::query(spoil).bind(before).execute(&test.db).await.unwrap();
+    db::query(spoil).bind(before).execute(&test.db).await.unwrap();
     setup::republish_projects(&test.app.db).await;
     assert_eq!(last().await, before + 1);
 }
 
-#[sqlx::test]
-async fn experiment_from_start_to_result(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn experiment_from_start_to_result() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let experiments = "/projects/shop/experiments";
     let experiment = json!({"key": "cta", "name": "Button", "environment": "development",
@@ -486,7 +490,7 @@ async fn experiment_from_start_to_result(db: PgPool) {
     test.app.hub.refresh(&test.app.db).await.unwrap();
     let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
     let id: String =
-        sqlx::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
+        db::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
     let now = 4_000_000_000_000;
     let mut batch = ReportEventsRequest {
         batch_id: "7b0a4ae8-3c58-4a86-bb7d-0a4c1f0e8a11".into(),
@@ -551,7 +555,7 @@ async fn experiment_from_start_to_result(db: PgPool) {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
 
     // An edge of the previous version accepts values whose square is out of range.
-    sqlx::query(
+    db::query(
         "insert into metric_events (project, environment, name, unit, value, at)
          select project, environment, m.name, unit, v, at + interval '1 minute' from metric_events m,
              unnest(array[1e200, -1e308, 1e-200]::float8[]) v where m.name = 'revenue'",
@@ -572,7 +576,7 @@ async fn experiment_from_start_to_result(db: PgPool) {
     let usage = test.ok(&admin, "GET", "/projects/shop/flags/checkout/usage", json!({})).await;
     assert_eq!(usage[0]["count"], 5);
     let stored: i64 =
-        sqlx::query_scalar("select count(*) from metric_events where name = 'unrelated'")
+        db::query_scalar("select count(*) from metric_events where name = 'unrelated'")
             .fetch_one(&test.db)
             .await
             .unwrap();
@@ -581,9 +585,9 @@ async fn experiment_from_start_to_result(db: PgPool) {
     test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=1"), split(60_000)).await;
 }
 
-#[sqlx::test]
-async fn own_flags_and_openapi(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn own_flags_and_openapi() {
+    let (test, admin) = Test::new().await;
     test.app.hub.refresh(&test.app.db).await.unwrap();
     let body = json!({"context": {}});
     let flags = test.ok(&admin, "POST", "/self/ofrep/v1/evaluate/flags", body).await;
@@ -599,10 +603,10 @@ async fn own_flags_and_openapi(db: PgPool) {
     }
 }
 
-#[sqlx::test]
-async fn metrics_show_edges_that_are_behind(db: PgPool) {
-    let (test, _) = Test::new(db).await;
-    sqlx::query(
+#[tokio::test]
+async fn metrics_show_edges_that_are_behind() {
+    let (test, _) = Test::new().await;
+    db::query(
         "insert into edges (environment, instance_id, version, revisions, last_error)
          select 'production', 'current', '1', jsonb_object_agg(project, revision), ''
          from (select project, max(revision) as revision from snapshots
@@ -626,9 +630,9 @@ async fn metrics_show_edges_that_are_behind(db: PgPool) {
     }
 }
 
-#[sqlx::test]
-async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn projects_environments_and_keys_can_be_managed() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let none = Value::Null;
 
@@ -651,7 +655,7 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     test.fails(&admin, "POST", "/environments", bad, "invalid").await;
     // In the background, one after the other.
     let mut left = 100;
-    while sqlx::query_scalar::<_, i64>("select count(*) from snapshots where environment = 'qa'")
+    while db::query_scalar::<i64>("select count(*) from snapshots where environment = 'qa'")
         .fetch_one(&test.db)
         .await
         .unwrap()
@@ -700,7 +704,7 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     test.ok(&admin, "PATCH", "/environments/qa", json!({"protected": false})).await;
     test.ok(&admin, "DELETE", "/environments/qa", none.clone()).await;
     test.fails(&admin, "DELETE", "/projects/biatec-feature", none.clone(), "conflict").await;
-    sqlx::query(
+    db::query(
         "insert into flag_configs (project, flag, environment, config, updated_by)
          values ('shop', 'checkout', 'production', '{\"enabled\": true}', 'test')",
     )
@@ -708,16 +712,16 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     .await
     .unwrap();
     test.fails(&admin, "DELETE", "/projects/shop", none.clone(), "conflict").await;
-    sqlx::query("delete from flag_configs where project = 'shop'").execute(&test.db).await.unwrap();
+    db::query("delete from flag_configs where project = 'shop'").execute(&test.db).await.unwrap();
     test.ok(&admin, "DELETE", "/projects/shop", none.clone()).await;
     test.fails(&admin, "DELETE", "/projects/shop", none.clone(), "not_found").await;
     let log = test.ok(&admin, "GET", "/audit?target=shop&limit=1", none).await;
     assert_eq!(log[0]["action"], "project.delete");
 }
 
-#[sqlx::test]
-async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn users_roles_and_tokens_can_be_managed() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     let none = Value::Null;
 
@@ -738,7 +742,7 @@ async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
     test.ok(&admin, "PATCH", &id("eva"), password).await;
     let (status, _) = test.call(&eva, "GET", "/auth/me", none.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "a new password ends all sessions");
-    sqlx::query("update users set provider = 'ldap' where username = 'eva'")
+    db::query("update users set provider = 'ldap' where username = 'eva'")
         .execute(&test.db)
         .await
         .unwrap();
@@ -771,7 +775,7 @@ async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
     let listed = test.ok(&admin, "GET", "/tokens", none.clone()).await;
     assert!(listed[0].get("hash").is_none());
     let expire = "update organization_tokens set expires_at = now() - interval '1 second'";
-    sqlx::query(expire).execute(&test.db).await.unwrap();
+    db::query(expire).execute(&test.db).await.unwrap();
     let (status, _) = test.call(&token, "GET", "/projects/shop/flags", none.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let path = format!("/tokens/{}", created["id"].as_str().unwrap());
@@ -835,8 +839,8 @@ async fn furnish(test: &Test, user: &User, project: &str) -> Vec<(&'static str, 
 }
 
 /// Every row of every table that belongs to an organization or project.
-async fn everything(db: &PgPool, organization: &str) -> String {
-    sqlx::query_scalar(
+async fn everything(db: &Db, organization: &str) -> String {
+    db::query_scalar(
         "select jsonb_build_array(
              (select jsonb_agg(to_jsonb(t) order by key) from organizations t where key = $1),
              (select jsonb_agg(to_jsonb(t) order by key) from projects t where organization = $1),
@@ -903,9 +907,9 @@ fn body_of(method: &str, path: &str) -> Value {
 /// The list of routes is the one of the router. A new route is checked without
 /// a change here, and fails if it accepts or shows anything of another
 /// organization.
-#[sqlx::test]
-async fn no_route_reaches_another_organization(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn no_route_reaches_another_organization() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let ids = furnish(&test, &acme, "acme.web").await;
     let evil = stranger(&test, &operator, "evil").await;
@@ -963,13 +967,13 @@ async fn no_route_reaches_another_organization(db: PgPool) {
         }
     }
     let environments: i64 =
-        sqlx::query_scalar("select count(*) from environments").fetch_one(&test.db).await.unwrap();
+        db::query_scalar("select count(*) from environments").fetch_one(&test.db).await.unwrap();
     assert_eq!(environments, 3);
 }
 
-#[sqlx::test]
-async fn organizations_work_alone(db: PgPool) {
-    let (mut test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn organizations_work_alone() {
+    let (mut test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let bob = stranger(&test, &operator, "bob").await;
     let none = json!({});
@@ -1064,7 +1068,7 @@ async fn organizations_work_alone(db: PgPool) {
         people.push(test.login(&name).await);
     }
     let places: i64 =
-        sqlx::query_scalar("select count(*) from organizations").fetch_one(&test.db).await.unwrap();
+        db::query_scalar("select count(*) from organizations").fetch_one(&test.db).await.unwrap();
     let auth = AuthConfig { sign_up: true, max_organizations: places + 1, ..closed() };
     test.router = api::router(App { auth: Arc::new(auth), ..test.app.clone() });
     let answers = futures_join(people.iter().enumerate().map(|(n, person)| {
@@ -1085,7 +1089,7 @@ async fn organizations_work_alone(db: PgPool) {
     let own = json!({"organization": "default"});
     test.fails(&operator, "DELETE", "/organization", own, "conflict").await;
     // Outside of that, the history still cannot be changed.
-    assert!(sqlx::query("delete from audit").execute(&test.db).await.is_err());
+    assert!(db::query("delete from audit").execute(&test.db).await.is_err());
 }
 
 fn closed() -> AuthConfig {
@@ -1100,9 +1104,9 @@ fn closed() -> AuthConfig {
     }
 }
 
-#[sqlx::test]
-async fn organizations_can_be_closed_to_the_public(db: PgPool) {
-    let (mut test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn organizations_can_be_closed_to_the_public() {
+    let (mut test, admin) = Test::new().await;
     test.app.auth = Arc::new(closed());
     test.router = api::router(test.app.clone());
     let user = test.user(&admin, "dev", "editor", json!({})).await;
@@ -1116,9 +1120,9 @@ async fn organizations_can_be_closed_to_the_public(db: PgPool) {
     }
 }
 
-#[sqlx::test]
-async fn administrators_of_a_part_create_its_keys(db: PgPool) {
-    let (test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn administrators_of_a_part_create_its_keys() {
+    let (test, admin) = Test::new().await;
     test.shop(&admin).await;
     test.ok(&admin, "POST", "/projects", json!({"key": "other", "name": "x"})).await;
     let part = json!({"project": "shop", "environment": "staging"});
@@ -1130,9 +1134,9 @@ async fn administrators_of_a_part_create_its_keys(db: PgPool) {
     test.fails(&user, "POST", "/projects/other/sdk-keys", key("staging"), "not_found").await;
 }
 
-#[sqlx::test]
-async fn the_operator_can_block_an_organization(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn the_operator_can_block_an_organization() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     furnish(&test, &acme, "acme.web").await;
     let token = test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
@@ -1166,7 +1170,7 @@ async fn the_operator_can_block_an_organization(db: PgPool) {
     test.fails(&operator, "DELETE", "/all-organizations/default", json!({}), "not_found").await;
     test.ok(&operator, "PATCH", path, block(true)).await;
     test.ok(&operator, "DELETE", path, json!({})).await;
-    let left: i64 = sqlx::query_scalar(
+    let left: i64 = db::query_scalar(
         "select (select count(*) from organizations where key = 'acme')
              + (select count(*) from projects where organization = 'acme')
              + (select count(*) from audit where organization = 'acme')",
@@ -1179,9 +1183,9 @@ async fn the_operator_can_block_an_organization(db: PgPool) {
     assert_eq!(log[0]["action"], "organization.delete");
 }
 
-#[sqlx::test]
-async fn snapshots_are_signed(db: PgPool) {
-    let (mut test, admin) = Test::new(db).await;
+#[tokio::test]
+async fn snapshots_are_signed() {
+    let (mut test, admin) = Test::new().await;
     assert_eq!(test.ok(&admin, "GET", "/signing-key", json!({})).await, Value::Null);
     test.app.hub.refresh(&test.app.db).await.unwrap();
     let unsigned = test.app.hub.snapshot("production", setup::OWN_PROJECT).unwrap();
@@ -1211,9 +1215,9 @@ async fn snapshots_are_signed(db: PgPool) {
 }
 
 /// Small requests with a large effect.
-#[sqlx::test]
-async fn lists_and_imports_have_a_limited_size(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn lists_and_imports_have_a_limited_size() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let base = "/projects/acme.web";
     let flags = |n: usize| -> serde_json::Map<String, Value> {
@@ -1237,7 +1241,7 @@ async fn lists_and_imports_have_a_limited_size(db: PgPool) {
     let path = format!("{base}/flags/f0/environments/development?version=0");
     test.fails(&acme, "PUT", &path, custom, "invalid").await;
 
-    sqlx::query(
+    db::query(
         "insert into audit (actor, action, target, organization, quota, after)
          select 'x', 'x', n::text, 'acme', 'change', to_jsonb((
              select string_agg(md5(random()::text || m), '') from generate_series(1, 32000) m))
@@ -1256,9 +1260,9 @@ async fn lists_and_imports_have_a_limited_size(db: PgPool) {
 }
 
 /// The rights are read before the body, and it can take its time.
-#[sqlx::test]
-async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn a_removed_administrator_cannot_finish_a_request() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let bob = stranger(&test, &operator, "bob").await;
     let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
@@ -1269,7 +1273,7 @@ async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let remove = "delete from organization_roles where organization = 'acme' and user_id =
             (select id from users where username = 'bob')";
-        sqlx::query(remove).execute(&db).await.unwrap();
+        db::query(remove).execute(&db).await.unwrap();
         Ok::<_, std::io::Error>(json!({"name": "back", "role": "admin"}).to_string())
     });
     let request = |method: &str, path: &str, body: Body| {
@@ -1309,9 +1313,9 @@ async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
 }
 
 /// Requests whose body never arrives do not take the turns of the others.
-#[sqlx::test]
-async fn slow_senders_do_not_block_their_organization(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn slow_senders_do_not_block_their_organization() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let mut slow = tokio::task::JoinSet::new();
     for _ in 0..10 {
@@ -1331,14 +1335,14 @@ async fn slow_senders_do_not_block_their_organization(db: PgPool) {
 }
 
 /// Slow results have a place of their own, and turning off never waits for them.
-#[sqlx::test]
-async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn slow_results_do_not_block_the_kill_switch() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     furnish(&test, &acme, "acme.web").await;
     let base = "/projects/acme.web";
     let mut lock = test.db.begin().await.unwrap();
-    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
+    db::query("lock table metric_events").execute(&mut lock).await.unwrap();
     let mut slow = tokio::task::JoinSet::new();
     for _ in 0..8 {
         let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
@@ -1359,14 +1363,14 @@ async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
 
     // Whoever is removed while waiting gets nothing.
     let mut lock = test.db.begin().await.unwrap();
-    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
+    db::query("lock table metric_events").execute(&mut lock).await.unwrap();
     let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
         .header(header::COOKIE, &acme.0)
         .body(Body::empty())
         .unwrap();
     let late = tokio::spawn(test.router.clone().oneshot(request));
     tokio::time::sleep(Duration::from_millis(500)).await;
-    sqlx::query("delete from organization_roles where organization = 'acme'")
+    db::query("delete from organization_roles where organization = 'acme'")
         .execute(&test.db)
         .await
         .unwrap();
@@ -1375,22 +1379,22 @@ async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
 }
 
 /// A new environment publishes all projects, but never holds two of them.
-#[sqlx::test]
-async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn a_new_environment_does_not_hold_up_other_organizations() {
+    let (test, operator) = Test::new().await;
     for name in ["acme", "bob", "zed"] {
         let user = stranger(&test, &operator, name).await;
         furnish(&test, &user, &format!("{name}.web")).await;
     }
     let mut lock = test.db.begin().await.unwrap();
     let hold = "select 1 from projects where key = 'bob.web' for update";
-    sqlx::query(hold).execute(&mut *lock).await.unwrap();
+    db::query(hold).execute(&mut lock).await.unwrap();
     let create = test.ok(&operator, "POST", "/environments", json!({"key": "qa", "name": "QA"}));
     tokio::time::timeout(Duration::from_secs(5), create).await.unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let published = "select count(*) from snapshots where environment = 'qa' and project = $1";
     let count = async |project: &str| -> i64 {
-        sqlx::query_scalar(published).bind(project).fetch_one(&test.db).await.unwrap()
+        db::query_scalar(published).bind(project).fetch_one(&test.db).await.unwrap()
     };
     assert_eq!(count("acme.web").await, 1);
     let acme = test.login("acme").await;
@@ -1398,7 +1402,7 @@ async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
     let kill = test.ok(&acme, "POST", path, json!({}));
     tokio::time::timeout(Duration::from_secs(5), kill).await.unwrap();
     // The project disappears while the publishing waits for it.
-    sqlx::query("delete from projects where key = 'bob.web'").execute(&mut *lock).await.unwrap();
+    db::query("delete from projects where key = 'bob.web'").execute(&mut lock).await.unwrap();
     lock.commit().await.unwrap();
     // The one after it.
     let mut left = 100;
@@ -1412,9 +1416,9 @@ async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
 
 /// An account alone, which anybody can get with GitHub, shows nothing. The key that
 /// checks signatures is public.
-#[sqlx::test]
-async fn people_without_a_role_see_nothing(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn people_without_a_role_see_nothing() {
+    let (test, operator) = Test::new().await;
     test.ok(&operator, "POST", "/users", json!({"username": "eve", "password": PASSWORD})).await;
     let eve = test.login("eve").await;
     for route in api::ROUTES.iter().filter(|r| r.method == "get" && !r.public) {
@@ -1429,8 +1433,8 @@ async fn people_without_a_role_see_nothing(db: PgPool) {
 }
 
 /// GitHub signs people in, and never by the name that they can choose.
-#[sqlx::test]
-async fn sign_in_with_github(db: PgPool) {
+#[tokio::test]
+async fn sign_in_with_github() {
     let _ = biatec_control_plane::tls_provider().install_default();
     use axum::routing::{get, post};
     let github = Router::new()
@@ -1451,7 +1455,7 @@ async fn sign_in_with_github(db: PgPool) {
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, github).await });
 
-    let (mut test, _) = Test::new(db).await;
+    let (mut test, _) = Test::new().await;
     test.app.auth = Arc::new(AuthConfig {
         cookie_secure: true,
         ldap: None,
@@ -1501,7 +1505,7 @@ async fn sign_in_with_github(db: PgPool) {
                 .await;
             // The operator keeps no record of when others sign in.
             let sign_ins: Vec<String> =
-                sqlx::query_scalar("select actor from audit where action = 'auth.login'")
+                db::query_scalar("select actor from audit where action = 'auth.login'")
                     .fetch_all(&test.db)
                     .await
                     .unwrap();
@@ -1509,7 +1513,7 @@ async fn sign_in_with_github(db: PgPool) {
             // Once only.
             assert!(test.send(finish()).await.2.is_none());
             // Only sign-ins that worked store something, not everybody who starts one.
-            let stored: i64 = sqlx::query_scalar("select count(*) from oidc_flows")
+            let stored: i64 = db::query_scalar("select count(*) from oidc_flows")
                 .fetch_one(&test.db)
                 .await
                 .unwrap();
@@ -1519,9 +1523,9 @@ async fn sign_in_with_github(db: PgPool) {
 }
 
 /// Two tabs of one browser share the session, but not the organization.
-#[sqlx::test]
-async fn a_page_acts_only_in_the_organization_that_it_shows(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn a_page_acts_only_in_the_organization_that_it_shows() {
+    let (test, operator) = Test::new().await;
     let bob = stranger(&test, &operator, "bob").await;
     test.ok(&bob, "POST", "/organizations", json!({"key": "second", "name": "x"})).await;
     let create = async |organization: &str| {
@@ -1545,13 +1549,13 @@ async fn a_page_acts_only_in_the_organization_that_it_shows(db: PgPool) {
 
 /// These are the statements of version 0.1.2, which runs during an upgrade and
 /// after a rollback.
-#[sqlx::test]
-async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn the_previous_version_sees_only_roles_of_the_operator() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
     let count = async |query: &'static str| -> i64 {
-        sqlx::query_scalar(query).fetch_one(&test.db).await.unwrap()
+        db::query_scalar(query).fetch_one(&test.db).await.unwrap()
     };
     let grants = "select count(*) from role_bindings b, users u where u.username = 'acme'
         and (b.user_id = u.id or (u.provider <> 'local' and b.group_name = any(u.groups)))";
@@ -1559,7 +1563,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
     assert_eq!(count("select count(*) from api_tokens").await, 0);
     // It can still work for the operator.
     for _ in 0..2 {
-        sqlx::query(
+        db::query(
             "insert into role_bindings (group_name, role) values ($1, 'admin')
              on conflict do nothing",
         )
@@ -1568,7 +1572,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
         .await
         .unwrap();
     }
-    let row: Value = sqlx::query_scalar(
+    let row: Value = db::query_scalar(
         "insert into role_bindings as b (user_id, group_name, role, project, environment)
          values ($1, $2, $3, $4, $5) returning to_jsonb(b)",
     )
@@ -1581,7 +1585,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
     .await
     .unwrap();
     assert!(row["id"].is_string() && row["created_at"].is_string(), "{row}");
-    sqlx::query(
+    db::query(
         "insert into api_tokens (name, hash, hint, role, project, environment, created_by,
              expires_at)
          values ('old', 'x', 'x', 'viewer', null, null, 'x', now() + make_interval(days => 1))",
@@ -1595,13 +1599,13 @@ async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
         1
     );
     // It cannot remove what it does not see.
-    sqlx::query("delete from role_bindings").execute(&test.db).await.unwrap();
+    db::query("delete from role_bindings").execute(&test.db).await.unwrap();
     assert_eq!(count("select count(*) from organization_roles").await, 1);
 }
 
-#[sqlx::test]
-async fn an_invitation_ends_with_the_rights_of_its_author(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn an_invitation_ends_with_the_rights_of_its_author() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let bob = stranger(&test, &operator, "bob").await;
     let invite = async |user: &User| {
@@ -1630,9 +1634,9 @@ async fn an_invitation_ends_with_the_rights_of_its_author(db: PgPool) {
     test.ok(&bob, "POST", "/invitations/accept", kept).await;
 }
 
-#[sqlx::test]
-async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn a_flag_can_be_turned_off_at_every_limit() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     for key in ["checkout", "other"] {
         let flag = json!({"key": key, "type": "boolean"});
@@ -1643,8 +1647,8 @@ async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
     // More than allowed, as after a limit was made lower.
     let snapshot = "update flags set variants = variants || jsonb_build_object('on', true, 'x',
         true), metadata = jsonb_build_object('text', repeat('x', 1200000)) where key = 'other'";
-    sqlx::query(snapshot).execute(&test.db).await.unwrap();
-    sqlx::query(
+    db::query(snapshot).execute(&test.db).await.unwrap();
+    db::query(
         "insert into audit (actor, action, target, organization, quota)
          select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
     )
@@ -1675,9 +1679,9 @@ async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
 }
 
 /// Everybody adds a row that refers to the organization, and then waits for it.
-#[sqlx::test]
-async fn members_can_add_things_at_the_same_moment(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn members_can_add_things_at_the_same_moment() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let results = futures_join((0..12).map(|n| {
         let (test, acme) = (test.app.clone(), acme.clone());
@@ -1695,13 +1699,13 @@ async fn members_can_add_things_at_the_same_moment(db: PgPool) {
     assert!(results.iter().all(|s| *s == StatusCode::CREATED), "{results:?}");
 }
 
-#[sqlx::test]
-async fn edges_name_foreign_projects_only_to_the_operator(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn edges_name_foreign_projects_only_to_the_operator() {
+    let (test, operator) = Test::new().await;
     test.shop(&operator).await;
     let acme = stranger(&test, &operator, "acme").await;
     let viewer = test.user(&operator, "guest", "viewer", json!({"project": "shop"})).await;
-    sqlx::query(
+    db::query(
         "insert into edges (environment, instance_id, version, revisions, last_error)
          values ('production', 'one', '1', jsonb_build_object('shop', 1, 'acme.web', 1), 'acme.web is wrong')",
     )
@@ -1719,9 +1723,9 @@ async fn edges_name_foreign_projects_only_to_the_operator(db: PgPool) {
 }
 
 /// The free service stores a limited number of events for each project.
-#[sqlx::test]
-async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn events_of_a_project_have_a_daily_limit() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     furnish(&test, &acme, "acme.web").await;
     let start = "/projects/acme.web/experiments/secret-experiment/start";
@@ -1731,7 +1735,7 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     test.app.hub.refresh(&test.app.db).await.unwrap();
     let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
     let id: String =
-        sqlx::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
+        db::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
     let report = async |units: std::ops::Range<u32>| {
         let mut batch = ReportEventsRequest {
             batch_id: uuid::Uuid::new_v4().to_string(),
@@ -1756,7 +1760,7 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
         let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
         request.metadata_mut().insert("authorization", bearer);
         sync.report_events(request).await.unwrap();
-        let rows: (i64, i64, i64) = sqlx::query_as(
+        let rows: (i64, i64, i64) = db::query_as(
             "select (select count(*) from exposures), (select count(*) from metric_events),
                  (select sum(count)::bigint from stored_events)",
         )
@@ -1769,32 +1773,32 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     // A repeated exposure adds no row.
     assert_eq!(report(0..10).await, (10, 20, 30));
     // The clock of an edge can be slow, and a new project can have an old key.
-    sqlx::query("insert into erasures (project) values ('acme.web')")
+    db::query("insert into erasures (project) values ('acme.web')")
         .execute(&test.db)
         .await
         .unwrap();
     setup::erase(&test.app.db).await.unwrap();
-    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+    db::query("update metric_events set at = now() - interval '1 hour'")
         .execute(&test.db)
         .await
         .unwrap();
     assert_eq!(report(0..5).await, (10, 5, 35));
-    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+    db::query("update metric_events set at = now() - interval '1 hour'")
         .execute(&test.db)
         .await
         .unwrap();
     setup::erase(&test.app.db).await.unwrap();
     assert_eq!(report(5..10).await, (10, 10, 40), "nothing new was deleted");
-    sqlx::query("update stored_events set count = 19990").execute(&test.db).await.unwrap();
+    db::query("update stored_events set count = 19990").execute(&test.db).await.unwrap();
     assert_eq!(report(10..14).await, (14, 14, 19_998));
     assert_eq!(report(14..20).await, (16, 14, 20_000));
     // Units that are stored already need no room.
-    sqlx::query("update stored_events set count = 19998").execute(&test.db).await.unwrap();
+    db::query("update stored_events set count = 19998").execute(&test.db).await.unwrap();
     assert_eq!(report(0..18).await, (18, 14, 20_000));
     // Creating the project again does not start from zero.
     test.ok(&acme, "DELETE", "/projects/acme.web", json!({})).await;
     let counted: i64 =
-        sqlx::query_scalar("select count from stored_events where project = 'acme.web'")
+        db::query_scalar("select count from stored_events where project = 'acme.web'")
             .fetch_one(&test.db)
             .await
             .unwrap();
@@ -1803,9 +1807,9 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
 
 /// Two edges report the same projects in the opposite order, also while one
 /// organization is deleted and somebody joins it.
-#[sqlx::test]
-async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn reports_of_two_edges_do_not_wait_for_each_other() {
+    let (test, operator) = Test::new().await;
     let (mut experiments, mut users) = (vec![], vec![]);
     for name in ["acme", "bob"] {
         let user = stranger(&test, &operator, name).await;
@@ -1813,7 +1817,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
         furnish(&test, &user, &project).await;
         let start = format!("/projects/{project}/experiments/secret-experiment/start");
         test.ok(&user, "POST", &start, json!({})).await;
-        let id: String = sqlx::query_scalar("select id::text from experiments where project = $1")
+        let id: String = db::query_scalar("select id::text from experiments where project = $1")
             .bind(&project)
             .fetch_one(&test.db)
             .await
@@ -1851,7 +1855,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     };
     let results = futures_join((0..40).map(report)).await;
     assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
-    let stored: i64 = sqlx::query_scalar("select sum(count)::bigint from stored_events")
+    let stored: i64 = db::query_scalar("select sum(count)::bigint from stored_events")
         .fetch_one(&test.db)
         .await
         .unwrap();
@@ -1888,7 +1892,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     let token = json!({"name": "ci", "role": "viewer", "project": "bob.web"});
     let old = test.ok(&users[1], "POST", "/tokens", token.clone()).await;
     let approve = "/projects/bob.web/change-requests";
-    let open: String = sqlx::query_scalar(
+    let open: String = db::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ('bob.web', 'x', '[]', 'x', 'x') returning id::text",
     )
@@ -1921,7 +1925,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
     assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
     setup::erase(&test.app.db).await.unwrap();
-    let left: Vec<String> = sqlx::query_scalar(
+    let left: Vec<String> = db::query_scalar(
         "select distinct project from metric_events
          union select distinct coalesce(e.project, 'none')
          from exposures x left join experiments e on e.id = x.experiment",
@@ -1933,9 +1937,9 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
 }
 
 /// Small requests that would need a lot of memory in every edge.
-#[sqlx::test]
-async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn references_cannot_make_a_snapshot_huge() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let base = "/projects/acme.web";
     let values: Vec<String> = (0..9_000).map(|n| format!("user-{n}")).collect();
@@ -1964,8 +1968,8 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     assert_eq!(listed[0]["status"], "draft");
 
     // A project that is over the limit can become smaller, but not larger.
-    sqlx::query("update flag_configs set config = $1 where flag = 'f'")
-        .bind(sqlx::types::Json(config(10)))
+    db::query("update flag_configs set config = $1 where flag = 'f'")
+        .bind(db::Json(config(10)))
         .execute(&test.db)
         .await
         .unwrap();
@@ -2025,9 +2029,9 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     test.fails(&acme, "POST", &format!("{base}/import/flagd"), import, "invalid").await;
 }
 
-#[sqlx::test]
-async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
-    let (test, operator) = Test::new(db).await;
+#[tokio::test]
+async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day() {
+    let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let bob = stranger(&test, &operator, "bob").await;
     let flag = json!({"key": "f", "type": "boolean"});
@@ -2040,7 +2044,7 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "approver"})).await;
     let accept = json!({"invitation": invitation["invitation"]});
     test.ok(&bob, "POST", "/invitations/accept", accept).await;
-    sqlx::query(
+    db::query(
         "insert into audit (actor, action, target, organization, quota)
          select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
     )
@@ -2049,7 +2053,7 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     .unwrap();
 
     // Neither what is always allowed nor other urgent proposals use up the reserve.
-    sqlx::query(
+    db::query(
         "insert into audit (actor, action, target, organization, quota)
          select 'x', 'flag.archive', 'x', 'acme', null from generate_series(1, 300)
          union all select 'x', 'x', 'x', 'acme', 'urgent' from generate_series(1, 199)",
@@ -2058,7 +2062,7 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     .await
     .unwrap();
     // As many proposals as can be open.
-    sqlx::query(
+    db::query(
         "insert into change_requests (project, title, change, author_id, author)
          select 'acme.web', 'x', '[]', 'x', 'x' from generate_series(1, 50)",
     )
@@ -2101,4 +2105,113 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     let mut again = propose(config);
     again["changes"][0]["version"] = 2.into();
     test.fails(&acme, "POST", requests, again, "conflict").await;
+}
+
+/// The answers that are put together from more than one table.
+#[tokio::test]
+async fn lists_are_complete() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let base = "/projects/acme.web";
+    let none = json!({});
+    let segment = json!({"key": "123", "name": "n", "rule": {"conditions": [
+        {"attribute": "a", "operator": "exists"}]}});
+    test.ok(&acme, "PUT", &format!("{base}/segments/123?version=0"), segment).await;
+    // A number names a segment too.
+    let config = json!({"enabled": true, "fallthrough": {"variant": "on"}, "rules": [
+        {"name": "r", "conditions": [{"operator": "not_in_segment", "values": ["secret-segment", 123]}],
+         "serve": {"variant": "off"}}]});
+    let path = format!("{base}/flags/secret-flag/environments/staging?version=0");
+    test.ok(&acme, "PUT", &path, config).await;
+    let usage = "insert into usage (project, environment, flag, variant, day, count)
+         values ('acme.web', 'staging', 'secret-flag', 'on', current_date, 3)";
+    db::query(usage).execute(&test.db).await.unwrap();
+    let mut change = json!({"title": "second", "changes": [{"kind": "flag",
+        "flag": "secret-flag", "update": {"owner": "you"}, "version": 1}]});
+    test.ok(&acme, "POST", &format!("{base}/change-requests"), change.clone()).await;
+
+    // The values that differ in every run are checked for their form only.
+    let list = async |path: &str| {
+        let mut list = test.ok(&acme, "GET", path, none.clone()).await;
+        for row in list.as_array_mut().unwrap() {
+            for (name, value) in row.as_object_mut().unwrap() {
+                let text = value.as_str().unwrap_or_default().to_owned();
+                if name == "id" || name.ends_with("_id") && text.len() == 36 {
+                    text.parse::<uuid::Uuid>().unwrap();
+                    *value = "id".into();
+                } else if name.ends_with("_at") && !value.is_null() {
+                    assert!(text.starts_with("20") && text.ends_with("+00:00"), "{text}");
+                    assert_eq!(text.as_bytes()[10], b'T', "{text}");
+                    *value = "time".into();
+                } else if name == "hint" {
+                    *value = "hint".into();
+                }
+            }
+        }
+        list
+    };
+    let flags = list(&format!("{base}/flags")).await;
+    let day = flags[0]["last_evaluated"].clone();
+    assert_eq!(day.as_str().unwrap().len(), "2026-12-25".len());
+    assert_eq!(
+        flags,
+        json!([{"project": "acme.web", "key": "secret-flag", "type": "boolean", "kind": "release",
+            "description": "", "owner": "", "tags": [], "variants": {"on": true, "off": false},
+            "client_visible": false, "archived": false, "version": 1, "metadata": {},
+            "created_at": "time", "updated_at": "time", "last_evaluated": day,
+            "environments": {"development": {"enabled": true, "version": 1},
+                             "staging": {"enabled": true, "version": 1}}}])
+    );
+    assert_eq!(
+        list(&format!("{base}/flags/secret-flag/usage")).await,
+        json!([{"environment": "staging", "variant": "on", "day": day, "count": 3}])
+    );
+    let matcher = json!({"match": "all",
+        "conditions": [{"attribute": "a", "operator": "one_of", "values": ["b"]}]});
+    let mut segments = list(&format!("{base}/segments")).await;
+    let number = segments.as_array_mut().unwrap().remove(0);
+    assert_eq!((&number["key"], &number["used_by"]), (&json!("123"), &json!(["secret-flag"])));
+    assert_eq!(
+        segments,
+        json!([{"project": "acme.web", "key": "secret-segment", "name": "s", "description": "",
+            "rule": matcher, "version": 1, "updated_at": "time", "used_by": ["secret-flag"]}])
+    );
+    let requests = list(&format!("{base}/change-requests")).await;
+    let author = requests[0]["author_id"].clone();
+    let request = |title: &str, change: &Value| {
+        json!({"id": "id", "project": "acme.web", "title": title, "change": change["changes"],
+            "status": "open", "author_id": author, "author": "acme (local)", "reviewer": null,
+            "comment": "", "created_at": "time", "resolved_at": null})
+    };
+    // Parts that were not sent are stored as null.
+    for request in requests.as_array().unwrap() {
+        assert_eq!(request["change"][0]["update"]["archived"], Value::Null);
+    }
+    change["changes"] = requests[0]["change"].clone();
+    let mut first = change.clone();
+    first["changes"][0]["update"]["owner"] = "me".into();
+    assert_eq!(requests, json!([request("second", &change), request("secret-request", &first)]));
+    assert_eq!(
+        list(&format!("{base}/sdk-keys")).await,
+        json!([{"id": "id", "project": "acme.web", "environment": "development",
+            "kind": "server", "name": "secret-key", "hint": "hint", "created_by": "acme (local)",
+            "created_at": "time"}])
+    );
+    let experiments = list(&format!("{base}/experiments")).await;
+    assert_eq!(
+        (&experiments[0]["units"], &experiments[0]["allocation"], &experiments[0]["status"]),
+        (&json!(0), &Value::Null, &json!("draft"))
+    );
+    assert_eq!(
+        list("/projects").await,
+        json!([{"key": "acme.web", "name": "Web", "description": "", "organization": "acme",
+            "created_at": "time", "flags": 1, "open_change_requests": 2,
+            "running_experiments": 0}])
+    );
+    // The database knows later years than this program.
+    let token = json!({"name": "late", "role": "viewer", "expires_in_days": 3_000_000});
+    test.ok(&acme, "POST", "/tokens", token).await;
+    let tokens = test.ok(&acme, "GET", "/tokens", none.clone()).await;
+    assert_eq!(tokens[1]["expires_at"], "9999-12-31T23:59:59.999999+00:00");
 }

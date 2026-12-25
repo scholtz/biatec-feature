@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::db::{self, Db};
 use serde_json::json;
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::auth::hash_password;
 use crate::change::{Approval, create_flag, lock_project, republish};
@@ -58,16 +59,25 @@ pub async fn prepare(db: &Db, config: &Config) -> Result<()> {
     }
     if let Some(password) = &config.bootstrap_password {
         // Only without any local user, so that a changed password stays.
-        db::query(
-            "with created as (
-                 insert into users (provider, external_id, username, display_name, password_hash)
-                 select 'local', 'admin', 'admin', 'Administrator', $1
-                 where not exists (select 1 from users where provider = 'local') returning id)
-             insert into organization_roles (user_id, role) select id, 'admin' from created",
-        )
-        .bind(hash_password(password)?)
-        .execute(&mut tx)
-        .await?;
+        let locals: i64 = db::query_scalar("select count(*) from users where provider = 'local'")
+            .fetch_one(&mut tx)
+            .await?;
+        if locals == 0 {
+            let id = Uuid::new_v4();
+            db::query(
+                "insert into users (id, provider, external_id, username, display_name,
+                     password_hash)
+                 values ($1, 'local', 'admin', 'admin', 'Administrator', $2)",
+            )
+            .bind(id)
+            .bind(hash_password(password)?)
+            .execute(&mut tx)
+            .await?;
+            db::query("insert into organization_roles (user_id, role) values ($1, 'admin')")
+                .bind(id)
+                .execute(&mut tx)
+                .await?;
+        }
     }
     if let Some(group) = &config.admin_group {
         db::query(

@@ -441,21 +441,27 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> 
 /// Creates or updates the account of a directory user.
 pub async fn register(db: &Db, identity: Identity) -> Result<Uuid> {
     let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
-    let (id, disabled): (Uuid, bool) = db::query_as(
-        "insert into users (provider, external_id, username, display_name, groups)
-         values ($1, $2, $3, $4, $5)
+    db::query(
+        "insert into users (id, provider, external_id, username, display_name, groups)
+         values ($1, $2, $3, $4, $5, $6)
          on conflict (provider, external_id) do update
          set username = excluded.username, display_name = excluded.display_name,
-             groups = excluded.groups
-         returning id, disabled",
+             groups = excluded.groups",
     )
+    .bind(Uuid::new_v4())
     .bind(identity.provider)
-    .bind(identity.external_id)
+    .bind(&identity.external_id)
     .bind(identity.username)
     .bind(identity.display_name)
     .bind(groups)
-    .fetch_one(db)
+    .execute(db)
     .await?;
+    let (id, disabled): (Uuid, bool) =
+        db::query_as("select id, disabled from users where provider = $1 and external_id = $2")
+            .bind(identity.provider)
+            .bind(&identity.external_id)
+            .fetch_one(db)
+            .await?;
     if disabled { Err(Error::InvalidCredentials) } else { Ok(id) }
 }
 
@@ -473,13 +479,15 @@ pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     .bind(SESSION_HOURS)
     .execute(&mut tx)
     .await?;
-    let name: String = db::query_scalar(
-        "update users set last_login_at = now() where id = $1
-         returning username || ' (' || provider || ')'",
-    )
-    .bind(user)
-    .fetch_one(&mut tx)
-    .await?;
+    db::query("update users set last_login_at = now() where id = $1")
+        .bind(user)
+        .execute(&mut tx)
+        .await?;
+    let name: String =
+        db::query_scalar("select username || ' (' || provider || ')' from users where id = $1")
+            .bind(user)
+            .fetch_one(&mut tx)
+            .await?;
     // The log of the operator is kept for good, so it does not hold the people
     // of the public service.
     let recorded: bool = db::query_scalar(

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::db::Json;
-use crate::db::{self, Db, Tx};
+use crate::db::{self, Db, Executor, Tx};
 use biatec_engine::MAX_EXPANDED_BYTES;
 use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
 use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION, sha256};
@@ -434,16 +434,14 @@ async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Resul
             apply_segment(tx, actor, project, segment, version).await
         }
         Change::DeleteSegment { segment } => {
-            let before: Option<Value> = db::query_scalar(
-                "delete from segments s where project = $1 and key = $2 returning to_jsonb(s)",
-            )
-            .bind(project)
-            .bind(&segment)
-            .fetch_optional(&mut *tx)
-            .await?;
-            let before = before.ok_or_else(|| {
+            let before = find_segment(tx, project, &segment).await?.ok_or_else(|| {
                 Error::NotFound(Message::SegmentNotFound { segment: (&segment).into() })
             })?;
+            db::query("delete from segments where project = $1 and key = $2")
+                .bind(project)
+                .bind(&segment)
+                .execute(&mut *tx)
+                .await?;
             let entry = AuditEntry {
                 actor,
                 action: "segment.delete",
@@ -455,6 +453,23 @@ async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Resul
             audit(tx, entry).await
         }
     }
+}
+
+pub async fn find_flag(on: impl Executor, project: &str, flag: &str) -> Result<Option<Value>> {
+    let row = db::query_as(
+        "select project, key, type, kind, description, owner, tags, variants, client_visible,
+             archived, version, metadata, created_at, updated_at
+         from flags where project = $1 and key = $2",
+    );
+    Ok(row.bind(project).bind(flag).fetch_optional(on).await?)
+}
+
+async fn find_segment(tx: &mut Tx, project: &str, segment: &str) -> Result<Option<Value>> {
+    let row = db::query_as(
+        "select project, key, name, description, rule, version, updated_at
+         from segments where project = $1 and key = $2",
+    );
+    Ok(row.bind(project).bind(segment).fetch_optional(tx).await?)
 }
 
 async fn apply_config(
@@ -586,17 +601,10 @@ async fn apply_flag(
     update: FlagUpdate,
     version: i64,
 ) -> Result<()> {
-    let row: Option<(Value, String, i64)> = db::query_as(
-        "select to_jsonb(f), type, version from flags f where project = $1 and key = $2",
-    )
-    .bind(project)
-    .bind(flag)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let (before, flag_type, current) =
-        row.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: flag.into() }))?;
-    check_version(version, current)?;
-    let flag_type: FlagType = text(flag_type)?;
+    let missing = || Error::NotFound(Message::FlagNotFound { flag: flag.into() });
+    let before = find_flag(&mut *tx, project, flag).await?.ok_or_else(missing)?;
+    check_version(version, before["version"].as_i64().unwrap_or_default())?;
+    let flag_type: FlagType = serde_json::from_value(before["type"].clone())?;
     if let Some(variants) = &update.variants {
         compile::validate_variants(flag_type, variants).map_err(Error::Invalid)?;
     }
@@ -616,14 +624,14 @@ async fn apply_flag(
             return Err(Error::Conflict(Message::ExperimentLocksFlag));
         }
     }
-    let after: Value = db::query_scalar(
-        "update flags f set
+    db::query(
+        "update flags set
              kind = coalesce($3, kind), description = coalesce($4, description),
              owner = coalesce($5, owner), tags = coalesce($6, tags),
              variants = coalesce($7, variants), client_visible = coalesce($8, client_visible),
              archived = coalesce($9, archived), metadata = coalesce($10, metadata),
              version = version + 1, updated_at = now()
-         where project = $1 and key = $2 returning to_jsonb(f)",
+         where project = $1 and key = $2",
     )
     .bind(project)
     .bind(flag)
@@ -635,8 +643,9 @@ async fn apply_flag(
     .bind(update.client_visible)
     .bind(update.archived)
     .bind(update.metadata.map(Json))
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
+    let after = find_flag(&mut *tx, project, flag).await?.ok_or_else(missing)?;
     let entry = AuditEntry {
         actor,
         // Only a real change of the state: archiving does not count for the
@@ -667,13 +676,8 @@ async fn apply_segment(
     }
     fits([&segment.rule]).map_err(Error::Invalid)?;
     matcher_logic(&segment.rule, None).map_err(Error::Invalid)?;
-    let row: Option<(Value, i64)> =
-        db::query_as("select to_jsonb(s), version from segments s where project = $1 and key = $2")
-            .bind(project)
-            .bind(&segment.key)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let (before, current) = row.map_or((None, 0), |(value, version)| (Some(value), version));
+    let before = find_segment(tx, project, &segment.key).await?;
+    let current = before.as_ref().and_then(|row| row["version"].as_i64()).unwrap_or_default();
     check_version(version, current)?;
     db::query(
         "insert into segments (project, key, name, description, rule) values ($1, $2, $3, $4, $5)
@@ -746,11 +750,11 @@ async fn insert_flag(
     }
     compile::validate_variants(flag.flag_type, &flag.variants).map_err(Error::Invalid)?;
     compile::validate_metadata(&flag.metadata).map_err(Error::Invalid)?;
-    let created: Option<Value> = db::query_scalar(
-        "insert into flags as f (project, key, type, kind, description, owner, tags, variants,
+    let exists = || Error::Conflict(Message::FlagExists { flag: (&flag.key).into() });
+    db::query(
+        "insert into flags (project, key, type, kind, description, owner, tags, variants,
              client_visible, metadata)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         on conflict do nothing returning to_jsonb(f)",
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(project)
     .bind(&flag.key)
@@ -762,17 +766,20 @@ async fn insert_flag(
     .bind(Json(&flag.variants))
     .bind(flag.client_visible)
     .bind(Json(&flag.metadata))
-    .fetch_optional(&mut *tx)
-    .await?;
-    let created =
-        created.ok_or_else(|| Error::Conflict(Message::FlagExists { flag: (&flag.key).into() }))?;
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| match error {
+        db::Error::Unique(_) => exists(),
+        error => error.into(),
+    })?;
+    let created = find_flag(&mut *tx, project, &flag.key).await?;
     limits::in_project(tx, project, Limit::Flags).await?;
     let entry = AuditEntry {
         actor,
         action: "flag.create",
         project: Some(project),
         target: &flag.key,
-        after: Some(created),
+        after: created,
         ..Default::default()
     };
     audit(tx, entry).await?;

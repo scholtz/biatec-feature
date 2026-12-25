@@ -7,6 +7,14 @@ export const api = ['http://127.0.0.1:18081', 'http://127.0.0.1:18082'];
 export const edge = ['http://127.0.0.1:18091', 'http://127.0.0.1:18092', 'http://127.0.0.1:18093'];
 export const adminPassword = 'local-only-password';
 
+// Calls `work` with 0 to `count` - 1. In groups, because Docker Desktop refuses
+// connections when hundreds are opened at the same moment.
+export async function inGroups(count, work) {
+  for (let first = 0; first < count; first += 50) {
+    await Promise.all(Array.from({ length: Math.min(50, count - first) }, (_, i) => work(first + i)));
+  }
+}
+
 export function compose(args, env = {}, options = {}) {
   return execFileSync('docker', ['compose', '-f', '../../compose.yaml', ...args], {
     cwd: new URL('.', import.meta.url),

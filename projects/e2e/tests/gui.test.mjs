@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
-import { Session, adminPassword, edge, evaluate, unique, until } from '../lib.mjs';
+import { Session, adminPassword, edge, evaluate, inGroups, unique, until } from '../lib.mjs';
 
 const base = 'http://localhost:8080';
 const project = unique('gui');
@@ -169,11 +169,11 @@ test('experiment from draft to results', async () => {
   const { key } = await admin.call('POST', `/projects/${project}/sdk-keys`, { environment: 'development', kind: 'server', name: 'traffic' });
   await until('experiment on the edge', async () => (await evaluate(edge[0], key, 'new-checkout', { targetingKey: 'x' })).body?.metadata?.experiment);
   const metrics = [];
-  await Promise.all(Array.from({ length: 400 }, async (_, i) => {
+  await inGroups(400, async (i) => {
     const targetingKey = `buyer-${i}`;
     const { body } = await evaluate(edge[0], key, 'new-checkout', { targetingKey });
     if (body.value || i % 10 === 0) metrics.push({ name: 'purchase', targetingKey });
-  }));
+  });
   const sent = await fetch(`${edge[0]}/v1/events`, {
     method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ metrics }),
   });

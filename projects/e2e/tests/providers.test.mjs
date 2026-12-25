@@ -7,7 +7,7 @@ import { OFREPWebProvider } from '@openfeature/ofrep-web-provider';
 import { AsyncLocalStorageTransactionContextPropagator, OpenFeature } from '@openfeature/server-sdk';
 import { OpenFeature as WebOpenFeature, ProviderEvents } from '@openfeature/web-sdk';
 import { EventSource } from 'eventsource';
-import { Session, adminPassword, edge, evaluate, unique, until, variant } from '../lib.mjs';
+import { Session, adminPassword, edge, evaluate, inGroups, unique, until, variant } from '../lib.mjs';
 
 globalThis.EventSource ??= EventSource;
 
@@ -172,15 +172,16 @@ test('reasons', async () => {
 
 test('all providers put a user into the same group', async () => {
   const counts = { A: 0, B: 0, C: 0 };
-  const users = Array.from({ length: 1000 }, (_, i) => `user-${i}-ž`);
-  await Promise.all(users.map(async (targetingKey, i) => {
+  await inGroups(1000, async (i) => {
+    const targetingKey = `user-${i}-ž`;
     const context = { targetingKey, company: `company-${i % 100}` };
     for (const flag of ['ab', 'company']) {
-      const values = await Promise.all(Object.values(servers).map((c) => c.getStringValue(flag, '-', context)));
-      assert.equal(new Set(values).size, 1, `${flag} ${targetingKey}: ${values}`);
+      const details = await Promise.all(Object.values(servers).map((c) => c.getStringDetails(flag, '-', context)));
+      const values = details.map((d) => d.value);
+      assert.equal(new Set(values).size, 1, `${flag} ${targetingKey}: ${JSON.stringify(details)}`);
       if (flag === 'ab') counts[values[0]] += 1;
     }
-  }));
+  });
   assert.ok(Math.abs(counts.A - 123) < 40 && Math.abs(counts.B - 377) < 60, JSON.stringify(counts));
 });
 
