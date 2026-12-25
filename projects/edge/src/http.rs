@@ -145,7 +145,7 @@ fn metrics(app: &App, upstream: &Upstream) -> String {
     out += "# TYPE biatec_edge_snapshot_signed gauge\n";
     for project in app.store.projects() {
         let (name, key) = (&project.snapshot.project, &project.snapshot.signing_key);
-        let signed = u8::from(!key.is_empty());
+        let signed = u8::from(app.store.checks_signatures() && !key.is_empty());
         let _ = writeln!(
             out,
             "biatec_edge_snapshot_signed{{project=\"{name}\",key=\"{}\"}} {signed}",

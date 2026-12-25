@@ -188,7 +188,7 @@ impl Upstream {
     pub async fn bootstrap_from_peers(self: Arc<Self>, peers: String, key: String) {
         loop {
             sleep(Duration::from_secs(2)).await;
-            if self.store.is_ready() {
+            if !self.store.needs_peers() {
                 return;
             }
             let Ok(addresses) = tokio::net::lookup_host(&peers).await else { continue };
@@ -201,6 +201,10 @@ impl Upstream {
                     Err(error) => info!(%address, "peer not usable: {error:#}"),
                 }
             }
+            // It was about what the disk did not have, and nobody has it.
+            if self.store.is_ready() {
+                return;
+            }
         }
     }
 
@@ -208,17 +212,21 @@ impl Upstream {
         let mut client = client(url, None, key)?;
         let request = client.watch(self.watch_request());
         let mut stream = timeout(Duration::from_secs(5), request).await??.into_inner();
+        let mut refused = false;
         while let Some(message) = next(&mut stream).await? {
             match message {
                 Message::Snapshot(snapshot) => {
                     let name = snapshot.project.clone();
                     if let Err(error) = self.store.install_missing(snapshot) {
                         warn!("peer sent an unusable snapshot of {name}: {error:#}");
+                        refused = true;
                     }
                 }
                 Message::SyncComplete(_) => {
                     self.store.set_ready();
                     ensure!(self.store.is_ready(), "it has no usable flags");
+                    // Another one may have better ones.
+                    ensure!(!refused, "some of its flags are not usable");
                     return Ok(());
                 }
                 Message::Heartbeat(_) => {}
@@ -239,7 +247,7 @@ async fn next(stream: &mut Streaming<WatchResponse>) -> Result<Option<Message>> 
 pub mod tests {
     use super::*;
     use crate::relay::Relay;
-    use crate::store::tests::{FLAGS, signed, signer, snapshot};
+    use crate::store::tests::{FLAGS, signed, signer, snapshot, trusting};
     use biatec_proto::sha256;
     use biatec_proto::sync::sync_service_server::SyncServiceServer;
     use biatec_proto::watch;
@@ -355,6 +363,30 @@ pub mod tests {
         assert!(!replica.store.is_ready());
         replica.clone().bootstrap_from_peers(address, KEY.into()).await;
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
+    }
+
+    /// The control plane is down, and a restarted replica cannot use one of its files.
+    #[tokio::test]
+    async fn a_neighbour_fills_what_the_disk_lacks() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let before = trusting(&signer(), Some(dir.clone()));
+        before.install(signed(snapshot("web", 1, FLAGS), &signer()), true).unwrap();
+        Store::open(Some(dir.clone())).install(snapshot("shop", 1, FLAGS), true).unwrap();
+        let mut replica = upstream("127.0.0.1:1", KEY);
+        let store = Arc::new(trusting(&signer(), Some(dir.clone())));
+        Arc::get_mut(&mut replica).unwrap().store = store.clone();
+        assert!(store.is_ready() && store.needs_peers() && store.last_error().contains("refused"));
+
+        let neighbour = Arc::new(Store::open(None));
+        for name in ["shop", "web"] {
+            neighbour.install(signed(snapshot(name, 2, FLAGS), &signer()), false).unwrap();
+        }
+        neighbour.set_ready();
+        replica.bootstrap_from_peers(parent(neighbour).await, KEY.into()).await;
+        assert_eq!(store.project("shop").unwrap().snapshot.revision, 2);
+        assert_eq!(store.project("web").unwrap().snapshot.revision, 1);
+        assert_eq!(store.last_error(), "");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

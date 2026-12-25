@@ -81,7 +81,7 @@ Both services write JSON logs and serve `/livez`, `/readyz` and `/metrics` on po
 |---|---|
 | `biatec_edge_upstream_connected` | 0 for 10 minutes: this edge gets no changes |
 | `biatec_edge_snapshot_error` | 1: the edge refused a new state and serves the previous one |
-| `biatec_edge_snapshot_signed` | 0, if you sign flag data |
+| `biatec_edge_snapshot_signed` | 0, if you sign flag data: this edge does not check signatures. The label `key` names the key |
 | `biatec_edge_snapshot_revision` | replicas of one environment differ for 5 minutes |
 | `biatec_edge_events_dropped_total` | increases: experiment data is lost |
 | `biatec_control_plane_database_up` | 0 for 2 minutes |

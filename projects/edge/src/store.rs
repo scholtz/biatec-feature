@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -180,6 +181,8 @@ pub struct Store {
     trust: Trust,
     /// By project. An empty name stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
+    /// The disk had more than this edge could use. Only until the first sync.
+    gaps: AtomicBool,
 }
 
 impl Store {
@@ -196,6 +199,7 @@ impl Store {
             dir,
             trust,
             errors: Mutex::default(),
+            gaps: AtomicBool::new(false),
         };
         store.load_from_disk();
         store
@@ -209,14 +213,19 @@ impl Store {
         }
         let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path());
         for path in files.filter(|p| p.extension().is_some_and(|e| e == "snap")) {
+            let mut name = String::new();
             let loaded = std::fs::read(&path)
                 .context("read")
                 .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
-                .and_then(|snapshot| Project::load(snapshot, &self.trust))
+                .and_then(|snapshot| {
+                    name.clone_from(&snapshot.project);
+                    Project::load(snapshot, &self.trust)
+                })
                 .and_then(|project| self.activate(project, false));
-            // Only a warning, because the upstream or a peer replaces it.
             if let Err(error) = loaded {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
+                lock(&self.errors).insert(name, format!("stored snapshot refused: {error:#}"));
+                self.gaps.store(true, Ordering::Relaxed);
             }
         }
         self.set_ready();
@@ -292,6 +301,9 @@ impl Store {
             let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
             if !deleted && !state.projects.contains_key(&name) {
                 self.persist(&project.snapshot);
+                if !state.rejected.contains(&name) {
+                    lock(&self.errors).remove(&name);
+                }
                 state.projects.insert(name, project);
             }
             Ok(())
@@ -319,6 +331,7 @@ impl Store {
                 }
                 keep
             });
+            self.gaps.store(false, Ordering::Relaxed);
             self.remove_files_except(names);
             state.rejected.retain(|name| names.contains(name));
             // The upstream has sent everything that differs. What it did not send again
@@ -381,6 +394,15 @@ impl Store {
             state.rejected.clear();
             Ok(())
         });
+    }
+
+    /// Whether a neighbour could still have something that this edge lacks.
+    pub fn needs_peers(&self) -> bool {
+        !self.is_ready() || self.gaps.load(Ordering::Relaxed)
+    }
+
+    pub fn checks_signatures(&self) -> bool {
+        !self.trust.keys.is_empty()
     }
 
     pub fn is_ready(&self) -> bool {
@@ -513,8 +535,9 @@ pub mod tests {
         // The disk is checked as well.
         let from_disk = || {
             let restarted = trusting(&signer, Some(dir.clone()));
-            assert_eq!(restarted.last_error(), "", "a peer or the upstream replaces it");
-            restarted.projects().len()
+            let count = restarted.projects().len();
+            assert_eq!(restarted.last_error().is_empty(), count > 0);
+            count
         };
         assert_eq!(from_disk(), 1);
         Store::open(Some(dir.clone())).install(snapshot("shop", 9, FLAGS), true).unwrap();
