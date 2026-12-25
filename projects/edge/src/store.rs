@@ -167,6 +167,11 @@ impl State {
                 .is_some_and(|names| names.iter().all(|n| self.projects.contains_key(n)))
     }
 
+    /// Whether the upstream has ever sent everything that it has.
+    pub fn had_list(&self) -> bool {
+        self.last_expected.is_some()
+    }
+
     /// Names of all projects that exist, also of those without a usable state.
     pub fn known_projects(&self) -> Option<BTreeSet<String>> {
         let expected = self.expected.as_ref()?;

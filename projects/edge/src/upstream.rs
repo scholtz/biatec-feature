@@ -243,9 +243,10 @@ impl Upstream {
                 }
             }
             // Everybody was asked, and what this edge has is better than nothing. But an
-            // upstream that is still sending says itself when it has finished.
-            let partial =
-                self.store.incomplete_disk.load(Ordering::Relaxed) || !self.store.has_everything();
+            // upstream that is still sending says itself when it has finished, and one
+            // that was cut off may have had much more.
+            let partial = self.store.incomplete_disk.load(Ordering::Relaxed)
+                || (self.store.state().had_list() && !self.store.has_everything());
             if (copied || partial) && !self.receiving.load(Ordering::Relaxed) {
                 self.store.set_ready();
             }
@@ -440,6 +441,8 @@ pub mod tests {
         let fresh = upstream("127.0.0.1:1", KEY);
         fresh.store.install(snapshot("web", 1, FLAGS), false).unwrap();
         fresh.store.install(snapshot("shop", 3, "{"), false).unwrap_err();
+        let cut_off = timeout(Duration::from_secs(3), fresh.ask_peers("127.0.0.1:1", KEY)).await;
+        assert!(cut_off.is_err() && !fresh.store.is_ready(), "there may be more projects");
         fresh.store.retain(&["shop".into(), "web".into()]).unwrap();
         assert!(!fresh.store.is_ready() && fresh.store.needs_peers());
         let good = Arc::new(Store::open(None));
