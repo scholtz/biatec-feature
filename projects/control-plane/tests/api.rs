@@ -547,7 +547,18 @@ async fn experiment_from_start_to_result(db: PgPool) {
     let error = sync.report_events(request(&unusable, &key)).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
 
+    // An edge of the previous version accepts values whose square is out of range.
+    sqlx::query(
+        "insert into metric_events (project, environment, name, unit, value, at)
+         select project, environment, m.name, unit, v, at + interval '1 minute' from metric_events m,
+             unnest(array[1e200, -1e308, 1e-200]::float8[]) v where m.name = 'revenue'",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
     let results = test.ok(&admin, "GET", &format!("{experiments}/cta/results"), json!({})).await;
+    let revenue = results["metrics"][1]["variants"][1]["mean"].as_f64().unwrap();
+    assert!((3.0..5.0).contains(&revenue), "{revenue}");
     assert_eq!(results["units"], json!({"on": 1000, "off": 1000}));
     assert_eq!(results["excluded_units"], 1);
     assert_eq!(results["sample_ratio"]["mismatch"], false);

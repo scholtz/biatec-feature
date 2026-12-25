@@ -5,6 +5,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use biatec_proto::MAX_METRIC_VALUE;
 use serde_json::{Value, json};
 use sqlx::types::Json as Jsonb;
 use sqlx::{PgConnection, PgPool};
@@ -295,7 +296,9 @@ async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>
             "select x.variant, count(*), sum(t.value), sum(t.value * t.value)
              from exposures x cross join lateral (
                  select case when $5 then least(count(*), 1)::float8
-                             else coalesce(sum(m.value), 0) end as value
+                             else coalesce(sum(m.value) filter (
+                                 -- The square of others can be out of range.
+                                 where abs(m.value) between 1e-100 and $6), 0) end as value
                  from metric_events m
                  where m.project = $2 and m.environment = $3 and m.name = $4
                    and m.unit = x.unit and m.at >= x.first_at) t
@@ -306,6 +309,7 @@ async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>
         .bind(&environment)
         .bind(&metric.event)
         .bind(metric.kind == MetricKind::Conversion)
+        .bind(MAX_METRIC_VALUE)
         .fetch_all(&mut *tx)
         .await?;
         let samples: BTreeMap<String, Sample> = rows

@@ -308,7 +308,9 @@ async fn from_session(db: &PgPool, session: &str, wanted: Option<&str>) -> Resul
          where u.id = $1 and b.organization = $2 and (b.user_id = u.id
              -- Directory groups never apply to other accounts or organizations.
              or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
-                 and b.group_name = any(u.groups)))",
+                 and b.group_name = any(u.groups)))
+         -- `Checked` compares two answers.
+         order by 1, 2, 3",
     )
     .bind(id)
     .bind(&organization)

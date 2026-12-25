@@ -16,7 +16,7 @@ use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 
 use crate::compile::{
-    self, Flag, RunningExperiment, Source, compile_sized, matcher_logic, observable,
+    self, Flag, RunningExperiment, Source, compile_sized, fits, matcher_logic, observable,
 };
 use crate::error::{Error, Result};
 use crate::hub::CHANNEL;
@@ -649,6 +649,7 @@ async fn apply_segment(
     if !valid_key(&segment.key) {
         return Err(Error::Invalid(Message::InvalidSegmentKey));
     }
+    fits([&segment.rule]).map_err(Error::Invalid)?;
     matcher_logic(&segment.rule, None).map_err(Error::Invalid)?;
     let row: Option<(Value, i64)> = sqlx::query_as(
         "select to_jsonb(s), version from segments s where project = $1 and key = $2",

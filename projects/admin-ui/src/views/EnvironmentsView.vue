@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Edge, Environment, Key } from '../api';
 import { keyPattern, toKey } from '../format';
-import { attempt, can, loadShared, state } from '../state';
+import { attempt, can, isOperator, loadShared, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import { t, time } from '../i18n';
@@ -15,9 +15,12 @@ const secret = ref('');
 const form = reactive({ name: '', key: '', protected: false });
 const keyForm = reactive({ environment: '', name: '' });
 
+// All organizations share the environments, so only the operator changes them.
+const admin = computed(() => can('admin') && isOperator.value);
+
 async function load() {
   edges.value = await get<Edge[]>('/edges');
-  if (can('admin')) keys.value = await get<Key[]>('/edge-keys');
+  if (admin.value) keys.value = await get<Key[]>('/edge-keys');
 }
 onMounted(() => attempt(load));
 const timer = setInterval(() => load().catch(() => {}), 10_000);
@@ -65,12 +68,12 @@ async function revoke(k: Key) {
 <template>
   <div class="spread">
     <div><h1>{{ t('environments.title') }}</h1><p class="muted">{{ t('environments.subtitle') }}</p></div>
-    <div v-if="can('admin')" class="row"><button @click="creating = 'key'">{{ t('environments.newKey') }}</button><button class="primary" @click="creating = 'environment'">{{ t('environments.new') }}</button></div>
+    <div v-if="admin" class="row"><button @click="creating = 'key'">{{ t('environments.newKey') }}</button><button class="primary" @click="creating = 'environment'">{{ t('environments.new') }}</button></div>
   </div>
   <section v-for="x in byEnvironment" :key="x.environment.key" class="panel">
     <div class="pad spread">
       <div class="row"><h2>{{ x.environment.name }}</h2><span class="mono muted">{{ x.environment.key }}</span><span v-if="x.environment.protected" class="tag warn">{{ t('environments.protected') }}</span></div>
-      <div v-if="can('admin')" class="row"><button class="quiet" @click="protect(x.environment)">{{ x.environment.protected ? t('environments.unprotect') : t('environments.protect') }}</button><button class="quiet" :disabled="x.environment.protected" @click="remove(x.environment)">{{ t('common.delete') }}</button></div>
+      <div v-if="admin" class="row"><button class="quiet" @click="protect(x.environment)">{{ x.environment.protected ? t('environments.unprotect') : t('environments.protect') }}</button><button class="quiet" :disabled="x.environment.protected" @click="remove(x.environment)">{{ t('common.delete') }}</button></div>
     </div>
     <div class="scroll">
       <table>

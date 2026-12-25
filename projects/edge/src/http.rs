@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::sync::SdkKeyKind;
-use biatec_proto::{auth, sha256};
+use biatec_proto::{MAX_METRIC_VALUE, auth, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -546,6 +546,9 @@ async fn collect(
     if batch.metrics.iter().any(|m| m.name.is_empty() || m.name.len() > 100) {
         return invalid("metric names must have 1 to 100 characters");
     }
+    if batch.metrics.iter().any(|m| m.value.abs() > MAX_METRIC_VALUE) {
+        return invalid("metric values must be between -1e15 and 1e15");
+    }
     // The database refuses them, together with all other events of the edge.
     let texts = batch.metrics.iter().map(|m| &m.name);
     if texts.chain(batch.exposures.iter().map(|e| &e.variant)).any(|text| text.contains('\0')) {
@@ -869,6 +872,10 @@ mod tests {
             (json!({"metrics": [metric("paid")]}), StatusCode::ACCEPTED),
             (json!({"metrics": [metric("")]}), StatusCode::BAD_REQUEST),
             (json!({"metrics": many}), StatusCode::BAD_REQUEST),
+            (
+                json!({"metrics": [{"name": "paid", "targetingKey": "u", "value": -1e200}]}),
+                StatusCode::BAD_REQUEST,
+            ),
             (json!({"metrics": [metric("a\0")]}), StatusCode::BAD_REQUEST),
             (
                 json!({"exposures": [{"flag": "public", "variant": "\0", "targetingKey": "u"}]}),

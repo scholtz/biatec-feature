@@ -181,7 +181,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 **Context values of the edge.** `CONTEXT_VALUES`, a JSON object, is added to the context of every evaluation, for example the region. As in flagd, it wins over values with the same name from the application. `targetingKey` is not allowed, because all users would be the same one. In-process providers receive it as the sync context.
 
-**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript. Other languages send `POST /v1/events`.
+**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript. Other languages send `POST /v1/events`. Metric values are between -1e15 and 1e15.
 
 The published OFREP description is part of the tests: every kind of answer of a real edge is validated against it.
 

@@ -32,7 +32,9 @@ test('exposures and metrics become a result', async () => {
   const users = Array.from({ length: 400 }, (_, i) => i);
   await Promise.all(users.map(async (i) => {
     const targetingKey = `person-${i}@example.com`;
-    const on = await client.getBooleanValue('button', false, { targetingKey, staff: i >= 380 });
+    const answer = await client.getBooleanDetails('button', false, { targetingKey, staff: i >= 380 });
+    assert.ok(!answer.errorCode, `${answer.errorCode}: ${answer.errorMessage}`);
+    const on = answer.value;
     if (i % 10 < (on ? 6 : 2)) client.track('click', { targetingKey });
   }));
   await events.close();

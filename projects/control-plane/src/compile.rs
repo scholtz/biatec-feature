@@ -56,7 +56,8 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
     }
     let mut evaluators = Map::new();
     for (key, matcher) in &source.segments {
-        let rule = matcher_logic(matcher, None)
+        let rule = fits([matcher])
+            .and_then(|()| matcher_logic(matcher, None))
             .map_err(|e| Message::InSegment { segment: key.into(), problem: e.into() })?;
         evaluators.insert(segment_ref(key), rule);
     }
@@ -235,7 +236,10 @@ fn targeting(
         return Ok(Some(custom.clone()));
     }
     let mut branches = Vec::new();
-    fits(config.rules.iter().map(|rule| &rule.when))?;
+    // A disabled flag is not in the definition, and must not stop other changes.
+    if config.enabled {
+        fits(config.rules.iter().map(|rule| &rule.when))?;
+    }
     for rule in &config.rules {
         branches.push(matcher_logic(&rule.when, Some(segments))?);
         branches.push(serve_logic(flag, &rule.serve));
@@ -323,8 +327,8 @@ fn least_of_flag(flag: &Flag) -> usize {
 
 /// Refuses lists of values that cannot fit into a definition, before the rules
 /// are built for them: a date of 10 characters becomes more than 1,000.
-fn fits<'a>(matchers: impl Iterator<Item = &'a Matcher>) -> Result<()> {
-    let size: usize = matchers.map(least).sum();
+pub fn fits<'a>(matchers: impl IntoIterator<Item = &'a Matcher>) -> Result<()> {
+    let size: usize = matchers.into_iter().map(least).sum();
     match size > MAX_DEFINITION_BYTES {
         true => Err(Message::DefinitionTooLarge {
             size: size.to_string().into(),
@@ -342,7 +346,6 @@ pub fn matcher_logic(
     if matcher.conditions.is_empty() {
         return Err(Message::ConditionRequired);
     }
-    fits(std::iter::once(matcher))?;
     let mut conditions = Vec::new();
     for condition in &matcher.conditions {
         conditions.push(condition_logic(condition, segments)?);
@@ -573,6 +576,17 @@ mod tests {
 
     fn rule(conditions: Vec<Condition>, serve: Serve) -> Rule {
         Rule { name: String::new(), when: all(conditions), serve }
+    }
+
+    #[test]
+    fn only_enabled_flags_have_to_fit() {
+        let dates = vec![json!("2027-01-01"); 3_000];
+        let long = condition("at", Operator::Before, json!(dates));
+        let mut long = source(config(vec![rule(vec![long], variant("on"))], variant("off")));
+        assert!(matches!(compile(&long), Err(Message::InFlag { .. })));
+        long.flags[0].config.enabled = false;
+        long.max_expanded = usize::MAX;
+        assert!(compile(&long).is_ok());
     }
 
     /// Variant and reason, or `None` when the application default applies.
