@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::statement::Text;
 use super::{Session, sql};
-use crate::db::{NewUser, People, Person, Result};
+use crate::db::{NewSession, NewUser, People, Person, Result};
 
 #[async_trait]
 impl People for Session {
@@ -41,16 +41,21 @@ impl People for Session {
         row.bind(id).one(&mut self.db).await
     }
 
-    async fn start_session(&mut self, hash: &[u8], person: Uuid, hours: i32) -> Result<()> {
+    async fn start_session(&mut self, session: &NewSession<'_>) -> Result<bool> {
         // This first: a new session locks the person too, but less. Two sign-ins at the same
         // time would both have that lock and wait for each other.
-        let seen = sql("update users set last_login_at = sysutcdatetime() where id = @P1");
-        seen.bind(person).run(&mut self.db).await?;
-        let session = sql("insert into sessions (hash, user_id, expires_at, organization)
+        let seen = sql("update users set last_login_at = sysutcdatetime()
+             where id = @P1 and disabled = 0 and (@P2 is null or password_hash = @P2)");
+        let seen = seen.bind(session.person).bind(session.password_hash.map(Text));
+        if seen.run(&mut self.db).await? == 0 {
+            return Ok(false);
+        }
+        let new = sql("insert into sessions (hash, user_id, expires_at, organization)
              select @P1, id, dateadd(hour, @P3, sysutcdatetime()), last_organization
              from users where id = @P2");
-        session.bind(hash).bind(person).bind(hours).run(&mut self.db).await?;
-        Ok(())
+        let new = new.bind(session.hash).bind(session.person).bind(session.hours);
+        new.run(&mut self.db).await?;
+        Ok(true)
     }
 
     async fn end_sessions_of(&mut self, person: Uuid) -> Result<()> {
