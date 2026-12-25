@@ -1,0 +1,26 @@
+# The same environment with SQL Server:
+#   docker compose -f compose.yaml -f compose.mssql.yaml up …
+# With the Developer edition, which is free for development and tests. By starting it, you
+# accept the licence of Microsoft: https://go.microsoft.com/fwlink/?linkid=857698
+x-control-plane: &control-plane
+  environment:
+    DATABASE_URL: mssql://sa:Local-only-1@database/feature?trustServerCertificate=true
+
+services:
+  database:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment: !override
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: Local-only-1
+      MSSQL_MEMORY_LIMIT_MB: 2048
+      SQLCMDPASSWORD: Local-only-1
+    # Also creates the database, which the server does not do by itself.
+    healthcheck:
+      test: >-
+        /opt/mssql-tools18/bin/sqlcmd -C -b -S 127.0.0.1 -U sa -Q "if db_id('feature') is null begin
+        create database feature; alter database feature set read_committed_snapshot on; end"
+      interval: 1s
+      retries: 120
+  control-plane-1: *control-plane
+  control-plane-2: *control-plane

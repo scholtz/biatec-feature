@@ -79,11 +79,23 @@ spec:
           livenessProbe: { httpGet: { path: /livez, port: internal }, periodSeconds: 10, timeoutSeconds: 3 }
           lifecycle: { preStop: { sleep: { seconds: 5 } } }
           resources: {{- toYaml .Values.controlPlane.resources | nindent 12 }}
-          {{- if .Values.ldap.caConfigMap }}
-          volumeMounts: [{ name: ldap-ca, mountPath: /etc/ldap-ca, readOnly: true }]
+          {{- if or .Values.ldap.caConfigMap .Values.database.caConfigMap }}
+          volumeMounts:
+            {{- if .Values.ldap.caConfigMap }}
+            - { name: ldap-ca, mountPath: /etc/ldap-ca, readOnly: true }
+            {{- end }}
+            {{- if .Values.database.caConfigMap }}
+            - { name: database-ca, mountPath: /etc/database-ca, readOnly: true }
+            {{- end }}
           {{- end }}
-      {{- if .Values.ldap.caConfigMap }}
-      volumes: [{ name: ldap-ca, configMap: { name: {{ .Values.ldap.caConfigMap }} } }]
+      {{- if or .Values.ldap.caConfigMap .Values.database.caConfigMap }}
+      volumes:
+        {{- with .Values.ldap.caConfigMap }}
+        - { name: ldap-ca, configMap: { name: {{ . }} } }
+        {{- end }}
+        {{- with .Values.database.caConfigMap }}
+        - { name: database-ca, configMap: { name: {{ . }} } }
+        {{- end }}
       {{- end }}
 ---
 apiVersion: v1

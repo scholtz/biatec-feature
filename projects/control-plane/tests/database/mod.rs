@@ -2,6 +2,7 @@
 //! chosen here, the tests do not know it.
 #![allow(dead_code)] // Not every test file uses everything.
 
+mod mssql;
 mod mysql;
 pub mod postgres;
 
@@ -17,7 +18,7 @@ const CONNECTIONS: u32 = 5;
 #[async_trait]
 pub trait Direct: Send + Sync {
     /// The number of changed rows.
-    async fn run(&self, statement: &str) -> sqlx::Result<u64>;
+    async fn run(&self, statement: &str) -> Result<u64, String>;
     /// The one integer that a query returns.
     async fn number(&self, query: &str) -> i64;
     async fn texts(&self, query: &str) -> Vec<String>;
@@ -47,8 +48,20 @@ pub struct Own {
     name: String,
 }
 
-pub fn is_postgres() -> bool {
-    url().starts_with("postgres")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    Postgres,
+    MySql,
+    SqlServer,
+}
+
+/// For what only one of them has.
+pub fn engine() -> Engine {
+    match url().split_once("://").expect("a scheme").0 {
+        "mysql" => Engine::MySql,
+        "mssql" => Engine::SqlServer,
+        _ => Engine::Postgres,
+    }
 }
 
 fn url() -> String {
@@ -63,9 +76,10 @@ pub async fn create() -> (Arc<dyn Database>, Arc<dyn Direct>, Own) {
 
 pub async fn create_with_url() -> (Arc<dyn Database>, String, Own) {
     let server_url = url();
-    let server: Arc<dyn Server> = match is_postgres() {
-        true => Arc::new(postgres::Server(server_url.clone())),
-        false => Arc::new(mysql::Server(server_url.clone())),
+    let server: Arc<dyn Server> = match engine() {
+        Engine::Postgres => Arc::new(postgres::Server(server_url.clone())),
+        Engine::MySql => Arc::new(mysql::Server(server_url.clone())),
+        Engine::SqlServer => Arc::new(mssql::Server(server_url.clone())),
     };
     let name = format!("test_{}", uuid::Uuid::new_v4().simple());
     server.create(&name).await;

@@ -126,6 +126,18 @@
         }
       }
     },
+    "database": {
+      "type": "object",
+      "description": "The database that DATABASE_URL names",
+      "additionalProperties": false,
+      "properties": {
+        "caConfigMap": {
+          "type": "string",
+          "description": "ConfigMap with the key ca.crt, for a private CA. The file is /etc/database-ca/ca.crt",
+          "default": ""
+        }
+      }
+    },
     "ldap": {
       "type": "object",
       "description": "Sign-in with Active Directory",

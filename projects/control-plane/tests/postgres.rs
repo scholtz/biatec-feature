@@ -12,7 +12,7 @@ mod database;
 /// rollback. Other engines came later.
 #[tokio::test]
 async fn the_previous_version_sees_only_roles_of_the_operator() {
-    if !database::is_postgres() {
+    if database::engine() != database::Engine::Postgres {
         return;
     }
     let (db, url, _own) = database::create_with_url().await;

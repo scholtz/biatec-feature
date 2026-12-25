@@ -1303,14 +1303,12 @@ async fn lists_and_imports_have_a_limited_size() {
 #[tokio::test]
 async fn a_value_that_cannot_be_stored_is_a_mistake_of_the_caller() {
     let (test, operator) = Test::new().await;
-    let group = if database::is_postgres() { "a\0b".into() } else { "x".repeat(701) };
+    let stores_nul = database::engine() == database::Engine::MySql;
+    let group = if stores_nul { "x".repeat(701) } else { "a\0b".into() };
     let binding = json!({"group_name": group, "role": "viewer"});
     test.fails(&operator, "POST", "/role-bindings", binding, "invalid").await;
-    let value = if database::is_postgres() {
-        json!("a\0b")
-    } else {
-        (0..101).fold(json!(1), |value, _| json!([value]))
-    };
+    let value =
+        if stores_nul { (0..101).fold(json!(1), |value, _| json!([value])) } else { json!("a\0b") };
     let acme = stranger(&test, &operator, "acme").await;
     let flag = json!({"key": "f", "type": "object", "variants": {"on": {"x": value}}});
     test.fails(&acme, "POST", "/projects/acme.web/flags", flag, "invalid").await;

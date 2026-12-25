@@ -25,7 +25,7 @@ use crate::error::{Error, Result};
 use crate::limits;
 use crate::messages::Message;
 use crate::model::valid_key;
-use crate::setup::{OWN_PROJECT, republish_projects};
+use crate::setup::{OWN_PROJECT, erase_soon, republish_projects};
 
 /// Everybody uses the same environments, but organizations decide whether the
 /// protected ones need a second person: `needs_approval` tells the result.
@@ -143,6 +143,7 @@ pub async fn delete_environment(
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
     tx.commit().await?;
+    erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
 }
 

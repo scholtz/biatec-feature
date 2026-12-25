@@ -4,7 +4,7 @@ mod database;
 
 #[tokio::test]
 async fn the_schema_works_on_servers_of_a_group() {
-    if database::is_postgres() {
+    if database::engine() != database::Engine::MySql {
         return;
     }
     let (_db, direct, _own) = database::create().await;

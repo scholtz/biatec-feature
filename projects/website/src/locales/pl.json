@@ -60,7 +60,7 @@
   "home.tests.better": "Lepszy",
   "home.tests.example": "Dane przykładowe",
   "home.kubernetes.title": "Działa na Twoim Kubernetes",
-  "home.kubernetes.text": "Charty Helm dla warstwy sterowania i serwerów edge, co najmniej dwie repliki każdego komponentu i PostgreSQL lub MySQL jako jedyna zależność. Usługi są napisane w języku Rust.",
+  "home.kubernetes.text": "Charty Helm dla warstwy sterowania i serwerów edge, co najmniej dwie repliki każdego komponentu i PostgreSQL, MySQL lub SQL Server jako jedyna zależność. Usługi są napisane w języku Rust.",
   "home.kubernetes.install": "Zainstaluj",
 
   "outage.noEdge": "Nie działa żaden serwer edge. Provider OpenFeature używa pamięci podręcznej albo wartości domyślnej z Twojego kodu.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "Temat",
   "openfeature.storage.name": "Przechowywanie i zmienianie flag",
   "openfeature.storage.standard": "Nieokreślone",
-  "openfeature.storage.biatec": "GUI i REST API, z bazą PostgreSQL lub MySQL",
+  "openfeature.storage.biatec": "GUI i REST API, z bazą PostgreSQL, MySQL lub SQL Server",
   "openfeature.rules.name": "Reguły targetowania",
   "openfeature.rules.standard": "Określa kontekst wysyłany przez aplikację, a nie reguły",
   "openfeature.rules.biatec": "Warunki, segmenty, podziały procentowe i JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Zainstaluj Biatec Feature na Kubernetes za pomocą Helm, podłącz Active Directory i wykonaj ewaluację pierwszej flagi z providerem OpenFeature.",
   "docs.start": [
     "# Pierwsze kroki",
-    "> Potrzebujesz Kubernetes 1.30 lub nowszego, Helm 3 i PostgreSQL 15 lub nowszego lub MySQL 8.4. Żeby najpierw wypróbować produkt, wystarczy Docker.",
+    "> Potrzebujesz Kubernetes 1.30 lub nowszego, Helm 3 i PostgreSQL 15 lub nowszego, MySQL 8.4 lub SQL Server 2022. Żeby najpierw wypróbować produkt, wystarczy Docker.",
     "## {#try} Wypróbuj na swoim komputerze",
     "Te polecenia budują i uruchamiają w Dockerze dwie instancje warstwy sterowania, bazę danych i GUI.",
     "$local",

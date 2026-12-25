@@ -1,9 +1,13 @@
-//! What the engines share because `sqlx` is the driver of both.
+//! What is about the drivers and not about one engine. `sqlx` is the driver of two of them.
 
 use sqlx::mysql::MySqlDatabaseError;
 use sqlx::postgres::PgDatabaseError;
 
 use super::{Error, mysql, postgres};
+
+/// Crates that log all errors of the server by themselves, also those that are expected. Their
+/// texts have stored values, so somebody has to ask for them by name.
+pub const TALKATIVE: [&str; 2] = ["mssql_tds", "mssql_rs"];
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {

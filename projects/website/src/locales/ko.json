@@ -60,7 +60,7 @@
   "home.tests.better": "더 좋음",
   "home.tests.example": "예시 데이터",
   "home.kubernetes.title": "보유한 Kubernetes에서 실행",
-  "home.kubernetes.text": "컨트롤 플레인과 엣지용 Helm 차트를 제공하고, 모든 구성 요소를 두 개 이상의 레플리카로 실행하며, 의존성은 PostgreSQL 또는 MySQL뿐입니다. 서비스는 Rust로 작성되었습니다.",
+  "home.kubernetes.text": "컨트롤 플레인과 엣지용 Helm 차트를 제공하고, 모든 구성 요소를 두 개 이상의 레플리카로 실행하며, 의존성은 PostgreSQL, MySQL 또는 SQL Server뿐입니다. 서비스는 Rust로 작성되었습니다.",
   "home.kubernetes.install": "설치하기",
 
   "outage.noEdge": "남은 엣지가 없습니다. OpenFeature 프로바이더가 캐시 또는 코드의 기본값을 사용합니다.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "주제",
   "openfeature.storage.name": "플래그 저장 및 변경",
   "openfeature.storage.standard": "정의하지 않음",
-  "openfeature.storage.biatec": "GUI와 REST API, PostgreSQL 또는 MySQL에 저장",
+  "openfeature.storage.biatec": "GUI와 REST API, PostgreSQL, MySQL 또는 SQL Server에 저장",
   "openfeature.rules.name": "타기팅 규칙",
   "openfeature.rules.standard": "애플리케이션이 보내는 컨텍스트만 정의하고 규칙은 정의하지 않음",
   "openfeature.rules.biatec": "조건, 세그먼트, 비율 분할, JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Helm으로 Kubernetes에 Biatec Feature를 설치하고, Active Directory를 연결하고, OpenFeature 프로바이더로 첫 플래그를 평가합니다.",
   "docs.start": [
     "# 시작하기",
-    "> Kubernetes 1.30 이상, Helm 3, PostgreSQL 15 이상 또는 MySQL 8.4가 필요합니다. 먼저 사용해 보려면 Docker만 있으면 됩니다.",
+    "> Kubernetes 1.30 이상, Helm 3, PostgreSQL 15 이상, MySQL 8.4 또는 SQL Server 2022가 필요합니다. 먼저 사용해 보려면 Docker만 있으면 됩니다.",
     "## {#try} 내 컴퓨터에서 사용해 보기",
     "Docker가 있으면 다음 명령으로 컨트롤 플레인 두 개, 데이터베이스, GUI를 빌드하고 시작할 수 있습니다.",
     "$local",

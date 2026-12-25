@@ -68,8 +68,15 @@ impl People for Session {
     }
 
     async fn end_sessions_of(&mut self, person: Uuid) -> Result<()> {
-        let query = sqlx::query("delete from sessions where user_id = ?");
-        query.bind(person).execute(&mut *self.0).await?;
+        // By their key, as when one of them ends. Found with another index, that would be
+        // locked first, and the two could wait for each other.
+        let sessions =
+            sqlx::query_scalar("select hash from sessions where user_id = ? order by hash");
+        let sessions: Vec<Vec<u8>> = sessions.bind(person).fetch_all(&mut *self.0).await?;
+        for session in sessions {
+            let query = sqlx::query("delete from sessions where hash = ?");
+            query.bind(session).execute(&mut *self.0).await?;
+        }
         Ok(())
     }
 }

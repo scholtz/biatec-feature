@@ -44,8 +44,9 @@ struct MySql(MySqlPool);
 
 #[async_trait]
 impl Direct for MySql {
-    async fn run(&self, statement: &str) -> sqlx::Result<u64> {
-        Ok(sqlx::query(AssertSqlSafe(statement)).execute(&self.0).await?.rows_affected())
+    async fn run(&self, statement: &str) -> Result<u64, String> {
+        let result = sqlx::query(AssertSqlSafe(statement)).execute(&self.0).await;
+        result.map(|changed| changed.rows_affected()).map_err(|error| error.to_string())
     }
 
     async fn number(&self, query: &str) -> i64 {

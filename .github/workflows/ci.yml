@@ -23,9 +23,15 @@ jobs:
         env: { MYSQL_ROOT_PASSWORD: ci }
         ports: ["3306:3306"]
         options: --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci" --health-interval 2s --health-retries 60
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env: { ACCEPT_EULA: "Y", MSSQL_PID: Developer, MSSQL_SA_PASSWORD: Continuous-1 }
+        ports: ["1433:1433"]
+        options: --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S 127.0.0.1 -U sa -P Continuous-1 -Q 'select 1'" --health-interval 2s --health-retries 60
     env:
       DATABASE_URL: postgres://postgres:ci@127.0.0.1/postgres
       MYSQL_URL: mysql://root:ci@127.0.0.1/mysql
+      MSSQL_URL: mssql://sa:Continuous-1@127.0.0.1/master?trustServerCertificate=true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -96,7 +102,7 @@ jobs:
   # Directory, a browser, and without a control plane.
   end-to-end:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -119,6 +125,10 @@ jobs:
         run: npm run down && npm run up && npm run test:outage
         working-directory: projects/e2e
         env: { DATABASE: mysql }
+      - name: The same with SQL Server
+        run: npm run down && npm run up && npm run test:outage
+        working-directory: projects/e2e
+        env: { DATABASE: mssql }
       - if: failure()
         run: docker compose --profile directory --profile late logs --tail 200
       - run: npm run down

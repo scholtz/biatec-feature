@@ -17,7 +17,8 @@ export async function inGroups(count, work) {
 
 export function compose(args, env = {}, options = {}) {
   const files = ['-f', '../../compose.yaml'];
-  if (process.env.DATABASE === 'mysql') files.push('-f', '../../compose.mysql.yaml');
+  const { DATABASE } = process.env;
+  if (DATABASE) files.push('-f', `../../compose.${DATABASE}.yaml`);
   return execFileSync('docker', ['compose', ...files, ...args], {
     cwd: new URL('.', import.meta.url),
     env: { ...process.env, ...savedEnv(), ...env },

@@ -16,8 +16,12 @@ base64.workspace = true
 biatec-engine.workspace = true
 biatec-proto.workspace = true
 biatec-signing.workspace = true
+deadpool = { version = "0.12", default-features = false, features = ["managed", "rt_tokio_1"] }
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto", "use_pem"] }
 ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
+mssql-rs = { version = "0.5", default-features = false, features = ["time"] }
+mssql-tds = { version = "0.5", default-features = false }
+percent-encoding = "2"
 prost.workspace = true
 rand.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "query"] }

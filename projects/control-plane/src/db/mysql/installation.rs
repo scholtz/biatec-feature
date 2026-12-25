@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use uuid::Uuid;
 
 use super::Session;
 use crate::db::{EnvironmentRecord, Environments, NewEnvironment, Result};
@@ -53,6 +54,30 @@ impl Environments for Session {
     }
 
     async fn delete_environment(&mut self, key: &str) -> Result<()> {
+        // Nobody can add something to it any more.
+        let row = sqlx::query("select 1 from environments where `key` = ? for update");
+        row.bind(key).execute(&mut *self.0).await?;
+        // Others delete these without the lock of a project. They lock the row before its place
+        // in an index, and the foreign key would find it there.
+        for (rows, delete) in [
+            (
+                "select id from edge_keys where environment = ? order by id",
+                "delete from edge_keys where id = ?",
+            ),
+            (
+                "select id from organization_roles where environment = ? order by id",
+                "delete from organization_roles where id = ?",
+            ),
+            (
+                "select id from organization_tokens where environment = ? order by id",
+                "delete from organization_tokens where id = ?",
+            ),
+        ] {
+            let ids: Vec<Uuid> = sqlx::query_scalar(rows).bind(key).fetch_all(&mut *self.0).await?;
+            for id in ids {
+                sqlx::query(delete).bind(id).execute(&mut *self.0).await?;
+            }
+        }
         for query in [
             "insert into erasures (experiment) select id from experiments where environment = ?",
             "delete from environments where `key` = ?",

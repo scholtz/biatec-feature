@@ -8,9 +8,9 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    AuditFilter, Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewIdentity, NewMetric,
-    NewProject, NewRequest, NewRole, NewSnapshot, NewUsage, NewUser, Outdated, Published, Task,
-    Transaction,
+    AuditFilter, Database, EdgeStatus, Error, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity,
+    NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSnapshot, NewToken, NewUsage,
+    NewUser, Outdated, Published, Task, Transaction,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use futures::StreamExt;
@@ -98,6 +98,9 @@ async fn errors_tell_what_is_wrong() {
     let mut report = db.report().await.unwrap();
     let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
     let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    // One strange number must not cost the whole report.
+    let smallest = NewMetric { value: f64::from_bits(1), at: 0, ..unusable.clone() };
+    report.add_metrics("production", &[smallest]).await.unwrap();
     let unusable = report.add_metrics("production", &[unusable]).await;
     assert!(matches!(unusable, Err(Error::Data(_))), "{unusable:?}");
 }
@@ -106,12 +109,16 @@ async fn errors_tell_what_is_wrong() {
 async fn keys_differ_by_every_character() {
     let (db, _own) = prepared().await;
     let mut tx = db.begin().await.unwrap();
-    for key in ["A", "a ", "á"] {
+    for key in ["A", "á"] {
         tx.insert_project(&project(key)).await.unwrap();
     }
-    for key in ["a", "A", "a ", "á"] {
+    for key in ["a", "A", "á"] {
         assert_eq!(tx.project(key).await.unwrap().key, key);
     }
+    // No key ends with a space, but a request can ask for one.
+    assert!(tx.project("a ").await.is_err());
+    let mut report = db.report().await.unwrap();
+    assert!(report.keep_projects(&["a "]).await.unwrap().is_empty());
 }
 
 /// Whether the second one has to wait for the first one to end.
@@ -158,6 +165,112 @@ async fn locks_keep_out_only_those_that_disturb() {
     assert!(!tx.lock_project("gone").await.unwrap() && !tx.claim_project("gone").await.unwrap());
     assert_eq!(tx.lock_projects_of(OPERATOR).await.unwrap(), ["a", "b"]);
     tx.claim_projects_of(OPERATOR).await.unwrap();
+}
+
+/// A request that is given up leaves nothing behind that others would wait for.
+#[tokio::test]
+async fn a_dropped_transaction_frees_its_locks() {
+    let (db, _own) = prepared().await;
+    for in_a_statement in [false, true] {
+        let mut dropped = db.begin().await.unwrap();
+        assert!(dropped.claim_project("a").await.unwrap());
+        if in_a_statement {
+            let mut holder = db.begin().await.unwrap();
+            assert!(holder.claim_project("b").await.unwrap());
+            assert!(timeout(WHILE, dropped.claim_project("b")).await.is_err());
+            drop(dropped);
+            holder.rollback().await.unwrap();
+        } else {
+            drop(dropped);
+        }
+        let mut tx = db.begin().await.unwrap();
+        assert!(timeout(SOON, tx.claim_project("a")).await.expect("free").unwrap());
+        tx.rollback().await.unwrap();
+    }
+}
+
+/// The longest keys that the API allows, with characters of several bytes where it allows
+/// them.
+#[tokio::test]
+async fn the_longest_keys_fit() {
+    let (db, _own) = prepared().await;
+    let [environment, organization, segment] = ["e", "o", "s"].map(|key| key.repeat(100));
+    let name = format!("{organization}.{}", "p".repeat(100));
+    let flag = "f".repeat(200);
+    let mut tx = db.begin().await.unwrap();
+    let person = NewUser {
+        id: Uuid::new_v4(),
+        username: &"ž".repeat(350),
+        display_name: "",
+        password_hash: "x",
+    };
+    tx.insert_user(&person).await.unwrap();
+    let new =
+        NewEnvironment { key: &environment, name: &environment, protected: false, position: 3 };
+    tx.insert_environment(&new).await.unwrap();
+    tx.insert_organization(&organization, "", false, person.id).await.unwrap();
+    let new = NewProject { key: &name, name: "", description: "", organization: &organization };
+    tx.insert_project(&new).await.unwrap();
+    for (user_id, group) in [(Some(person.id), None), (None, Some("ž".repeat(350)))] {
+        let role = NewRole {
+            organization: &organization,
+            user_id,
+            group_name: group.as_deref(),
+            role: "approver",
+            project: Some(&name),
+            environment: Some(&environment),
+        };
+        tx.insert_role(&role).await.unwrap();
+    }
+    let new = json!({ "key": flag, "type": "boolean", "variants": { "on": true, "off": false } });
+    tx.insert_flag(&name, &serde_json::from_value(new).unwrap()).await.unwrap();
+    let config = json!({ "enabled": true, "fallthrough": { "variant": "on" } });
+    let config: FlagConfig = serde_json::from_value(config).unwrap();
+    for version in 1..=2 {
+        tx.save_config(&name, &flag, &environment, &config, "eva").await.unwrap();
+        let stored = tx.config(&name, &flag, &environment).await.unwrap().unwrap();
+        assert_eq!(stored.version, version);
+    }
+    let new = json!({ "key": segment, "name": "", "rule": { "conditions": [] } });
+    tx.save_segment(&name, &serde_json::from_value(new).unwrap()).await.unwrap();
+    let new = json!({
+        "key": "x".repeat(100), "name": "", "environment": environment, "flag": flag,
+        "control_variant": "on", "metrics": [],
+    });
+    let new: NewExperiment = serde_json::from_value(new).unwrap();
+    let experiment = tx.insert_experiment(Uuid::new_v4(), &name, &new).await.unwrap().id;
+    tx.commit().await.unwrap();
+
+    let [unit, event, variant] = [700, 100, 100].map(|bytes| "ž".repeat(bytes / 2));
+    for stored in 1..=2 {
+        let mut report = db.report().await.unwrap();
+        assert_eq!(report.keep_projects(&[&name]).await.unwrap().len(), 1);
+        report.stored_today(&[&name]).await.unwrap();
+        let (unit, variant) = (unit.clone(), variant.clone());
+        let metric = NewMetric {
+            project: name.clone(),
+            name: event.clone(),
+            unit: unit.clone(),
+            value: 1.0,
+            at: 0,
+        };
+        report.add_metrics(&environment, &[metric]).await.unwrap();
+        let usage = NewUsage {
+            project: name.clone(),
+            flag: flag.clone(),
+            variant: variant.clone(),
+            count: 1,
+        };
+        report.add_usage(&environment, &[usage]).await.unwrap();
+        let exposure = NewExposure { experiment, unit, variant, multiple: false, first_at: 0 };
+        report.add_exposures(&[exposure]).await.unwrap();
+        report.commit().await.unwrap();
+        assert_eq!(db.usage(&name, &flag).await.unwrap()[0].count, stored);
+    }
+    let mut tx = db.begin().await.unwrap();
+    tx.claim_projects_of(&organization).await.unwrap();
+    tx.delete_organization(&organization).await.unwrap();
+    tx.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -313,6 +426,258 @@ async fn events_of_a_deleted_project_are_erased() {
     assert_eq!(db.erase_exposures(9).await.unwrap(), 1);
 }
 
+/// Whoever adds something to an environment while it is deleted hears that it is gone.
+#[tokio::test]
+async fn an_environment_can_be_deleted_while_somebody_uses_it() {
+    let (db, _own) = prepared().await;
+    let edge_key = async |n: u8| {
+        let mut tx = db.begin().await?;
+        let key = NewEdgeKey {
+            id: Uuid::new_v4(),
+            environment: "development",
+            name: "",
+            hash: &[n],
+            hint: "",
+            created_by: "",
+        };
+        tx.insert_edge_key(&key).await?;
+        tx.commit().await
+    };
+    let status = async |n: u8| {
+        let status = EdgeStatus {
+            environment: "development".into(),
+            instance: n.to_string(),
+            version: String::new(),
+            revisions: BTreeMap::new(),
+            last_error: String::new(),
+        };
+        db.save_status(&status).await
+    };
+    // Whoever deletes the environment may not know the project.
+    let sdk_key = async |n: u8| {
+        let name = format!("new-{n}");
+        let mut tx = db.begin().await?;
+        tx.insert_project(&project(&name)).await?;
+        tx.commit().await?;
+        let mut tx = db.begin().await?;
+        tx.lock_project(&name).await?;
+        let key = NewSdkKey {
+            id: Uuid::new_v4(),
+            project: &name,
+            environment: "development",
+            kind: "server",
+            name: "",
+            hash: &[n],
+            hint: "",
+            created_by: "",
+        };
+        tx.insert_sdk_key(&key).await?;
+        tx.commit().await
+    };
+    let add = async |n: u8| match n % 3 {
+        0 => edge_key(n).await,
+        1 => status(n).await,
+        _ => sdk_key(n).await,
+    };
+    let delete = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let mut tx = db.begin().await?;
+        tx.environment("development").await?;
+        tx.delete_environment("development").await?;
+        tx.commit().await
+    };
+    let added = futures::stream::iter(0..150).map(add).buffer_unordered(4).collect::<Vec<_>>();
+    let (deleted, added) = tokio::join!(delete, added);
+    deleted.unwrap();
+    for result in added {
+        assert!(matches!(result, Ok(()) | Err(Error::ForeignKey(_))), "{result:?}");
+    }
+    assert!(db.list_edge_keys().await.unwrap().is_empty());
+    assert!(db.edges().await.unwrap().is_empty());
+}
+
+/// Both would delete the same rows.
+#[tokio::test]
+async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() {
+    let (db, _own) = prepared().await;
+    let (key, token) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut tx = db.begin().await.unwrap();
+    let new = NewEdgeKey {
+        id: key,
+        environment: "development",
+        name: "",
+        hash: b"key",
+        hint: "",
+        created_by: "",
+    };
+    tx.insert_edge_key(&new).await.unwrap();
+    let role = NewRole {
+        organization: OPERATOR,
+        user_id: None,
+        group_name: Some("staff"),
+        role: "editor",
+        project: None,
+        environment: Some("development"),
+    };
+    let role = tx.insert_role(&role).await.unwrap().id;
+    let new = NewToken {
+        id: token,
+        organization: OPERATOR,
+        name: "",
+        hash: b"token",
+        hint: "",
+        role: "editor",
+        project: None,
+        environment: Some("development"),
+        created_by: "",
+        expires_in_days: None,
+    };
+    tx.insert_token(&new).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut revoking = db.begin().await.unwrap();
+    revoking.edge_key(key).await.unwrap();
+    revoking.role(OPERATOR, role).await.unwrap();
+    revoking.token_name(OPERATOR, token).await.unwrap();
+    let revoke = async {
+        tokio::time::sleep(WHILE).await;
+        revoking.delete_edge_key(key).await?;
+        revoking.delete_role(role).await?;
+        revoking.delete_token(token).await?;
+        revoking.commit().await
+    };
+    let delete = async {
+        let mut tx = db.begin().await?;
+        tx.delete_environment("development").await?;
+        tx.commit().await
+    };
+    let (revoked, deleted) = tokio::join!(revoke, delete);
+    revoked.unwrap();
+    deleted.unwrap();
+}
+
+/// It is not among the projects that whoever deletes the organization has claimed.
+#[tokio::test]
+async fn an_organization_can_be_deleted_with_a_project_that_is_new() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let person = Uuid::new_v4();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "", false, person).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut deleting = db.begin().await.unwrap();
+    deleting.claim_projects_of("acme").await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let new = NewProject { key: "acme.new", name: "", description: "", organization: "acme" };
+    tx.insert_project(&new).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut using = db.begin().await.unwrap();
+    assert!(using.lock_project("acme.new").await.unwrap());
+    let use_it = async {
+        tokio::time::sleep(WHILE).await;
+        let key = NewSdkKey {
+            id: Uuid::new_v4(),
+            project: "acme.new",
+            environment: "development",
+            kind: "server",
+            name: "",
+            hash: b"key",
+            hint: "",
+            created_by: "",
+        };
+        using.insert_sdk_key(&key).await?;
+        using.commit().await
+    };
+    let delete = async {
+        deleting.lock_organization("acme").await?;
+        deleting.delete_organization("acme").await?;
+        deleting.commit().await
+    };
+    let (used, deleted) = tokio::join!(use_it, delete);
+    used.unwrap();
+    deleted.unwrap();
+    assert!(!exists(&*db, "acme.new").await);
+}
+
+#[tokio::test]
+async fn an_environment_that_exists_is_found_at_once() {
+    let (db, _own) = prepared().await;
+    let mut report = db.report().await.unwrap();
+    let (project, flag, variant) = ("a".into(), "f".into(), "on".into());
+    report.add_usage("production", &[NewUsage { project, flag, variant, count: 1 }]).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let new = NewEnvironment { key: "production", name: "", protected: false, position: 0 };
+    let known = timeout(SOON, tx.insert_environment(&new)).await.unwrap();
+    assert!(matches!(known, Err(Error::Unique(_))), "{known:?}");
+}
+
+/// Some engines delete them at once, others later.
+#[tokio::test]
+async fn events_of_a_deleted_environment_are_erased() {
+    let (db, direct, _own) = database::create().await;
+    let create = async || {
+        let mut tx = db.begin().await.unwrap();
+        let new = NewEnvironment { key: "e", name: "e", protected: false, position: 0 };
+        tx.insert_environment(&new).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    let add = async |count: usize| {
+        let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
+        let metric = NewMetric { project, name, unit, value: 1.0, at: 1 };
+        let mut report = db.report().await.unwrap();
+        report.add_metrics("e", &vec![metric; count]).await?;
+        report.commit().await?;
+        let (project, flag, variant) = ("a".into(), "f".into(), "on".into());
+        let mut report = db.report().await.unwrap();
+        report.add_usage("e", &[NewUsage { project, flag, variant, count: count as i64 }]).await?;
+        report.commit().await
+    };
+    let used = async || {
+        let usage = db.usage("a", "f").await.unwrap();
+        usage.iter().map(|usage| usage.count).collect::<Vec<_>>()
+    };
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("a")).await.unwrap();
+    let flag = json!({ "key": "f", "type": "boolean", "variants": { "on": true } });
+    tx.insert_flag("a", &serde_json::from_value(flag).unwrap()).await.unwrap();
+    tx.commit().await.unwrap();
+    create().await;
+    add(3).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    tx.environment("e").await.unwrap();
+    tx.delete_environment("e").await.unwrap();
+    tx.commit().await.unwrap();
+    let late = add(1).await;
+    assert!(matches!(late, Err(Error::ForeignKey(_))), "{late:?}");
+    let usage =
+        [NewUsage { project: "a".into(), flag: "f".into(), variant: "on".into(), count: 1 }];
+    let late = db.report().await.unwrap().add_usage("e", &usage).await;
+    assert!(matches!(late, Err(Error::ForeignKey(_))), "{late:?}");
+    assert!(used().await.is_empty());
+    assert_eq!(db.flags("a").await.unwrap()[0].last_evaluated, None);
+    // The events of a new one with the same key stay.
+    create().await;
+    add(2).await.unwrap();
+    while db.erase_metrics(1).await.unwrap() > 0 {}
+    assert_eq!(direct.number("select count(*) from metric_events").await, 2);
+    assert_eq!(used().await, [2]);
+    assert!(db.flags("a").await.unwrap()[0].last_evaluated.is_some());
+    // Also without a new one.
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_environment("e").await.unwrap();
+    tx.commit().await.unwrap();
+    while db.erase_metrics(1).await.unwrap() > 0 {}
+    for query in ["select count(*) from metric_events", "select count(*) from usage"] {
+        // The name of the table is reserved in MySQL.
+        let query = match database::engine() {
+            database::Engine::MySql => query.replace("usage", "`usage`"),
+            _ => query.into(),
+        };
+        assert_eq!(direct.number(&query).await, 0, "{query}");
+    }
+}
+
 #[tokio::test]
 async fn everything_outdated_can_be_removed() {
     let (db, _own) = prepared().await;
@@ -377,8 +742,10 @@ async fn an_edge_can_say_anything() {
     };
     tx.insert_snapshot(&snapshot).await.unwrap();
     tx.commit().await.unwrap();
+    // The longest name that a report can have.
+    let faulty = "\u{1f680}".repeat(200);
     // The second report replaces the first one.
-    for (instance, revision) in [("good", 9), ("good", 1), ("faulty", u64::MAX)] {
+    for (instance, revision) in [("good", 9), ("good", 1), (&faulty, u64::MAX)] {
         let status = EdgeStatus {
             environment: "production".into(),
             instance: instance.into(),
@@ -390,7 +757,7 @@ async fn an_edge_can_say_anything() {
     }
     let edges = db.edges().await.unwrap();
     let revisions: Vec<u64> = edges.iter().map(|edge| edge.revisions["a"]).collect();
-    assert_eq!(revisions, [u64::MAX, 1]);
+    assert_eq!(revisions, [1, u64::MAX]);
     let counts = db.edge_counts().await.unwrap();
     let production = counts.iter().find(|c| c.environment == "production").unwrap();
     assert_eq!((counts.len(), production.online, production.behind), (2, 2, 1));

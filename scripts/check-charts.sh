@@ -6,6 +6,10 @@ for file in deploy/environments/*/biatec-feature-edge-*.yaml; do
   helm lint --strict projects/helm/biatec-feature-edge -f "$file"
   helm template test projects/helm/biatec-feature-edge -f "$file" > /dev/null
 done
+# The files of two private authorities in one pod.
+helm template test projects/helm/biatec-feature -f deploy/environments/staging/biatec-feature.yaml \
+  --set ldap.caConfigMap=a,database.caConfigMap=b |
+  grep -c -e 'mountPath: /etc/ldap-ca' -e 'mountPath: /etc/database-ca' -e 'configMap: { name: [ab] }' | grep -qx 4
 for chart in biatec-feature biatec-feature-edge biatec-feature-website; do
   for stage in staging production; do
     helm lint --strict "projects/helm/$chart" -f "deploy/environments/$stage/$chart.yaml"

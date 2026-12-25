@@ -18,6 +18,7 @@ mod housekeeping;
 mod installation;
 mod keys;
 mod monitoring;
+mod mssql;
 mod mysql;
 mod organizations;
 mod people;
@@ -42,6 +43,7 @@ pub use catalog::{
     Membership, OrganizationSummary, ProjectSummary, RoleBinding, SdkKeyRecord, TokenRecord,
     UsageRecord, UserRecord,
 };
+pub use driver::TALKATIVE;
 pub use error::{Error, Result};
 pub use experiments::{
     ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Results, VariantTotals,
@@ -113,7 +115,10 @@ pub async fn connect(url: &str, connections: u32) -> Result<Arc<dyn Database>> {
             Ok(Arc::new(postgres::Postgres::connect(url, connections).await?))
         }
         Some("mysql") => Ok(Arc::new(mysql::MySql::connect(url, connections).await?)),
+        Some("mssql") => Ok(Arc::new(mssql::SqlServer::connect(url, connections).await?)),
         // Without the URL, which has a password.
-        _ => Err(Error::Other("the database URL starts with postgres:// or mysql://".into())),
+        _ => Err(Error::Other(
+            "the database URL starts with postgres://, mysql:// or mssql://".into(),
+        )),
     }
 }
