@@ -58,7 +58,7 @@ const OPERATORS: &[&str] = &[
 
 /// Steps of one evaluation. A small rule can otherwise repeat work without an
 /// end, for example with loops in loops.
-const MAX_STEPS: u64 = 500_000;
+pub const MAX_STEPS: u64 = 500_000;
 /// Deepest value that a loop may build. Dropping a value uses the stack.
 const MAX_VALUE_DEPTH: usize = 256;
 
@@ -131,9 +131,16 @@ struct Scope<'a> {
     steps: &'a Cell<u64>,
 }
 
-/// `None` if the rule needs too many steps.
-pub fn evaluate(rule: &Value, context: &Value, flag_key: &str, now: i64) -> Option<Value> {
-    evaluate_with_split(rule, context, flag_key, now).map(|(value, _)| value)
+/// `None` if the rule needs too many steps. `left` is what all rules of a
+/// request may use together.
+pub fn evaluate(
+    rule: &Value,
+    context: &Value,
+    flag_key: &str,
+    now: i64,
+    left: &mut u64,
+) -> Option<Value> {
+    evaluate_with_split(rule, context, flag_key, now, left).map(|(value, _)| value)
 }
 
 /// Also tells whether a percentage split took part in the result.
@@ -142,10 +149,13 @@ pub fn evaluate_with_split(
     context: &Value,
     flag_key: &str,
     now: i64,
+    left: &mut u64,
 ) -> Option<(Value, bool)> {
-    let (split, steps) = (Cell::new(false), Cell::new(MAX_STEPS));
+    let limit = MAX_STEPS.min(*left);
+    let (split, steps) = (Cell::new(false), Cell::new(limit));
     let scope = Scope { data: context, flag_key, now, split: &split, steps: &steps };
     let value = scope.take(scope.eval(rule));
+    *left -= limit - steps.get();
     (steps.get() > 0).then(|| (value, split.get()))
 }
 
@@ -207,6 +217,9 @@ impl<'a> Scope<'a> {
         }
         match rule {
             Value::Array(items) => {
+                if !self.spend(items.len() as u64 / 16) {
+                    return own(Value::Null);
+                }
                 // Large literal lists are common in `in`; do not copy them.
                 if items.iter().all(|i| !i.is_object() && !i.is_array()) {
                     return Cow::Borrowed(rule);
@@ -256,6 +269,17 @@ impl<'a> Scope<'a> {
         // An operator with a single, non-list argument may produce the list.
         let args: Vec<Out<'a>> = list.iter().map(|i| self.eval(i)).collect();
         let arg = |i: usize| args.get(i).map_or(&Value::Null, |a| a.as_ref());
+        // Operators read whole texts, and compare whole lists and objects.
+        let compares = matches!(op, "==" | "!=" | "===" | "!==")
+            || (op == "in" && (arg(0).is_array() || arg(0).is_object()));
+        let work = args.iter().map(|a| match a.as_ref() {
+            Value::String(text) => text.len() as u64 / 32,
+            value if compares => weight(value, 0).unwrap_or(MAX_STEPS),
+            _ => 0,
+        });
+        if !self.spend(work.sum()) {
+            return own(Value::Null);
+        }
         match op {
             "var" => self.var(args),
             "missing" => {
@@ -597,7 +621,7 @@ mod tests {
 
     fn try_run(rule: Value, data: Value) -> Option<Value> {
         let rule = prepare(&rule, &Map::new()).unwrap();
-        evaluate(&rule, &data, "flag", 1_700_000_000)
+        evaluate(&rule, &data, "flag", 1_700_000_000, &mut { MAX_STEPS })
     }
 
     #[test]
@@ -675,6 +699,10 @@ mod tests {
             json!({"reduce": [list(1_000), {"cat": [{"var": "accumulator"}, "x".repeat(60)]}, ""]}),
             json!({"map": [list(100_000), {"in": [2, list(10_000)]}]}),
             loops,
+            json!({"map": [list(50_000), {"in": ["needle", "x".repeat(100_000)]}]}),
+            json!({"map": [list(50_000), {"==": ["x".repeat(100_000), "x".repeat(100_000)]}]}),
+            json!({"map": [list(50_000), {"sem_ver": ["1".repeat(100_000), "=", "1"]}]}),
+            json!({"map": [list(50_000), {"in": [list(1_000), [list(1_000)]]}]}),
         ] {
             assert_eq!(try_run(rule, json!({})), None);
         }

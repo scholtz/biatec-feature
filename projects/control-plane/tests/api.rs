@@ -58,6 +58,7 @@ impl Test {
             hub: Arc::new(Hub::default()),
             auth: Arc::new(config.auth),
             self_environment: config.self_environment.into(),
+            turns: Default::default(),
         };
         let test = Self { db, router: api::router(app.clone()), app };
         let admin = test.login("admin").await;
@@ -1510,6 +1511,15 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     sqlx::query(
         "insert into audit (actor, action, target, organization)
          select 'x', 'x', 'x', 'acme' from generate_series(1, 1000)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+
+    // As many proposals as can be open.
+    sqlx::query(
+        "insert into change_requests (project, title, change, author_id, author)
+         select 'acme.web', 'x', '[]', 'x', 'x' from generate_series(1, 50)",
     )
     .execute(&test.db)
     .await

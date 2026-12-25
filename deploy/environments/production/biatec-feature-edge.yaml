@@ -1,6 +1,10 @@
 existingSecret: biatec-feature-edge
 upstream: { url: "http://biatec-feature-control-plane:9090" }
 replicas: 3
+# The flags of all organizations are in memory.
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 2Gi }
 # For each SDK key and replica, so that one application cannot slow down the others.
 rateLimitPerSecond: 200
 ingress:

@@ -55,9 +55,10 @@ pub fn name(value: impl Serialize) -> Result<String> {
     Ok(serde_json::to_value(value)?.as_str().unwrap_or_default().to_owned())
 }
 
-/// Serialises writers of one project across all replicas.
+/// Serialises writers of one project across all replicas. Rows that refer to the
+/// project, such as events of its experiments, can still be added meanwhile.
 pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
-    sqlx::query_scalar::<_, String>("select key from projects where key = $1 for update")
+    sqlx::query_scalar::<_, String>("select key from projects where key = $1 for no key update")
         .bind(project)
         .fetch_optional(tx)
         .await?
@@ -642,9 +643,36 @@ pub async fn create_flag(
     tx: &mut PgConnection,
     actor: &str,
     project: &str,
-    mut flag: NewFlag,
+    flag: NewFlag,
     configs: Vec<(String, FlagConfig)>,
     approval: Approval,
+) -> Result<()> {
+    create_flags(tx, actor, project, vec![(flag, configs)], approval).await
+}
+
+/// Compiles the project once for all flags.
+pub async fn create_flags(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    flags: Vec<(NewFlag, Vec<(String, FlagConfig)>)>,
+    approval: Approval,
+) -> Result<()> {
+    lock_project(tx, project).await?;
+    let before = load(tx, project).await?;
+    for (flag, configs) in flags {
+        insert_flag(tx, actor, project, flag, configs).await?;
+    }
+    let limited = limits::is_limited(tx, project).await?;
+    finish(tx, project, before, approval, limited).await
+}
+
+async fn insert_flag(
+    tx: &mut PgConnection,
+    actor: &str,
+    project: &str,
+    mut flag: NewFlag,
+    configs: Vec<(String, FlagConfig)>,
 ) -> Result<()> {
     if !valid_flag_key(&flag.key) {
         return Err(Error::Invalid(Message::InvalidFlagKey));
@@ -654,8 +682,6 @@ pub async fn create_flag(
     }
     compile::validate_variants(flag.flag_type, &flag.variants).map_err(Error::Invalid)?;
     compile::validate_metadata(&flag.metadata).map_err(Error::Invalid)?;
-    lock_project(tx, project).await?;
-    let before = load(tx, project).await?;
     let created: Option<Value> = sqlx::query_scalar(
         "insert into flags as f (project, key, type, kind, description, owner, tags, variants,
              client_visible, metadata)
@@ -689,8 +715,7 @@ pub async fn create_flag(
     for (environment, config) in configs {
         apply_config(tx, actor, project, &flag.key, &environment, config, 0).await?;
     }
-    let limited = limits::is_limited(tx, project).await?;
-    finish(tx, project, before, approval, limited).await
+    Ok(())
 }
 
 /// Compiled content of one environment, including changes of this transaction.

@@ -4,6 +4,7 @@ pub mod github;
 pub mod ldap;
 pub mod oidc;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use argon2::Argon2;
@@ -19,6 +20,7 @@ use rand::RngExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use tokio::sync::OwnedSemaphorePermit;
 use uuid::Uuid;
 
 use crate::App;
@@ -71,6 +73,9 @@ pub struct Principal {
     /// Projects of this organization. Others do not exist for the caller.
     #[serde(skip)]
     pub projects: Vec<String>,
+    /// Held until the request is answered. The operator has none.
+    #[serde(skip)]
+    pub permit: Option<Arc<OwnedSemaphorePermit>>,
 }
 
 impl Principal {
@@ -151,9 +156,16 @@ impl FromRequestParts<App> for Principal {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        let principal = authenticate(parts, app).await?;
+        let mut principal = authenticate(parts, app).await?;
         if principal.works_for_operator() {
             parts.extensions.insert(Unlimited);
+        } else {
+            // People without an organization do not wait for each other.
+            let group = match principal.organization.as_str() {
+                OPERATOR => &principal.id,
+                organization => organization,
+            };
+            principal.permit = Some(app.turns.wait(group).await?);
         }
         Ok(principal)
     }
@@ -214,6 +226,7 @@ async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
         name: format!("{name} (token)"),
         grants: vec![grant((role, project, environment))?],
         projects: projects_of(db, &organization).await?,
+        permit: None,
         organization,
     })
 }
@@ -250,6 +263,7 @@ async fn from_session(db: &PgPool, session: &str, wanted: Option<&str>) -> Resul
         name: format!("{username} ({provider})"),
         grants: grants.into_iter().map(grant).collect::<Result<_>>()?,
         projects: projects_of(db, &organization).await?,
+        permit: None,
         organization,
     })
 }
@@ -443,6 +457,7 @@ mod tests {
             organization: "acme".into(),
             grants: vec![grant],
             projects: vec!["a".into(), "b".into()],
+            permit: None,
         }
     }
 

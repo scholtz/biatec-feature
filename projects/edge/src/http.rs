@@ -13,7 +13,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use biatec_engine::{Evaluation, EvaluationError, Reason};
+use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::sync::SdkKeyKind;
 use biatec_proto::{auth, sha256};
 use futures::Stream;
@@ -39,6 +39,12 @@ const REFETCH_PERIOD: Duration = Duration::from_secs(60);
 /// emergency. Therefore these requests have a budget of their own, which is this
 /// much larger.
 const REFETCH_FACTOR: u32 = 100;
+/// Steps for all flags of one request.
+pub const BULK_STEPS: u64 = 20 * MAX_STEPS;
+/// Steps that a request may use before it counts as more than one.
+const STEPS_PER_REQUEST: u64 = 5_000;
+/// Refetches may use this much more computing time than ordinary requests.
+const REFETCH_STEPS_FACTOR: u32 = 10;
 
 pub fn refetches(per_second: u32) -> RateLimit {
     RateLimit::new(per_second.saturating_mul(REFETCH_FACTOR))
@@ -51,6 +57,19 @@ pub struct App {
     pub limit: Arc<RateLimit>,
     pub refetches: Arc<RateLimit>,
     pub context_values: Arc<Map<String, Value>>,
+}
+
+impl App {
+    /// Expensive rules use up more of the rate limit than one request, so the
+    /// limit also bounds the computing time of a key.
+    fn charge(&self, caller: &Caller, steps: u64) {
+        let requests = (steps / STEPS_PER_REQUEST) as f64;
+        self.budget(caller).charge(&caller.key, requests * caller.price());
+    }
+
+    fn budget(&self, caller: &Caller) -> &RateLimit {
+        if caller.refetch { &self.refetches } else { &self.limit }
+    }
 }
 
 pub fn router(app: App, cors_origins: &[String]) -> Router {
@@ -127,9 +146,16 @@ struct Caller {
     project: Arc<Project>,
     kind: SdkKeyKind,
     key: String,
+    /// Answers a change event, and has the budget of these requests.
+    refetch: bool,
 }
 
 impl Caller {
+    /// What expensive rules cost in the budget of the caller.
+    fn price(&self) -> f64 {
+        if self.refetch { f64::from(REFETCH_FACTOR / REFETCH_STEPS_FACTOR) } else { 1.0 }
+    }
+
     fn may_see(&self, flag: &str) -> bool {
         self.kind == SdkKeyKind::Server || self.project.client_visible.contains(flag)
     }
@@ -158,7 +184,7 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
     let key = key.ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
     let state = app.store.state();
     let (project, kind) = state.authenticate(key).ok_or_else(|| unknown_key(&state))?;
-    Ok(Caller { project, kind, key: key.to_owned() })
+    Ok(Caller { project, kind, key: key.to_owned(), refetch: false })
 }
 
 #[allow(clippy::result_large_err)]
@@ -234,8 +260,9 @@ async fn bulk_caller(
     headers: &HeaderMap,
     query: &HashMap<String, String>,
 ) -> Result<Caller, Response> {
-    let caller = authenticate(app, headers)?;
-    if !is_refetch(&caller.project, query) {
+    let mut caller = authenticate(app, headers)?;
+    caller.refetch = is_refetch(&caller.project, query);
+    if !caller.refetch {
         within(&app.limit, &caller)?;
         return Ok(caller);
     }
@@ -316,15 +343,20 @@ async fn evaluate_one(
     };
     let now = unix_now();
     let project = &caller.project;
+    let mut left = 2 * MAX_STEPS;
     let result = match caller.may_see(&flag) {
-        true => project.flags.evaluate(&flag, &context, now),
+        true => project.flags.evaluate_within(&flag, &context, now, &mut left),
         false => Err(EvaluationError::FlagNotFound(flag.clone())),
     };
+    let experiment = match &result {
+        Ok(_) => project.exposed(&flag, &context, now, &mut left),
+        Err(_) => None,
+    };
+    app.charge(&caller, 2 * MAX_STEPS - left);
     match result {
         Ok(evaluation) => {
             let name = &project.snapshot.project;
             app.events.count(name, &flag, evaluation.variant);
-            let experiment = project.exposed(&flag, &context, now);
             if let (Some(experiment), Some(variant), Some(key)) =
                 (experiment, evaluation.variant, context["targetingKey"].as_str())
             {
@@ -362,18 +394,28 @@ async fn evaluate_all(
     };
     let now = unix_now();
     let project = &caller.project;
-    let flags: Vec<Value> = project
-        .flags
-        .keys()
-        .filter(|flag| caller.may_see(flag))
-        .map(|flag| match project.flags.evaluate(flag, &context, now) {
+    let mut flags: Vec<Value> = vec![];
+    let (mut left, mut resumed) = (BULK_STEPS, BULK_STEPS);
+    for flag in project.flags.keys().filter(|flag| caller.may_see(flag)) {
+        flags.push(match project.flags.evaluate_within(flag, &context, now, &mut left) {
             Ok(evaluation) => {
-                let experiment = project.exposed(flag, &context, now).map(|e| e.key.as_str());
-                success(project, flag, &evaluation, experiment)
+                let experiment = project.exposed(flag, &context, now, &mut left);
+                success(project, flag, &evaluation, experiment.map(|e| e.key.as_str()))
             }
             Err(error) => failure(flag, error.code(), &error.to_string()),
-        })
-        .collect();
+        });
+        // Expensive rules must not keep other requests from being answered.
+        if resumed - left > MAX_STEPS / 5 {
+            app.charge(&caller, resumed - left);
+            resumed = left;
+            tokio::task::yield_now().await;
+            // Many such requests at once were all let in before the first cost anything.
+            if let Err(refused) = within(app.budget(&caller), &caller) {
+                return refused;
+            }
+        }
+    }
+    app.charge(&caller, resumed - left);
     let mut body = json!({
         "flags": flags,
         "metadata": { "flagSetId": project.snapshot.project, "revision": project.snapshot.revision },
@@ -408,7 +450,7 @@ async fn stream(
     let changes = app.store.changes();
     let state = app.store.state();
     let (project, kind) = state.authenticate(&key).ok_or_else(|| unknown_key(&state))?;
-    let caller = Caller { project, kind, key };
+    let caller = Caller { project, kind, key, refetch: true };
     // All browsers connect again at the same time after a restart.
     within(&app.refetches, &caller)?;
     let Caller { project, key, .. } = caller;
@@ -626,6 +668,47 @@ mod tests {
         let request = Request::get("/ofrep/v1/stream?key=client-shop").body(HttpBody::empty());
         let refused = router(app.clone(), &["*".into()]).oneshot(request.unwrap()).await.unwrap();
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expensive_rules_use_up_the_limit() {
+        let list: Vec<u32> = (0..250).collect();
+        let inner = json!({"map": [list, {"var": ""}]});
+        let rule = json!({"if": [{"in": [-1, {"map": [list, inner]}]}, "on", "off"]});
+        let flag = json!({
+            "state": "ENABLED", "variants": {"on": true, "off": false},
+            "defaultVariant": "on", "targeting": rule,
+        });
+        let flags = |n: usize| {
+            let all: Map<String, Value> = (0..n).map(|i| (format!("f{i}"), flag.clone())).collect();
+            json!({ "flags": all }).to_string()
+        };
+        let codes = |body: &Value| -> Vec<bool> {
+            let flags = body["flags"].as_array().unwrap();
+            flags.iter().map(|f| f["errorCode"] == "GENERAL").collect()
+        };
+
+        // Without a limit, all flags of a request share their steps.
+        let free = app(0, json!({}));
+        free.store.install(snapshot("shop", 1, &flags(200)), false).unwrap();
+        let (status, _, body) = post(&free, ALL, "server-shop", "{}").await;
+        let failed = codes(&body);
+        assert_eq!((status, failed.len()), (StatusCode::OK, 200));
+        assert!(!failed[0] && failed[199]);
+
+        let app = app(100, json!({}));
+        app.store.install(snapshot("shop", 1, &flags(3)), false).unwrap();
+        assert_eq!(post(&app, ALL, "server-shop", "{}").await.0, StatusCode::OK);
+        let mut allowed = 1;
+        while post(&app, ALL, "server-shop", "{}").await.0 == StatusCode::OK {
+            allowed += 1;
+        }
+        assert!(allowed < 10, "{allowed} of 200 cheap ones");
+        // Other keys, and the answers to a change, have their own budget.
+        assert_eq!(post(&app, ONE, "client-shop", "{}").await.0, StatusCode::NOT_FOUND);
+        app.store.install(snapshot("shop", 2, &flags(3)), false).unwrap();
+        let path = format!("{ALL}?flagConfigEtag=2");
+        assert_eq!(post(&app, &path, "server-shop", "{}").await.0, StatusCode::OK);
     }
 
     #[tokio::test]

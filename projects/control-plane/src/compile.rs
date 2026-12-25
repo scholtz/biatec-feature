@@ -659,8 +659,8 @@ mod tests {
         let content =
             compile(&source(config(vec![rule(vec![in_segment], variant("on"))], half()))).unwrap();
         let rule = biatec_engine::Condition::parse(&content.experiments[0].eligibility).unwrap();
-        assert!(!rule.matches("f", &json!({"email": "a@beta.io"}), 0));
-        assert!(rule.matches("f", &json!({"email": "a@other.io"}), 0));
+        assert!(!rule.matches("f", &json!({"email": "a@beta.io"}), 0, &mut 1_000));
+        assert!(rule.matches("f", &json!({"email": "a@other.io"}), 0, &mut 1_000));
         assert!(observable(&content).to_string().contains("segment_beta_testers"));
     }
 

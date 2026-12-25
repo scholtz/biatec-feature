@@ -82,8 +82,14 @@ impl Project {
     }
 
     /// The running experiment if this context reaches the experiment split.
-    pub fn exposed(&self, flag: &str, context: &Value, now: i64) -> Option<&Experiment> {
-        self.experiment(flag).filter(|e| e.eligibility.matches(flag, context, now))
+    pub fn exposed(
+        &self,
+        flag: &str,
+        context: &Value,
+        now: i64,
+        left: &mut u64,
+    ) -> Option<&Experiment> {
+        self.experiment(flag).filter(|e| e.eligibility.matches(flag, context, now, left))
     }
 }
 

@@ -16,8 +16,8 @@ use super::{Body, created};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
-    Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
-    turns_off,
+    Approval, AuditEntry, audit, compiled, create_flag, create_flags, current_config, execute,
+    lock_project, turns_off,
 };
 use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
@@ -290,6 +290,7 @@ async fn import_flags(
         false => MAX_EXPANDED_BYTES,
     };
     let mut imported = Vec::new();
+    let mut created = Vec::new();
     let mut ignored = BTreeSet::new();
     let usable = |name: &String, value: &Value| {
         with_metadata && validate_metadata(&[(name.clone(), value.clone())].into()).is_ok()
@@ -359,9 +360,10 @@ async fn import_flags(
             client_visible: false,
         };
         let configs = body.environments.iter().map(|e| (e.clone(), config.clone())).collect();
-        create_flag(tx, actor, project, new, configs, Approval::Missing).await?;
+        created.push((new, configs));
         imported.push(key);
     }
+    create_flags(tx, actor, project, created, Approval::Missing).await?;
     let ignored: Vec<Value> =
         ignored.iter().map(|(flag, name)| json!({ "flag": flag, "name": name })).collect();
     Ok(json!({ "imported": imported, "ignored_metadata": ignored }))
@@ -468,7 +470,9 @@ pub async fn propose(
     .bind(&principal.name)
     .fetch_one(&mut *tx)
     .await?;
-    limits::in_project(&mut tx, &project, Limit::ChangeRequests).await?;
+    if !urgent {
+        limits::in_project(&mut tx, &project, Limit::ChangeRequests).await?;
+    }
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.create",

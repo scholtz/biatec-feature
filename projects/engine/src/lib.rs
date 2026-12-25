@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use logic::{MAX_DEPTH, truthy};
+pub use logic::{MAX_DEPTH, MAX_STEPS, truthy};
 
 /// Largest accepted flag definition document.
 pub const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
@@ -227,6 +227,18 @@ impl FlagSet {
         context: &Value,
         now: i64,
     ) -> Result<Evaluation<'_>, EvaluationError> {
+        self.evaluate_within(key, context, now, &mut { MAX_STEPS })
+    }
+
+    /// Takes the steps off `left`, for requests that evaluate several flags.
+    /// One flag gets at most [`MAX_STEPS`].
+    pub fn evaluate_within(
+        &self,
+        key: &str,
+        context: &Value,
+        now: i64,
+        left: &mut u64,
+    ) -> Result<Evaluation<'_>, EvaluationError> {
         let flag =
             self.flags.get(key).ok_or_else(|| EvaluationError::FlagNotFound(key.to_owned()))?;
         let flag = flag.as_ref().map_err(|error| EvaluationError::InvalidFlag {
@@ -242,7 +254,7 @@ impl FlagSet {
                 None => flag.fallback(Reason::Default),
             });
         };
-        let (result, split) = logic::evaluate_with_split(targeting, context, key, now)
+        let (result, split) = logic::evaluate_with_split(targeting, context, key, now, left)
             .ok_or_else(|| EvaluationError::TooManySteps(key.to_owned()))?;
         let variant = match result {
             Value::Null => return Ok(flag.default(Reason::Default)),
@@ -327,7 +339,7 @@ impl Condition {
         logic::prepare(&rule, &Map::new(), &mut { MAX_EXPANDED_BYTES }).map(Self)
     }
 
-    pub fn matches(&self, flag_key: &str, context: &Value, now: i64) -> bool {
-        logic::evaluate(&self.0, context, flag_key, now).is_some_and(|value| truthy(&value))
+    pub fn matches(&self, flag_key: &str, context: &Value, now: i64, left: &mut u64) -> bool {
+        logic::evaluate(&self.0, context, flag_key, now, left).is_some_and(|value| truthy(&value))
     }
 }

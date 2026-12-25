@@ -1,6 +1,11 @@
 //! What one organization may use. The operator's own one has no limits.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
 use sqlx::PgConnection;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::auth::OPERATOR;
 use crate::error::{Error, Result};
@@ -10,7 +15,7 @@ use crate::messages::Message;
 pub const SNAPSHOT_BYTES: usize = 256 * 1024;
 /// Memory for the rules of one snapshot, in which segments are copied to every
 /// place that uses them.
-pub const EXPANDED_BYTES: usize = 32 * 1024 * 1024;
+pub const EXPANDED_BYTES: usize = 4 * 1024 * 1024;
 /// One request. Bounds every text and every entry of the audit log.
 pub const BODY_BYTES: usize = 128 * 1024;
 /// Changes in 24 hours, so that the audit log cannot grow without an end.
@@ -21,6 +26,36 @@ pub const URGENT_PER_DAY: i64 = 200;
 pub const EVENTS_PER_DAY: i64 = 100_000;
 /// Organizations that one person may create.
 pub const ORGANIZATIONS: i64 = 3;
+
+/// Requests that one organization can have in progress in a replica. Each one
+/// can hold a connection to the database, and all organizations share those.
+const PARALLEL_REQUESTS: usize = 4;
+
+/// Lets the requests of an organization wait for each other, before they take
+/// anything that others need.
+#[derive(Default)]
+pub struct Turns(Mutex<HashMap<String, Weak<Semaphore>>>);
+
+impl Turns {
+    /// The request is in progress until the permit is dropped.
+    pub async fn wait(&self, organization: &str) -> Result<Arc<OwnedSemaphorePermit>> {
+        let turns = {
+            let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            match all.get(organization).and_then(Weak::upgrade) {
+                Some(turns) => turns,
+                None => {
+                    all.retain(|_, turns| turns.strong_count() > 0);
+                    let turns = Arc::new(Semaphore::new(PARALLEL_REQUESTS));
+                    all.insert(organization.to_owned(), Arc::downgrade(&turns));
+                    turns
+                }
+            }
+        };
+        let busy = || Error::Unavailable(format!("too many requests of {organization} at once"));
+        let permit = tokio::time::timeout(Duration::from_secs(20), turns.acquire_owned()).await;
+        Ok(Arc::new(permit.map_err(|_| busy())?.map_err(|_| busy())?))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Limit {
@@ -141,4 +176,25 @@ pub async fn of_person(tx: &mut PgConnection, user: uuid::Uuid) -> Result<()> {
         .fetch_one(tx)
         .await?;
     if count > ORGANIZATIONS { Err(reached(ORGANIZATIONS)) } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_organization_waits_only_for_itself() {
+        let turns = Turns::default();
+        let mut busy = vec![];
+        for _ in 0..PARALLEL_REQUESTS {
+            busy.push(turns.wait("acme").await.unwrap());
+        }
+        assert!(turns.wait("acme").await.is_err());
+        turns.wait("other").await.unwrap();
+        busy.pop();
+        turns.wait("acme").await.unwrap();
+        busy.clear();
+        turns.wait("new").await.unwrap();
+        assert_eq!(turns.0.lock().unwrap().len(), 1, "forgets those without requests");
+    }
 }

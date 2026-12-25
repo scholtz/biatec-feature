@@ -26,6 +26,7 @@ pub struct App {
     pub hub: Arc<hub::Hub>,
     pub auth: Arc<config::AuthConfig>,
     pub self_environment: Arc<str>,
+    pub turns: Arc<limits::Turns>,
 }
 
 /// `ring` builds without extra tools on all platforms. Its lack of

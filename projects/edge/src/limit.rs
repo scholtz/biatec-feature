@@ -47,6 +47,17 @@ impl RateLimit {
         bucket.tokens -= 1.0;
         Ok(())
     }
+
+    /// Takes more off the budget after a request that was expensive. The next
+    /// requests wait until it is made up for.
+    pub fn charge(&self, key: &str, requests: f64) {
+        if self.per_second > 0.0
+            && requests > 0.0
+            && let Some(bucket) = lock(&self.buckets).get_mut(key)
+        {
+            bucket.tokens -= requests;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -66,6 +77,19 @@ mod tests {
         assert_eq!(limit.check("a", start + Duration::from_millis(500)), Ok(()));
         assert_eq!(limit.check("a", start + Duration::from_millis(500)), Err(1));
         assert_eq!(limit.refused.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn expensive_requests_use_up_more() {
+        let limit = RateLimit::new(10);
+        let start = Instant::now();
+        assert_eq!(limit.check("a", start), Ok(()));
+        limit.charge("a", 50.0);
+        // 19 were left.
+        assert_eq!(limit.check("a", start), Err(4));
+        assert_eq!(limit.check("a", start + Duration::from_secs(4)), Ok(()));
+        assert_eq!(limit.check("b", start), Ok(()));
+        RateLimit::new(0).charge("a", 1.0);
     }
 
     #[test]
