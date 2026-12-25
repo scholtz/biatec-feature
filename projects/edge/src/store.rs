@@ -181,7 +181,7 @@ pub struct Store {
     trust: Trust,
     /// By `id` of the project. An empty one stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
-    /// Ids of projects that this edge had to refuse from its disk or a peer.
+    /// Ids of projects that this edge had to refuse, wherever they came from.
     refused: Mutex<HashSet<String>>,
     /// The disk alone was not enough at the start, so somebody else has to say when
     /// this edge is ready.
@@ -252,6 +252,8 @@ impl Store {
         let guard = lock(&self.write);
         let mut state = State::clone(&self.state.load());
         change(&mut state)?;
+        // As long as something is missing, the neighbours are asked first.
+        state.synced |= state.expected.is_some() && self.has_everything_in(&state);
         let nothing_exists = state.expected.as_ref().is_some_and(Vec::is_empty);
         state.ready |= state.synced && (nothing_exists || !state.projects.is_empty());
         state.keys = state
@@ -275,6 +277,7 @@ impl Store {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
                 lock(&self.errors).insert(id(&name), message);
+                lock(&self.refused).insert(id(&name));
                 self.update(|state| {
                     state.rejected.insert(name);
                     Ok(())
@@ -358,7 +361,6 @@ impl Store {
             lock(&self.refused).retain(|id| missing.contains(id));
             state.expected = Some(names.to_vec());
             state.uncertain = !certain;
-            state.synced = true;
             Ok(())
         })
     }
@@ -426,7 +428,10 @@ impl Store {
 
     /// Whether nothing is missing that a neighbour could deliver.
     pub fn has_everything(&self) -> bool {
-        let state = self.state();
+        self.has_everything_in(&self.state())
+    }
+
+    fn has_everything_in(&self, state: &State) -> bool {
         let present: HashSet<String> = state.projects.keys().map(|name| id(name)).collect();
         self.alone.load(Ordering::Relaxed) || lock(&self.refused).is_subset(&present)
     }

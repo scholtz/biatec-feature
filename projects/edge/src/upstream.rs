@@ -413,6 +413,19 @@ pub mod tests {
         asking.abort();
         following.abort();
 
+        // A new edge refuses what the upstream has, and the neighbour is better.
+        let fresh = upstream("127.0.0.1:1", KEY);
+        fresh.store.install(snapshot("web", 1, FLAGS), false).unwrap();
+        fresh.store.install(snapshot("shop", 3, "{"), false).unwrap_err();
+        fresh.store.retain(&["shop".into(), "web".into()]).unwrap();
+        assert!(!fresh.store.is_ready() && fresh.store.needs_peers());
+        let good = Arc::new(Store::open(None));
+        good.install(snapshot("shop", 2, FLAGS), false).unwrap();
+        good.set_ready();
+        fresh.clone().bootstrap_from_peers(parent(good).await, KEY.into()).await;
+        assert!(fresh.store.is_ready() && fresh.store.project("shop").is_some());
+        assert!(fresh.store.last_error().contains("shop@3"), "the upstream is still wrong");
+
         // The upstream delivered the project and was gone before it had finished.
         let mut cut_off = upstream("127.0.0.1:1", KEY);
         let copy = Arc::new(trusting(&signer(), Some(dir.clone())));
