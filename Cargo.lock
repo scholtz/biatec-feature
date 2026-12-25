@@ -232,6 +232,7 @@ dependencies = [
  "base64 0.22.1",
  "biatec-engine",
  "biatec-proto",
+ "futures",
  "jsonwebtoken",
  "ldap3",
  "prost",

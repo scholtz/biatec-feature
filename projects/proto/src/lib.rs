@@ -6,6 +6,10 @@ pub mod watch;
 
 use sha2::{Digest, Sha256};
 
+/// Larger metric values, in either direction, are refused: a single one would hide
+/// all others in the results of an experiment.
+pub const MAX_METRIC_VALUE: f64 = 1e15;
+
 /// Highest `Snapshot.schema_version` this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 1;
 /// Upper bound for one encoded gRPC message.

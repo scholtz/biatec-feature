@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh <stage> <repository on GitHub> <full commit>
 # Installs charts with the images that release.yml built from the commit, then runs smoke tests.
-# CHARTS: which ones, all by default. NAMESPACE: biatec-feature-<stage> by default.
+# CHARTS: which releases, all by default. A release has the name of its chart, and one more edge
+# has the name of its environment at the end: an edge serves one environment. NAMESPACE: biatec-feature-<stage> by default.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$1 repository=$2 commit=$3
@@ -13,13 +14,18 @@ declare -A components=(
   [biatec-feature-edge]="edge"
   [biatec-feature-website]="website"
 )
-order="biatec-feature biatec-feature-edge biatec-feature-website"
-charts=${CHARTS:-$order}
-for chart in $charts; do
-  [ -n "${components[$chart]:-}" ] || { echo "Unknown chart $chart" >&2; exit 1; }
+order="biatec-feature biatec-feature-edge biatec-feature-edge-development biatec-feature-edge-staging biatec-feature-edge-production biatec-feature-website"
+values() { echo "deploy/environments/$1/$2.yaml"; }
+chart_of() { [[ $1 == biatec-feature-edge* ]] && echo biatec-feature-edge || echo "$1"; }
+charts=
+for chart in ${CHARTS:-$order}; do
+  [[ " $order " == *" $chart "* ]] || { echo "Unknown chart $chart" >&2; exit 1; }
+  # The edge of the stage itself has the short name.
+  [ "$chart" != "biatec-feature-edge-$stage" ] || chart=biatec-feature-edge
+  [ -f "$(values "$stage" "$chart")" ] || { echo "There is no $(values "$stage" "$chart")" >&2; exit 1; }
+  [[ " $charts " == *" $chart "* ]] || charts+=" $chart"
 done
 
-values() { echo "deploy/environments/$1/$2.yaml"; }
 host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }
 
 # Everything that can be wrong is found first, so that it changes nothing.
@@ -71,24 +77,40 @@ for chart in $charts; do
   done
 done
 
+# The settings come from main, and an older version refuses the ones that it does not know.
+# Without them it does what it always did. CI checks the names with the charts of main.
+settings=$(mktemp -d)
+trap 'rm -rf "$settings"' EXIT
+for chart in $charts; do
+  # Versions up to 0.1.1 have no schema and accept everything.
+  if [ ! -f "projects/helm/$(chart_of "$chart")/values.schema.json" ]; then
+    cp "$(values "$stage" "$chart")" "$settings/$chart.yaml"
+    continue
+  fi
+  known=$(jq -c '.properties | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
+  yq "pick($known)" "$(values "$stage" "$chart")" > "$settings/$chart.yaml"
+  ignored=$(known=$known yq 'keys - (strenv(known) | from_json) | join(", ")' "$(values "$stage" "$chart")")
+  [ -z "$ignored" ] || echo "::warning::This version of $chart does not know these settings, so they are left out: $ignored"
+done
+
 declare -A images
 for chart in $charts; do
   images[$chart]="image.registry=$registry"
-  for component in ${components[$chart]}; do
+  for component in ${components[$(chart_of "$chart")]}; do
     digest=$(docker buildx imagetools inspect "$registry/$component:sha-$commit" --format '{{.Manifest.Digest}}')
     echo "$component $digest"
     gh attestation verify "oci://$registry/$component@$digest" --repo "$repository" --source-digest "$commit" \
       --signer-workflow "$repository/.github/workflows/release.yml" > /dev/null
     images[$chart]+=",image.digests.$component=$digest"
   done
-  helm template "$chart" "projects/helm/$chart" -n "$namespace" -f "$(values "$stage" "$chart")" --set "${images[$chart]}" > /dev/null
+  helm template "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" -f "$settings/$chart.yaml" --set "${images[$chart]}" > /dev/null
 done
 
 for chart in $order; do
   [ -n "${images[$chart]:-}" ] || continue
   # --atomic returns to the previous version when the new one does not get ready.
-  helm upgrade --install "$chart" "projects/helm/$chart" -n "$namespace" \
-    -f "$(values "$stage" "$chart")" --set "${images[$chart]}" --atomic --timeout 5m
+  helm upgrade --install "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" \
+    -f "$settings/$chart.yaml" --set "${images[$chart]}" --atomic --timeout 5m
   bash scripts/smoke.sh "$chart" "$namespace"
 done
 

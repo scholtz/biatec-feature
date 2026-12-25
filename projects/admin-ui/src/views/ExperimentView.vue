@@ -20,7 +20,14 @@ async function load() {
   if (data.value.status !== 'draft') results.value = await get<Results>(`${path}/${props.experiment}/results`);
 }
 onMounted(() => attempt(load));
-const timer = setInterval(() => data.value?.status === 'running' && load().catch(() => {}), 15_000);
+// Results can take longer than the time between two questions.
+let loading = false;
+const timer = setInterval(async () => {
+  if (loading || data.value?.status !== 'running') return;
+  loading = true;
+  await load().catch(() => {});
+  loading = false;
+}, 15_000);
 onUnmounted(() => clearInterval(timer));
 
 async function act(action: 'start' | 'stop', message: string) {

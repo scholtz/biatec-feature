@@ -44,6 +44,11 @@ corsOrigins: ["*"]
 # it well above the highest expected load. 0 means no limit.
 rateLimitPerSecond: 0
 
+# Event streams that each project can have open in each replica, one for each
+# browser tab. More are answered with 429, and those tabs learn of a change only
+# with their next request. 0 means no limit.
+streamsPerProject: 0
+
 # Added to the context of every evaluation, for example { region: eu }. Wins over
 # values with the same name from the application.
 contextValues: {}

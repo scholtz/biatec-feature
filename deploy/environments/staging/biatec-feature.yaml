@@ -3,9 +3,23 @@ controlPlane:
   replicas: 2
   # The edge below serves this environment.
   selfEnvironment: staging
+  # Snapshots of all organizations are in memory.
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 2Gi }
 ingress:
   enabled: true
-  className: nginx
+  className: cilium
   host: staging.app.features.biatec.io
   tlsSecret: biatec-feature-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
+# Free for everybody. The client ID is the one of our OAuth app on GitHub. Without it,
+# nobody new can sign in.
+github: { clientId: "" }
+# Open it together with `service.operator` in projects/website/src/site.ts, because the
+# terms and the privacy notice exist only with the name of the operator.
+signUp:
+  enabled: false
+  termsUrl: https://feature-stage.biatec.io/terms
+  privacyUrl: https://feature-stage.biatec.io/privacy
+publicEdgeUrl: "https://{environment}.staging.flags.features.biatec.io"

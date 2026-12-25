@@ -16,6 +16,7 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::hub::Hub;
+use crate::limits::EVENTS_PER_DAY;
 
 pub struct SyncApi {
     pub db: PgPool,
@@ -100,29 +101,90 @@ impl SyncService for SyncApi {
             return Ok(Response::new(ReportEventsResponse {}));
         }
 
+        // The deletion of a project takes its row first, and then those below.
+        let mut named: Vec<&str> = request.metrics.iter().map(|m| m.project.as_str()).collect();
+        named.extend(request.evaluations.iter().map(|e| e.project.as_str()));
+        named.sort_unstable();
+        named.dedup();
+        let mut running: Vec<&str> =
+            request.exposures.iter().map(|e| e.experiment_id.as_str()).collect();
+        running.sort_unstable();
+        running.dedup();
+        sqlx::query(
+            "select 1 from projects where key = any($1)
+                 or key in (select project from experiments where id::text = any($2))
+             order by key for key share",
+        )
+        .bind(named)
+        .bind(&running)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
+
+        // Counted twice below. Locking the rows of all projects in one order first
+        // keeps the reports of two edges from waiting for each other.
+        let mentioned: Vec<&str> = request.metrics.iter().map(|m| m.project.as_str()).collect();
+        sqlx::query(
+            "insert into stored_events as q (project, day, count)
+             select key, current_date, 0 from projects
+             where organization <> 'default' and (key = any($1)
+                 or key in (select project from experiments where id::text = any($2)))
+             order by key
+             on conflict (project, day) do update set count = q.count",
+        )
+        .bind(mentioned)
+        .bind(running)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
+
         let times: Vec<i64> = request.exposures.iter().map(|e| e.timestamp_ms).collect();
         let (experiments, units, variants) =
             unzip3(request.exposures, |e| (e.experiment_id, e.unit, e.variant));
         // A batch may show one unit two variants, hence the grouping.
         sqlx::query(
-            "insert into exposures as x (experiment, unit, variant, multiple, first_at)
-             select e.id, i.unit, (array_agg(i.variant order by i.at))[1],
-                    count(distinct i.variant) > 1, to_timestamp(min(i.at) / 1000.0)
+            "with incoming as (
+             select e.id, e.project, i.unit, (array_agg(i.variant order by i.at))[1] as variant,
+                    count(distinct i.variant) > 1 as multiple,
+                    to_timestamp(min(i.at) / 1000.0) as first_at,
+                    exists (select 1 from exposures
+                            where experiment = e.id and unit = i.unit) as known
              from unnest($1::text[], $2::text[], $3::text[], $4::bigint[])
                   as i (experiment, unit, variant, at)
              join experiments e on e.id::text = i.experiment
                   and e.environment = $5 and e.status = 'running'
                   and e.allocation ? i.variant
-             group by e.id, i.unit
+             group by e.id, i.unit),
+             -- Edges repeat what is stored already. Only new units need room.
+             numbered as (
+             select *, row_number() over (partition by project, known) as number from incoming),
+             stored as (
+             insert into exposures as x (experiment, unit, variant, multiple, first_at)
+             select i.id, i.unit, i.variant, i.multiple, i.first_at
+             from numbered i join projects p on p.key = i.project
+             left join stored_events q on q.project = i.project and q.day = current_date
+             where p.organization = 'default' or i.known
+                or i.number + coalesce(q.count, 0) <= $6
+             order by i.id, i.unit
              on conflict (experiment, unit) do update
              set multiple = x.multiple or excluded.multiple or x.variant <> excluded.variant,
-                 first_at = least(x.first_at, excluded.first_at)",
+                 first_at = least(x.first_at, excluded.first_at)
+             -- Only new rows count.
+             returning experiment, xmax = 0 as added)
+             insert into stored_events as q (project, day, count)
+             select e.project, current_date, count(*)
+             from stored s join experiments e on e.id = s.experiment
+             join projects p on p.key = e.project
+             where s.added and p.organization <> 'default'
+             group by 1 order by 1
+             on conflict (project, day) do update set count = q.count + excluded.count",
         )
         .bind(experiments)
         .bind(units)
         .bind(variants)
         .bind(times)
         .bind(&environment)
+        .bind(EVENTS_PER_DAY)
         .execute(&mut *tx)
         .await
         .map_err(failed)?;
@@ -132,14 +194,27 @@ impl SyncService for SyncApi {
         let (projects, names, units) = unzip3(request.metrics, |m| (m.project, m.name, m.unit));
         // Events that no running experiment uses are not stored.
         sqlx::query(
-            "insert into metric_events (project, environment, name, unit, value, at)
-             select i.project, $6, i.name, i.unit, i.value, to_timestamp(i.at / 1000.0)
+            "with incoming as (
+             select i.*, row_number() over (partition by i.project order by i.at) as number
              from unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::bigint[])
                   as i (project, name, unit, value, at)
              where exists (
                  select 1 from experiments e, jsonb_array_elements(e.metrics) m
                  where e.project = i.project and e.environment = $6 and e.status = 'running'
-                   and m ->> 'event' = i.name)",
+                   and m ->> 'event' = i.name)),
+             stored as (
+             insert into metric_events (project, environment, name, unit, value, at)
+             select i.project, $6, i.name, i.unit, i.value, to_timestamp(i.at / 1000.0)
+             from incoming i join projects p on p.key = i.project
+             left join stored_events q on q.project = i.project and q.day = current_date
+             where p.organization = 'default' or i.number + coalesce(q.count, 0) <= $7
+             returning project)
+             insert into stored_events as q (project, day, count)
+             select s.project, current_date, count(*)
+             from stored s join projects p on p.key = s.project
+             where p.organization <> 'default'
+             group by 1 order by 1
+             on conflict (project, day) do update set count = q.count + excluded.count",
         )
         .bind(projects)
         .bind(names)
@@ -147,6 +222,7 @@ impl SyncService for SyncApi {
         .bind(values)
         .bind(times)
         .bind(&environment)
+        .bind(EVENTS_PER_DAY)
         .execute(&mut *tx)
         .await
         .map_err(failed)?;

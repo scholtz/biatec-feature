@@ -33,8 +33,15 @@ For an edge in another cluster, enable `syncIngress` in the first chart. The ing
 |---|---|---|
 | Active Directory | `ldap.url`, `ldap.bindDN`, `ldap.baseDN`, `ldap.caConfigMap` for a private CA | `LDAP_BIND_PASSWORD` |
 | Entra ID, Keycloak and others | `oidc.issuer`, `oidc.clientId`; redirect address `https://<host>/api/v1/auth/oidc/callback` | `OIDC_CLIENT_SECRET` |
+| GitHub | `github.clientId` of an OAuth app; callback address `https://<host>/api/v1/auth/github/callback` | `GITHUB_CLIENT_SECRET` |
 
 Members of `controlPlane.adminGroup` are administrators. Assign other groups under *Access*. For Entra ID, the name is what the token contains: usually an object ID, or a role when `oidc.groupsClaim` is `roles`. Groups are read at sign-in, so a removed member keeps access until the session ends. Disable the user under *Access* to end it at once.
+
+### Several organizations
+
+An installation has one organization. With `signUp.enabled=true`, everybody who can sign in may create more, each with its own projects, members, tokens and audit log. Set `signUp.termsUrl` and `signUp.privacyUrl` when you offer this to the public, and `publicEdgeUrl`, so that the examples in the GUI work.
+
+You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `rateLimitPerSecond` and the open browser tabs with `streamsPerProject` in the edge chart. Sign-up closes at `signUp.maxOrganizations`; give every edge 10 MiB of memory for each organization, 2 GiB for the default of 200, and every replica of the control plane 5 MiB. After 10 wrong passwords an account is locked for 15 minutes, and everybody knows the name `admin`. Before you open the sign-in page to the public, create a second local administrator with a name that nobody can guess, or sign in with OIDC. To stop abuse, block an organization with an administrator token of `default`: `GET /api/v1/all-organizations` lists them, and `PATCH /api/v1/all-organizations/{key}` with `{"blocked": true}` blocks one. Its tokens and SDK keys stop working too, and nothing is deleted. Disabling an account alone does not stop its tokens. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
 
 ### Access to flagd ports
 
@@ -42,7 +49,7 @@ The flagd protocol has no authentication, so the listener is off by default. Bef
 
 ## Upgrade
 
-Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
+Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. A version without organizations sees only the roles and tokens of the operator then, so members of other organizations cannot use the GUI until you upgrade again. Their applications keep their flags. It does not know who owns a project either, so members and tokens of `default` whose role is not limited to a project can open the projects of all organizations. With other organizations on the installation, prefer a newer version with a fix to a rollback. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
 
 ## Backup
 
@@ -79,7 +86,7 @@ Create the new key, update the applications or the secret of the edge, restart t
 | `release.yml` | with every push to `main` | tests, publishes images to GHCR, deploys them to staging |
 | `production.yml` | by hand: *Actions, Production, Run workflow* | deploys published images to production |
 
-The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: versions up to 0.1.2 do not start then, unless you also restore the backup of the database. Later versions ignore migrations that they do not know. Therefore a migration may only add things. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. If an old chart refuses a newer setting, the deployment stops before it changes anything; then change the setting on `main` first. Both workflows fail if the public address of the website does not serve the new version.
+The production workflow has one field. Leave it empty for the last commit that was deployed to staging without an error, or enter a version (`0.2.0`) or a commit. An older version is also a way back. The exception is the control plane after a release with a new file in `projects/control-plane/migrations`: versions up to 0.1.2 do not start then, unless you also restore the backup of the database. Later versions ignore migrations that they do not know. Therefore a migration may only add things. The charts come from the deployed commit, and the settings in `deploy/environments` always from `main`. Settings that an older chart does not know are left out, and the run shows a warning. Both workflows fail if the public address of the website does not serve the new version.
 
 Everybody with write access can start the production workflow. To ask a second person, add required reviewers to the environment `Production`, and protect `main`: the cluster gives every workflow of this repository the same rights to both stages.
 
@@ -93,10 +100,13 @@ The GitHub environments `Stage` and `Production` have these settings:
 
 The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
 
-Before you add the control plane and the edge to `DEPLOY_CHARTS`:
+`DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage, and the long name for it means the same.
 
-1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace. The edge key comes from the GUI, so install the chart `biatec-feature` first, create a key for the environment named after the stage, and store it.
-2. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
+Before you add the control plane and the edges to `DEPLOY_CHARTS`:
+
+1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace, and one with the name of the release for every other edge. The edge keys come from the GUI, so install the chart `biatec-feature` first, create the keys, and store them.
+2. For the free service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app. Then write who is responsible into `service.operator` in `projects/website/src/site.ts`: the guide for the service, the terms and the privacy notice appear on the website only then. Read both texts in `LegalPage.vue` before.
+3. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 

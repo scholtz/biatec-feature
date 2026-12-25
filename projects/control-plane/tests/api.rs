@@ -2,6 +2,7 @@
 //! on which databases can be created; every test gets its own.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -41,7 +42,15 @@ impl Test {
             bootstrap_password: Some(PASSWORD.into()),
             admin_group: None,
             self_environment: "production".into(),
-            auth: AuthConfig { cookie_secure: true, ldap: None, oidc: None },
+            auth: AuthConfig {
+                cookie_secure: true,
+                ldap: None,
+                oidc: None,
+                github: None,
+                sign_up: true,
+                max_organizations: 200,
+                links: Default::default(),
+            },
         };
         // Twice, as with two replicas.
         setup::prepare(&db, &config).await.unwrap();
@@ -51,6 +60,7 @@ impl Test {
             hub: Arc::new(Hub::default()),
             auth: Arc::new(config.auth),
             self_environment: config.self_environment.into(),
+            turns: Default::default(),
         };
         let test = Self { db, router: api::router(app.clone()), app };
         let admin = test.login("admin").await;
@@ -537,7 +547,18 @@ async fn experiment_from_start_to_result(db: PgPool) {
     let error = sync.report_events(request(&unusable, &key)).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
 
+    // An edge of the previous version accepts values whose square is out of range.
+    sqlx::query(
+        "insert into metric_events (project, environment, name, unit, value, at)
+         select project, environment, m.name, unit, v, at + interval '1 minute' from metric_events m,
+             unnest(array[1e200, -1e308, 1e-200]::float8[]) v where m.name = 'revenue'",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
     let results = test.ok(&admin, "GET", &format!("{experiments}/cta/results"), json!({})).await;
+    let revenue = results["metrics"][1]["variants"][1]["mean"].as_f64().unwrap();
+    assert!((3.0..5.0).contains(&revenue), "{revenue}");
     assert_eq!(results["units"], json!({"on": 1000, "off": 1000}));
     assert_eq!(results["excluded_units"], 1);
     assert_eq!(results["sample_ratio"]["mismatch"], false);
@@ -625,7 +646,19 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     test.fails(&admin, "POST", "/environments", qa, "conflict").await;
     let bad = json!({"key": "Q A", "name": "QA"});
     test.fails(&admin, "POST", "/environments", bad, "invalid").await;
-    assert!(test.served("qa", json!({})).await.0 >= 1, "a new environment gets all projects");
+    // In the background, one after the other.
+    let mut left = 100;
+    while sqlx::query_scalar::<_, i64>("select count(*) from snapshots where environment = 'qa'")
+        .fetch_one(&test.db)
+        .await
+        .unwrap()
+        < 2
+    {
+        left -= 1;
+        assert!(left > 0, "a new environment gets all projects");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(test.served("qa", json!({})).await.0 >= 1);
     test.ok(&admin, "PATCH", "/environments/qa", json!({"protected": true})).await;
     test.fails(&admin, "DELETE", "/environments/qa", none.clone(), "conflict").await;
     test.fails(&admin, "PATCH", "/environments/nope", json!({"name": "x"}), "not_found").await;
@@ -734,7 +767,7 @@ async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
     test.fails(&token, "GET", "/users", none.clone(), "forbidden").await;
     let listed = test.ok(&admin, "GET", "/tokens", none.clone()).await;
     assert!(listed[0].get("hash").is_none());
-    let expire = "update api_tokens set expires_at = now() - interval '1 second'";
+    let expire = "update organization_tokens set expires_at = now() - interval '1 second'";
     sqlx::query(expire).execute(&test.db).await.unwrap();
     let (status, _) = test.call(&token, "GET", "/projects/shop/flags", none.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -747,4 +780,1273 @@ async fn users_roles_and_tokens_can_be_managed(db: PgPool) {
     test.ok(&admin, "POST", "/auth/logout", none.clone()).await;
     let (status, _) = test.call(&admin, "GET", "/auth/me", none).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Another person with an organization of their own, which has one project.
+async fn stranger(test: &Test, admin: &User, name: &str) -> User {
+    test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;
+    let user = test.login(name).await;
+    test.ok(&user, "POST", "/organizations", json!({"key": name, "name": name})).await;
+    let project = json!({"key": "web", "name": "Web"});
+    let created = test.ok(&user, "POST", "/projects", project).await;
+    assert_eq!(created["key"], format!("{name}.web"));
+    user
+}
+
+/// Everything that a route could show or change, with a name that is easy to
+/// find in an answer.
+async fn furnish(test: &Test, user: &User, project: &str) -> Vec<(&'static str, String)> {
+    let base = format!("/projects/{project}");
+    let id = |v: Value| v["id"].as_str().unwrap().to_owned();
+    let split = json!({"split": [{"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]});
+    let flag = json!({"key": "secret-flag", "type": "boolean"});
+    test.ok(user, "POST", &format!("{base}/flags"), flag).await;
+    let config = json!({"enabled": true, "fallthrough": split});
+    let path = format!("{base}/flags/secret-flag/environments/development?version=0");
+    test.ok(user, "PUT", &path, config).await;
+    let segment = json!({"key": "secret-segment", "name": "s", "rule": {"match": "all",
+        "conditions": [{"attribute": "a", "operator": "one_of", "values": ["b"]}]}});
+    test.ok(user, "PUT", &format!("{base}/segments/secret-segment?version=0"), segment).await;
+    let experiment = json!({"key": "secret-experiment", "name": "e", "environment": "development",
+        "flag": "secret-flag", "control_variant": "off",
+        "metrics": [{"event": "buy", "kind": "conversion"}]});
+    test.ok(user, "POST", &format!("{base}/experiments"), experiment).await;
+    let sdk_key = json!({"environment": "development", "kind": "server", "name": "secret-key"});
+    let sdk_key = id(test.ok(user, "POST", &format!("{base}/sdk-keys"), sdk_key).await);
+    let change = json!({"title": "secret-request", "changes": [{"kind": "flag",
+        "flag": "secret-flag", "update": {"owner": "me"}, "version": 1}]});
+    let request = id(test.ok(user, "POST", &format!("{base}/change-requests"), change).await);
+    let token = json!({"name": "secret-token", "role": "viewer", "project": project});
+    let token = id(test.ok(user, "POST", "/tokens", token).await);
+    let invitation = json!({"role": "viewer", "project": project});
+    let invitation = id(test.ok(user, "POST", "/invitations", invitation).await);
+    let binding = test.ok(user, "GET", "/role-bindings", json!({})).await;
+    vec![
+        ("sdk-keys", sdk_key),
+        ("change-requests", request),
+        ("tokens", token),
+        ("invitations", invitation),
+        ("role-bindings", id(binding[0].clone())),
+        ("users", binding[0]["user_id"].as_str().unwrap().to_owned()),
+    ]
+}
+
+/// Every row of every table that belongs to an organization or project.
+async fn everything(db: &PgPool, organization: &str) -> String {
+    sqlx::query_scalar(
+        "select jsonb_build_array(
+             (select jsonb_agg(to_jsonb(t) order by key) from organizations t where key = $1),
+             (select jsonb_agg(to_jsonb(t) order by key) from projects t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by id) from organization_roles t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by id) from organization_tokens t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by id) from invitations t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by id) from audit t where organization = $1),
+             (select jsonb_agg(to_jsonb(t) order by key) from flags t where project like $1 || '.%'),
+             (select jsonb_agg(to_jsonb(t) order by flag, environment) from flag_configs t where project like $1 || '.%'),
+             (select jsonb_agg(to_jsonb(t) order by key) from segments t where project like $1 || '.%'),
+             (select jsonb_agg(to_jsonb(t) order by key) from experiments t where project like $1 || '.%'),
+             (select jsonb_agg(to_jsonb(t) order by id) from sdk_keys t where project like $1 || '.%'),
+             (select jsonb_agg(to_jsonb(t) order by id) from change_requests t where project like $1 || '.%'),
+             (select jsonb_agg(to_jsonb(t) order by project, environment, revision) from snapshots t where project like $1 || '.%')
+         )::text",
+    )
+    .bind(organization)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+/// A valid body, so that a route is not refused only because of its body.
+fn body_of(method: &str, path: &str) -> Value {
+    let config = json!({"enabled": true, "fallthrough": {"variant": "on"}});
+    match (method, path) {
+        ("post", "/environments") => json!({"key": "x", "name": "x"}),
+        ("post", "/edge-keys") => json!({"environment": "development", "name": "x"}),
+        ("post", "/projects") => json!({"key": "web", "name": "x"}),
+        ("post", "/projects/{project}/sdk-keys") => {
+            json!({"environment": "development", "kind": "server", "name": "x"})
+        }
+        ("post", "/projects/{project}/flags") => json!({"key": "x", "type": "boolean"}),
+        ("patch", "/projects/{project}/flags/{flag}") => json!({"owner": "x"}),
+        ("put", "/projects/{project}/flags/{flag}/environments/{environment}") => config,
+        ("post", "/projects/{project}/evaluate") => json!({"flag": "secret-flag",
+            "environment": "development", "context": {}}),
+        ("post", "/projects/{project}/import/flagd") => json!({"environments": [],
+            "definition": {"flags": {"x": {"state": "ENABLED", "variants": {"a": "b"},
+                "defaultVariant": "a"}}}}),
+        ("put", "/projects/{project}/segments/{segment}") => json!({"key": "secret-segment",
+            "name": "x", "rule": {"match": "all", "conditions": [
+                {"attribute": "a", "operator": "one_of", "values": ["c"]}]}}),
+        ("post", "/projects/{project}/change-requests") => json!({"title": "x", "changes": [{
+            "kind": "flag", "flag": "secret-flag", "update": {"owner": "x"}, "version": 1}]}),
+        ("post", "/projects/{project}/experiments") => json!({"key": "x", "name": "x",
+            "environment": "development", "flag": "secret-flag", "control_variant": "off",
+            "metrics": [{"event": "buy", "kind": "conversion"}]}),
+        ("post", "/users") => json!({"username": "x", "password": PASSWORD}),
+        ("patch", "/users/{id}") => json!({"disabled": true}),
+        ("post", "/role-bindings") => json!({"group_name": "x", "role": "admin"}),
+        ("post", "/tokens") => json!({"name": "x", "role": "admin", "project": "acme.web"}),
+        ("post", "/invitations") => json!({"role": "admin", "project": "acme.web"}),
+        ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
+        ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
+        ("patch", "/all-organizations/{organization}") => json!({"blocked": true}),
+        ("post", "/auth/organization") | ("delete", "/organization") => {
+            json!({"organization": "acme"})
+        }
+        _ => json!({}),
+    }
+}
+
+/// The list of routes is the one of the router. A new route is checked without
+/// a change here, and fails if it accepts or shows anything of another
+/// organization.
+#[sqlx::test]
+async fn no_route_reaches_another_organization(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let ids = furnish(&test, &acme, "acme.web").await;
+    let evil = stranger(&test, &operator, "evil").await;
+    furnish(&test, &evil, "evil.web").await;
+    let evil_token = json!({"name": "ci", "role": "admin"});
+    let evil_token = test.ok(&evil, "POST", "/tokens", evil_token).await;
+    let evil_token = User(evil_token["token"].as_str().unwrap().into());
+    let before = everything(&test.db, "acme").await;
+
+    for route in api::ROUTES.iter().filter(|r| r.path != "/auth/logout") {
+        // Their identifiers in their project, and in our own one.
+        for project in ["acme.web", "evil.web"] {
+            if project == "evil.web" && !route.path.contains("{id}") {
+                continue;
+            }
+            let mut path = route.path.replace("{project}", project);
+            for (list, id) in &ids {
+                path = path.replace(&format!("{list}/{{id}}"), &format!("{list}/{id}"));
+            }
+            for (name, value) in [
+                ("{flag}", "secret-flag"),
+                ("{segment}", "secret-segment"),
+                ("{experiment}", "secret-experiment"),
+                ("{environment}", "development"),
+                ("{organization}", "acme"),
+                ("{id}", "00000000-0000-0000-0000-000000000000"),
+            ] {
+                path = path.replace(name, value);
+            }
+            let query = match route.path {
+                "/audit" => "?project=acme.web",
+                _ => "?version=1",
+            };
+            for user in [&evil, &evil_token] {
+                let body = body_of(route.method, route.path);
+                let request = format!("{} {path}", route.method);
+                let method = route.method.to_uppercase();
+                let (status, answer) =
+                    test.call(user, &method, &format!("{path}{query}"), body).await;
+                assert_ne!(status, StatusCode::INTERNAL_SERVER_ERROR, "{request}: {answer}");
+                if route.path.contains('{') {
+                    let refused =
+                        [StatusCode::NOT_FOUND, StatusCode::FORBIDDEN, StatusCode::CONFLICT];
+                    assert!(refused.contains(&status), "{request}: {status} {answer}");
+                }
+                // An error repeats the name that was asked for.
+                if route.method == "get" && !route.public && status.is_success() {
+                    assert!(!answer.to_string().contains("acme"), "{request}: {answer}");
+                }
+                for (_, id) in &ids {
+                    assert!(!answer.to_string().contains(id), "{request}: {answer}");
+                }
+                assert_eq!(before, everything(&test.db, "acme").await, "{request} changed data");
+            }
+        }
+    }
+    let environments: i64 =
+        sqlx::query_scalar("select count(*) from environments").fetch_one(&test.db).await.unwrap();
+    assert_eq!(environments, 3);
+}
+
+#[sqlx::test]
+async fn organizations_work_alone(db: PgPool) {
+    let (mut test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let none = json!({});
+
+    // One person can change production, until the organization asks for two.
+    let flag = json!({"key": "checkout", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+    let production = "/projects/acme.web/flags/checkout/environments/production?version=";
+    test.ok(&acme, "PUT", &format!("{production}0"), on()).await;
+    let listed = test.ok(&acme, "GET", "/environments", none.clone()).await;
+    assert!(listed.as_array().unwrap().iter().all(|e| e["needs_approval"] == false), "{listed}");
+    // The setting of the installation stays visible.
+    assert!(listed.as_array().unwrap().iter().any(|e| e["protected"] == true), "{listed}");
+    test.ok(&acme, "PATCH", "/organization", json!({"approvals": true})).await;
+    let off = json!({"enabled": false, "fallthrough": {"variant": "on"}});
+    test.fails(&acme, "PUT", &format!("{production}1"), off, "approval_required").await;
+
+    // The project is served by the edges of the installation.
+    test.app.hub.refresh(&test.db).await.unwrap();
+    assert!(test.app.hub.snapshot("production", "acme.web").is_some());
+
+    // An invitation works once, and gives only what it says.
+    let invitation = json!({"role": "viewer", "project": "acme.web"});
+    let invitation = test.ok(&acme, "POST", "/invitations", invitation).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.ok(&bob, "POST", "/invitations/accept", accept.clone()).await;
+    test.fails(&bob, "POST", "/invitations/accept", accept, "not_found").await;
+    test.ok(&bob, "GET", "/projects/acme.web/flags", none.clone()).await;
+    test.fails(&bob, "GET", "/users", none.clone(), "forbidden").await;
+    test.fails(&bob, "GET", "/projects/bob.web/flags", none.clone(), "not_found").await;
+    let mine = test.ok(&bob, "GET", "/organizations", none.clone()).await;
+    assert_eq!(mine.as_array().unwrap().len(), 2, "{mine}");
+    test.ok(&bob, "POST", "/auth/organization", json!({"organization": "bob"})).await;
+    test.ok(&bob, "GET", "/projects/bob.web/flags", none.clone()).await;
+    test.fails(&bob, "GET", "/projects/acme.web/flags", none.clone(), "not_found").await;
+
+    // A removed member loses access, also when the session still points there.
+    test.ok(&bob, "POST", "/auth/organization", json!({"organization": "acme"})).await;
+    let bindings = test.ok(&acme, "GET", "/role-bindings", none.clone()).await;
+    let viewer = bindings.as_array().unwrap().iter().find(|b| b["role"] == "viewer").unwrap();
+    let path = format!("/role-bindings/{}", viewer["id"].as_str().unwrap());
+    test.ok(&acme, "DELETE", &path, none.clone()).await;
+    test.fails(&bob, "GET", "/projects/acme.web/flags", none.clone(), "not_found").await;
+    test.ok(&bob, "GET", "/projects/bob.web/flags", none.clone()).await;
+    // Without an invitation nobody can be added.
+    let binding = json!({"user_id": viewer["user_id"], "role": "admin"});
+    test.fails(&acme, "POST", "/role-bindings", binding, "not_found").await;
+
+    // The next session starts in the organization of the last one.
+    test.ok(&bob, "POST", "/organizations", json!({"key": "aaa", "name": "x"})).await;
+    test.ok(&bob, "POST", "/auth/organization", json!({"organization": "bob"})).await;
+    let bob = test.login("bob").await;
+    assert_eq!(test.ok(&bob, "GET", "/auth/me", none.clone()).await["organization"], "bob");
+
+    // The history of a deleted project can still be found.
+    test.ok(&bob, "DELETE", "/projects/bob.web", none.clone()).await;
+    let log = test.ok(&bob, "GET", "/audit?project=bob.web", none.clone()).await;
+    assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "project.delete"), "{log}");
+
+    // Limits hold.
+    for n in 0..4 {
+        let project = json!({"key": format!("p{n}"), "name": "x"});
+        test.ok(&acme, "POST", "/projects", project).await;
+    }
+    let project = json!({"key": "p5", "name": "x"});
+    test.fails(&acme, "POST", "/projects", project, "conflict").await;
+    let big = |key: &str, size| json!({"key": key, "type": "string", "variants": {"a": "x".repeat(size)}});
+    test.fails(&acme, "POST", "/projects/acme.p0/flags", big("big", 140_000), "invalid").await;
+    test.ok(&operator, "POST", "/projects", json!({"key": "own", "name": "x"})).await;
+    test.ok(&operator, "POST", "/projects/own/flags", big("big", 140_000)).await;
+    for key in ["a", "b"] {
+        test.ok(&acme, "POST", "/projects/acme.p0/flags", big(key, 100_000)).await;
+    }
+    test.fails(&acme, "POST", "/projects/acme.p0/flags", big("c", 100_000), "invalid").await;
+    for n in 0..1 {
+        let organization = json!({"key": format!("bob{n}"), "name": "x"});
+        test.ok(&bob, "POST", "/organizations", organization).await;
+    }
+    let organization = json!({"key": "bob3", "name": "x"});
+    test.fails(&bob, "POST", "/organizations", organization, "conflict").await;
+    let auth = AuthConfig { sign_up: true, max_organizations: 4, ..closed() };
+    let full = App { auth: Arc::new(auth), ..test.app.clone() };
+    let router = std::mem::replace(&mut test.router, api::router(full));
+    let organization = json!({"key": "late", "name": "x"});
+    test.fails(&acme, "POST", "/organizations", organization, "forbidden").await;
+    // Also when several people take the last place at once.
+    let mut people = vec![];
+    for n in 0..4 {
+        let name = format!("person{n}");
+        let account = json!({"username": name, "password": PASSWORD});
+        test.ok(&operator, "POST", "/users", account).await;
+        people.push(test.login(&name).await);
+    }
+    let places: i64 =
+        sqlx::query_scalar("select count(*) from organizations").fetch_one(&test.db).await.unwrap();
+    let auth = AuthConfig { sign_up: true, max_organizations: places + 1, ..closed() };
+    test.router = api::router(App { auth: Arc::new(auth), ..test.app.clone() });
+    let answers = futures_join(people.iter().enumerate().map(|(n, person)| {
+        let body = json!({"key": format!("p{n}"), "name": "x"});
+        test.call(person, "POST", "/organizations", body)
+    }))
+    .await;
+    assert_eq!(answers.iter().filter(|(s, _)| s.is_success()).count(), 1, "{answers:?}");
+    test.router = router;
+
+    // Leaving removes everything, also the history, and nothing of others.
+    let wrong = json!({"organization": "bob"});
+    test.fails(&acme, "DELETE", "/organization", wrong, "conflict").await;
+    let bobs = everything(&test.db, "bob").await;
+    test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
+    assert_eq!(everything(&test.db, "acme").await, everything(&test.db, "never").await);
+    assert_eq!(bobs, everything(&test.db, "bob").await);
+    let own = json!({"organization": "default"});
+    test.fails(&operator, "DELETE", "/organization", own, "conflict").await;
+    // Outside of that, the history still cannot be changed.
+    assert!(sqlx::query("delete from audit").execute(&test.db).await.is_err());
+}
+
+fn closed() -> AuthConfig {
+    AuthConfig {
+        cookie_secure: true,
+        ldap: None,
+        oidc: None,
+        github: None,
+        sign_up: false,
+        max_organizations: 200,
+        links: Default::default(),
+    }
+}
+
+#[sqlx::test]
+async fn organizations_can_be_closed_to_the_public(db: PgPool) {
+    let (mut test, admin) = Test::new(db).await;
+    test.app.auth = Arc::new(closed());
+    test.router = api::router(test.app.clone());
+    let user = test.user(&admin, "dev", "editor", json!({})).await;
+    let body = |n: usize| json!({"key": format!("acme{n}"), "name": "Acme"});
+    test.fails(&user, "POST", "/organizations", body(0), "forbidden").await;
+    // The operator has no limit.
+    for n in 0..5 {
+        test.ok(&admin, "POST", "/organizations", body(n)).await;
+        let own = json!({"organization": "default"});
+        test.ok(&admin, "POST", "/auth/organization", own).await;
+    }
+}
+
+#[sqlx::test]
+async fn administrators_of_a_part_create_its_keys(db: PgPool) {
+    let (test, admin) = Test::new(db).await;
+    test.shop(&admin).await;
+    test.ok(&admin, "POST", "/projects", json!({"key": "other", "name": "x"})).await;
+    let part = json!({"project": "shop", "environment": "staging"});
+    let user = test.user(&admin, "part", "admin", part).await;
+    let key =
+        |environment: &str| json!({"environment": environment, "kind": "client", "name": "x"});
+    test.ok(&user, "POST", "/projects/shop/sdk-keys", key("staging")).await;
+    test.fails(&user, "POST", "/projects/shop/sdk-keys", key("production"), "forbidden").await;
+    test.fails(&user, "POST", "/projects/other/sdk-keys", key("staging"), "not_found").await;
+}
+
+#[sqlx::test]
+async fn the_operator_can_block_an_organization(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let token = test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
+    let token = User(token["token"].as_str().unwrap().into());
+    let keys = async || {
+        test.app.hub.refresh(&test.db).await.unwrap();
+        let snapshot = test.app.hub.snapshot("development", "acme.web").unwrap();
+        SnapshotContent::decode(snapshot.content.as_slice()).unwrap().sdk_keys.len()
+    };
+    let before = keys().await;
+    assert!(before > 0);
+    let block = |blocked: bool| json!({"blocked": blocked});
+    let path = "/all-organizations/acme";
+    test.fails(&acme, "PATCH", path, block(true), "forbidden").await;
+    test.fails(&operator, "PATCH", "/all-organizations/default", block(true), "not_found").await;
+    test.ok(&operator, "PATCH", path, block(true)).await;
+    let listed = test.ok(&operator, "GET", "/all-organizations", json!({})).await;
+    let listed = listed.as_array().unwrap().iter().find(|o| o["key"] == "acme").unwrap();
+    assert_eq!((&listed["blocked"], &listed["projects"]), (&json!(true), &json!(1)));
+    test.fails(&token, "GET", "/projects", json!({}), "unauthorized").await;
+    test.fails(&acme, "GET", "/projects/acme.web/flags", json!({}), "not_found").await;
+    assert_eq!(keys().await, 0);
+    let next = json!({"key": "acme2", "name": "x"});
+    test.fails(&acme, "POST", "/organizations", next, "forbidden").await;
+    test.ok(&operator, "PATCH", path, block(false)).await;
+    test.ok(&token, "GET", "/projects/acme.web/flags", json!({})).await;
+    assert_eq!(keys().await, before);
+}
+
+/// Small requests with a large effect.
+#[sqlx::test]
+async fn lists_and_imports_have_a_limited_size(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let base = "/projects/acme.web";
+    let flags = |n: usize| -> serde_json::Map<String, Value> {
+        (0..n).map(|n| (format!("f{n}"), json!({"variants": {"a": 1}}))).collect()
+    };
+    let import = |environments: Value, n: usize| json!({"environments": environments, "definition": {"flags": flags(n)}});
+    let path = format!("{base}/import/flagd");
+    test.fails(&acme, "POST", &path, import(json!(["none"]), 1), "not_found").await;
+    test.fails(&acme, "POST", &path, import(json!(["staging"]), 201), "conflict").await;
+    test.ok(&acme, "POST", &path, import(json!(vec!["staging"; 1_000]), 2)).await;
+
+    let metrics = vec![json!({"event": "buy", "kind": "conversion"}); 21];
+    let experiment = json!({"key": "e", "name": "e", "environment": "staging", "flag": "f0",
+        "control_variant": "a", "metrics": metrics});
+    let path = format!("{base}/experiments");
+    test.fails(&acme, "POST", &path, experiment, "conflict").await;
+
+    // Many small objects need much more memory than their text.
+    let custom = json!({"enabled": false, "fallthrough": {"variant": "a"},
+        "custom": {"and": vec![json!({"!": 1}); 5_000]}});
+    let path = format!("{base}/flags/f0/environments/development?version=0");
+    test.fails(&acme, "PUT", &path, custom, "invalid").await;
+
+    sqlx::query(
+        "insert into audit (actor, action, target, organization, quota, after)
+         select 'x', 'x', n::text, 'acme', 'change', to_jsonb((
+             select string_agg(md5(random()::text || m), '') from generate_series(1, 32000) m))
+         from generate_series(1, 11) n",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    let page = test.ok(&acme, "GET", "/audit", json!({})).await;
+    let page = page.as_array().unwrap();
+    assert!((1..11).contains(&page.len()), "{}", page.len());
+    let next = format!("/audit?before={}", page.last().unwrap()["id"]);
+    assert!(!test.ok(&acme, "GET", &next, json!({})).await.as_array().unwrap().is_empty());
+    let flag = json!({"key": "more", "type": "boolean"});
+    test.fails(&acme, "POST", &format!("{base}/flags"), flag, "conflict").await;
+}
+
+/// The rights are read before the body, and it can take its time.
+#[sqlx::test]
+async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.ok(&bob, "POST", "/invitations/accept", accept).await;
+    let db = test.db.clone();
+    let late = futures::stream::once(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let remove = "delete from organization_roles where organization = 'acme' and user_id =
+            (select id from users where username = 'bob')";
+        sqlx::query(remove).execute(&db).await.unwrap();
+        Ok::<_, std::io::Error>(json!({"name": "back", "role": "admin"}).to_string())
+    });
+    let request = |method: &str, path: &str, body: Body| {
+        Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header("x-biatec-client", "test")
+            .header("x-biatec-organization", "acme")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &bob.0)
+            .body(body)
+            .unwrap()
+    };
+    let later = |body: Value| {
+        Body::from_stream(futures::stream::once(async move {
+            tokio::time::sleep(Duration::from_millis(1_000)).await;
+            Ok::<_, std::io::Error>(body.to_string())
+        }))
+    };
+    let key = json!({"environment": "production", "kind": "server", "name": "x"});
+    let own = json!({"organization": "acme"});
+    let answers = futures_join(
+        [
+            request("POST", "/tokens", Body::from_stream(late)),
+            request("POST", "/projects/acme.web/sdk-keys", later(key)),
+            request("DELETE", "/organization", later(own)),
+        ]
+        .into_iter()
+        .map(|request| test.send(request)),
+    )
+    .await;
+    assert!(answers.iter().all(|a| a.0 == StatusCode::CONFLICT), "{answers:?}");
+    let keys = test.ok(&acme, "GET", "/projects/acme.web/sdk-keys", json!({})).await;
+    assert_eq!(keys, json!([]));
+    assert_eq!(test.ok(&acme, "GET", "/tokens", json!({})).await, json!([]));
+    test.fails(&acme, "DELETE", "/projects/acme.none", json!({}), "not_found").await;
+}
+
+/// Requests whose body never arrives do not take the turns of the others.
+#[sqlx::test]
+async fn slow_senders_do_not_block_their_organization(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let mut slow = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let request = Request::post("/api/v1/projects/acme.web/flags")
+            .header("x-biatec-client", "test")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &acme.0)
+            .body(Body::from_stream(futures::stream::pending::<Result<Vec<u8>, std::io::Error>>()))
+            .unwrap();
+        slow.spawn(test.router.clone().oneshot(request));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let flag = json!({"key": "f", "type": "boolean"});
+    let request = test.ok(&acme, "POST", "/projects/acme.web/flags", flag);
+    tokio::time::timeout(Duration::from_secs(10), request).await.unwrap();
+    assert!(slow.try_join_next().is_none(), "they still wait");
+}
+
+/// Slow results have a place of their own, and turning off never waits for them.
+#[sqlx::test]
+async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let base = "/projects/acme.web";
+    let mut lock = test.db.begin().await.unwrap();
+    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
+    let mut slow = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
+            .header(header::COOKIE, &acme.0)
+            .body(Body::empty())
+            .unwrap();
+        slow.spawn(test.router.clone().oneshot(request));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let path = format!("{base}/flags/secret-flag/environments/development/kill");
+    let kill = test.ok(&acme, "POST", &path, json!({}));
+    tokio::time::timeout(Duration::from_secs(10), kill).await.unwrap();
+    assert!(slow.try_join_next().is_none(), "they still wait");
+    lock.rollback().await.unwrap();
+    while let Some(answer) = slow.join_next().await {
+        assert_eq!(answer.unwrap().unwrap().status(), StatusCode::OK);
+    }
+
+    // Whoever is removed while waiting gets nothing.
+    let mut lock = test.db.begin().await.unwrap();
+    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
+    let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
+        .header(header::COOKIE, &acme.0)
+        .body(Body::empty())
+        .unwrap();
+    let late = tokio::spawn(test.router.clone().oneshot(request));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sqlx::query("delete from organization_roles where organization = 'acme'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    lock.rollback().await.unwrap();
+    assert_eq!(late.await.unwrap().unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// A new environment publishes all projects, but never holds two of them.
+#[sqlx::test]
+async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    for name in ["acme", "bob", "zed"] {
+        let user = stranger(&test, &operator, name).await;
+        furnish(&test, &user, &format!("{name}.web")).await;
+    }
+    let mut lock = test.db.begin().await.unwrap();
+    let hold = "select 1 from projects where key = 'bob.web' for update";
+    sqlx::query(hold).execute(&mut *lock).await.unwrap();
+    let create = test.ok(&operator, "POST", "/environments", json!({"key": "qa", "name": "QA"}));
+    tokio::time::timeout(Duration::from_secs(5), create).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let published = "select count(*) from snapshots where environment = 'qa' and project = $1";
+    let count = async |project: &str| -> i64 {
+        sqlx::query_scalar(published).bind(project).fetch_one(&test.db).await.unwrap()
+    };
+    assert_eq!(count("acme.web").await, 1);
+    let acme = test.login("acme").await;
+    let path = "/projects/acme.web/flags/secret-flag/environments/development/kill";
+    let kill = test.ok(&acme, "POST", path, json!({}));
+    tokio::time::timeout(Duration::from_secs(5), kill).await.unwrap();
+    // The project disappears while the publishing waits for it.
+    sqlx::query("delete from projects where key = 'bob.web'").execute(&mut *lock).await.unwrap();
+    lock.commit().await.unwrap();
+    // The one after it.
+    let mut left = 100;
+    while count("zed.web").await == 0 {
+        left -= 1;
+        assert!(left > 0, "goes on after a deleted project");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(count("bob.web").await, 0);
+}
+
+/// An account alone, which anybody can get with GitHub, shows nothing.
+#[sqlx::test]
+async fn people_without_a_role_see_nothing(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    test.ok(&operator, "POST", "/users", json!({"username": "eve", "password": PASSWORD})).await;
+    let eve = test.login("eve").await;
+    for route in api::ROUTES.iter().filter(|r| r.method == "get" && !r.public) {
+        if route.path.contains('{') {
+            continue;
+        }
+        let (status, answer) = test.call(&eve, "GET", route.path, json!({})).await;
+        let own = matches!(route.path, "/me" | "/auth/me");
+        let nothing = status == StatusCode::FORBIDDEN || answer == json!([]);
+        assert!(own || nothing, "{}: {status} {answer}", route.path);
+    }
+}
+
+/// GitHub signs people in, and never by the name that they can choose.
+#[sqlx::test]
+async fn sign_in_with_github(db: PgPool) {
+    let _ = biatec_control_plane::tls_provider().install_default();
+    use axum::routing::{get, post};
+    let github = Router::new()
+        .route(
+            "/login/oauth/access_token",
+            post(|body: String| async move {
+                match body.contains("code=good") && body.contains("code_verifier=") {
+                    true => axum::Json(json!({"access_token": "t"})),
+                    false => axum::Json(json!({"error": "bad_verification_code"})),
+                }
+            }),
+        )
+        .route(
+            "/user",
+            get(|| async { axum::Json(json!({"id": 7, "login": "admin", "name": null})) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, github).await });
+
+    let (mut test, _) = Test::new(db).await;
+    test.app.auth = Arc::new(AuthConfig {
+        cookie_secure: true,
+        ldap: None,
+        oidc: None,
+        github: Some(biatec_control_plane::config::GithubConfig {
+            client_id: "id".into(),
+            client_secret: "secret".into(),
+            public_url: "https://app.example".into(),
+            url: url.clone(),
+            api_url: url,
+        }),
+        sign_up: true,
+        max_organizations: 200,
+        links: Default::default(),
+    });
+    test.router = api::router(test.app.clone());
+    for (code, accepted) in [("good", true), ("bad", false)] {
+        let start = Request::get("/api/v1/auth/github/start").body(Body::empty()).unwrap();
+        let start = test.router.clone().oneshot(start).await.unwrap();
+        assert_eq!(start.status(), StatusCode::SEE_OTHER);
+        let value = |name| start.headers().get(name).unwrap().to_str().unwrap();
+        let cookie = value(header::SET_COOKIE).split(';').next().unwrap().to_owned();
+        let address = reqwest::Url::parse(value(header::LOCATION)).unwrap();
+        let state = address.query_pairs().find(|(name, _)| name == "state").unwrap().1;
+        assert!(!address.as_str().contains(cookie.split_once('=').unwrap().1), "stays secret");
+        let callback = format!("/api/v1/auth/github/callback?state={state}&code={code}");
+        // Another browser cannot finish the flow.
+        let foreign = Request::get(&callback).body(Body::empty()).unwrap();
+        assert!(test.send(foreign).await.2.is_none());
+        let finish =
+            || Request::get(&callback).header(header::COOKIE, &cookie).body(Body::empty()).unwrap();
+        let session = test.send(finish()).await.2;
+        assert_eq!(session.is_some(), accepted, "{code}");
+        if let Some(session) = session {
+            let user = User(session.split(';').next().unwrap().to_owned());
+            let me = test.ok(&user, "GET", "/auth/me", json!({})).await;
+            assert_eq!(me["name"], "admin (github)");
+            assert_eq!(me["grants"], json!([]));
+            test.fails(&user, "GET", "/users", json!({}), "forbidden").await;
+            // Nothing tells which projects of the operator exist.
+            for project in ["biatec-feature", "invented"] {
+                let (path, flag) =
+                    (format!("/projects/{project}/flags"), json!({"key": "a", "type": "boolean"}));
+                test.fails(&user, "POST", &path, flag, "not_found").await;
+            }
+            test.fails(&user, "POST", "/projects", json!({"key": "a", "name": "a"}), "forbidden")
+                .await;
+            // The operator keeps no record of when others sign in.
+            let sign_ins: Vec<String> =
+                sqlx::query_scalar("select actor from audit where action = 'auth.login'")
+                    .fetch_all(&test.db)
+                    .await
+                    .unwrap();
+            assert_eq!(sign_ins, ["admin (local)"]);
+            // Once only.
+            assert!(test.send(finish()).await.2.is_none());
+            // Only sign-ins that worked store something, not everybody who starts one.
+            let stored: i64 = sqlx::query_scalar("select count(*) from oidc_flows")
+                .fetch_one(&test.db)
+                .await
+                .unwrap();
+            assert_eq!(stored, 1);
+        }
+    }
+}
+
+/// Two tabs of one browser share the session, but not the organization.
+#[sqlx::test]
+async fn a_page_acts_only_in_the_organization_that_it_shows(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let bob = stranger(&test, &operator, "bob").await;
+    test.ok(&bob, "POST", "/organizations", json!({"key": "second", "name": "x"})).await;
+    let create = async |organization: &str| {
+        let request = Request::post("/api/v1/projects")
+            .header("x-biatec-client", "test")
+            .header("x-biatec-organization", organization)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &bob.0)
+            .body(Body::from(json!({"key": "tab", "name": "x"}).to_string()))
+            .unwrap();
+        let (status, body, _) = test.send(request).await;
+        (status, body)
+    };
+    // The session has chosen the second one.
+    assert_eq!(create("bob").await.1["key"], "bob.tab");
+    assert_eq!(create("second").await.1["key"], "second.tab");
+    for foreign in ["default", "never"] {
+        assert_eq!(create(foreign).await.0, StatusCode::CONFLICT, "{foreign}");
+    }
+}
+
+/// These are the statements of version 0.1.2, which runs during an upgrade and
+/// after a rollback.
+#[sqlx::test]
+async fn the_previous_version_sees_only_roles_of_the_operator(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
+    let count = async |query: &'static str| -> i64 {
+        sqlx::query_scalar(query).fetch_one(&test.db).await.unwrap()
+    };
+    let grants = "select count(*) from role_bindings b, users u where u.username = 'acme'
+        and (b.user_id = u.id or (u.provider <> 'local' and b.group_name = any(u.groups)))";
+    assert_eq!(count(grants).await, 0);
+    assert_eq!(count("select count(*) from api_tokens").await, 0);
+    // It can still work for the operator.
+    for _ in 0..2 {
+        sqlx::query(
+            "insert into role_bindings (group_name, role) values ($1, 'admin')
+             on conflict do nothing",
+        )
+        .bind("admins")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    }
+    let row: Value = sqlx::query_scalar(
+        "insert into role_bindings as b (user_id, group_name, role, project, environment)
+         values ($1, $2, $3, $4, $5) returning to_jsonb(b)",
+    )
+    .bind(None::<uuid::Uuid>)
+    .bind("viewers")
+    .bind("viewer")
+    .bind(None::<String>)
+    .bind(None::<String>)
+    .fetch_one(&test.db)
+    .await
+    .unwrap();
+    assert!(row["id"].is_string() && row["created_at"].is_string(), "{row}");
+    sqlx::query(
+        "insert into api_tokens (name, hash, hint, role, project, environment, created_by,
+             expires_at)
+         values ('old', 'x', 'x', 'viewer', null, null, 'x', now() + make_interval(days => 1))",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    assert_eq!(count("select count(*) from organization_roles where organization = 'default' and group_name = 'admins'").await, 1);
+    assert_eq!(
+        count("select count(*) from organization_tokens where organization = 'default'").await,
+        1
+    );
+    // It cannot remove what it does not see.
+    sqlx::query("delete from role_bindings").execute(&test.db).await.unwrap();
+    assert_eq!(count("select count(*) from organization_roles").await, 1);
+}
+
+#[sqlx::test]
+async fn an_invitation_ends_with_the_rights_of_its_author(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let invite = async |user: &User| {
+        let invitation = test.ok(user, "POST", "/invitations", json!({"role": "admin"})).await;
+        json!({"invitation": invitation["invitation"]})
+    };
+    let first = invite(&acme).await;
+    test.ok(&bob, "POST", "/invitations/accept", first).await;
+    let own = invite(&bob).await;
+    let token = test.ok(&bob, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
+    let robot = User(token["token"].as_str().unwrap().into());
+    let by_token = invite(&robot).await;
+    let kept = invite(&acme).await;
+
+    let users = test.ok(&acme, "GET", "/users", json!({})).await;
+    let id =
+        users.as_array().unwrap().iter().find(|u| u["username"] == "bob").unwrap()["id"].clone();
+    let bindings = test.ok(&acme, "GET", "/role-bindings", json!({})).await;
+    let binding = bindings.as_array().unwrap().iter().find(|b| b["user_id"] == id).unwrap();
+    let path = format!("/role-bindings/{}", binding["id"].as_str().unwrap());
+    test.ok(&acme, "DELETE", &path, json!({})).await;
+    test.fails(&bob, "POST", "/invitations/accept", own, "not_found").await;
+    let path = format!("/tokens/{}", token["id"].as_str().unwrap());
+    test.ok(&acme, "DELETE", &path, json!({})).await;
+    test.fails(&bob, "POST", "/invitations/accept", by_token, "not_found").await;
+    test.ok(&bob, "POST", "/invitations/accept", kept).await;
+}
+
+#[sqlx::test]
+async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    for key in ["checkout", "other"] {
+        let flag = json!({"key": key, "type": "boolean"});
+        test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+        let path = format!("/projects/acme.web/flags/{key}/environments/production?version=0");
+        test.ok(&acme, "PUT", &path, on()).await;
+    }
+    // More than allowed, as after a limit was made lower.
+    let snapshot = "update flags set variants = variants || jsonb_build_object('on', true, 'x',
+        true), metadata = jsonb_build_object('text', repeat('x', 1200000)) where key = 'other'";
+    sqlx::query(snapshot).execute(&test.db).await.unwrap();
+    sqlx::query(
+        "insert into audit (actor, action, target, organization, quota)
+         select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    let project = json!({"key": "more", "name": "x"});
+    test.fails(&acme, "POST", "/projects", project, "conflict").await;
+    let path = "/projects/acme.web/flags/checkout/environments/production";
+    let current = test.ok(&acme, "GET", "/projects/acme.web/flags/checkout", json!({})).await;
+    let mut off = current["environments"]["production"]["config"].clone();
+    off["enabled"] = false.into();
+    test.ok(&acme, "PUT", &format!("{path}?version=1"), off).await;
+    test.ok(
+        &acme,
+        "POST",
+        "/projects/acme.web/flags/other/environments/production/kill",
+        json!({}),
+    )
+    .await;
+    let flag = "/projects/acme.web/flags/checkout";
+    test.ok(&acme, "PATCH", &format!("{flag}?version=1"), json!({"archived": true})).await;
+    let restore = json!({"archived": false});
+    test.fails(&acme, "PATCH", &format!("{flag}?version=2"), restore, "conflict").await;
+    // Archiving it again is no way to write more.
+    let again = json!({"archived": true, "description": "x"});
+    test.fails(&acme, "PATCH", &format!("{flag}?version=2"), again, "conflict").await;
+}
+
+/// Everybody adds a row that refers to the organization, and then waits for it.
+#[sqlx::test]
+async fn members_can_add_things_at_the_same_moment(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let results = futures_join((0..12).map(|n| {
+        let (test, acme) = (test.app.clone(), acme.clone());
+        async move {
+            let request = Request::post("/api/v1/tokens")
+                .header("x-biatec-client", "test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &acme.0)
+                .body(Body::from(json!({"name": format!("t{n}"), "role": "viewer"}).to_string()))
+                .unwrap();
+            api::router(test).oneshot(request).await.unwrap().status()
+        }
+    }))
+    .await;
+    assert!(results.iter().all(|s| *s == StatusCode::CREATED), "{results:?}");
+}
+
+#[sqlx::test]
+async fn edges_name_foreign_projects_only_to_the_operator(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    test.shop(&operator).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let viewer = test.user(&operator, "guest", "viewer", json!({"project": "shop"})).await;
+    sqlx::query(
+        "insert into edges (environment, instance_id, version, revisions, last_error)
+         values ('production', 'one', '1', jsonb_build_object('shop', 1, 'acme.web', 1), 'acme.web is wrong')",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    let all = test.ok(&operator, "GET", "/edges", json!({})).await;
+    assert_eq!(all[0]["revisions"], json!({"shop": 1, "acme.web": 1}));
+    assert!(all[0]["expected"]["acme.web"].is_number(), "{all}");
+    let own = test.ok(&viewer, "GET", "/edges", json!({})).await;
+    assert_eq!(own[0]["revisions"], json!({"shop": 1}));
+    assert!(own[0]["expected"]["shop"].is_number() && own[0]["online"] == true, "{own}");
+    assert!(!own.to_string().contains("acme"), "{own}");
+    assert_eq!(test.ok(&acme, "GET", "/edges", json!({})).await, json!([]));
+}
+
+/// The free service stores a limited number of events for each project.
+#[sqlx::test]
+async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let start = "/projects/acme.web/experiments/secret-experiment/start";
+    test.ok(&acme, "POST", start, json!({})).await;
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh(&test.db).await.unwrap();
+    let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+    let id: String =
+        sqlx::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
+    let report = async |units: std::ops::Range<u32>| {
+        let mut batch = ReportEventsRequest {
+            batch_id: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
+        };
+        for unit in units {
+            batch.exposures.push(Exposure {
+                experiment_id: id.clone(),
+                unit: unit.to_string(),
+                variant: "on".into(),
+                timestamp_ms: 4_000_000_000_000,
+            });
+            batch.metrics.push(MetricEvent {
+                project: "acme.web".into(),
+                name: "buy".into(),
+                unit: unit.to_string(),
+                value: 1.0,
+                timestamp_ms: 4_000_000_000_000,
+            });
+        }
+        let mut request = tonic::Request::new(batch);
+        let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
+        request.metadata_mut().insert("authorization", bearer);
+        sync.report_events(request).await.unwrap();
+        let rows: (i64, i64, i64) = sqlx::query_as(
+            "select (select count(*) from exposures), (select count(*) from metric_events),
+                 (select sum(count)::bigint from stored_events)",
+        )
+        .fetch_one(&test.db)
+        .await
+        .unwrap();
+        rows
+    };
+    assert_eq!(report(0..10).await, (10, 10, 20));
+    // A repeated exposure adds no row.
+    assert_eq!(report(0..10).await, (10, 20, 30));
+    // The clock of an edge can be slow, and a new project can have an old key.
+    sqlx::query("insert into erasures (project) values ('acme.web')")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    setup::erase(&test.db).await.unwrap();
+    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    assert_eq!(report(0..5).await, (10, 5, 35));
+    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    setup::erase(&test.db).await.unwrap();
+    assert_eq!(report(5..10).await, (10, 10, 40), "nothing new was deleted");
+    sqlx::query("update stored_events set count = 19990").execute(&test.db).await.unwrap();
+    assert_eq!(report(10..14).await, (14, 14, 19_998));
+    assert_eq!(report(14..20).await, (16, 14, 20_000));
+    // Units that are stored already need no room.
+    sqlx::query("update stored_events set count = 19998").execute(&test.db).await.unwrap();
+    assert_eq!(report(0..18).await, (18, 14, 20_000));
+    // Creating the project again does not start from zero.
+    test.ok(&acme, "DELETE", "/projects/acme.web", json!({})).await;
+    let counted: i64 =
+        sqlx::query_scalar("select count from stored_events where project = 'acme.web'")
+            .fetch_one(&test.db)
+            .await
+            .unwrap();
+    assert_eq!(counted, 20_000);
+}
+
+/// Two edges report the same projects in the opposite order, also while one
+/// organization is deleted and somebody joins it.
+#[sqlx::test]
+async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let (mut experiments, mut users) = (vec![], vec![]);
+    for name in ["acme", "bob"] {
+        let user = stranger(&test, &operator, name).await;
+        let project = format!("{name}.web");
+        furnish(&test, &user, &project).await;
+        let start = format!("/projects/{project}/experiments/secret-experiment/start");
+        test.ok(&user, "POST", &start, json!({})).await;
+        let id: String = sqlx::query_scalar("select id::text from experiments where project = $1")
+            .bind(&project)
+            .fetch_one(&test.db)
+            .await
+            .unwrap();
+        experiments.push((project, id));
+        users.push(user);
+    }
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh(&test.db).await.unwrap();
+    let bearer = format!("Bearer {}", key.as_str().unwrap());
+    let report = |n: usize| {
+        let (exposed, measured) = (&experiments[n % 2], &experiments[(n + 1) % 2]);
+        let batch = ReportEventsRequest {
+            batch_id: uuid::Uuid::new_v4().to_string(),
+            exposures: vec![Exposure {
+                experiment_id: exposed.1.clone(),
+                unit: n.to_string(),
+                variant: "on".into(),
+                timestamp_ms: 4_000_000_000_000,
+            }],
+            metrics: vec![MetricEvent {
+                project: measured.0.clone(),
+                name: "buy".into(),
+                unit: n.to_string(),
+                value: 1.0,
+                timestamp_ms: 4_000_000_000_000,
+            }],
+            ..Default::default()
+        };
+        let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+        let mut request = tonic::Request::new(batch);
+        request.metadata_mut().insert("authorization", bearer.parse().unwrap());
+        async move { sync.report_events(request).await.map(|_| ()) }
+    };
+    let results = futures_join((0..40).map(report)).await;
+    assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    let stored: i64 = sqlx::query_scalar("select sum(count)::bigint from stored_events")
+        .fetch_one(&test.db)
+        .await
+        .unwrap();
+    assert_eq!(stored, 80);
+
+    let invitation = json!({"role": "viewer", "project": "bob.web"});
+    let invitation = test.ok(&users[1], "POST", "/invitations", invitation).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    // Everything that others may do at the same moment, first while a project is
+    // deleted and an account is changed.
+    test.ok(&users[1], "POST", "/projects", json!({"key": "old", "name": "x"})).await;
+    let me = test.ok(&users[1], "GET", "/auth/me", json!({})).await;
+    let account = format!("/users/{}", me["id"].as_str().unwrap().trim_start_matches("user:"));
+    let scope = json!({"name": "t", "role": "viewer", "project": "bob.old"});
+    let invite = json!({"role": "viewer", "project": "bob.old"});
+    let select = json!({"organization": "bob"});
+    let (own, enabled) = (&users[1], json!({"disabled": false}));
+    let answers = futures_join(
+        [
+            (own, "POST", "/tokens", scope.clone()),
+            (own, "POST", "/invitations", invite),
+            (own, "DELETE", "/projects/bob.old", json!({})),
+            (own, "POST", "/tokens", scope),
+            (own, "POST", "/auth/organization", select.clone()),
+            (&operator, "PATCH", account.as_str(), enabled.clone()),
+            (own, "POST", "/auth/organization", select),
+            (&operator, "PATCH", account.as_str(), enabled),
+        ]
+        .into_iter()
+        .map(|(user, method, path, body)| test.call(user, method, path, body)),
+    )
+    .await;
+    assert!(answers.iter().all(|(status, _)| status.as_u16() < 500), "{answers:?}");
+    let token = json!({"name": "ci", "role": "viewer", "project": "bob.web"});
+    let old = test.ok(&users[1], "POST", "/tokens", token.clone()).await;
+    let approve = "/projects/bob.web/change-requests";
+    let open: String = sqlx::query_scalar(
+        "insert into change_requests (project, title, change, author_id, author)
+         values ('bob.web', 'x', '[]', 'x', 'x') returning id::text",
+    )
+    .fetch_one(&test.db)
+    .await
+    .unwrap();
+    let (approve, revoke) =
+        (format!("{approve}/{open}/approve"), format!("/tokens/{}", old["id"].as_str().unwrap()));
+    let invite = json!({"role": "viewer", "project": "bob.web"});
+    let calls = [
+        ("POST", approve.as_str(), json!({})),
+        ("DELETE", revoke.as_str(), json!({})),
+        ("POST", "/tokens", token.clone()),
+        ("POST", "/tokens", token),
+        ("POST", "/invitations", invite),
+        ("PATCH", "/organization", json!({"name": "Bob"})),
+        ("POST", "/auth/organization", json!({"organization": "bob"})),
+    ];
+    let others = futures_join(
+        calls.into_iter().map(|(method, path, body)| test.call(&users[1], method, path, body)),
+    );
+    let (results, others, _, (joined, body)) = tokio::join!(
+        futures_join((40..80).map(report)),
+        others,
+        test.ok(&users[1], "DELETE", "/organization", json!({"organization": "bob"})),
+        test.call(&users[0], "POST", "/invitations/accept", accept),
+    );
+    assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    assert!(others.iter().all(|(status, _)| status.as_u16() < 500), "{others:?}");
+    assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
+    assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
+    setup::erase(&test.db).await.unwrap();
+    let left: Vec<String> = sqlx::query_scalar(
+        "select distinct project from metric_events
+         union select distinct coalesce(e.project, 'none')
+         from exposures x left join experiments e on e.id = x.experiment",
+    )
+    .fetch_all(&test.db)
+    .await
+    .unwrap();
+    assert_eq!(left, ["acme.web"]);
+}
+
+/// Small requests that would need a lot of memory in every edge.
+#[sqlx::test]
+async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let base = "/projects/acme.web";
+    let values: Vec<String> = (0..9_000).map(|n| format!("user-{n}")).collect();
+    let segment = json!({"key": "big", "name": "x", "rule": {"match": "all",
+        "conditions": [{"attribute": "a", "operator": "one_of", "values": values}]}});
+    test.ok(&acme, "PUT", &format!("{base}/segments/big?version=0"), segment).await;
+    test.ok(&acme, "POST", &format!("{base}/flags"), json!({"key": "f", "type": "boolean"})).await;
+    let path = format!("{base}/flags/f/environments/development?version=0");
+    let config = |times: usize| {
+        json!({"enabled": true, "rules": [{"name": "r", "match": "all", "conditions": [
+                {"attribute": "", "operator": "in_segment", "values": vec!["big"; times]}],
+                "serve": {"variant": "on"}}],
+            "fallthrough": {"split": [
+                {"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]}})
+    };
+    test.fails(&acme, "PUT", &path, config(4_000), "invalid").await;
+    test.ok(&acme, "PUT", &path, config(2)).await;
+
+    // An experiment writes the segments out.
+    let experiment = json!({"key": "e", "name": "e", "environment": "development", "flag": "f",
+        "control_variant": "off", "metrics": [{"event": "buy", "kind": "conversion"}]});
+    test.ok(&acme, "POST", &format!("{base}/experiments"), experiment).await;
+    let start = format!("{base}/experiments/e/start");
+    test.fails(&acme, "POST", &start, json!({}), "invalid").await;
+    let listed = test.ok(&acme, "GET", &format!("{base}/experiments"), json!({})).await;
+    assert_eq!(listed[0]["status"], "draft");
+
+    // A project that is over the limit can become smaller, but not larger.
+    sqlx::query("update flag_configs set config = $1 where flag = 'f'")
+        .bind(sqlx::types::Json(config(10)))
+        .execute(&test.db)
+        .await
+        .unwrap();
+    let path = |version: i32| format!("{base}/flags/f/environments/development?version={version}");
+    test.fails(&acme, "PUT", &path(1), config(11), "invalid").await;
+    test.ok(&acme, "PUT", &path(1), config(8)).await;
+    test.fails(&acme, "PUT", &path(2), config(9), "invalid").await;
+    test.ok(&acme, "PUT", &path(2), config(2)).await;
+
+    // Disabled flags count together, because each change checks all of them.
+    let dates = |n: usize| json!({"key": format!("d{n}"), "type": "boolean", "variants": {"on": true, "off": false}});
+    let config = json!({"enabled": false, "fallthrough": {"variant": "on"},
+        "rules": [{"name": "r", "match": "any", "serve": {"variant": "on"}, "conditions": [
+            {"attribute": "a", "operator": "before", "values": vec!["2027-01-31"; 450]}]}]});
+    for n in 0..3 {
+        test.ok(&acme, "POST", &format!("{base}/flags"), dates(n)).await;
+        let path = format!("{base}/flags/d{n}/environments/staging?version=0");
+        match n {
+            0 | 1 => drop(test.ok(&acme, "PUT", &path, config.clone()).await),
+            _ => test.fails(&acme, "PUT", &path, config.clone(), "invalid").await,
+        }
+    }
+
+    // An import writes references out. Later requests have to send all of it.
+    let long: Vec<String> = (0..1_000).map(|n| format!("{n:0>100}")).collect();
+    let import = |times: usize| {
+        let parts = vec![json!({"$ref": "long"}); times];
+        json!({"environments": ["development"], "definition": {
+            "$evaluators": {"long": {"in": [{"var": "a"}, long]}},
+            "flags": {format!("long{times}"): {"state": "ENABLED",
+                "variants": {"on": true, "off": false}, "defaultVariant": "off",
+                "targeting": {"if": [{"or": parts}, "on", "off"]}}}}})
+    };
+    test.fails(&acme, "POST", &format!("{base}/import/flagd"), import(2), "invalid").await;
+    test.ok(&acme, "POST", &format!("{base}/import/flagd"), import(1)).await;
+    let long = test.ok(&acme, "GET", &format!("{base}/flags/long1"), json!({})).await;
+    let mut config = long["environments"]["development"]["config"].clone();
+    config["enabled"] = false.into();
+    let path = format!("{base}/flags/long1/environments/development?version=1");
+    test.ok(&acme, "PUT", &path, config).await;
+
+    // A date is short, but the rule for it is not.
+    let segment = json!({"key": "dates", "name": "x", "rule": {"match": "any",
+        "conditions": [{"attribute": "a", "operator": "before", "values": vec!["2027-01-31"; 9_000]}]}});
+    test.fails(&acme, "PUT", &format!("{base}/segments/dates?version=0"), segment, "invalid").await;
+
+    let mut evaluators = serde_json::Map::new();
+    for n in 0..18 {
+        let next = json!({"$ref": format!("e{}", n + 1)});
+        evaluators.insert(format!("e{n}"), json!({"or": [next, next]}));
+    }
+    evaluators.insert("e18".into(), json!(true));
+    let import = json!({"environments": ["development"], "definition": {
+        "$evaluators": evaluators, "flags": {"x": {"state": "ENABLED",
+            "variants": {"on": true}, "defaultVariant": "on",
+            "targeting": {"if": [{"$ref": "e0"}, "on"]}}}}});
+    test.fails(&acme, "POST", &format!("{base}/import/flagd"), import, "invalid").await;
+}
+
+#[sqlx::test]
+async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let flag = json!({"key": "f", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+    let path = "/projects/acme.web/flags/f/environments/production";
+    test.ok(&acme, "PUT", &format!("{path}?version=0"), on()).await;
+    let other = json!({"key": "g", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", other).await;
+    test.ok(&acme, "PATCH", "/organization", json!({"approvals": true})).await;
+    let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "approver"})).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.ok(&bob, "POST", "/invitations/accept", accept).await;
+    sqlx::query(
+        "insert into audit (actor, action, target, organization, quota)
+         select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+
+    // Neither what is always allowed nor other urgent proposals use up the reserve.
+    sqlx::query(
+        "insert into audit (actor, action, target, organization, quota)
+         select 'x', 'flag.archive', 'x', 'acme', null from generate_series(1, 300)
+         union all select 'x', 'x', 'x', 'acme', 'urgent' from generate_series(1, 199)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    // As many proposals as can be open.
+    sqlx::query(
+        "insert into change_requests (project, title, change, author_id, author)
+         select 'acme.web', 'x', '[]', 'x', 'x' from generate_series(1, 50)",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+
+    let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;
+    let mut config = current["environments"]["production"]["config"].clone();
+    let propose = |config: &Value| {
+        json!({"title": "off", "changes": [{"kind": "flag_config", "flag": "f",
+            "environment": "production", "config": config, "version": 1}]})
+    };
+    let requests = "/projects/acme.web/change-requests";
+    config["off_variant"] = "off".into();
+    test.fails(&acme, "POST", requests, propose(&config), "conflict").await;
+    config["off_variant"] = Value::Null;
+    config["enabled"] = false.into();
+    let direct = format!("{path}?version=1");
+    test.fails(&acme, "PUT", &direct, config.clone(), "approval_required").await;
+    // One that is off already does not make it less urgent.
+    let mut both = propose(&config);
+    let other = test.ok(&acme, "GET", "/projects/acme.web/flags/g", json!({})).await;
+    let (config, version) = (
+        &other["environments"]["production"]["config"],
+        &other["environments"]["production"]["version"],
+    );
+    both["changes"].as_array_mut().unwrap().push(json!({"kind": "flag_config", "flag": "g",
+        "environment": "production", "config": config, "version": version}));
+    let request = test.ok(&acme, "POST", requests, both).await;
+    let approve = format!("{requests}/{}/approve", request["id"].as_str().unwrap());
+    test.ok(&bob, "POST", &approve, json!({})).await;
+    // The default was sent, so from now on it is stored.
+    let other = test.ok(&acme, "GET", "/projects/acme.web/flags/g", json!({})).await;
+    assert_eq!(other["environments"]["production"]["version"], 1);
+    let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;
+    let config = &current["environments"]["production"]["config"];
+    assert_eq!(config["enabled"], false);
+    // It is off, so there is no hurry any more.
+    let mut again = propose(config);
+    again["changes"][0]["version"] = 2.into();
+    test.fails(&acme, "POST", requests, again, "conflict").await;
 }

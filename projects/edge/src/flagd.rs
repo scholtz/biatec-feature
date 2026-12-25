@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use biatec_engine::{Evaluation, EvaluationError, Reason};
+use crate::http::BULK_STEPS;
+use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::auth;
 use biatec_proto::flagd::{evaluation_v1 as v1, evaluation_v2 as v2, sync};
 use biatec_proto::sync::SdkKeyKind;
@@ -90,10 +91,12 @@ impl Flagd {
         };
         let name = &project.snapshot.project;
         self.events.count(name, flag, e.variant);
-        if let (Some(experiment), Some(variant), Some(key)) =
-            (project.exposed(flag, &context, now), e.variant, context["targetingKey"].as_str())
-        {
-            self.events.exposure(&experiment.id, unit(name, key), variant);
+        if let (Some(experiment), Some(variant), Some(key)) = (
+            project.exposed(flag, &context, now, &mut { MAX_STEPS }),
+            e.variant,
+            context["targetingKey"].as_str(),
+        ) {
+            self.events.exposure(name, &experiment.id, unit(name, key), variant);
         }
         Ok(Resolved {
             value,
@@ -202,7 +205,9 @@ fn to_status(error: EvaluationError) -> Status {
     match error {
         EvaluationError::FlagNotFound(_) => Status::not_found(message),
         EvaluationError::InvalidFlag { .. } => Status::data_loss(message),
-        EvaluationError::UnknownVariant { .. } => Status::unknown(message),
+        EvaluationError::UnknownVariant { .. } | EvaluationError::TooManySteps(_) => {
+            Status::unknown(message)
+        }
     }
 }
 
@@ -389,11 +394,13 @@ evaluation_service! {
                 metadata: Some(to_struct(e.metadata)),
             })
         };
+        let mut left = BULK_STEPS;
         let flags = project
             .flags
             .keys()
             .filter_map(|key| {
-                let evaluation = project.flags.evaluate(key, &context, now).ok()?;
+                let evaluation =
+                    project.flags.evaluate_within(key, &context, now, &mut left).ok()?;
                 Some((key.to_owned(), any(evaluation)?))
             })
             .collect();

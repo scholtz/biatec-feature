@@ -19,6 +19,8 @@ pub enum Error {
     ApprovalRequired,
     Invalid(Message),
     TooManyAttempts,
+    /// The body of the request did not arrive in time.
+    TooSlow,
     /// The details are for the log, not for the caller.
     Unavailable(String),
     Internal(String),
@@ -34,6 +36,7 @@ impl Error {
             }
             Self::ApprovalRequired => Message::ApprovalRequired,
             Self::TooManyAttempts => Message::TooManyAttempts,
+            Self::TooSlow => Message::InvalidBody { detail: "timeout".into() },
             Self::Unavailable(_) => Message::ServiceUnavailable,
             Self::Internal(_) => Message::InternalError,
         }
@@ -49,6 +52,7 @@ impl Error {
             Self::ApprovalRequired => (StatusCode::CONFLICT, "approval_required"),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"),
+            Self::TooSlow => (StatusCode::REQUEST_TIMEOUT, "timeout"),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
@@ -88,6 +92,11 @@ impl From<sqlx::Error> for Error {
             }
             sqlx::Error::Database(e) if e.is_foreign_key_violation() => {
                 Self::Conflict(Message::ReferenceInvalid)
+            }
+            // Deadlock, or a query that took too long. Nothing was changed, and trying
+            // again can help.
+            sqlx::Error::Database(e) if matches!(e.code().as_deref(), Some("40P01" | "57014")) => {
+                Self::Unavailable(error.to_string())
             }
             sqlx::Error::Io(_)
             | sqlx::Error::Tls(_)

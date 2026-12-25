@@ -34,6 +34,9 @@ pub struct Config {
     /// `RATE_LIMIT_PER_SECOND`: OFREP and event requests per SDK key, counted
     /// in each replica. 0 means no limit.
     pub rate_limit: u32,
+    /// `STREAMS_PER_PROJECT`: open event streams, counted in each replica. 0 means
+    /// no limit.
+    pub streams: usize,
     /// `CONTEXT_VALUES`: JSON object that is added to the context of every
     /// evaluation, such as the region. It wins over values of the application.
     pub context_values: Map<String, Value>,
@@ -74,6 +77,7 @@ impl Config {
                 .map(|o| o.trim().to_owned())
                 .collect(),
             rate_limit: parsed("RATE_LIMIT_PER_SECOND", "0")?,
+            streams: parsed("STREAMS_PER_PROJECT", "0")?,
             context_values: context_values(var("CONTEXT_VALUES").as_deref().unwrap_or("{}"))?,
         })
     }

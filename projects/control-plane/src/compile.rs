@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use biatec_engine::FlagSet;
+use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
 use biatec_proto::sync::SnapshotContent;
 use serde_json::{Map, Value, json};
 
@@ -33,13 +33,37 @@ pub struct Source {
     pub segments: BTreeMap<String, Matcher>,
     pub experiments: Vec<RunningExperiment>,
     pub sdk_keys: Vec<biatec_proto::sync::SdkKey>,
+    /// Memory for the rules after every reference was replaced by a copy.
+    pub max_expanded: usize,
 }
 
 type Result<T> = std::result::Result<T, Message>;
 
 pub fn compile(source: &Source) -> Result<SnapshotContent> {
+    compile_sized(source).map(|(content, _)| content)
+}
+
+/// Also returns the size that `max_expanded` limits.
+pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
+    // Disabled flags are not in the snapshot, but they are checked as well.
+    let segments: usize = source.segments.values().map(least).sum();
+    let size = segments + source.flags.iter().map(least_of_flag).sum::<usize>();
+    if size > source.max_expanded {
+        return Err(Message::DefinitionTooLarge {
+            size: size.to_string().into(),
+            limit: source.max_expanded.to_string().into(),
+        });
+    }
+    let mut evaluators = Map::new();
+    for (key, matcher) in &source.segments {
+        let rule = fits([matcher])
+            .and_then(|()| matcher_logic(matcher, None))
+            .map_err(|e| Message::InSegment { segment: key.into(), problem: e.into() })?;
+        evaluators.insert(segment_ref(key), rule);
+    }
     let mut flags = Map::new();
     let mut experiments = Vec::new();
+    let mut budget = source.max_expanded;
     for flag in &source.flags {
         let compiled = flag_definition(flag, &source.segments)
             .map_err(|e| Message::InFlag { flag: (&flag.key).into(), problem: e.into() })?;
@@ -49,15 +73,10 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
                 id: experiment.id.clone(),
                 key: experiment.key.clone(),
                 flag_key: flag.key.clone(),
-                eligibility: eligibility(&flag.config, &source.segments)?.to_string(),
+                eligibility: eligibility(&flag.config, source, &evaluators, &mut budget)?
+                    .to_string(),
             });
         }
-    }
-    let mut evaluators = Map::new();
-    for (key, matcher) in &source.segments {
-        let rule = matcher_logic(matcher, None)
-            .map_err(|e| Message::InSegment { segment: key.into(), problem: e.into() })?;
-        evaluators.insert(segment_ref(key), rule);
     }
     let mut document = json!({
         "$schema": "https://flagd.dev/schema/v0/flags.json",
@@ -69,8 +88,9 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
     }
     let flag_configuration = document.to_string();
     // The edge loads snapshots with the same code. What passes here is served.
-    FlagSet::parse(&flag_configuration)?;
-    Ok(SnapshotContent {
+    let set = FlagSet::parse_within(&flag_configuration, source.max_expanded)?;
+    let size = size.max(set.expanded).max(source.max_expanded - budget);
+    let content = SnapshotContent {
         flag_configuration,
         client_visible_flags: source
             .flags
@@ -80,7 +100,8 @@ pub fn compile(source: &Source) -> Result<SnapshotContent> {
             .collect(),
         sdk_keys: source.sdk_keys.clone(),
         experiments,
-    })
+    };
+    Ok((content, size))
 }
 
 /// The part of a snapshot that applications can observe. Disabled flags are
@@ -215,6 +236,10 @@ fn targeting(
         return Ok(Some(custom.clone()));
     }
     let mut branches = Vec::new();
+    // A disabled flag is not in the definition, and must not stop other changes.
+    if config.enabled {
+        fits(config.rules.iter().map(|rule| &rule.when))?;
+    }
     for rule in &config.rules {
         branches.push(matcher_logic(&rule.when, Some(segments))?);
         branches.push(serve_logic(flag, &rule.serve));
@@ -248,13 +273,20 @@ fn serve_logic(flag: &str, serve: &Serve) -> Value {
 }
 
 /// True for units that no rule catches, so that they reach the split.
-fn eligibility(config: &FlagConfig, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
+/// It lives outside the document, so it has no references.
+fn eligibility(
+    config: &FlagConfig,
+    source: &Source,
+    evaluators: &Map<String, Value>,
+    budget: &mut usize,
+) -> Result<Value> {
     if !config.enabled || config.custom.is_some() {
         return Ok(json!(false));
     }
     let mut rules = Vec::new();
     for rule in &config.rules {
-        rules.push(inline(matcher_logic(&rule.when, Some(segments))?, segments)?);
+        let rule = matcher_logic(&rule.when, Some(&source.segments))?;
+        rules.push(biatec_engine::inline_references(&rule, evaluators, budget)?);
     }
     Ok(match rules.is_empty() {
         true => json!(true),
@@ -262,33 +294,48 @@ fn eligibility(config: &FlagConfig, segments: &BTreeMap<String, Matcher>) -> Res
     })
 }
 
-/// Replaces segment references, for rules that live outside the document.
-fn inline(rule: Value, segments: &BTreeMap<String, Matcher>) -> Result<Value> {
-    Ok(match rule {
-        Value::Object(map) => {
-            if let Some(name) = map.get("$ref").and_then(Value::as_str) {
-                let found = segments.iter().find(|(key, _)| segment_ref(key) == name);
-                let (_, matcher) =
-                    found.ok_or_else(|| Message::SegmentNotFound { segment: name.into() })?;
-                return matcher_logic(matcher, None);
-            }
-            let mut out = Map::new();
-            for (key, value) in map {
-                out.insert(key, inline(value, segments)?);
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => {
-            items.into_iter().map(|i| inline(i, segments)).collect::<Result<_>>()?
-        }
-        literal => literal,
-    })
-}
-
 /// flagd accepts only word characters in references. Segment keys have no
 /// underscore, so names stay unique.
 fn segment_ref(key: &str) -> String {
     format!("segment_{}", key.replace('-', "_"))
+}
+
+/// Bytes that the rule for the matcher has at least.
+fn least(matcher: &Matcher) -> usize {
+    use Operator as Op;
+    let of_condition = |c: &Condition| {
+        let texts: usize = c.values.iter().filter_map(Value::as_str).map(str::len).sum();
+        let each = match c.operator {
+            Op::OneOf | Op::NotOneOf => 2,
+            Op::Before | Op::After => 1_000,
+            Op::GreaterThan | Op::GreaterOrEqual | Op::LessThan | Op::LessOrEqual => 50,
+            _ => 20,
+        };
+        texts + c.values.len() * each
+    };
+    matcher.conditions.iter().map(of_condition).sum()
+}
+
+fn least_of_flag(flag: &Flag) -> usize {
+    let conditions = flag.config.rules.iter().flat_map(|rule| &rule.when.conditions);
+    let values: usize = conditions.map(|c| c.values.len() * size_of::<Value>()).sum();
+    let rules: usize = flag.config.rules.iter().map(|rule| least(&rule.when)).sum();
+    let custom = flag.config.custom.as_ref().map_or(0, biatec_engine::memory_of);
+    let metadata: usize = flag.metadata.values().filter_map(Value::as_str).map(str::len).sum();
+    rules + values + custom + metadata
+}
+
+/// Refuses lists of values that cannot fit into a definition, before the rules
+/// are built for them: a date of 10 characters becomes more than 1,000.
+pub fn fits<'a>(matchers: impl IntoIterator<Item = &'a Matcher>) -> Result<()> {
+    let size: usize = matchers.into_iter().map(least).sum();
+    match size > MAX_DEFINITION_BYTES {
+        true => Err(Message::DefinitionTooLarge {
+            size: size.to_string().into(),
+            limit: MAX_DEFINITION_BYTES.to_string().into(),
+        }),
+        false => Ok(()),
+    }
 }
 
 /// `segments` is `None` inside a segment, which cannot refer to others.
@@ -499,6 +546,7 @@ mod tests {
 
     fn source(config: FlagConfig) -> Source {
         Source {
+            max_expanded: MAX_DEFINITION_BYTES * 16,
             project: "shop".into(),
             flags: vec![Flag {
                 key: "f".into(),
@@ -528,6 +576,17 @@ mod tests {
 
     fn rule(conditions: Vec<Condition>, serve: Serve) -> Rule {
         Rule { name: String::new(), when: all(conditions), serve }
+    }
+
+    #[test]
+    fn only_enabled_flags_have_to_fit() {
+        let dates = vec![json!("2027-01-01"); 3_000];
+        let long = condition("at", Operator::Before, json!(dates));
+        let mut long = source(config(vec![rule(vec![long], variant("on"))], variant("off")));
+        assert!(matches!(compile(&long), Err(Message::InFlag { .. })));
+        long.flags[0].config.enabled = false;
+        long.max_expanded = usize::MAX;
+        assert!(compile(&long).is_ok());
     }
 
     /// Variant and reason, or `None` when the application default applies.
@@ -645,8 +704,8 @@ mod tests {
         let content =
             compile(&source(config(vec![rule(vec![in_segment], variant("on"))], half()))).unwrap();
         let rule = biatec_engine::Condition::parse(&content.experiments[0].eligibility).unwrap();
-        assert!(!rule.matches("f", &json!({"email": "a@beta.io"}), 0));
-        assert!(rule.matches("f", &json!({"email": "a@other.io"}), 0));
+        assert!(!rule.matches("f", &json!({"email": "a@beta.io"}), 0, &mut 1_000));
+        assert!(rule.matches("f", &json!({"email": "a@other.io"}), 0, &mut 1_000));
         assert!(observable(&content).to_string().contains("segment_beta_testers"));
     }
 

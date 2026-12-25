@@ -45,8 +45,9 @@ jobs:
         shell: bash # with pipefail, so that the limit below counts
         run: |
           source <(cargo llvm-cov show-env --sh)
-          # The cache brings the measurements of an earlier run.
-          cargo llvm-cov clean --workspace --profraw-only
+          # The cache brings the measurements and the programs of earlier runs,
+          # and the report would count both.
+          cargo llvm-cov clean --workspace
           bash scripts/test-rust.sh --locked
           { echo '```'; cargo llvm-cov report --summary-only --fail-under-lines 80; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -74,6 +75,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - run: node scripts/check-locales.mjs
+      - run: node scripts/check-sign-up.mjs
 
   charts:
     runs-on: ubuntu-24.04

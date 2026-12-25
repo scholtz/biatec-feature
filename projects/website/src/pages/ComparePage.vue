@@ -3,6 +3,7 @@ import CompareTable from '../components/CompareTable.vue';
 import { checkGroups, free, freeRows, hosted, improvements, key, ofrepChecks, products } from '../comparison';
 import type { Cell, Observation } from '../comparison';
 import { useSite } from '../i18n';
+import { service } from '../site';
 import { planned, text } from '../status';
 import { RichText } from '../text';
 
@@ -84,7 +85,7 @@ const seen = all.map(([id, p]) => ({
     <CompareTable :first="t('compare.productColumn')" :columns="[t('compare.hosted.provider'), 'OFREP']" :groups="services" />
 
     <h2 id="others">{{ t('compare.others') }}</h2>
-    <dl class="others"><div v-for="id in others" :key="id"><dt>{{ t(key(id, 'title')) }}</dt><dd>{{ t(key(id, 'text')) }}</dd></div></dl>
+    <dl class="others"><div v-for="id in others" :key="id"><dt>{{ t(key(id, 'title')) }}</dt><dd>{{ t(key(id, 'text')) }}<template v-if="id === 'launchdarkly' && !service.operator"> {{ t('compare.notHosted') }}</template></dd></div></dl>
   </div>
 </template>
 

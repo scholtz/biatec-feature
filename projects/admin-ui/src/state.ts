@@ -1,21 +1,74 @@
-import { reactive, ref } from 'vue';
-import { ApiError, applyChange, get, request } from './api';
-import type { Change, Environment, Principal, Project, Role } from './api';
+import { computed, reactive, readonly, ref } from 'vue';
+import { ApiError, actIn, applyChange, get, request } from './api';
+import type { Change, Environment, Methods, Organization, Principal, Project, Role } from './api';
 import { t } from './i18n';
 
 export const state = reactive({
   me: null as Principal | null,
   projects: [] as Project[],
   environments: [] as Environment[],
+  organizations: [] as Organization[],
+  methods: null as Methods | null,
 });
 
+/** A list that a server of the previous version, during an upgrade, does not know. */
+export const getNew = <T>(path: string) =>
+  get<T[]>(path).catch((error): T[] => {
+    if (error instanceof ApiError && error.status === 404) return [];
+    throw error;
+  });
+
 export async function loadShared() {
-  const [me, projects, environments] = await Promise.all([
-    get<Principal>('/auth/me'),
+  // The first answer decides the organization of this page, the others follow it.
+  const me = await get<Principal>('/auth/me');
+  me.organization ??= 'default';
+  actIn(me.organization);
+  const [projects, environments, organizations, methods] = await Promise.all([
     get<Project[]>('/projects'),
     get<Environment[]>('/environments'),
+    getNew<Organization>('/organizations'),
+    get<Methods>('/auth/methods'),
   ]);
-  Object.assign(state, { me, projects, environments });
+  // Neither does it send this.
+  for (const environment of environments) environment.needs_approval ??= environment.protected;
+  Object.assign(state, { me, projects, environments, organizations, methods });
+}
+
+/** Goes to the organization that owns the project. Links to a project come from colleagues, or from before the sign-in. */
+export async function followProject(project: string) {
+  const owner = project.includes('.') ? project.split('.')[0] : 'default';
+  if (!state.organizations.some((o) => o.key === owner && !o.current)) return;
+  await request('POST', '/auth/organization', { organization: owner });
+  actIn(undefined);
+  await loadShared();
+}
+
+export const organization = computed(() => state.organizations.find((o) => o.current));
+/** The operator of the installation manages environments, edges and accounts for everybody. */
+export const isOperator = computed(() => state.me?.organization === 'default');
+/** Installations for a single organization do not show that there could be more. */
+export const showOrganization = computed(() => !!organization.value && (!isOperator.value || state.organizations.length > 1 || !!state.methods?.sign_up));
+
+const invitationKey = 'biatec-invitation';
+// The browser throws when it blocks the storage.
+function stored() {
+  try {
+    return sessionStorage.getItem(invitationKey) ?? '';
+  } catch {
+    return '';
+  }
+}
+const pending = ref(stored());
+export const pendingInvitation = readonly(pending);
+/** The invitation has to survive the way to the sign-in page of GitHub and back. */
+export function keepInvitation(invitation: string) {
+  pending.value = invitation;
+  try {
+    if (invitation) sessionStorage.setItem(invitationKey, invitation);
+    else sessionStorage.removeItem(invitationKey);
+  } catch {
+    // Then it lasts until the page is left.
+  }
 }
 
 const ranks: Role[] = ['viewer', 'editor', 'approver', 'admin'];

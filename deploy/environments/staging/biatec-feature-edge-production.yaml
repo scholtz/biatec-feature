@@ -1,0 +1,16 @@
+existingSecret: biatec-feature-edge-production
+upstream: { url: "http://biatec-feature-control-plane:9090" }
+replicas: 2
+# The flags of all organizations are in memory.
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 3Gi }
+# For each SDK key and replica, so that one application cannot slow down the others.
+rateLimitPerSecond: 200
+streamsPerProject: 5000
+ingress:
+  enabled: true
+  className: cilium
+  host: production.staging.flags.features.biatec.io
+  tlsSecret: biatec-feature-edge-production-tls
+  annotations: { cert-manager.io/cluster-issuer: letsencrypt }

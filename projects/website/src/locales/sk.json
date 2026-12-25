@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Provider pre Node.js",
   "compare.others": "Kedy sa viac hodí iný produkt",
   "compare.launchdarkly.title": "Zvoľte LaunchDarkly,",
-  "compare.launchdarkly.text": "ak nechcete prevádzkovať servery. Je to hosťovaná služba. Biatec Feature hosťovanú verziu nemá.",
+  "compare.launchdarkly.text": "ak nechcete prevádzkovať servery. Je to hosťovaná služba.",
+  "compare.notHosted": "Biatec Feature hosťovanú verziu nemá.",
   "compare.growthbook.title": "Zvoľte GrowthBook,",
   "compare.growthbook.text": "ak chcete experimenty analyzovať vo svojom dátovom sklade. Biatec Feature analyzuje len udalosti, ktoré mu pošlete.",
   "compare.flipt.title": "Zvoľte Flipt,",
@@ -307,6 +308,8 @@
   "notFound.text": "Adresa sa možno zmenila.",
   "notFound.link": "Prejsť na úvodnú stránku",
 
+  "legal.terms": "Podmienky používania",
+  "legal.privacy": "Informácie o ochrane súkromia",
   "docs.contents": "Obsah",
   "docs.next": "Ďalej:",
 
@@ -339,6 +342,34 @@
     "- [Špecifikácia](repo:docs/SPECIFICATION.md): architektúra, protokoly a správanie pri výpadkoch, v angličtine",
     "- [Prevádzka](repo:docs/OPERATIONS.md): aktualizácie, zálohovanie, metriky a upozornenia, v angličtine",
     "- Popis API: `/api/v1/openapi.json` vo vašej inštalácii"
+  ],
+
+  "docs.hosted.title": "Použiť bezplatnú službu",
+  "docs.hosted.description": "Používajte Biatec Feature bez vlastných serverov: prihláste sa cez GitHub, vytvorte organizáciu, pozvite kolegov a pripojte prvú aplikáciu.",
+  "docs.hosted": [
+    "# Použiť bezplatnú službu",
+    "> Nepotrebujete vlastné servery. Biatec Feature prevádzkujeme pre všetkých a zadarmo.",
+    "## {#start} Začíname",
+    "1. Otvorte [app.features.biatec.io](https://app.features.biatec.io) a zvoľte **Pokračovať cez GitHub**. Čítame iba váš verejný profil.",
+    "1. Pomenujte svoju organizáciu. Patria do nej vaše projekty, flagy a kolegovia a iné organizácie ich nevidia.",
+    "1. Vytvorte projekt a flag a potom kľúč SDK v časti **Pripojenie**. GUI zobrazí adresu pre vašu aplikáciu. [Viac o pripojení](/docs/connect)",
+    "## {#team} Pozvite kolegov",
+    "Otvorte **Prístup**, zvoľte **Pozvať osobu** a pošlite odkaz. Funguje raz a vyprší po 7 dňoch. V časti **Organizácia** potom môžete pre produkciu vyžadovať schválenie druhou osobou.",
+    "## {#limits} Limity",
+    "Všetci zdieľajú rovnaké servery, preto má každá organizácia limity:",
+    "- 5 projektov, v každom 200 flagov, 20 experimentov a 20 kľúčov SDK",
+    "- 25 ľudí a 20 tokenov API",
+    "- 1 000 zmien za 24 hodín; vypnúť flag môžete vždy",
+    "- približne 200 požiadaviek za sekundu na každý kľúč SDK",
+    "- 20 000 udalostí experimentov na projekt a deň; ďalšie sa nepočítajú",
+    "- údaje experimentov uchovávame 90 dní",
+    "- aplikácie sa pripájajú cez OFREP; providery flagd bežiace v procese potrebujú vlastnú inštaláciu",
+    "Potrebujete viac? [Nainštalujte si ho sami](/docs). Je to rovnaký softvér bez limitov.",
+    "## {#promise} Na čo sa môžete spoľahnúť",
+    "Služba nemá záruku dostupnosti. Keď je nedostupná, aplikácie použijú predvolenú hodnotu vo vašom kóde.",
+    "Odísť môžete kedykoľvek. **Zmazať organizáciu** odstráni všetko naraz.",
+    "Servery platia [sponzori](https://github.com/sponsors/scholtz).",
+    "[Podmienky používania](/terms), [informácie o ochrane súkromia](/privacy)"
   ],
 
   "docs.flag.title": "Vytvorenie prvého flagu",

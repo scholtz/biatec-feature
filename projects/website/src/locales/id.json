@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Provider untuk Node.js",
   "compare.others": "Kapan produk lain lebih cocok",
   "compare.launchdarkly.title": "Pilih LaunchDarkly",
-  "compare.launchdarkly.text": "jika Anda tidak ingin menjalankan server. LaunchDarkly adalah layanan yang di-host. Biatec Feature tidak memiliki versi yang di-host.",
+  "compare.launchdarkly.text": "jika Anda tidak ingin menjalankan server. LaunchDarkly adalah layanan yang di-host.",
+  "compare.notHosted": "Biatec Feature tidak memiliki versi yang di-host.",
   "compare.growthbook.title": "Pilih GrowthBook",
   "compare.growthbook.text": "jika eksperimen Anda perlu dianalisis di gudang data Anda. Biatec Feature hanya menganalisis peristiwa yang dikirimkan kepadanya.",
   "compare.flipt.title": "Pilih Flipt",
@@ -307,6 +308,8 @@
   "notFound.text": "Alamatnya mungkin telah berubah.",
   "notFound.link": "Buka halaman utama",
 
+  "legal.terms": "Ketentuan penggunaan",
+  "legal.privacy": "Pemberitahuan privasi",
   "docs.contents": "Daftar isi",
   "docs.next": "Berikutnya:",
 
@@ -339,6 +342,34 @@
     "- [Spesifikasi](repo:docs/SPECIFICATION.md): arsitektur, protokol, dan perilaku saat terjadi kegagalan, dalam bahasa Inggris",
     "- [Operasional](repo:docs/OPERATIONS.md): peningkatan versi, pencadangan, metrik, dan peringatan, dalam bahasa Inggris",
     "- Deskripsi API: `/api/v1/openapi.json` di instalasi Anda"
+  ],
+
+  "docs.hosted.title": "Gunakan layanan gratis",
+  "docs.hosted.description": "Gunakan Biatec Feature tanpa server sendiri: masuk dengan GitHub, buat organisasi, undang rekan, dan hubungkan aplikasi pertama Anda.",
+  "docs.hosted": [
+    "# Gunakan layanan gratis",
+    "> Anda tidak memerlukan server sendiri. Kami menjalankan Biatec Feature untuk semua orang, tanpa biaya.",
+    "## {#start} Mulai",
+    "1. Buka [app.features.biatec.io](https://app.features.biatec.io) dan pilih **Lanjutkan dengan GitHub**. Kami hanya membaca profil publik Anda.",
+    "1. Beri nama organisasi Anda. Proyek, flag, dan rekan Anda ada di dalamnya, dan organisasi lain tidak dapat melihatnya.",
+    "1. Buat proyek dan flag, lalu kunci SDK di **Hubungkan**. GUI menampilkan alamat untuk aplikasi Anda. [Selengkapnya tentang menghubungkan](/docs/connect)",
+    "## {#team} Undang rekan",
+    "Buka **Akses**, pilih **Undang orang**, lalu kirim tautannya. Tautan berfungsi sekali dan kedaluwarsa setelah 7 hari. Di **Organisasi** Anda kemudian dapat mewajibkan persetujuan orang kedua untuk produksi.",
+    "## {#limits} Batas",
+    "Semua orang berbagi server yang sama, jadi setiap organisasi memiliki batas:",
+    "- 5 proyek, masing-masing dengan 200 flag, 20 eksperimen, dan 20 kunci SDK",
+    "- 25 orang dan 20 token API",
+    "- 1.000 perubahan dalam 24 jam; flag selalu dapat dimatikan",
+    "- sekitar 200 permintaan per detik untuk setiap kunci SDK",
+    "- 20.000 peristiwa eksperimen per proyek per hari; selebihnya tidak dihitung",
+    "- data eksperimen disimpan selama 90 hari",
+    "- aplikasi terhubung melalui OFREP; provider flagd di dalam proses memerlukan instalasi sendiri",
+    "Jika perlu lebih, [instal sendiri](/docs). Perangkat lunaknya sama, tanpa batas.",
+    "## {#promise} Yang dapat Anda andalkan",
+    "Layanan ini tidak memiliki jaminan ketersediaan. Saat tidak dapat dijangkau, aplikasi memakai nilai bawaan di kode Anda.",
+    "Anda dapat berhenti kapan saja. **Hapus organisasi** menghapus semuanya sekaligus.",
+    "Server dibiayai oleh [sponsor](https://github.com/sponsors/scholtz).",
+    "[Ketentuan penggunaan](/terms), [pemberitahuan privasi](/privacy)"
   ],
 
   "docs.flag.title": "Membuat flag pertama",

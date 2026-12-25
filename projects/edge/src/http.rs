@@ -13,9 +13,9 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use biatec_engine::{Evaluation, EvaluationError, Reason};
+use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::sync::SdkKeyKind;
-use biatec_proto::{auth, sha256};
+use biatec_proto::{MAX_METRIC_VALUE, auth, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -24,7 +24,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::events::{Events, unit};
-use crate::limit::RateLimit;
+use crate::limit::{RateLimit, Streams};
 use crate::store::{Project, State, Store, unix_now};
 use crate::upstream::Upstream;
 
@@ -37,11 +37,20 @@ const REFETCH_PERIOD: Duration = Duration::from_secs(60);
 /// All browsers share one key and fetch at the same time after a change. They do
 /// not try again after a 429 and would keep the old flags, even after an
 /// emergency. Therefore these requests have a budget of their own, which is this
-/// much larger.
+/// much larger for a moment. A client can pretend to answer a change, so it is much
+/// smaller for a longer time.
 const REFETCH_FACTOR: u32 = 100;
+const REFETCH_FACTOR_LATER: u32 = 10;
+/// Steps for all flags of one request.
+pub const BULK_STEPS: u64 = 20 * MAX_STEPS;
+/// Steps that a request may use before it counts as more than one.
+const STEPS_PER_REQUEST: u64 = 5_000;
 
 pub fn refetches(per_second: u32) -> RateLimit {
-    RateLimit::new(per_second.saturating_mul(REFETCH_FACTOR))
+    RateLimit::with_burst(
+        per_second.saturating_mul(REFETCH_FACTOR_LATER),
+        per_second.saturating_mul(2 * REFETCH_FACTOR),
+    )
 }
 
 #[derive(Clone)]
@@ -50,7 +59,20 @@ pub struct App {
     pub events: Arc<Events>,
     pub limit: Arc<RateLimit>,
     pub refetches: Arc<RateLimit>,
+    pub streams: Arc<Streams>,
     pub context_values: Arc<Map<String, Value>>,
+}
+
+impl App {
+    /// Expensive rules use up more of the rate limit than one request, so the
+    /// limit also bounds the computing time of a key.
+    fn charge(&self, caller: &Caller, steps: u64) {
+        self.budget(caller).charge(&caller.key, price(steps));
+    }
+
+    fn budget(&self, caller: &Caller) -> &RateLimit {
+        if caller.refetch { &self.refetches } else { &self.limit }
+    }
 }
 
 pub fn router(app: App, cors_origins: &[String]) -> Router {
@@ -123,10 +145,17 @@ fn metrics(app: &App, upstream: &Upstream) -> String {
     out
 }
 
+/// What expensive rules cost in a budget.
+fn price(steps: u64) -> f64 {
+    (steps / STEPS_PER_REQUEST) as f64
+}
+
 struct Caller {
     project: Arc<Project>,
     kind: SdkKeyKind,
     key: String,
+    /// Answers a change event, and has the budget of these requests.
+    refetch: bool,
 }
 
 impl Caller {
@@ -158,7 +187,7 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
     let key = key.ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
     let state = app.store.state();
     let (project, kind) = state.authenticate(key).ok_or_else(|| unknown_key(&state))?;
-    Ok(Caller { project, kind, key: key.to_owned() })
+    Ok(Caller { project, kind, key: key.to_owned(), refetch: false })
 }
 
 #[allow(clippy::result_large_err)]
@@ -234,8 +263,9 @@ async fn bulk_caller(
     headers: &HeaderMap,
     query: &HashMap<String, String>,
 ) -> Result<Caller, Response> {
-    let caller = authenticate(app, headers)?;
-    if !is_refetch(&caller.project, query) {
+    let mut caller = authenticate(app, headers)?;
+    caller.refetch = is_refetch(&caller.project, query);
+    if !caller.refetch {
         within(&app.limit, &caller)?;
         return Ok(caller);
     }
@@ -316,19 +346,24 @@ async fn evaluate_one(
     };
     let now = unix_now();
     let project = &caller.project;
+    let mut left = 2 * MAX_STEPS;
     let result = match caller.may_see(&flag) {
-        true => project.flags.evaluate(&flag, &context, now),
+        true => project.flags.evaluate_within(&flag, &context, now, &mut left),
         false => Err(EvaluationError::FlagNotFound(flag.clone())),
     };
+    let experiment = match &result {
+        Ok(_) => project.exposed(&flag, &context, now, &mut left),
+        Err(_) => None,
+    };
+    app.charge(&caller, 2 * MAX_STEPS - left);
     match result {
         Ok(evaluation) => {
             let name = &project.snapshot.project;
             app.events.count(name, &flag, evaluation.variant);
-            let experiment = project.exposed(&flag, &context, now);
             if let (Some(experiment), Some(variant), Some(key)) =
                 (experiment, evaluation.variant, context["targetingKey"].as_str())
             {
-                app.events.exposure(&experiment.id, unit(name, key), variant);
+                app.events.exposure(name, &experiment.id, unit(name, key), variant);
             }
             Json(success(project, &flag, &evaluation, experiment.map(|e| e.key.as_str())))
                 .into_response()
@@ -362,18 +397,31 @@ async fn evaluate_all(
     };
     let now = unix_now();
     let project = &caller.project;
-    let flags: Vec<Value> = project
-        .flags
-        .keys()
-        .filter(|flag| caller.may_see(flag))
-        .map(|flag| match project.flags.evaluate(flag, &context, now) {
+    let mut flags: Vec<Value> = vec![];
+    let (mut left, mut resumed) = (BULK_STEPS, BULK_STEPS);
+    for flag in project.flags.keys().filter(|flag| caller.may_see(flag)) {
+        flags.push(match project.flags.evaluate_within(flag, &context, now, &mut left) {
             Ok(evaluation) => {
-                let experiment = project.exposed(flag, &context, now).map(|e| e.key.as_str());
-                success(project, flag, &evaluation, experiment)
+                let experiment = project.exposed(flag, &context, now, &mut left);
+                success(project, flag, &evaluation, experiment.map(|e| e.key.as_str()))
             }
             Err(error) => failure(flag, error.code(), &error.to_string()),
-        })
-        .collect();
+        });
+        // Expensive rules must not keep other requests from being answered.
+        if resumed - left > MAX_STEPS / 5 {
+            app.charge(&caller, resumed - left);
+            resumed = left;
+            tokio::task::yield_now().await;
+            // Many such requests at once were all let in before the first cost anything.
+            let budget = app.budget(&caller);
+            if budget.overdrawn(&caller.key, price(BULK_STEPS - left))
+                && let Err(refused) = within(budget, &caller)
+            {
+                return refused;
+            }
+        }
+    }
+    app.charge(&caller, resumed - left);
     let mut body = json!({
         "flags": flags,
         "metadata": { "flagSetId": project.snapshot.project, "revision": project.snapshot.revision },
@@ -408,12 +456,17 @@ async fn stream(
     let changes = app.store.changes();
     let state = app.store.state();
     let (project, kind) = state.authenticate(&key).ok_or_else(|| unknown_key(&state))?;
-    let caller = Caller { project, kind, key };
+    let caller = Caller { project, kind, key, refetch: true };
     // All browsers connect again at the same time after a restart.
     within(&app.refetches, &caller)?;
     let Caller { project, key, .. } = caller;
+    let place = app.streams.enter(&project.snapshot.project).ok_or_else(|| {
+        refused(StatusCode::TOO_MANY_REQUESTS, 60, "too many open streams of this project")
+    })?;
     let start = (changes, project.snapshot.revision);
     let events = futures::stream::unfold(start, move |(mut changes, seen)| {
+        // Free again when the client leaves.
+        let _ = &place;
         let (store, key) = (app.store.clone(), key.clone());
         async move {
             loop {
@@ -488,6 +541,9 @@ async fn collect(
     if batch.metrics.iter().any(|m| m.name.is_empty() || m.name.len() > 100) {
         return invalid("metric names must have 1 to 100 characters");
     }
+    if batch.metrics.iter().any(|m| m.value.abs() > MAX_METRIC_VALUE) {
+        return invalid("metric values must be between -1e15 and 1e15");
+    }
     // The database refuses them, together with all other events of the edge.
     let texts = batch.metrics.iter().map(|m| &m.name);
     if texts.chain(batch.exposures.iter().map(|e| &e.variant)).any(|text| text.contains('\0')) {
@@ -496,13 +552,19 @@ async fn collect(
     let project = &caller.project.snapshot.project;
     for event in batch.exposures {
         if caller.may_see(&event.flag)
+            && caller.project.flags.has_variant(&event.flag, &event.variant)
             && let Some(experiment) = caller.project.experiment(&event.flag)
         {
             let unit = unit(project, &event.targeting_key);
-            app.events.exposure(&experiment.id, unit, &event.variant);
+            app.events.exposure(project, &experiment.id, unit, &event.variant);
         }
     }
-    for metric in batch.metrics {
+    // The control plane stores only what a running experiment uses.
+    let metrics = match caller.project.has_experiments() {
+        true => batch.metrics,
+        false => vec![],
+    };
+    for metric in metrics {
         let unit = unit(project, &metric.targeting_key);
         app.events.metric(project, metric.name, unit, metric.value);
     }
@@ -528,6 +590,7 @@ mod tests {
             limit: Arc::new(RateLimit::new(limit)),
             context_values: Arc::new(context.as_object().unwrap().clone()),
             refetches: Arc::new(refetches(limit)),
+            streams: Streams::new(0),
         }
     }
 
@@ -620,6 +683,83 @@ mod tests {
         let request = Request::get("/ofrep/v1/stream?key=client-shop").body(HttpBody::empty());
         let refused = router(app.clone(), &["*".into()]).oneshot(request.unwrap()).await.unwrap();
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn open_streams_are_limited_per_project() {
+        let mut app = app(1, json!({}));
+        app.streams = Streams::new(25);
+        for name in ["shop", "other"] {
+            app.store.install(snapshot(name, 1, FLAGS), false).unwrap();
+        }
+        let open = async |key: &str| {
+            let request = Request::get(format!("/ofrep/v1/stream?key={key}"));
+            let request = request.body(HttpBody::empty()).unwrap();
+            router(app.clone(), &["*".into()]).oneshot(request).await.unwrap()
+        };
+        let mut held = vec![];
+        for _ in 0..25 {
+            held.push(open("client-shop").await);
+        }
+        assert!(held.iter().all(|r| r.status() == StatusCode::OK));
+        assert_eq!(open("server-shop").await.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(open("client-other").await.status(), StatusCode::OK);
+        held.pop();
+        assert_eq!(open("server-shop").await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expensive_rules_use_up_the_limit() {
+        let list: Vec<u32> = (0..250).collect();
+        let inner = json!({"map": [list, {"var": ""}]});
+        let rule = json!({"if": [{"in": [-1, {"map": [list, inner]}]}, "on", "off"]});
+        let flag = json!({
+            "state": "ENABLED", "variants": {"on": true, "off": false},
+            "defaultVariant": "on", "targeting": rule,
+        });
+        let flags = |n: usize| {
+            let all: Map<String, Value> = (0..n).map(|i| (format!("f{i}"), flag.clone())).collect();
+            json!({ "flags": all }).to_string()
+        };
+        let codes = |body: &Value| -> Vec<bool> {
+            let flags = body["flags"].as_array().unwrap();
+            flags.iter().map(|f| f["errorCode"] == "GENERAL").collect()
+        };
+
+        // Without a limit, all flags of a request share their steps.
+        let free = app(0, json!({}));
+        free.store.install(snapshot("shop", 1, &flags(200)), false).unwrap();
+        let (status, _, body) = post(&free, ALL, "server-shop", "{}").await;
+        let failed = codes(&body);
+        assert_eq!((status, failed.len()), (StatusCode::OK, 200));
+        assert!(!failed[0] && failed[199]);
+
+        let app = app(100, json!({}));
+        app.store.install(snapshot("shop", 1, &flags(3)), false).unwrap();
+        assert_eq!(post(&app, ALL, "server-shop", "{}").await.0, StatusCode::OK);
+        let mut allowed = 1;
+        while post(&app, ALL, "server-shop", "{}").await.0 == StatusCode::OK {
+            allowed += 1;
+        }
+        assert!(allowed < 10, "{allowed} of 200 cheap ones");
+        // A request is not refused because of its own cost.
+        let small = super::tests::app(1, json!({}));
+        small.store.install(snapshot("shop", 1, &flags(10)), false).unwrap();
+        let (status, _, body) = post(&small, ALL, "server-shop", "{}").await;
+        assert_eq!((status, codes(&body)), (StatusCode::OK, vec![false; 10]));
+        assert_eq!(post(&small, ALL, "server-shop", "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
+        // Others that were let in at the same moment are.
+        let many = super::tests::app(5, json!({}));
+        many.store.install(snapshot("shop", 1, &flags(10)), false).unwrap();
+        let all = (0..10).map(|_| post(&many, ALL, "server-shop", "{}"));
+        let all = futures::future::join_all(all).await;
+        let refused = all.iter().filter(|r| r.0 == StatusCode::TOO_MANY_REQUESTS).count();
+        assert!(refused > 5, "{refused}");
+        // Other keys, and the answers to a change, have their own budget.
+        assert_eq!(post(&app, ONE, "client-shop", "{}").await.0, StatusCode::NOT_FOUND);
+        app.store.install(snapshot("shop", 2, &flags(3)), false).unwrap();
+        let path = format!("{ALL}?flagConfigEtag=2");
+        assert_eq!(post(&app, &path, "server-shop", "{}").await.0, StatusCode::OK);
     }
 
     #[tokio::test]
@@ -721,13 +861,17 @@ mod tests {
     #[tokio::test]
     async fn event_batches_are_checked() {
         let app = app(0, json!({}));
-        app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        app.store.install(with_experiment(), false).unwrap();
         let metric = |name: &str| json!({"name": name, "targetingKey": "u"});
         let many = vec![metric("m"); MAX_EVENTS_PER_REQUEST + 1];
         for (body, status) in [
             (json!({"metrics": [metric("paid")]}), StatusCode::ACCEPTED),
             (json!({"metrics": [metric("")]}), StatusCode::BAD_REQUEST),
             (json!({"metrics": many}), StatusCode::BAD_REQUEST),
+            (
+                json!({"metrics": [{"name": "paid", "targetingKey": "u", "value": -1e200}]}),
+                StatusCode::BAD_REQUEST,
+            ),
             (json!({"metrics": [metric("a\0")]}), StatusCode::BAD_REQUEST),
             (
                 json!({"exposures": [{"flag": "public", "variant": "\0", "targetingKey": "u"}]}),
@@ -739,6 +883,13 @@ mod tests {
             assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, status);
         }
         assert_eq!(app.events.next_batch().unwrap().metrics[0].value, 1.0);
+        app.events.confirm();
+
+        // Accepted, but not kept without an experiment.
+        app.store.install(snapshot("shop", 2, FLAGS), false).unwrap();
+        let body = json!({"metrics": [metric("paid")]}).to_string();
+        assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
+        assert!(app.events.next_batch().is_none());
     }
 
     /// A project with an experiment on `public`, for everybody but staff.
@@ -773,7 +924,9 @@ mod tests {
             assert_eq!(all["flags"][0]["metadata"]["experiment"], experiment);
         }
         let event = |flag: &str| json!({"flag": flag, "variant": "on", "targetingKey": "web"});
-        let body = json!({"exposures": [event("public"), event("secret")]}).to_string();
+        let mut invented = event("public");
+        invented["variant"] = "x".repeat(100_000).into();
+        let body = json!({"exposures": [event("public"), event("secret"), invented]}).to_string();
         post(&app, "/v1/events", "client-shop", &body).await;
         let batch = app.events.next_batch().unwrap();
         assert_eq!(batch.exposures.len(), 2, "the evaluation of `u` and the event of `web`");

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Boxes, Braces, FlaskConical, Flag, FolderKanban, GitPullRequest, History, LogOut, Plug, ScrollText, Server, UsersRound } from '@lucide/vue';
+import { Boxes, Braces, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, LogOut, Plug, ScrollText, Server, UsersRound } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
-import { attempt, can, dismiss, state, toasts } from './state';
+import { attempt, can, dismiss, isOperator, organization, showOrganization, state, toasts } from './state';
 import { own } from './own-flags';
 import PersonBadge from './components/PersonBadge.vue';
 import LanguageSelect from './components/LanguageSelect.vue';
@@ -32,10 +32,19 @@ function select(event: Event) {
   void router.push(`/projects/${(event.target as HTMLSelectElement).value}/flags`);
 }
 
+async function enter(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const key = select.value;
+  // A full load clears data of the other organization from memory.
+  if (await attempt(() => request('POST', '/auth/organization', { organization: key }))) location.href = '/';
+  // The page still works in the old one, and must not show anything else.
+  else select.value = organization.value?.key ?? '';
+}
+
 async function logout() {
-  await attempt(() => request('POST', '/auth/logout'));
-  // A full load also clears data of the previous user from memory.
-  location.href = '/login';
+  // A full load also clears data of the previous user from memory. Never show the
+  // sign-in page while the session still works.
+  if (await attempt(() => request('POST', '/auth/logout'))) location.href = '/login';
 }
 </script>
 
@@ -48,6 +57,12 @@ async function logout() {
         <button class="menu" :aria-expanded="open" @click="open = !open">{{ t('nav.menu') }}</button>
       </div>
       <nav :class="{ open }" :aria-label="t('nav.main')">
+        <template v-if="showOrganization">
+          <select v-if="state.organizations.length > 1" class="organization" :value="organization?.key" :aria-label="t('organization.current')" @change="enter">
+            <option v-for="o in state.organizations" :key="o.key" :value="o.key">{{ o.name }}</option>
+          </select>
+          <strong v-else class="organization">{{ organization?.name }}</strong>
+        </template>
         <template v-if="project">
           <select :value="project" :aria-label="t('common.project')" @change="select">
             <option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option>
@@ -56,11 +71,12 @@ async function logout() {
           <hr />
         </template>
         <RouterLink to="/" :class="{ exact: route.path === '/' }" class="plain"><FolderKanban />{{ t('projects.title') }}</RouterLink>
-        <RouterLink to="/environments"><Server />{{ t('environments.title') }}</RouterLink>
+        <RouterLink v-if="isOperator && state.me?.grants.length" to="/environments"><Server />{{ t('environments.title') }}</RouterLink>
         <template v-if="can('admin')">
           <RouterLink to="/access"><UsersRound />{{ t('access.title') }}</RouterLink>
           <RouterLink to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
         </template>
+        <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>
         <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>
         <div class="me">
           <span class="person"><PersonBadge :name="state.me?.name ?? ''" />{{ state.me?.name }}</span>
@@ -99,7 +115,8 @@ nav > a:is(.router-link-active:not(.plain), .exact) svg { opacity: 1; color: #c3
 nav a:hover { background: #ffffff10; }
 nav a.router-link-active:not(.plain), nav a.exact { background: #7fb51c38; color: #fff; }
 nav :deep(select) { background: #ffffff0f; border-color: #ffffff2b; color: #fff; }
-nav > select { margin-bottom: 8px; }
+nav > select, strong.organization { margin-bottom: 8px; }
+strong.organization { padding-inline: 10px; overflow-wrap: anywhere; }
 nav :deep(option) { color: #000; background: #fff; }
 nav hr { border: 0; border-top: 1px solid #ffffff1f; width: 100%; margin: 10px 0; }
 .me { margin-top: auto; padding: 14px 10px 0; font-size: 0.85rem; display: grid; gap: 8px; justify-items: start; overflow-wrap: anywhere; }

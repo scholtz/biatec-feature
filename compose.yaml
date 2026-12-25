@@ -25,6 +25,11 @@ x-control-plane: &control-plane
     OIDC_CLIENT_SECRET: local-only
     PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
     ADMIN_GROUP: ${ADMIN_GROUP:-}
+    GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+    GITHUB_CLIENT_SECRET: local-only
+    GITHUB_URL: http://github:8095
+    GITHUB_API_URL: http://github:8095
+    SIGN_UP: ${SIGN_UP:-false}
   volumes: ["./projects/e2e/.tmp:/certificates:ro"]
   depends_on: { postgres: { condition: service_healthy } }
   restart: unless-stopped
@@ -88,3 +93,9 @@ services:
       SERVER_PORT: "8090"
       JSON_CONFIG: '{"interactiveLogin":true}'
     ports: ["127.0.0.1:18090:8090"]
+  github:
+    image: node:24-alpine
+    profiles: [directory]
+    init: true
+    command: [node, /github.mjs]
+    volumes: ["./projects/e2e/github.mjs:/github.mjs:ro"]

@@ -20,7 +20,7 @@ Applications integrate through **OpenFeature** and unmodified community provider
 
 ### Non-goals in phase 1
 
-Hosted SaaS, proprietary SDKs, session replay, product analytics, warehouse-native experiment analysis.
+Proprietary SDKs, session replay, product analytics, warehouse-native experiment analysis.
 
 ## 2. What we learned from existing products
 
@@ -119,7 +119,7 @@ Splits hash `[flagKey, targetingKey]`, or another attribute with *bucket by*. We
 
 The operators *before* and *after* compare points in time. The attribute is ISO 8601 text in UTC, `2027-01-31` or `2027-01-31T12:00:00Z`; the condition does not hold for another offset, or without seconds. Applications send dates as text, in JavaScript with `date.toISOString()`: the OFREP provider converts a `Date`, but the flagd providers do not, and the condition does not hold then. They compile to standard JsonLogic that compares numbers, because the JsonLogic libraries of some languages do not compare text. In-process providers therefore understand them too. Fractions of a second are ignored. *Greater than* and *less than* need a number: in-process providers of some languages report an error for other text.
 
-Limits: 2 MiB per snapshot source, 64 levels of rule nesting, 5,000 flags per project.
+Limits: 2 MiB per snapshot source, 1 GiB of memory for its rules with all segments and evaluators written out, 64 levels of rule nesting, 5,000 flags per project, and 500,000 steps for one evaluation. A flag that needs more steps answers `GENERAL`, and the application uses its default. All flags of one request have 10,000,000 steps together.
 
 ### 4.3 Keys
 
@@ -177,11 +177,11 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 **Re-fetch after a change.** A change event carries the revision as `etag` and the time as `lastModified`. When a client sends them back as `flagConfigEtag` and `flagConfigLastModified`, a replica that is still behind waits up to two seconds for that state, and then answers with the newest one it has.
 
-**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. Bulk requests that answer a change event (they carry its revision, and it is newer than the edge or the edge changed within the last minute) and new connections to the event stream have a separate limit, 100 times as high: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. A page that loads, or a tab that was hidden for long, sends the same request without a revision. It counts for the ordinary limit, and after a `429` it keeps the state that it has until the next change. The limit therefore protects against abuse and has to be well above the highest expected load. The default is no limit.
+**Rate limit.** `RATE_LIMIT_PER_SECOND` limits OFREP and event requests per SDK key in each replica, with bursts of twice the rate. More are answered with `429` and `Retry-After` in seconds. A request with expensive rules counts as several, one for each 5,000 steps. Bulk requests that answer a change event (they carry its revision, and it is newer than the edge or the edge changed within the last minute) and new connections to the event stream have a separate limit, 100 times as high for a burst and 10 times after that: all browsers share one key and ask at the same moment, and their provider does not try again after a `429`. A page that loads, or a tab that was hidden for long, sends the same request without a revision. It counts for the ordinary limit, and after a `429` it keeps the state that it has until the next change. `STREAMS_PER_PROJECT` limits the open event streams of a project in each replica, without a limit by default. The limit therefore protects against abuse and has to be well above the highest expected load. The default is no limit.
 
 **Context values of the edge.** `CONTEXT_VALUES`, a JSON object, is added to the context of every evaluation, for example the region. As in flagd, it wins over values with the same name from the application. `targetingKey` is not allowed, because all users would be the same one. In-process providers receive it as the sync context.
 
-**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript. Other languages send `POST /v1/events`.
+**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript. Other languages send `POST /v1/events`. Metric values are between -1e15 and 1e15.
 
 The published OFREP description is part of the tests: every kind of answer of a real edge is validated against it.
 
@@ -196,6 +196,23 @@ The flagd protocol does not define authentication. The listener is off by defaul
 ### 4.8 Dogfooding
 
 The product controls its own features with a seeded `biatec-feature` project. The GUI reads them through the OpenFeature web SDK and OFREP. Defaults are compiled in, so the control plane starts and works without any edge.
+
+### 4.9 Organizations and the hosted service
+
+One installation can serve many organizations. A self-hosted installation has one, `default`, and behaves as before.
+
+- **Organization**: owns projects, members, API tokens, invitations and its part of the audit log. Environments, edges and edge keys belong to the installation and are run by its operator.
+- **Operator**: an administrator of the organization `default`. Only the operator changes environments and edge keys, sees the edges with the projects of everybody, and disables accounts.
+- **Boundary**: every request acts in one organization: the one of the token, or the one that the session has chosen. The GUI names the organization that it shows in the header `X-Biatec-Organization`, so two tabs can work in two organizations; the server refuses a request for an organization without membership. Permissions are loaded for this organization only, and a project outside of it does not exist for the request (`404`). An administrator without a project scope is therefore an administrator of one organization, never of the installation.
+- **Project keys** are unique in the installation, because edges use them. Outside `default` the server puts the key of the organization in front, `acme.web`. Organization keys contain no dot, so nobody can take the key of somebody else.
+- **Accounts** belong to a person, not to an organization. Membership is a role binding. Directory groups give roles only in `default`.
+- **Sign-up** (`SIGN_UP=true`): sign-in with GitHub, then the person creates an organization or follows an invitation. The server asks GitHub only for the public profile. Invitations are links with a secret, valid once, for seven days, and only as long as their author is an administrator. No mail is sent.
+- **Approval by a second person** is a setting of each organization, off for a new one: a person alone could otherwise never change production.
+- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment, or 1 MiB of memory with all segments written out, disabled flags included; 128 KiB per request, 120 KiB for the configuration of a flag in one environment, 4 requests at a time in each replica (others wait), and besides them the results of one experiment, which may take 20 seconds, 1,000 changes and 10 MiB of audit entries in 24 hours, 20 metrics per experiment, and 20,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit, and proposals to do so have 200 changes and 10 MiB of their own, and up to 200 requests can be open with them. One person can create 3 organizations, and an installation closes the sign-up at 200 (`MAX_ORGANIZATIONS`). Edges limit requests per key, and share their buffer for events fairly between projects.
+- **Blocking**: the operator can block an organization with `PATCH /all-organizations/{organization}`. Nobody can work in it then, its tokens and SDK keys do not work, and its administrators cannot create another one.
+- **Leaving**: an administrator can delete the organization with everything in it, including its audit entries. Events of experiments are deleted in the background right after that.
+
+Every route of the management API is tested with a member of another organization. The list comes from the route table, so a new route without a case fails the test.
 
 ## 5. Non-functional requirements
 
@@ -234,6 +251,7 @@ This table is the source of truth for claims on the website.
 | Evaluation counts and last-seen per flag | ✔ | |
 | Helm, GitHub Actions, two deployment stages | ✔ | |
 | GUI, website and API messages in 17 languages | ✔ | |
+| Organizations, sign-up with GitHub, invitations, limits | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout, webhooks | | ✔ |
 | Signed snapshots (Ed25519) | | ✔ |

@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use crate::auth::hash_password;
 use crate::change::{Approval, create_flag, lock_project, republish};
 use crate::config::Config;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::model::{FlagConfig, FlagKind, FlagType, NewFlag, Serve};
 
 /// Project with the flags that control Biatec Feature itself.
@@ -63,7 +63,7 @@ pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
                  insert into users (provider, external_id, username, display_name, password_hash)
                  select 'local', 'admin', 'admin', 'Administrator', $1
                  where not exists (select 1 from users where provider = 'local') returning id)
-             insert into role_bindings (user_id, role) select id, 'admin' from created",
+             insert into organization_roles (user_id, role) select id, 'admin' from created",
         )
         .bind(hash_password(password)?)
         .execute(&mut *tx)
@@ -71,7 +71,7 @@ pub async fn prepare(db: &PgPool, config: &Config) -> Result<()> {
     }
     if let Some(group) = &config.admin_group {
         sqlx::query(
-            "insert into role_bindings (group_name, role) values ($1, 'admin')
+            "insert into organization_roles (group_name, role) values ($1, 'admin')
              on conflict do nothing",
         )
         .bind(group.to_lowercase())
@@ -120,15 +120,58 @@ fn own_flags() -> Vec<NewFlag> {
     ]
 }
 
+/// Deletes the events of projects and experiments that are gone, a few at a time.
+/// A new project can have the key of an old one, and keeps its own events.
+pub async fn erase(db: &PgPool) -> Result<()> {
+    const QUERIES: [&str; 2] = [
+        "delete from metric_events where ctid = any(array(
+             select m.ctid from metric_events m where m.project in (select project from erasures)
+               and (m.stored_at <= (select max(at) from erasures e where e.project = m.project)
+                    or not exists (select 1 from projects where key = m.project))
+             limit 10000))",
+        "delete from exposures where ctid = any(array(
+             select x.ctid from exposures x
+             where x.experiment in (select experiment from erasures) limit 10000))",
+    ];
+    for query in QUERIES {
+        while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
+    }
+    // Kept for a while, for what a replica of the previous version still adds.
+    sqlx::query("delete from erasures where at < now() - interval '1 day'").execute(db).await?;
+    Ok(())
+}
+
+pub fn erase_soon(db: &PgPool) {
+    let db = db.clone();
+    tokio::spawn(async move {
+        if let Err(error) = erase(&db).await {
+            warn!(%error, "events are deleted later");
+        }
+    });
+}
+
 /// Removes data that is no longer needed. Safe to run on every replica.
 pub async fn housekeeping(db: PgPool) {
-    const TASKS: [&str; 6] = [
+    const TASKS: [&str; 11] = [
         "delete from sessions where expires_at < now()",
         "delete from oidc_flows where expires_at < now()",
         "delete from login_failures where at < now() - interval '1 day'",
         "delete from event_batches where at < now() - interval '2 days'",
         "delete from edges where seen_at < now() - interval '1 day'",
         "delete from usage where day < current_date - 400",
+        "delete from invitations where expires_at < now()",
+        "delete from stored_events where day < current_date",
+        // The operator's own experiments may run longer.
+        "delete from metric_events m using projects p
+         where p.key = m.project and p.organization <> 'default'
+           and m.at < now() - interval '90 days'",
+        "delete from exposures x using experiments e, projects p
+         where e.id = x.experiment and p.key = e.project and p.organization <> 'default'
+           and x.first_at < now() - interval '90 days'",
+        // People that left the service. A new sign-in creates the account again.
+        "delete from users u where provider = 'github' and not disabled
+           and coalesce(last_login_at, created_at) < now() - interval '30 days'
+           and not exists (select 1 from organization_roles where user_id = u.id)",
     ];
     // The second run comes soon, after an upgrade has stopped the old replicas.
     let mut pause = Duration::from_secs(300);
@@ -138,6 +181,7 @@ pub async fn housekeeping(db: PgPool) {
                 warn!(%error, "housekeeping failed");
             }
         }
+        erase_soon(&db);
         republish_projects(&db).await;
         tokio::time::sleep(pause).await;
         pause = Duration::from_secs(3600);
@@ -148,10 +192,23 @@ pub async fn housekeeping(db: PgPool) {
 /// without what it does not know yet. Does nothing for unchanged projects.
 pub async fn republish_projects(db: &PgPool) {
     let projects = sqlx::query_scalar("select key from projects order by key").fetch_all(db).await;
-    let projects: Vec<String> = projects.unwrap_or_else(|error| {
+    let mut projects: Vec<String> = projects.unwrap_or_else(|error| {
         warn!(%error, "projects could not be checked");
         vec![]
     });
+    // What fails for a moment is repeated soon, and the rest after an hour.
+    for pause in [0, 5, 30, 120] {
+        if projects.is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(pause)).await;
+        projects = publish_each(db, projects).await;
+    }
+}
+
+/// Returns the projects that failed.
+async fn publish_each(db: &PgPool, projects: Vec<String>) -> Vec<String> {
+    let mut failed = vec![];
     for project in projects {
         let result: Result<()> = async {
             let mut tx = db.begin().await?;
@@ -160,8 +217,14 @@ pub async fn republish_projects(db: &PgPool) {
             Ok(tx.commit().await?)
         }
         .await;
-        if let Err(error) = result {
-            warn!(%error, project, "project could not be published again");
+        match result {
+            // Deleted since the list was read.
+            Ok(()) | Err(Error::NotFound(_)) => {}
+            Err(error) => {
+                warn!(%error, project, "project could not be published again");
+                failed.push(project);
+            }
         }
     }
+    failed
 }

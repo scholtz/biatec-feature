@@ -1,19 +1,26 @@
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::Response;
+use biatec_proto::MAX_METRIC_VALUE;
 use serde_json::{Value, json};
 use sqlx::types::Json as Jsonb;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::installation::own_flag;
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role};
-use crate::change::{AuditEntry, audit, current_config, lock_project, republish};
+use crate::auth::{Checked, Principal, Role};
+use crate::change::{
+    AuditEntry, audit, current_config, lock_project, republish, republish_within_limits,
+};
 use crate::error::{Error, Result};
+use crate::limits::{self, Limit, RESULTS_TIME};
 use crate::messages::Message;
 use crate::model::{Metric, MetricKind, NewExperiment, Serve, valid_key};
 use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
@@ -57,6 +64,10 @@ pub async fn create(
         return Err(Error::Invalid(Message::MetricEventLength));
     }
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    if body.metrics.len() > limits::METRICS && limits::is_limited(&mut tx, &project).await? {
+        return Err(limits::reached(limits::METRICS as i64));
+    }
     let row: Value = sqlx::query_scalar(
         "insert into experiments as e (project, key, name, hypothesis, environment, flag,
              control_variant, metrics)
@@ -72,6 +83,7 @@ pub async fn create(
     .bind(Jsonb(&body.metrics))
     .fetch_one(&mut *tx)
     .await?;
+    limits::in_project(&mut tx, &project, Limit::Experiments).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "experiment.create",
@@ -204,7 +216,11 @@ async fn finish(
         ..Default::default()
     };
     audit(&mut tx, entry).await?;
-    republish(&mut tx, project).await?;
+    match action {
+        // A running experiment adds its rules with all segments written out.
+        "experiment.start" => republish_within_limits(&mut tx, project).await?,
+        _ => republish(&mut tx, project).await?,
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -213,16 +229,49 @@ pub async fn results(
     State(app): State<App>,
     principal: Principal,
     Path((project, key)): Path<(String, String)>,
+    parts: Parts,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
+    let name = format!("{project} {key}");
+    let Some(turn) = &principal.turn else {
+        return calculate(&app.db, &project, &key, None).await.map(Json);
+    };
+    let db = app.db.clone();
+    let work = async move { calculate(&db, &project, &key, Some(RESULTS_TIME)).await };
+    let results = turn.results(name, work).await?;
+    // It can have taken a minute, and the caller can have lost the rights meanwhile.
+    if let Some(checked) = parts.extensions.get::<Checked>() {
+        checked.again(&parts, &app).await?;
+    }
+    Ok(Json(results))
+}
+
+/// The next statement ends in time.
+async fn hurry(tx: &mut PgConnection, end: Option<Instant>) -> Result<()> {
+    let Some(end) = end else { return Ok(()) };
+    let left = end.saturating_duration_since(Instant::now()).as_millis();
+    if left == 0 {
+        return Err(Error::Unavailable("the results take too long".into()));
+    }
+    sqlx::query("select set_config('statement_timeout', $1, true)")
+        .bind(left.to_string())
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>) -> Result<Value> {
+    let end = time.map(|time| Instant::now() + time);
+    let mut tx = db.begin().await?;
+    hurry(&mut tx, end).await?;
     type Row = (Uuid, String, String, Jsonb<Vec<Metric>>, Option<Jsonb<BTreeMap<String, u32>>>);
     let row: Option<Row> = sqlx::query_as(
         "select id, environment, control_variant, metrics, allocation from experiments
          where project = $1 and key = $2",
     )
-    .bind(&project)
-    .bind(&key)
-    .fetch_optional(&app.db)
+    .bind(project)
+    .bind(key)
+    .fetch_optional(&mut *tx)
     .await?;
     let (id, environment, control, metrics, allocation) =
         row.ok_or_else(|| Error::NotFound(Message::ExperimentNotFound { experiment: key.into() }))?;
@@ -232,13 +281,14 @@ pub async fn results(
         "select variant, count(*) from exposures where experiment = $1 and not multiple group by 1",
     )
     .bind(id)
-    .fetch_all(&app.db)
+    .fetch_all(&mut *tx)
     .await?;
     let units: BTreeMap<String, i64> = units.into_iter().collect();
+    hurry(&mut tx, end).await?;
     let excluded: i64 =
         sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple")
             .bind(id)
-            .fetch_one(&app.db)
+            .fetch_one(&mut *tx)
             .await?;
     let observed: Vec<(f64, f64)> = allocation
         .iter()
@@ -248,23 +298,27 @@ pub async fn results(
 
     let mut out = Vec::new();
     for metric in &metrics.0 {
+        hurry(&mut tx, end).await?;
         // Only events after the exposure can be an effect of it.
         let rows: Vec<(String, i64, f64, f64)> = sqlx::query_as(
             "select x.variant, count(*), sum(t.value), sum(t.value * t.value)
              from exposures x cross join lateral (
                  select case when $5 then least(count(*), 1)::float8
-                             else coalesce(sum(m.value), 0) end as value
+                             else coalesce(sum(m.value) filter (
+                                 -- The square of others can be out of range.
+                                 where abs(m.value) between 1e-100 and $6), 0) end as value
                  from metric_events m
                  where m.project = $2 and m.environment = $3 and m.name = $4
                    and m.unit = x.unit and m.at >= x.first_at) t
              where x.experiment = $1 and not x.multiple group by 1",
         )
         .bind(id)
-        .bind(&project)
+        .bind(project)
         .bind(&environment)
         .bind(&metric.event)
         .bind(metric.kind == MetricKind::Conversion)
-        .fetch_all(&app.db)
+        .bind(MAX_METRIC_VALUE)
+        .fetch_all(&mut *tx)
         .await?;
         let samples: BTreeMap<String, Sample> = rows
             .into_iter()
@@ -293,11 +347,11 @@ pub async fn results(
             .collect();
         out.push(json!({ "metric": metric, "variants": variants }));
     }
-    Ok(Json(json!({
+    Ok(json!({
         "control": control,
         "units": units,
         "excluded_units": excluded,
         "sample_ratio": { "p_value": ratio, "mismatch": ratio.is_some_and(|p| p < SRM_THRESHOLD) },
         "metrics": out,
-    })))
+    }))
 }

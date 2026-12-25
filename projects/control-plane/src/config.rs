@@ -27,6 +27,24 @@ pub struct AuthConfig {
     pub cookie_secure: bool,
     pub ldap: Option<LdapConfig>,
     pub oidc: Option<OidcConfig>,
+    pub github: Option<GithubConfig>,
+    /// `SIGN_UP`: whether everybody who can sign in may create an organization.
+    pub sign_up: bool,
+    /// `MAX_ORGANIZATIONS`: sign-up closes at this number. Every edge has the
+    /// flags of all of them in memory.
+    pub max_organizations: i64,
+    pub links: Links,
+}
+
+/// Addresses that the GUI shows.
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Links {
+    /// `PUBLIC_EDGE_URL`: where applications reach the edges.
+    /// `{environment}` stands for the key of the environment.
+    pub edge_url: Option<String>,
+    /// `TERMS_URL` and `PRIVACY_URL`: shown before somebody signs up.
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
 }
 
 #[derive(Clone)]
@@ -63,6 +81,18 @@ pub struct OidcConfig {
     pub groups_claim: String,
     /// `OIDC_SCOPES`
     pub scopes: String,
+}
+
+#[derive(Clone)]
+pub struct GithubConfig {
+    /// `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` of an OAuth app.
+    pub client_id: String,
+    pub client_secret: String,
+    /// `PUBLIC_URL`: address of the GUI, used for the redirect.
+    pub public_url: String,
+    /// `GITHUB_URL` and `GITHUB_API_URL`: only for GitHub Enterprise Server.
+    pub url: String,
+    pub api_url: String,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -121,6 +151,19 @@ impl Config {
                 scopes: var("OIDC_SCOPES").unwrap_or_else(|| "openid profile email".into()),
             }),
         };
+        let address_of = |name: &str, default: &str| {
+            var(name).unwrap_or_else(|| default.into()).trim_end_matches('/').to_owned()
+        };
+        let github = match var("GITHUB_CLIENT_ID") {
+            None => None,
+            Some(client_id) => Some(GithubConfig {
+                client_id,
+                client_secret: required("GITHUB_CLIENT_SECRET")?,
+                public_url: required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
+                url: address_of("GITHUB_URL", "https://github.com"),
+                api_url: address_of("GITHUB_API_URL", "https://api.github.com"),
+            }),
+        };
         Ok(Self {
             database_url: required("DATABASE_URL")?,
             http_addr: address("HTTP_ADDR", "0.0.0.0:8080")?,
@@ -129,7 +172,22 @@ impl Config {
             bootstrap_password: var("BOOTSTRAP_ADMIN_PASSWORD"),
             admin_group: var("ADMIN_GROUP"),
             self_environment: var("SELF_ENVIRONMENT").unwrap_or_else(|| "production".into()),
-            auth: AuthConfig { cookie_secure: flag("COOKIE_SECURE", true)?, ldap, oidc },
+            auth: AuthConfig {
+                cookie_secure: flag("COOKIE_SECURE", true)?,
+                ldap,
+                oidc,
+                github,
+                sign_up: flag("SIGN_UP", false)?,
+                max_organizations: match var("MAX_ORGANIZATIONS") {
+                    None => 200,
+                    Some(number) => number.parse().context("MAX_ORGANIZATIONS is not a number")?,
+                },
+                links: Links {
+                    edge_url: var("PUBLIC_EDGE_URL"),
+                    terms_url: var("TERMS_URL"),
+                    privacy_url: var("PRIVACY_URL"),
+                },
+            },
         })
     }
 }

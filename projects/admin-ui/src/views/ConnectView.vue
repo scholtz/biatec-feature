@@ -4,7 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Key } from '../api';
 import { t, time } from '../i18n';
-import { attempt, can, state } from '../state';
+import { attempt, can, isOperator, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 
@@ -31,12 +31,18 @@ async function revoke(key: Key) {
   await load();
 }
 
+const edgeOf = (environment?: string) => state.methods?.links?.edge_url?.replace('{environment}', environment ?? '');
+/** The examples fit to the newest key. */
+const edge = computed(() => {
+  const newest = [...(keys.value ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1);
+  return edgeOf(newest?.environment ?? state.environments.at(-1)?.key);
+});
 const samples = computed((): Record<string, { label: string; code: string }> => ({
   node: { label: 'Node.js', code: `import { OpenFeature } from '@openfeature/server-sdk';
 import { OFREPProvider } from '@openfeature/ofrep-provider';
 
 await OpenFeature.setProviderAndWait(new OFREPProvider({
-  baseUrl: process.env.FEATURE_EDGE_URL,
+  baseUrl: ${edge.value ? `'${edge.value}'` : 'process.env.FEATURE_EDGE_URL'},
   headers: [['Authorization', \`Bearer \${process.env.FEATURE_KEY}\`]],
 }));
 
@@ -47,12 +53,13 @@ import { OFREPWebProvider } from '@openfeature/ofrep-web-provider';
 
 await OpenFeature.setContext({ targetingKey: user.id });
 OpenFeature.setProvider(new OFREPWebProvider({
-  baseUrl: 'https://flags.example.com',
+  baseUrl: '${edge.value ?? 'https://flags.example.com'}',
   headers: [['Authorization', 'Bearer <client key>']],
 }));
 
 const enabled = OpenFeature.getClient().getBooleanValue('my-flag', false);` },
-  inprocess: { label: t('connect.inProcess'), code: `import { OpenFeature } from '@openfeature/server-sdk';
+  // Reaches the edges only from inside the cluster.
+  ...(isOperator.value ? { inprocess: { label: t('connect.inProcess'), code: `import { OpenFeature } from '@openfeature/server-sdk';
 import { FlagdProvider } from '@openfeature/flagd-provider';
 
 // Evaluates inside your process, without a request per flag.
@@ -61,8 +68,8 @@ await OpenFeature.setProviderAndWait(new FlagdProvider({
   host: 'biatec-feature-edge',
   port: 8015,
   selector: 'flagSetId=${props.project}',
-}));` },
-  curl: { label: 'curl', code: `curl -X POST "$FEATURE_EDGE_URL/ofrep/v1/evaluate/flags/my-flag" \\
+}));` } } : {}),
+  curl: { label: 'curl', code: `curl -X POST "${edge.value ?? '$FEATURE_EDGE_URL'}/ofrep/v1/evaluate/flags/my-flag" \\
   -H "Authorization: Bearer $FEATURE_KEY" -H 'Content-Type: application/json' \\
   -d '{"context": {"targetingKey": "user-1"}}'` },
 }));
@@ -97,5 +104,5 @@ const sample = ref('node');
       <div class="row"><button class="primary">{{ t('key.create') }}</button></div>
     </form>
   </ModalDialog>
-  <SecretDialog v-if="secret" :title="t('connect.sdkKey')" :secret="secret" @close="secret = ''" />
+  <SecretDialog v-if="secret" :title="t('connect.sdkKey')" :secret="secret" @close="secret = ''"><p v-if="edgeOf()" class="hint">{{ t('connect.address') }}<br /><span class="mono">{{ edgeOf(form.environment) }}</span></p></SecretDialog>
 </template>

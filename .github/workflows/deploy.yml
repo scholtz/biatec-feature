@@ -16,7 +16,9 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # Longer than all steps of deploy.sh together: 5 minutes for each of 5 releases, as much for a
+    # rollback and for the public address. A cancelled Helm blocks every deployment after it.
+    timeout-minutes: 60
     environment:
       name: ${{ inputs.stage == 'production' && 'Production' || 'Stage' }}
       url: ${{ inputs.stage == 'production' && 'https://feature.biatec.io' || 'https://feature-stage.biatec.io' }}

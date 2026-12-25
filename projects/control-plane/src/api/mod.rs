@@ -7,14 +7,18 @@ mod access;
 mod experiments;
 mod flags;
 mod installation;
+mod organizations;
 mod projects;
 mod sign_in;
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{FromRequest, Request};
-use axum::http::StatusCode;
+use axum::extract::{DefaultBodyLimit, FromRequest, Request};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use schemars::generate::SchemaSettings;
@@ -23,19 +27,50 @@ use serde_json::{Map, Value, json};
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::App;
+use crate::auth::{Checked, Unlimited};
 use crate::error::Error;
+use crate::limits::{BODY_BYTES, Turn};
 use crate::messages::{self, Message};
+
+const BODY_TIME: Duration = Duration::from_secs(20);
 
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
 
-impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
+impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
     type Rejection = Error;
 
-    async fn from_request(request: Request, state: &S) -> Result<Self, Error> {
-        let result: Result<Json<T>, JsonRejection> = Json::from_request(request, state).await;
+    async fn from_request(mut request: Request, app: &App) -> Result<Self, Error> {
+        let (limit, time) = match request.extensions().get::<Unlimited>() {
+            Some(_) => (MAX_BODY_BYTES, 15 * BODY_TIME),
+            None => (BODY_BYTES, BODY_TIME),
+        };
+        DefaultBodyLimit::max(limit).apply(&mut request);
+        let checked = request.extensions().get::<Checked>().cloned();
+        let (parts, body) = request.into_parts();
+        let request = Request::from_parts(parts.clone(), body);
+        // Others do not wait for a slow sender.
+        let turn = parts.extensions.get::<Arc<Turn>>().cloned();
+        if let Some(turn) = &turn {
+            turn.leave();
+        }
+        let result: Result<Json<T>, JsonRejection> =
+            tokio::time::timeout(time, Json::from_request(request, app))
+                .await
+                .map_err(|_| Error::TooSlow)?;
+        if let Some(turn) = turn {
+            turn.again().await?;
+        }
+        if let Some(checked) = checked {
+            checked.again(&parts, app).await?;
+        }
         Ok(Self(result?.0))
     }
+}
+
+/// JSON from the database, for long lists: as values they need many times the memory.
+pub fn raw_json(text: String) -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
 pub fn created(value: Value) -> Response {
@@ -93,8 +128,32 @@ routes! {
     post "/auth/login" sign_in::login, public, "Sign in with a password", sign_in::Login;
     get "/auth/oidc/start" sign_in::oidc_start, public, "Redirect to the identity provider";
     get "/auth/oidc/callback" sign_in::oidc_callback, public, "Return from the identity provider";
+    get "/auth/github/start" sign_in::github_start, public, "Redirect to GitHub";
+    get "/auth/github/callback" sign_in::github_callback, public, "Return from GitHub";
     post "/auth/logout" sign_in::logout, private, "Sign out";
     get "/auth/me" sign_in::me, private, "Current identity and permissions";
+
+    get "/organizations" organizations::list, private, "Organizations of the caller";
+    post "/organizations" organizations::create, private,
+        "Create an organization, and work in it", organizations::NewOrganization;
+    post "/auth/organization" organizations::select, private,
+        "Work in another organization", organizations::Selection;
+    patch "/organization" organizations::update, private,
+        "Rename the current organization, or change whether it needs approvals",
+        organizations::OrganizationUpdate;
+    delete "/organization" organizations::delete, private,
+        "Delete the current organization with everything in it", organizations::Selection;
+    get "/invitations" organizations::invitations, private, "List open invitations";
+    post "/invitations" organizations::invite, private,
+        "Invite a person. The secret is returned once", organizations::NewInvitation;
+    delete "/invitations/{id}" organizations::revoke_invitation, private, "Revoke an invitation";
+    post "/invitations/accept" organizations::accept, private,
+        "Join an organization", organizations::Acceptance;
+
+    get "/all-organizations" organizations::all, private,
+        "Organizations of the installation, for its operator";
+    patch "/all-organizations/{organization}" organizations::block, private,
+        "Block an organization, or allow it again. For the operator", organizations::Blocking;
 
     get "/environments" installation::environments, private, "List environments";
     post "/environments" installation::create_environment, private, "Create an environment",

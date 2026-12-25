@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smoke.sh <chart> <namespace>                 checks an installed chart through its services
+# smoke.sh <release> <namespace>               checks an installed chart through its services
 # smoke.sh public-website <namespace> <url>    checks that the address serves this installation
 set -euo pipefail
 chart=$1 namespace=$2 url=${3:-}
@@ -23,10 +23,10 @@ case $chart in
   biatec-feature-website)
     check biatec-feature-website 18303 /docs
     ;;
-  biatec-feature-edge)
+  biatec-feature-edge*)
     # An edge without a connection, or without one of the projects, serves its
     # flags, but cannot know whether a key is valid.
-    forward biatec-feature-edge 18304
+    forward "$chart" 18304
     answer=$(curl -sS --retry 10 --retry-delay 1 --retry-connrefused -w '\n%{http_code}' \
       -X POST -H 'Authorization: Bearer invalid' -H 'Content-Type: application/json' -d '{}' \
       http://127.0.0.1:18304/ofrep/v1/evaluate/flags)
@@ -34,7 +34,7 @@ case $chart in
       *$'\n401' | *'the key is not known yet'*$'\n503') ;;
       *) echo "edge answered $answer" >&2; exit 1 ;;
     esac
-    echo "biatec-feature-edge answers"
+    echo "$chart answers"
     ;;
   public-website)
     # Another installation can own the address. Then this one is ready, but nobody sees it.

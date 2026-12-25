@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
+use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES, MAX_EXPANDED_BYTES};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -12,14 +12,16 @@ use sqlx::types::Json as Jsonb;
 use sqlx::{Acquire, PgConnection};
 use uuid::Uuid;
 
-use super::{Body, created};
+use super::{Body, created, raw_json};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
-    Approval, AuditEntry, audit, compiled, create_flag, current_config, execute, lock_project,
+    Approval, AuditEntry, any_is_on, audit, compiled, create_flag, create_flags, current_config,
+    execute, lock_project, turns_off,
 };
 use crate::compile::validate_metadata;
 use crate::error::{Error, Result};
+use crate::limits::{self, Limit};
 use crate::messages::Message;
 use crate::model::{Change, FlagConfig, FlagKind, FlagType, FlagUpdate, NewFlag, Segment, Serve};
 
@@ -283,7 +285,22 @@ async fn import_flags(
         .ok_or(Error::Invalid(Message::DefinitionNeedsFlags))?;
     let none = Map::new();
     let evaluators = body.definition["$evaluators"].as_object().unwrap_or(&none);
+    let limited = limits::is_limited(tx, project).await?;
+    if limited && flags.len() as i64 > Limit::Flags.max() {
+        return Err(limits::reached(Limit::Flags.max()));
+    }
+    let mut budget = if limited { limits::EXPANDED_BYTES } else { MAX_EXPANDED_BYTES };
+    // Every flag gets a copy for each of them.
+    let environments: BTreeSet<&String> = body.environments.iter().collect();
+    let known: Vec<String> =
+        sqlx::query_scalar("select key from environments").fetch_all(&mut *tx).await?;
+    if let Some(unknown) = environments.iter().find(|e| !known.contains(e)) {
+        return Err(Error::NotFound(Message::EnvironmentNotFound {
+            environment: unknown.as_str().into(),
+        }));
+    }
     let mut imported = Vec::new();
+    let mut created = Vec::new();
     let mut ignored = BTreeSet::new();
     let usable = |name: &String, value: &Value| {
         with_metadata && validate_metadata(&[(name.clone(), value.clone())].into()).is_ok()
@@ -312,7 +329,7 @@ async fn import_flags(
         let targeting =
             flag.get("targeting").filter(|t| t.as_object().is_some_and(|t| !t.is_empty()));
         let custom = targeting
-            .map(|t| biatec_engine::inline_references(t, evaluators))
+            .map(|t| biatec_engine::inline_references(t, evaluators, &mut budget))
             .transpose()
             .map_err(|e| invalid(key, e.into()))?;
         // The metadata of the flag itself wins.
@@ -352,10 +369,11 @@ async fn import_flags(
             metadata,
             client_visible: false,
         };
-        let configs = body.environments.iter().map(|e| (e.clone(), config.clone())).collect();
-        create_flag(tx, actor, project, new, configs, Approval::Missing).await?;
+        let configs = environments.iter().map(|e| (e.to_string(), config.clone())).collect();
+        created.push((new, configs));
         imported.push(key);
     }
+    create_flags(tx, actor, project, created, Approval::Missing).await?;
     let ignored: Vec<Value> =
         ignored.iter().map(|(flag, name)| json!({ "flag": flag, "name": name })).collect();
     Ok(json!({ "imported": imported, "ignored_metadata": ignored }))
@@ -409,18 +427,21 @@ pub async fn change_requests(
     State(app): State<App>,
     principal: Principal,
     Path(project): Path<String>,
-) -> Result<Json<Value>> {
+) -> Result<Response> {
     principal.require_view(&project)?;
-    Ok(Json(
-        sqlx::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(t) order by created_at desc), '[]') from (
-                 select * from change_requests where project = $1
-                 order by status = 'open' desc, created_at desc limit 200) t",
-        )
-        .bind(project)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    // All that can be open at the same time, and as many others as fit.
+    let list: String = sqlx::query_scalar(
+        "select coalesce(jsonb_agg(to_jsonb(t) - 'bytes' order by created_at desc), '[]')::text
+         from (select *, sum(octet_length(change::text))
+                      over (order by status = 'open' desc, created_at desc, id) as bytes
+               from (select * from change_requests where project = $1
+                     order by status = 'open' desc, created_at desc limit 200) r) t
+         where bytes <= 8388608 or status = 'open'",
+    )
+    .bind(project)
+    .fetch_one(&app.db)
+    .await?;
+    Ok(raw_json(list))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -449,6 +470,9 @@ pub async fn propose(
     trial.rollback().await?;
 
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
+    let urgent = turns_off(&mut tx, &project, &body.changes).await?
+        && any_is_on(&mut tx, &project, &body.changes).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ($1, $2, $3, $4, $5) returning id",
@@ -460,12 +484,15 @@ pub async fn propose(
     .bind(&principal.name)
     .fetch_one(&mut *tx)
     .await?;
+    let limit = if urgent { Limit::UrgentChangeRequests } else { Limit::ChangeRequests };
+    limits::in_project(&mut tx, &project, limit).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.create",
         project: Some(&project),
         target: body.title.trim(),
         after: Some(serde_json::to_value(&body.changes)?),
+        urgent,
         ..Default::default()
     };
     audit(&mut tx, entry).await?;
@@ -497,6 +524,7 @@ pub async fn approve(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
     let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
     let (author, title, changes) = not_open(row.await?)?;
     if author == principal.id {
@@ -527,6 +555,7 @@ pub async fn reject(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
     let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
     let (author, title, changes) = not_open(row.await?)?;
     let status = if author == principal.id {

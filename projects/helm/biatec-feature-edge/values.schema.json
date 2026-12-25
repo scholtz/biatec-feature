@@ -165,6 +165,13 @@
       "description": "OFREP and event requests per second for each SDK key, counted in each replica. 0 means no limit",
       "default": 0
     },
+    "streamsPerProject": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000000,
+      "description": "Open event streams of each project, one for each browser tab, counted in each replica. 0 means no limit",
+      "default": 0
+    },
     "contextValues": {
       "type": "object",
       "description": "Added to the context of every evaluation. Wins over values with the same name from the application",

@@ -108,6 +108,16 @@ messages! {
     CannotDisableYourself,
     UserOrGroupRequired,
     LastAdministrator,
+    // Organizations
+    OperatorRequired,
+    PersonRequired,
+    SignUpClosed,
+    OrganizationNameLength,
+    OrganizationNotConfirmed,
+    InvitationInvalid,
+    LimitReached { limit },
+    DailyLimitReached { limit },
+    NotInOrganization,
     // Projects and environments
     InvalidKey,
     ProjectNotFound { project },
@@ -169,6 +179,8 @@ messages! {
     InvalidJson { detail },
     DefaultVariantNotFound { variant },
     RuleTooDeep { limit },
+    RuleTooLarge,
+    TooManySteps { flag },
     UnknownEvaluator { name },
     OneOperatorRequired,
     UnknownOperator { operator },
@@ -230,6 +242,7 @@ impl From<RuleError> for Message {
             RuleError::NoVariants => Self::VariantRequired,
             RuleError::UnknownDefault(v) => Self::DefaultVariantNotFound { variant: v.into() },
             RuleError::TooDeep => Self::RuleTooDeep { limit: MAX_DEPTH.to_string().into() },
+            RuleError::TooLarge => Self::RuleTooLarge,
             RuleError::UnknownEvaluator(name) => Self::UnknownEvaluator { name: name.into() },
             RuleError::NotOneOperator => Self::OneOperatorRequired,
             RuleError::UnknownOperator(op) => Self::UnknownOperator { operator: op.into() },
@@ -259,6 +272,7 @@ impl From<DefinitionError> for Message {
 impl From<EvaluationError> for Message {
     fn from(error: EvaluationError) -> Self {
         match error {
+            EvaluationError::TooManySteps(flag) => Self::TooManySteps { flag: flag.into() },
             EvaluationError::FlagNotFound(flag) => Self::FlagNotFound { flag: flag.into() },
             EvaluationError::InvalidFlag { flag, error } => {
                 Self::InFlag { flag: flag.into(), problem: Self::from(error).into() }

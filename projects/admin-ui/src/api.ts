@@ -7,7 +7,10 @@ export type Role = 'viewer' | 'editor' | 'approver' | 'admin';
 export interface Environment {
   key: string;
   name: string;
+  /** The setting of the installation. */
   protected: boolean;
+  /** Whether it applies in this organization. */
+  needs_approval: boolean;
   position: number;
 }
 
@@ -183,12 +186,13 @@ export interface Edge {
 
 export interface User {
   id: string;
-  provider: 'local' | 'ldap' | 'oidc';
+  provider: 'local' | 'ldap' | 'oidc' | 'github';
   username: string;
   display_name: string;
   groups: string[];
   disabled: boolean;
-  last_login_at: string | null;
+  /** Only for the operator of the installation. */
+  last_login_at?: string | null;
 }
 
 export interface Binding {
@@ -212,9 +216,34 @@ export interface Token {
   expires_at: string | null;
 }
 
+export interface Organization {
+  key: string;
+  name: string;
+  approvals: boolean;
+  current: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  role: Role;
+  project: string | null;
+  created_by: string;
+  expires_at: string;
+}
+
+export interface Methods {
+  local: boolean;
+  ldap: boolean;
+  oidc: boolean;
+  github: boolean;
+  sign_up: boolean;
+  links: { edge_url: string | null; terms_url: string | null; privacy_url: string | null };
+}
+
 export interface Principal {
   id: string;
   name: string;
+  organization: string;
   grants: { role: Role; project: string | null; environment: string | null }[];
 }
 
@@ -235,12 +264,22 @@ export function handleUnauthorized(handler: () => void) {
   onUnauthorized = handler;
 }
 
+let organization: string | undefined;
+/** Tabs share the session, so every request names the organization that this page shows. */
+export function actIn(key: string | undefined) {
+  organization = key;
+}
+
 export async function request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui', 'Accept-Language': language.value };
+  // These are about the person, and have to work after they left the organization of this page.
+  const personal = method === 'POST' && (path.startsWith('/auth/') || path === '/invitations/accept' || path === '/organizations');
+  if (organization && !personal) headers['X-Biatec-Organization'] = organization;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-Biatec-Client': 'admin-ui', 'Accept-Language': language.value },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

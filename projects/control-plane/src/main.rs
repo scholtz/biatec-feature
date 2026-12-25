@@ -49,6 +49,7 @@ async fn main() -> Result<()> {
         hub: hub.clone(),
         auth: Arc::new(config.auth),
         self_environment: config.self_environment.into(),
+        turns: Default::default(),
     };
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {

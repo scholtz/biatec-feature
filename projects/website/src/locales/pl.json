@@ -293,7 +293,8 @@
   "compare.hosted.provider": "Provider dla Node.js",
   "compare.others": "Kiedy lepiej pasuje inny produkt",
   "compare.launchdarkly.title": "Wybierz LaunchDarkly,",
-  "compare.launchdarkly.text": "jeśli nie chcesz utrzymywać serwerów. To usługa hostowana. Biatec Feature nie ma wersji hostowanej.",
+  "compare.launchdarkly.text": "jeśli nie chcesz utrzymywać serwerów. To usługa hostowana.",
+  "compare.notHosted": "Biatec Feature nie ma wersji hostowanej.",
   "compare.growthbook.title": "Wybierz GrowthBook,",
   "compare.growthbook.text": "jeśli eksperymenty mają być analizowane w Twojej hurtowni danych. Biatec Feature analizuje tylko zdarzenia, które zostaną do niego wysłane.",
   "compare.flipt.title": "Wybierz Flipt,",
@@ -307,6 +308,8 @@
   "notFound.text": "Adres mógł się zmienić.",
   "notFound.link": "Przejdź do strony głównej",
 
+  "legal.terms": "Warunki korzystania",
+  "legal.privacy": "Informacja o prywatności",
   "docs.contents": "Spis treści",
   "docs.next": "Dalej:",
 
@@ -339,6 +342,34 @@
     "- [Specyfikacja](repo:docs/SPECIFICATION.md): architektura, protokoły i zachowanie podczas awarii, po angielsku",
     "- [Eksploatacja](repo:docs/OPERATIONS.md): aktualizacje, kopie zapasowe, metryki i alerty, po angielsku",
     "- Opis API: `/api/v1/openapi.json` w Twojej instalacji"
+  ],
+
+  "docs.hosted.title": "Skorzystaj z bezpłatnej usługi",
+  "docs.hosted.description": "Używaj Biatec Feature bez własnych serwerów: zaloguj się przez GitHub, utwórz organizację, zaproś zespół i połącz pierwszą aplikację.",
+  "docs.hosted": [
+    "# Skorzystaj z bezpłatnej usługi",
+    "> Nie potrzebujesz własnych serwerów. Prowadzimy Biatec Feature dla wszystkich, bezpłatnie.",
+    "## {#start} Początek",
+    "1. Otwórz [app.features.biatec.io](https://app.features.biatec.io) i wybierz **Kontynuuj z GitHubem**. Odczytujemy tylko Twój profil publiczny.",
+    "1. Nazwij swoją organizację. Należą do niej Twoje projekty, flagi i zespół, a inne organizacje ich nie widzą.",
+    "1. Utwórz projekt i flagę, a potem klucz SDK na stronie **Podłączanie**. GUI pokazuje adres dla Twojej aplikacji. [Więcej o łączeniu](/docs/connect)",
+    "## {#team} Zaproś zespół",
+    "Otwórz **Dostęp**, wybierz **Zaproś osobę** i wyślij link. Działa raz i wygasa po 7 dniach. Na stronie **Organizacja** możesz potem wymagać zatwierdzenia przez drugą osobę w środowisku produkcyjnym.",
+    "## {#limits} Limity",
+    "Wszyscy korzystają z tych samych serwerów, dlatego każda organizacja ma limity:",
+    "- 5 projektów, w każdym 200 flag, 20 eksperymentów i 20 kluczy SDK",
+    "- 25 osób i 20 tokenów API",
+    "- 1000 zmian w ciągu 24 godzin; flagę można wyłączyć zawsze",
+    "- około 200 żądań na sekundę dla każdego klucza SDK",
+    "- 20 000 zdarzeń eksperymentów na projekt dziennie; kolejne nie są liczone",
+    "- dane eksperymentów są przechowywane przez 90 dni",
+    "- aplikacje łączą się przez OFREP; providery flagd działające w procesie wymagają własnej instalacji",
+    "Jeśli potrzebujesz więcej, [zainstaluj go samodzielnie](/docs). To to samo oprogramowanie, bez limitów.",
+    "## {#promise} Na co możesz liczyć",
+    "Usługa nie ma gwarancji dostępności. Gdy jest nieosiągalna, aplikacje używają wartości domyślnej z Twojego kodu.",
+    "Możesz odejść w każdej chwili. **Usuń organizację** usuwa wszystko naraz.",
+    "Za serwery płacą [sponsorzy](https://github.com/sponsors/scholtz).",
+    "[Warunki korzystania](/terms), [informacja o prywatności](/privacy)"
   ],
 
   "docs.flag.title": "Utwórz pierwszą flagę",

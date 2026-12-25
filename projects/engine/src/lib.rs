@@ -12,12 +12,15 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use logic::{MAX_DEPTH, truthy};
+pub use logic::{MAX_DEPTH, MAX_STEPS, memory_of, truthy};
 
 /// Largest accepted flag definition document.
 pub const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
 /// Largest accepted number of flags in one document.
 pub const MAX_FLAGS: usize = 5_000;
+/// Most memory for the rules of one document, in which every reference is
+/// replaced by a copy of its target.
+pub const MAX_EXPANDED_BYTES: usize = 1024 * 1024 * 1024;
 
 pub type Context = Map<String, Value>;
 
@@ -32,6 +35,8 @@ pub enum RuleError {
     UnknownDefault(String),
     #[error("targeting is nested deeper than {MAX_DEPTH} levels")]
     TooDeep,
+    #[error("targeting is too large after its references were replaced")]
+    TooLarge,
     #[error("unknown evaluator '{0}'")]
     UnknownEvaluator(String),
     #[error("a rule must have exactly one operator")]
@@ -92,6 +97,8 @@ pub enum EvaluationError {
     InvalidFlag { flag: String, error: RuleError },
     #[error("targeting of flag '{flag}' returned unknown variant '{variant}'")]
     UnknownVariant { flag: String, variant: String },
+    #[error("targeting of flag '{0}' needs too many steps")]
+    TooManySteps(String),
 }
 
 impl EvaluationError {
@@ -100,7 +107,7 @@ impl EvaluationError {
         match self {
             Self::FlagNotFound(_) => "FLAG_NOT_FOUND",
             Self::InvalidFlag { .. } => "PARSE_ERROR",
-            Self::UnknownVariant { .. } => "GENERAL",
+            Self::UnknownVariant { .. } | Self::TooManySteps(_) => "GENERAL",
         }
     }
 }
@@ -149,12 +156,19 @@ pub struct FlagSet {
     /// A flag that cannot be used keeps the reason why.
     flags: BTreeMap<String, Result<Flag, RuleError>>,
     pub metadata: Map<String, Value>,
+    /// Memory in bytes for the rules, with a copy for every reference.
+    pub expanded: usize,
 }
 
 impl FlagSet {
     /// Loads a document and isolates problems: an invalid flag evaluates to
     /// `PARSE_ERROR` while all other flags keep working. Used for serving.
     pub fn load(json: &str) -> Result<Self, DefinitionError> {
+        Self::load_within(json, MAX_EXPANDED_BYTES)
+    }
+
+    fn load_within(json: &str, max_expanded: usize) -> Result<Self, DefinitionError> {
+        let mut budget = max_expanded;
         if json.len() > MAX_DEFINITION_BYTES {
             return Err(DefinitionError::TooLarge(json.len()));
         }
@@ -169,17 +183,22 @@ impl FlagSet {
             .map(|(key, flag)| {
                 let flag = serde_json::from_value(flag)
                     .map_err(|e| RuleError::Json(e.to_string()))
-                    .and_then(|flag| Flag::new(flag, &raw.evaluators, &raw.metadata));
+                    .and_then(|flag| Flag::new(flag, &raw.evaluators, &raw.metadata, &mut budget));
                 (key, flag)
             })
             .collect();
-        Ok(Self { flags, metadata: raw.metadata })
+        Ok(Self { flags, metadata: raw.metadata, expanded: max_expanded - budget })
     }
 
     /// Loads a document and rejects it if any flag is invalid. Used before
     /// publishing.
     pub fn parse(json: &str) -> Result<Self, DefinitionError> {
-        let set = Self::load(json)?;
+        Self::parse_within(json, MAX_EXPANDED_BYTES)
+    }
+
+    /// Like `parse`, with a lower limit than [`MAX_EXPANDED_BYTES`].
+    pub fn parse_within(json: &str, max_expanded: usize) -> Result<Self, DefinitionError> {
+        let set = Self::load_within(json, max_expanded)?;
         match set.flags.iter().find_map(|(key, flag)| Some((key, flag.as_ref().err()?))) {
             Some((flag, error)) => {
                 Err(DefinitionError::Flag { flag: flag.clone(), error: error.clone() })
@@ -190,6 +209,10 @@ impl FlagSet {
 
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.flags.keys().map(String::as_str)
+    }
+
+    pub fn has_variant(&self, flag: &str, variant: &str) -> bool {
+        matches!(self.flags.get(flag), Some(Ok(flag)) if flag.variants.contains_key(variant))
     }
 
     pub fn len(&self) -> usize {
@@ -207,6 +230,18 @@ impl FlagSet {
         context: &Value,
         now: i64,
     ) -> Result<Evaluation<'_>, EvaluationError> {
+        self.evaluate_within(key, context, now, &mut { MAX_STEPS })
+    }
+
+    /// Takes the steps off `left`, for requests that evaluate several flags.
+    /// One flag gets at most [`MAX_STEPS`].
+    pub fn evaluate_within(
+        &self,
+        key: &str,
+        context: &Value,
+        now: i64,
+        left: &mut u64,
+    ) -> Result<Evaluation<'_>, EvaluationError> {
         let flag =
             self.flags.get(key).ok_or_else(|| EvaluationError::FlagNotFound(key.to_owned()))?;
         let flag = flag.as_ref().map_err(|error| EvaluationError::InvalidFlag {
@@ -222,7 +257,8 @@ impl FlagSet {
                 None => flag.fallback(Reason::Default),
             });
         };
-        let (result, split) = logic::evaluate_with_split(targeting, context, key, now);
+        let (result, split) = logic::evaluate_with_split(targeting, context, key, now, left)
+            .ok_or_else(|| EvaluationError::TooManySteps(key.to_owned()))?;
         let variant = match result {
             Value::Null => return Ok(flag.default(Reason::Default)),
             Value::String(s) => s,
@@ -245,6 +281,7 @@ impl Flag {
         raw: RawFlag,
         evaluators: &Map<String, Value>,
         set_metadata: &Map<String, Value>,
+        budget: &mut usize,
     ) -> Result<Self, RuleError> {
         if raw.variants.is_empty() {
             return Err(RuleError::NoVariants);
@@ -257,7 +294,7 @@ impl Flag {
         let targeting = match raw.targeting {
             Some(Value::Object(rule)) if rule.is_empty() => None,
             Some(Value::Null) | None => None,
-            Some(rule) => Some(logic::prepare(&rule, evaluators)?),
+            Some(rule) => Some(logic::prepare(&rule, evaluators, budget)?),
         };
         let mut metadata = set_metadata.clone();
         metadata.extend(raw.metadata);
@@ -286,11 +323,13 @@ impl Flag {
 }
 
 /// Replaces `$ref`s by the rules they point to, and validates the result.
+/// `budget` is the memory in bytes that is left for this and further rules.
 pub fn inline_references(
     rule: &Value,
     evaluators: &Map<String, Value>,
+    budget: &mut usize,
 ) -> Result<Value, RuleError> {
-    logic::prepare(rule, evaluators)
+    logic::prepare(rule, evaluators, budget)
 }
 
 /// A standalone boolean rule, for example experiment eligibility.
@@ -300,10 +339,10 @@ pub struct Condition(Value);
 impl Condition {
     pub fn parse(json: &str) -> Result<Self, RuleError> {
         let rule = serde_json::from_str(json).map_err(|e| RuleError::Json(e.to_string()))?;
-        logic::prepare(&rule, &Map::new()).map(Self)
+        logic::prepare(&rule, &Map::new(), &mut { MAX_EXPANDED_BYTES }).map(Self)
     }
 
-    pub fn matches(&self, flag_key: &str, context: &Value, now: i64) -> bool {
-        truthy(&logic::evaluate(&self.0, context, flag_key, now))
+    pub fn matches(&self, flag_key: &str, context: &Value, now: i64, left: &mut u64) -> bool {
+        logic::evaluate(&self.0, context, flag_key, now, left).is_some_and(|value| truthy(&value))
     }
 }
