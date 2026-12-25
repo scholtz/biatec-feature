@@ -1,0 +1,179 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::statement::Statement;
+use super::{Session, SqlServer, sql};
+use crate::db::{Housekeeping, Outdated, Result};
+
+/// Rows that a statement deletes at most. With more than 5000 locks, it would lock the
+/// whole table.
+const PART: u64 = 2_000;
+
+impl SqlServer {
+    /// Repeats the statement as long as there is more.
+    async fn remove_all(&self, query: impl Fn() -> Statement) -> Result<u64> {
+        let db = &mut self.connection().await?;
+        let mut removed = 0;
+        loop {
+            let part = query().run(db).await?;
+            removed += part;
+            if part < PART {
+                return Ok(removed);
+            }
+        }
+    }
+}
+
+/// Nobody can get a role meanwhile.
+async fn remove_person(session: &mut Session, person: Uuid, days: i32) -> Result<u64> {
+    session.claim_person(person).await?;
+    let unused = sql("select id from users u where id = @P1 and disabled = 0
+             and coalesce(last_login_at, created_at) < dateadd(day, -@P2, sysutcdatetime())
+             and not exists (select 1 from organization_roles where user_id = u.id)");
+    let unused = unused.bind(person).bind(days).optional::<Uuid>(&mut session.db).await?;
+    if unused.is_none() {
+        return Ok(0);
+    }
+    for query in [
+        "delete from sessions where user_id = @P1",
+        "update organizations set created_by = null where created_by = @P1",
+    ] {
+        sql(query).bind(person).run(&mut session.db).await?;
+    }
+    sql("delete from users where id = @P1").bind(person).run(&mut session.db).await
+}
+
+// The locks of a delete with a join could stop others. So these read first whose rows may be
+// removed.
+impl SqlServer {
+    async fn remove_metrics(&self, days: i32) -> Result<u64> {
+        let projects = sql("select [key] from projects where organization <> 'default'");
+        let projects: Vec<String> = projects.all(&mut self.connection().await?).await?;
+        let mut removed = 0;
+        for project in &projects {
+            let query = || {
+                let query = sql("delete top (2000) from metric_events
+                     where project = @P1 and at < dateadd(day, -@P2, sysutcdatetime())");
+                query.bind(project).bind(days)
+            };
+            removed += self.remove_all(query).await?;
+        }
+        Ok(removed)
+    }
+
+    async fn remove_exposures(&self, days: i32) -> Result<u64> {
+        let experiments = sql("select e.id from experiments e
+             join projects p on p.[key] = e.project where p.organization <> 'default'");
+        let experiments: Vec<Uuid> = experiments.all(&mut self.connection().await?).await?;
+        let mut removed = 0;
+        for experiment in experiments {
+            let query = || {
+                let query = sql("delete top (2000) from exposures where experiment = @P1
+                         and first_at < dateadd(day, -@P2, sysutcdatetime())");
+                query.bind(experiment).bind(days)
+            };
+            removed += self.remove_all(query).await?;
+        }
+        Ok(removed)
+    }
+
+    async fn remove_people(&self, days: i32) -> Result<u64> {
+        let people = sql("select id from users u where provider = 'github' and disabled = 0
+                 and coalesce(last_login_at, created_at) < dateadd(day, -@P1, sysutcdatetime())
+                 and not exists (select 1 from organization_roles where user_id = u.id)");
+        let people: Vec<Uuid> = people.bind(days).all(&mut self.connection().await?).await?;
+        let mut removed = 0;
+        for person in people {
+            let mut session = self.session().await?;
+            removed += remove_person(&mut session, person, days).await?;
+            session.db.commit().await?;
+        }
+        Ok(removed)
+    }
+}
+
+#[async_trait]
+impl Housekeeping for SqlServer {
+    async fn remove(&self, outdated: Outdated) -> Result<u64> {
+        let days = outdated.days();
+        let query = match outdated {
+            Outdated::Sessions => {
+                "delete top (2000) from sessions
+                 where expires_at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+            Outdated::Flows => {
+                "delete top (2000) from oidc_flows
+                 where expires_at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+            Outdated::SignInFailures => {
+                "delete top (2000) from login_failures
+                 where at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+            Outdated::EventBatches => {
+                "delete top (2000) from event_batches
+                 where at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+            Outdated::Edges => {
+                "delete top (2000) from edges
+                 where seen_at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+            Outdated::Usage => {
+                "delete top (2000) from usage
+                 where day < dateadd(day, -@P1, cast(sysutcdatetime() as date))"
+            }
+            Outdated::Invitations => {
+                "delete top (2000) from invitations
+                 where expires_at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+            Outdated::EventCounts => {
+                "delete top (2000) from stored_events
+                 where day < dateadd(day, -@P1, cast(sysutcdatetime() as date))"
+            }
+            Outdated::Metrics => return self.remove_metrics(days).await,
+            Outdated::Exposures => return self.remove_exposures(days).await,
+            Outdated::People => return self.remove_people(days).await,
+            Outdated::Erasures => {
+                // Every replica has heard of these long ago.
+                self.remove_all(|| {
+                    sql("delete top (2000) from signals
+                         where at < dateadd(hour, -1, sysutcdatetime())")
+                })
+                .await?;
+                "delete top (2000) from erasures
+                 where at < dateadd(day, -@P1, sysutcdatetime())"
+            }
+        };
+        self.remove_all(|| sql(query).bind(days)).await
+    }
+
+    async fn erase_metrics(&self, limit: i64) -> Result<u64> {
+        let db = &mut self.connection().await?;
+        let gone = sql("select distinct project from erasures where project is not null");
+        let mut erased = 0;
+        for project in gone.all::<String>(db).await? {
+            let query = sql("delete top (@P2) from metric_events where project = @P1
+                     and (stored_at <= (select max(at) from erasures where project = @P1)
+                          or not exists (select 1 from projects where [key] = @P1))");
+            let left = limit.saturating_sub_unsigned(erased);
+            erased += query.bind(&project).bind(left).run(db).await?;
+        }
+        Ok(erased)
+    }
+
+    async fn erase_exposures(&self, limit: i64) -> Result<u64> {
+        let db = &mut self.connection().await?;
+        let gone = sql("select distinct experiment from erasures where experiment is not null");
+        let mut erased = 0;
+        for experiment in gone.all::<Uuid>(db).await? {
+            let query = sql("delete top (@P2) from exposures where experiment = @P1");
+            let left = limit.saturating_sub_unsigned(erased);
+            erased += query.bind(experiment).bind(left).run(db).await?;
+        }
+        Ok(erased)
+    }
+
+    async fn project_keys(&self) -> Result<Vec<String>> {
+        let rows = sql("select [key] from projects order by [key]");
+        rows.all(&mut self.connection().await?).await
+    }
+}

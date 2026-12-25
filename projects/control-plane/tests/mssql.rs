@@ -1,0 +1,102 @@
+//! What only installations with SQL Server need.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use biatec_control_plane::auth::OPERATOR;
+use biatec_control_plane::db::{Error, ExperimentPlan, NewMetric, NewProject};
+use biatec_control_plane::model::MetricKind;
+use database::Engine;
+use uuid::Uuid;
+
+mod database;
+
+fn project(key: &str) -> NewProject<'_> {
+    NewProject { key, name: key, description: "", organization: OPERATOR }
+}
+
+/// The driver can connect again by itself, and the server can end a transaction because of
+/// an error. The rest of the work must not be stored alone.
+#[tokio::test]
+async fn half_a_transaction_is_never_stored() {
+    if database::engine() != Engine::SqlServer {
+        return;
+    }
+    let (db, direct, _own) = database::create().await;
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("first")).await.unwrap();
+    let sessions = "select cast(s.session_id as nvarchar(10)) from sys.dm_exec_sessions s
+         where s.database_id = db_id() and s.open_transaction_count > 0";
+    let sessions = direct.texts(sessions).await;
+    assert_eq!(sessions.len(), 1);
+    direct.run(&format!("kill {}", sessions[0])).await.unwrap();
+    let after = tx.insert_project(&project("second")).await;
+    assert!(matches!(after, Err(Error::Unavailable(_))), "{after:?}");
+    assert!(tx.insert_project(&project("second")).await.is_err());
+    assert!(tx.undo().await.is_err());
+    assert!(tx.commit().await.is_err());
+
+    let mut report = db.report().await.unwrap();
+    assert!(report.is_new(Uuid::new_v4()).await.unwrap());
+    let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
+    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    assert!(report.add_metrics("production", &[unusable]).await.is_err());
+    assert!(report.is_new(Uuid::new_v4()).await.is_err());
+    assert!(report.commit().await.is_err());
+    assert!(db.project_keys().await.unwrap().is_empty());
+    assert_eq!(direct.number("select count(*) from event_batches").await, 0);
+}
+
+#[tokio::test]
+async fn readers_that_would_wait_for_writers_are_refused() {
+    if database::engine() != Engine::SqlServer {
+        return;
+    }
+    let (db, direct, _own) = database::create().await;
+    let option = "declare @name sysname = db_name();
+         exec('alter database [' + @name + '] set read_committed_snapshot off
+             with rollback immediate')";
+    direct.run(option).await.unwrap();
+    let error = db.migrate().await.unwrap_err().to_string();
+    assert!(error.contains("read_committed_snapshot on"), "{error}");
+}
+
+/// The server has to stop too, not only the client.
+#[tokio::test]
+async fn a_long_statement_ends_on_the_server() {
+    if database::engine() != Engine::SqlServer {
+        return;
+    }
+    let (db, direct, _own) = database::create().await;
+    let experiment = Uuid::from_u128(1);
+    // Far more events than anybody can count in time.
+    for statement in [
+        &format!(
+            "insert into exposures (experiment, unit, variant, first_at)
+             values ('{experiment}', 0x61, 0x61, '2020-01-01')"
+        ),
+        "exec sp_rename 'metric_events', 'one_event'",
+        "create view metric_events as
+             select 'p' as project, 'e' as environment, 0x61 as name, 0x61 as unit,
+                 cast(a.object_id as float) as value, cast('2021-01-01' as datetime2) as at
+             from sys.all_columns a cross join sys.all_columns b cross join sys.all_columns c",
+    ] {
+        direct.run(statement).await.unwrap();
+    }
+    let mut tx = db.begin().await.unwrap();
+    tx.limit_time(Duration::from_millis(900)).await.unwrap();
+    let plan = ExperimentPlan {
+        id: experiment,
+        environment: "e".into(),
+        control_variant: "a".into(),
+        metrics: vec![],
+        allocation: BTreeMap::new(),
+    };
+    let started = Instant::now();
+    let late = tx.totals("p", &plan, "a", MetricKind::Mean, 1e12).await;
+    assert!(matches!(late, Err(Error::Unavailable(_))), "{late:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let running = "select count(*) from sys.dm_exec_requests
+         where database_id = db_id() and session_id <> @@spid";
+    assert_eq!(direct.number(running).await, 0);
+}

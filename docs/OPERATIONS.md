@@ -1,6 +1,6 @@
 # Operations
 
-You need Kubernetes 1.30 or later, Helm 3, and either PostgreSQL 15 or later or MySQL 8.4. Run the database itself in a highly available form: the control plane keeps everything there.
+You need Kubernetes 1.30 or later, Helm 3, and one of PostgreSQL 15 or later, MySQL 8.4, or SQL Server 2022. Run the database itself in a highly available form: the control plane keeps everything there.
 
 ## Install
 
@@ -29,7 +29,7 @@ For an edge in another cluster, enable `syncIngress` in the first chart. The ing
 
 ### MySQL
 
-The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@host/feature?ssl-mode=VERIFY_IDENTITY`. Everything works as with PostgreSQL, and the tests of the API run on both. What differs:
+The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@host/feature?ssl-mode=VERIFY_IDENTITY`. Everything works as with PostgreSQL, and the tests of the API run on all engines. What differs:
 
 - Create the database first (`create database feature`). Its user needs all privileges on it.
 - The server has to offer TLS, as MySQL 8.4 does without any settings. The password is never sent without it, so do not use `ssl-mode=DISABLED`.
@@ -41,7 +41,26 @@ The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@ho
 - API tokens expire at the latest at the end of the year 9999.
 - MySQL cannot undo a migration that stops halfway. Restore the backup before you try again.
 
-There is no tool that moves an installation from one engine to the other.
+### SQL Server
+
+`mssql://user:password@host:1433/feature`. Characters with a meaning in URLs have to be written as `%40` and so on. Everything works as with PostgreSQL. What differs:
+
+- Create the database first, with this option. Without it, readers and writers would wait for each other, and the control plane does not start.
+
+  ```sql
+  create database feature;
+  alter database feature set read_committed_snapshot on;
+  ```
+
+- The user needs the role `db_owner` in the database, or `db_ddladmin`, `db_datareader` and `db_datawriter`. Only accounts of SQL Server itself can sign in, not those of Windows or Entra ID.
+- The connection is always encrypted, and the certificate of the server is checked. For one that your own authority has signed, mount the certificate and add `?certificate=/path/to/ca.pem`. `?trustServerCertificate=true` turns the check off, which is only for tests. `encrypt=strict` uses TDS 8.
+- The tests use the Developer edition of SQL Server 2022. Older versions do not work, because they lack functions for JSON. Azure SQL Database should work, but is not tested.
+- SQL Server cannot notify the replicas about changes. Each one asks twice a second, so a change reaches edges at other replicas up to half a second later.
+- Names of directory groups and identifiers of accounts can have 700 characters, and JSON values about 125 levels. The API answers longer ones with 422.
+- The limit of 10 MiB of audit entries a day counts the length of the texts, as with MySQL. API tokens expire at the latest at the end of the year 9999.
+- After a failover, the first requests may fail with 503. The control plane then drops its connections to the old server and connects again.
+
+There is no tool that moves an installation from one engine to another.
 
 ### Sign-in
 

@@ -60,7 +60,7 @@
   "home.tests.better": "बेहतर",
   "home.tests.example": "उदाहरण का डेटा",
   "home.kubernetes.title": "आपके Kubernetes पर चलता है",
-  "home.kubernetes.text": "कंट्रोल प्लेन और एज के लिए Helm चार्ट, हर चीज़ के कम से कम दो रेप्लिका, और PostgreSQL या MySQL के अलावा कोई डिपेंडेंसी नहीं। सर्विस Rust में लिखी गई हैं।",
+  "home.kubernetes.text": "कंट्रोल प्लेन और एज के लिए Helm चार्ट, हर चीज़ के कम से कम दो रेप्लिका, और PostgreSQL, MySQL या SQL Server के अलावा कोई डिपेंडेंसी नहीं। सर्विस Rust में लिखी गई हैं।",
   "home.kubernetes.install": "इंस्टॉल करें",
 
   "outage.noEdge": "कोई एज नहीं बचा है। OpenFeature प्रोवाइडर अपना कैश या आपके कोड की डिफ़ॉल्ट वैल्यू इस्तेमाल करता है।",
@@ -92,7 +92,7 @@
   "openfeature.topic": "विषय",
   "openfeature.storage.name": "फ़्लैग स्टोर करना और बदलना",
   "openfeature.storage.standard": "तय नहीं है",
-  "openfeature.storage.biatec": "GUI और REST API, PostgreSQL या MySQL के साथ",
+  "openfeature.storage.biatec": "GUI और REST API, PostgreSQL, MySQL या SQL Server के साथ",
   "openfeature.rules.name": "टारगेटिंग के नियम",
   "openfeature.rules.standard": "ऐप्लिकेशन जो कॉन्टेक्स्ट भेजता है उसे तय करता है, नियमों को नहीं",
   "openfeature.rules.biatec": "शर्तें, सेगमेंट, प्रतिशत स्प्लिट और JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Helm से Kubernetes पर Biatec Feature इंस्टॉल करें, Active Directory कनेक्ट करें, और OpenFeature प्रोवाइडर से पहला फ़्लैग इवैल्युएट करें।",
   "docs.start": [
     "# शुरू करें",
-    "> आपको Kubernetes 1.30 या उसके बाद का वर्शन, Helm 3 और PostgreSQL 15 या उसके बाद का वर्शन या MySQL 8.4 चाहिए। पहले सिर्फ़ आज़माने के लिए Docker काफ़ी है।",
+    "> आपको Kubernetes 1.30 या उसके बाद का वर्शन, Helm 3 और PostgreSQL 15 या उसके बाद का वर्शन, MySQL 8.4 या SQL Server 2022 चाहिए। पहले सिर्फ़ आज़माने के लिए Docker काफ़ी है।",
     "## {#try} अपने कंप्यूटर पर आज़माएँ",
     "Docker के साथ, इससे दो कंट्रोल प्लेन, एक डेटाबेस और GUI बिल्ड होकर शुरू होते हैं।",
     "$local",

@@ -1,0 +1,115 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::connection::Connection;
+use super::row::Json;
+use super::statement::Text;
+use super::{SqlServer, added, sql};
+use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+
+#[async_trait]
+impl Accounts for SqlServer {
+    async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>> {
+        let row = sql(
+            "select id, name, organization, role, project, environment from organization_tokens t
+             where hash = @P1 and (expires_at is null or expires_at > sysutcdatetime())
+               and not exists (select 1 from organizations
+                   where [key] = t.organization and blocked = 1)",
+        );
+        row.bind(hash).optional(&mut self.connection().await?).await
+    }
+
+    async fn session(&self, hash: &[u8], wanted: Option<&str>) -> Result<Option<SessionHolder>> {
+        let row = sql("select u.id, u.username, u.provider, (
+                 select top (1) m.organization from memberships m where m.person = u.id
+                 order by iif(m.organization = coalesce(@P1, s.organization), 0, 1),
+                     iif(m.organization = 'default', 0, 1), m.organization) as organization
+             from sessions s join users u on u.id = s.user_id
+             where s.hash = @P2 and s.expires_at > sysutcdatetime() and u.disabled = 0");
+        row.bind(wanted).bind(hash).optional(&mut self.connection().await?).await
+    }
+
+    async fn grants(&self, person: Uuid, organization: &str) -> Result<Vec<GrantRecord>> {
+        let rows = sql("select role, project, environment from granted_roles
+             where person = @P1 and organization = @P2 order by role, project, environment");
+        rows.bind(person).bind(organization).all(&mut self.connection().await?).await
+    }
+
+    async fn projects_of(&self, organization: &str) -> Result<Vec<String>> {
+        let rows = sql("select [key] from projects where organization = @P1");
+        rows.bind(organization).all(&mut self.connection().await?).await
+    }
+
+    async fn end_session(&self, hash: &[u8]) -> Result<()> {
+        let query = sql("delete from sessions where hash = @P1");
+        query.bind(hash).run(&mut self.connection().await?).await?;
+        Ok(())
+    }
+
+    async fn failed_sign_ins(&self, username: &str, minutes: i32) -> Result<i64> {
+        let count = sql("select count(*) from login_failures
+             where username_hash = cast(hashbytes('SHA2_256', @P1) as binary(32))
+                 and at > dateadd(minute, -@P2, sysutcdatetime())");
+        count.bind(Text(username)).bind(minutes).one(&mut self.connection().await?).await
+    }
+
+    async fn sign_in_failed(&self, username: &str) -> Result<()> {
+        let query = sql("insert into login_failures (username) values (@P1)");
+        query.bind(Text(username)).run(&mut self.connection().await?).await?;
+        Ok(())
+    }
+
+    async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>> {
+        // The bytes alone would be cut off at their longest length.
+        let row = sql("select id, password_hash from users
+             where provider = 'local' and external_id = @P1
+                 and external_bytes = cast(@P1 as varbinary(1400)) and disabled = 0");
+        row.bind(Text(username)).optional(&mut self.connection().await?).await
+    }
+
+    async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
+        let db = &mut self.connection().await?;
+        if let Some(known) = update_identity(db, identity).await? {
+            return Ok(known);
+        }
+        let id = Uuid::new_v4();
+        let new =
+            sql("insert into users (id, provider, external_id, username, display_name, groups)
+             values (@P1, @P2, @P3, @P4, @P5, @P6)")
+            .bind(id)
+            .bind(identity.provider)
+            .bind(Text(identity.external_id))
+            .bind(Text(identity.username))
+            .bind(Text(identity.display_name))
+            .bind(Json(identity.groups));
+        if added(new.run(db).await)? {
+            return Ok((id, false));
+        }
+        // Another sign-in of the same person was faster.
+        update_identity(db, identity).await?.ok_or(Error::NotFound)
+    }
+
+    async fn finish_flow(&self, state_hash: &[u8]) -> Result<bool> {
+        let flow = sql("insert into oidc_flows (state_hash, verifier, nonce, expires_at)
+             values (@P1, '', '', dateadd(day, 1, sysutcdatetime()))");
+        added(flow.bind(state_hash).run(&mut self.connection().await?).await)
+    }
+}
+
+/// The person, when there is one.
+async fn update_identity(
+    db: &mut Connection,
+    identity: &NewIdentity<'_>,
+) -> Result<Option<(Uuid, bool)>> {
+    sql("update users set username = @P3, display_name = @P4, groups = @P5
+         output inserted.id, inserted.disabled
+         where provider = @P1 and external_id = @P2
+             and external_bytes = cast(@P2 as varbinary(1400))")
+    .bind(identity.provider)
+    .bind(Text(identity.external_id))
+    .bind(Text(identity.username))
+    .bind(Text(identity.display_name))
+    .bind(Json(identity.groups))
+    .optional(db)
+    .await
+}

@@ -1,0 +1,77 @@
+use async_trait::async_trait;
+
+use super::quotas::Lock;
+use super::statement::Text;
+use super::{Session, sql};
+use crate::db::{EnvironmentRecord, Environments, NewEnvironment, Result};
+
+#[async_trait]
+impl Environments for Session {
+    async fn environment_keys(&mut self) -> Result<Vec<String>> {
+        sql("select [key] from environments order by position, [key]").all(&mut self.db).await
+    }
+
+    async fn insert_environment(&mut self, environment: &NewEnvironment<'_>) -> Result<()> {
+        sql("insert into environments ([key], name, protected, position)
+             values (@P1, @P2, @P3, @P4)")
+        .bind(environment.key)
+        .bind(Text(environment.name))
+        .bind(environment.protected)
+        .bind(environment.position)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn environment(&mut self, key: &str) -> Result<EnvironmentRecord> {
+        let row = sql("select [key], name, protected, position, created_at
+             from environments with (updlock, rowlock) where [key] = @P1");
+        row.bind(key).one(&mut self.db).await
+    }
+
+    async fn update_environment(
+        &mut self,
+        key: &str,
+        name: Option<&str>,
+        protected: Option<bool>,
+        position: Option<i32>,
+    ) -> Result<()> {
+        sql("update environments set name = coalesce(@P2, name),
+                 protected = coalesce(@P3, protected), position = coalesce(@P4, position)
+             where [key] = @P1")
+        .bind(key)
+        .bind(name.map(Text))
+        .bind(protected)
+        .bind(position)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_environment(&mut self, key: &str) -> Result<()> {
+        // Whoever changes something in the environment has its project first, and would then
+        // wait for the environment.
+        let projects = sql("select [key] from projects order by [key]");
+        for project in projects.all::<String>(&mut self.db).await? {
+            self.lock_row(&project, Lock::Alone).await?;
+        }
+        for query in [
+            "insert into erasures (experiment)
+             select id from experiments where environment = @P1",
+            "delete from experiments where environment = @P1",
+            "delete from flag_configs where environment = @P1",
+            "delete from sdk_keys where environment = @P1",
+            "delete from edge_keys where environment = @P1",
+            "delete from snapshots where environment = @P1",
+            "delete from organization_roles where environment = @P1",
+            "delete from organization_tokens where environment = @P1",
+            "delete from edges where environment = @P1",
+            "delete from metric_events where environment = @P1",
+            "delete from usage where environment = @P1",
+            "delete from environments where [key] = @P1",
+        ] {
+            sql(query).bind(key).run(&mut self.db).await?;
+        }
+        Ok(())
+    }
+}

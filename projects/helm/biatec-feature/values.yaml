@@ -8,7 +8,8 @@ image:
   pullSecrets: []
 
 # Secret with these keys. Only DATABASE_URL is always required.
-#   DATABASE_URL              postgres://user:password@host/database?sslmode=verify-full
+#   DATABASE_URL              postgres://user:password@host/database?sslmode=verify-full,
+#                             or mysql:// or mssql://, see docs/OPERATIONS.md
 #                             or mysql://user:password@host/database?ssl-mode=VERIFY_IDENTITY
 #   BOOTSTRAP_ADMIN_PASSWORD  creates the local user "admin" on the first start
 #   LDAP_BIND_PASSWORD, OIDC_CLIENT_SECRET, GITHUB_CLIENT_SECRET

@@ -1,9 +1,13 @@
-//! What the engines share because `sqlx` is the driver of both.
+//! What is about the drivers and not about one engine. `sqlx` is the driver of two of them.
 
 use sqlx::mysql::MySqlDatabaseError;
 use sqlx::postgres::PgDatabaseError;
 
 use super::{Error, mysql, postgres};
+
+/// What the program logs without `RUST_LOG`. One driver logs all errors of the server by
+/// itself, also those that are expected, and their texts have stored values.
+pub const USUAL_LOG: &str = "info,mssql_tds=off,mssql_rs=off";
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {

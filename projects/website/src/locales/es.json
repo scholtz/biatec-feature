@@ -60,7 +60,7 @@
   "home.tests.better": "Mejor",
   "home.tests.example": "Datos de ejemplo",
   "home.kubernetes.title": "Funciona en su Kubernetes",
-  "home.kubernetes.text": "Charts de Helm para el plano de control y para los edges, al menos dos réplicas de todo y PostgreSQL o MySQL como única dependencia. Los servicios están escritos en Rust.",
+  "home.kubernetes.text": "Charts de Helm para el plano de control y para los edges, al menos dos réplicas de todo y PostgreSQL, MySQL o SQL Server como única dependencia. Los servicios están escritos en Rust.",
   "home.kubernetes.install": "Instalarlo",
 
   "outage.noEdge": "No queda ningún edge. El proveedor de OpenFeature usa su caché o el valor predeterminado de su código.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "Tema",
   "openfeature.storage.name": "Almacenar y modificar flags",
   "openfeature.storage.standard": "No definido",
-  "openfeature.storage.biatec": "GUI y API REST, con PostgreSQL o MySQL",
+  "openfeature.storage.biatec": "GUI y API REST, con PostgreSQL, MySQL o SQL Server",
   "openfeature.rules.name": "Reglas de segmentación",
   "openfeature.rules.standard": "Define el contexto que envía la aplicación, no las reglas",
   "openfeature.rules.biatec": "Condiciones, segmentos, distribuciones porcentuales y JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Instale Biatec Feature en Kubernetes con Helm, conecte Active Directory y evalúe el primer flag con un proveedor de OpenFeature.",
   "docs.start": [
     "# Primeros pasos",
-    "> Necesita Kubernetes 1.30 o posterior, Helm 3 y PostgreSQL 15 o posterior o MySQL 8.4. Para probarlo primero, basta con Docker.",
+    "> Necesita Kubernetes 1.30 o posterior, Helm 3 y PostgreSQL 15 o posterior, MySQL 8.4 o SQL Server 2022. Para probarlo primero, basta con Docker.",
     "## {#try} Pruébelo en su equipo",
     "Con Docker, esto compila e inicia dos planos de control, una base de datos y la GUI.",
     "$local",

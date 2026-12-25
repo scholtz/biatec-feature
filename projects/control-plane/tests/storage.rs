@@ -106,12 +106,16 @@ async fn errors_tell_what_is_wrong() {
 async fn keys_differ_by_every_character() {
     let (db, _own) = prepared().await;
     let mut tx = db.begin().await.unwrap();
-    for key in ["A", "a ", "á"] {
+    for key in ["A", "á"] {
         tx.insert_project(&project(key)).await.unwrap();
     }
-    for key in ["a", "A", "a ", "á"] {
+    for key in ["a", "A", "á"] {
         assert_eq!(tx.project(key).await.unwrap().key, key);
     }
+    // No key ends with a space, but a request can ask for one.
+    assert!(tx.project("a ").await.is_err());
+    let mut report = db.report().await.unwrap();
+    assert!(report.keep_projects(&["a "]).await.unwrap().is_empty());
 }
 
 /// Whether the second one has to wait for the first one to end.
@@ -158,6 +162,112 @@ async fn locks_keep_out_only_those_that_disturb() {
     assert!(!tx.lock_project("gone").await.unwrap() && !tx.claim_project("gone").await.unwrap());
     assert_eq!(tx.lock_projects_of(OPERATOR).await.unwrap(), ["a", "b"]);
     tx.claim_projects_of(OPERATOR).await.unwrap();
+}
+
+/// A request that is given up leaves nothing behind that others would wait for.
+#[tokio::test]
+async fn a_dropped_transaction_frees_its_locks() {
+    let (db, _own) = prepared().await;
+    for in_a_statement in [false, true] {
+        let mut dropped = db.begin().await.unwrap();
+        assert!(dropped.claim_project("a").await.unwrap());
+        if in_a_statement {
+            let mut holder = db.begin().await.unwrap();
+            assert!(holder.claim_project("b").await.unwrap());
+            assert!(timeout(WHILE, dropped.claim_project("b")).await.is_err());
+            drop(dropped);
+            holder.rollback().await.unwrap();
+        } else {
+            drop(dropped);
+        }
+        let mut tx = db.begin().await.unwrap();
+        assert!(timeout(SOON, tx.claim_project("a")).await.expect("free").unwrap());
+        tx.rollback().await.unwrap();
+    }
+}
+
+/// The longest keys that the API allows, with characters of several bytes where it allows
+/// them.
+#[tokio::test]
+async fn the_longest_keys_fit() {
+    let (db, _own) = prepared().await;
+    let [environment, organization, segment] = ["e", "o", "s"].map(|key| key.repeat(100));
+    let name = format!("{organization}.{}", "p".repeat(100));
+    let flag = "f".repeat(200);
+    let mut tx = db.begin().await.unwrap();
+    let person = NewUser {
+        id: Uuid::new_v4(),
+        username: &"ž".repeat(350),
+        display_name: "",
+        password_hash: "x",
+    };
+    tx.insert_user(&person).await.unwrap();
+    let new =
+        NewEnvironment { key: &environment, name: &environment, protected: false, position: 3 };
+    tx.insert_environment(&new).await.unwrap();
+    tx.insert_organization(&organization, "", false, person.id).await.unwrap();
+    let new = NewProject { key: &name, name: "", description: "", organization: &organization };
+    tx.insert_project(&new).await.unwrap();
+    for (user_id, group) in [(Some(person.id), None), (None, Some("ž".repeat(350)))] {
+        let role = NewRole {
+            organization: &organization,
+            user_id,
+            group_name: group.as_deref(),
+            role: "approver",
+            project: Some(&name),
+            environment: Some(&environment),
+        };
+        tx.insert_role(&role).await.unwrap();
+    }
+    let new = json!({ "key": flag, "type": "boolean", "variants": { "on": true, "off": false } });
+    tx.insert_flag(&name, &serde_json::from_value(new).unwrap()).await.unwrap();
+    let config = json!({ "enabled": true, "fallthrough": { "variant": "on" } });
+    let config: FlagConfig = serde_json::from_value(config).unwrap();
+    for version in 1..=2 {
+        tx.save_config(&name, &flag, &environment, &config, "eva").await.unwrap();
+        let stored = tx.config(&name, &flag, &environment).await.unwrap().unwrap();
+        assert_eq!(stored.version, version);
+    }
+    let new = json!({ "key": segment, "name": "", "rule": { "conditions": [] } });
+    tx.save_segment(&name, &serde_json::from_value(new).unwrap()).await.unwrap();
+    let new = json!({
+        "key": "x".repeat(100), "name": "", "environment": environment, "flag": flag,
+        "control_variant": "on", "metrics": [],
+    });
+    let new: NewExperiment = serde_json::from_value(new).unwrap();
+    let experiment = tx.insert_experiment(Uuid::new_v4(), &name, &new).await.unwrap().id;
+    tx.commit().await.unwrap();
+
+    let [unit, event, variant] = [700, 100, 100].map(|bytes| "ž".repeat(bytes / 2));
+    for stored in 1..=2 {
+        let mut report = db.report().await.unwrap();
+        assert_eq!(report.keep_projects(&[&name]).await.unwrap().len(), 1);
+        report.stored_today(&[&name]).await.unwrap();
+        let (unit, variant) = (unit.clone(), variant.clone());
+        let metric = NewMetric {
+            project: name.clone(),
+            name: event.clone(),
+            unit: unit.clone(),
+            value: 1.0,
+            at: 0,
+        };
+        report.add_metrics(&environment, &[metric]).await.unwrap();
+        let usage = NewUsage {
+            project: name.clone(),
+            flag: flag.clone(),
+            variant: variant.clone(),
+            count: 1,
+        };
+        report.add_usage(&environment, &[usage]).await.unwrap();
+        let exposure = NewExposure { experiment, unit, variant, multiple: false, first_at: 0 };
+        report.add_exposures(&[exposure]).await.unwrap();
+        report.commit().await.unwrap();
+        assert_eq!(db.usage(&name, &flag).await.unwrap()[0].count, stored);
+    }
+    let mut tx = db.begin().await.unwrap();
+    tx.claim_projects_of(&organization).await.unwrap();
+    tx.delete_organization(&organization).await.unwrap();
+    tx.commit().await.unwrap();
 }
 
 #[tokio::test]

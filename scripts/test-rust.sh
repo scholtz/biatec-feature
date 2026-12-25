@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds all Rust tests once and runs the test binaries at the same time.
-# With MYSQL_URL, the tests that use a database run again with MySQL.
+# With MYSQL_URL or MSSQL_URL, the tests that use a database run again with MySQL or SQL Server.
 # Needs DATABASE_URL and the conformance suite (scripts/fetch-conformance.mjs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,8 +26,10 @@ run() {
   done
 }
 run "" <<< "$binaries"
-if [ -n "${MYSQL_URL:-}" ]; then
-  export DATABASE_URL=$MYSQL_URL
-  run "mysql " <<< "$(grep -E '/(api|storage|mysql)-[0-9a-f]+$' <<< "$binaries")"
-fi
+for engine in mysql mssql; do
+  url=${engine^^}_URL
+  [ -n "${!url:-}" ] || continue
+  export DATABASE_URL=${!url}
+  run "$engine " <<< "$(grep -E "/(api|storage|$engine)-[0-9a-f]+$" <<< "$binaries")"
+done
 exit $status

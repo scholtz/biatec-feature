@@ -61,7 +61,7 @@ You need Rust 1.99, Node.js 24 and Docker.
 
 ```sh
 node scripts/fetch-conformance.mjs            # flagd conformance suite
-DATABASE_URL=postgres://… MYSQL_URL=mysql://… bash scripts/test-rust.sh
+DATABASE_URL=postgres://… MYSQL_URL=mysql://… MSSQL_URL=mssql://… bash scripts/test-rust.sh
 
 docker compose build
 (cd projects/events-js && npm ci)

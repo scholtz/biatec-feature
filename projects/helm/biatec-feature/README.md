@@ -7,7 +7,7 @@ This chart installs the management part: the control plane (API and distribution
 ## Requirements
 
 - Kubernetes 1.30 or later
-- PostgreSQL 15 or later. The chart does not install it.
+- PostgreSQL 15 or later, MySQL 8.4, or SQL Server 2022. The chart does not install it. What differs is in [Operations](../../../docs/OPERATIONS.md#mysql).
 
 ## Install
 

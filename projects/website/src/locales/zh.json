@@ -60,7 +60,7 @@
   "home.tests.better": "更好",
   "home.tests.example": "示例数据",
   "home.kubernetes.title": "在您的 Kubernetes 上运行",
-  "home.kubernetes.text": "提供控制平面和边缘节点的 Helm Chart，所有组件至少有两个副本，PostgreSQL 或 MySQL 是唯一的依赖。各项服务均使用 Rust 编写。",
+  "home.kubernetes.text": "提供控制平面和边缘节点的 Helm Chart，所有组件至少有两个副本，PostgreSQL、MySQL 或 SQL Server 是唯一的依赖。各项服务均使用 Rust 编写。",
   "home.kubernetes.install": "立即安装",
 
   "outage.noEdge": "已没有可用的边缘节点。OpenFeature Provider 会使用其缓存，或代码中的默认值。",
@@ -92,7 +92,7 @@
   "openfeature.topic": "主题",
   "openfeature.storage.name": "存储和更改标志",
   "openfeature.storage.standard": "未定义",
-  "openfeature.storage.biatec": "GUI 和 REST API，使用 PostgreSQL 或 MySQL",
+  "openfeature.storage.biatec": "GUI 和 REST API，使用 PostgreSQL、MySQL 或 SQL Server",
   "openfeature.rules.name": "定向规则",
   "openfeature.rules.standard": "定义应用发送的上下文，但不定义规则",
   "openfeature.rules.biatec": "条件、分群、按百分比分流和 JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "使用 Helm 在 Kubernetes 上安装 Biatec Feature，连接 Active Directory，并通过 OpenFeature Provider 对第一个标志求值。",
   "docs.start": [
     "# 快速入门",
-    "> 您需要 Kubernetes 1.30 或更高版本、Helm 3 以及 PostgreSQL 15 或更高版本，或 MySQL 8.4。如果只是先试用，有 Docker 就够了。",
+    "> 您需要 Kubernetes 1.30 或更高版本、Helm 3 以及 PostgreSQL 15 或更高版本、MySQL 8.4 或 SQL Server 2022。如果只是先试用，有 Docker 就够了。",
     "## {#try} 在您的计算机上试用",
     "以下命令使用 Docker 构建并启动两个控制平面、一个数据库和 GUI。",
     "$local",

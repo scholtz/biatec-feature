@@ -60,7 +60,7 @@
   "home.tests.better": "Meilleur",
   "home.tests.example": "Données d’exemple",
   "home.kubernetes.title": "Fonctionne sur votre Kubernetes",
-  "home.kubernetes.text": "Des charts Helm pour le plan de contrôle et pour les edges, au moins deux réplicas de chaque composant et PostgreSQL ou MySQL comme seule dépendance. Les services sont écrits en Rust.",
+  "home.kubernetes.text": "Des charts Helm pour le plan de contrôle et pour les edges, au moins deux réplicas de chaque composant et PostgreSQL, MySQL ou SQL Server comme seule dépendance. Les services sont écrits en Rust.",
   "home.kubernetes.install": "Installer",
 
   "outage.noEdge": "Il ne reste aucun edge. Le provider OpenFeature utilise son cache ou la valeur par défaut de votre code.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "Sujet",
   "openfeature.storage.name": "Stockage et modification des flags",
   "openfeature.storage.standard": "Non défini",
-  "openfeature.storage.biatec": "Interface graphique et API REST, avec PostgreSQL ou MySQL",
+  "openfeature.storage.biatec": "Interface graphique et API REST, avec PostgreSQL, MySQL ou SQL Server",
   "openfeature.rules.name": "Règles de ciblage",
   "openfeature.rules.standard": "Définit le contexte envoyé par l’application, pas les règles",
   "openfeature.rules.biatec": "Conditions, segments, répartitions en pourcentage et JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Installez Biatec Feature sur Kubernetes avec Helm, connectez Active Directory et évaluez votre premier flag avec un provider OpenFeature.",
   "docs.start": [
     "# Premiers pas",
-    "> Il vous faut Kubernetes 1.30 ou ultérieur, Helm 3 et PostgreSQL 15 ou ultérieur ou MySQL 8.4. Pour un premier essai, Docker suffit.",
+    "> Il vous faut Kubernetes 1.30 ou ultérieur, Helm 3 et PostgreSQL 15 ou ultérieur, MySQL 8.4 ou SQL Server 2022. Pour un premier essai, Docker suffit.",
     "## {#try} Essayer sur votre ordinateur",
     "Avec Docker, ces commandes construisent et démarrent deux plans de contrôle, une base de données et l’interface graphique.",
     "$local",
