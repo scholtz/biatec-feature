@@ -7,13 +7,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::db::{self, Db};
 use arc_swap::ArcSwap;
 use biatec_proto::sha256;
 use biatec_proto::sync::{Snapshot, SnapshotContent};
 use biatec_signing::{Signer, Statement};
 use prost::Message;
-use sqlx::PgPool;
-use sqlx::postgres::PgListener;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -64,15 +63,15 @@ impl Hub {
         self.state.load().snapshots.get(&(environment.to_owned(), project.to_owned())).cloned()
     }
 
-    pub async fn refresh(&self, db: &PgPool) -> sqlx::Result<()> {
-        let current: Vec<(String, String, i64)> = sqlx::query_as(
+    pub async fn refresh(&self, db: &Db) -> db::Result<()> {
+        let current: Vec<(String, String, i64)> = db::query_as(
             "select environment, project, max(revision) from snapshots
              group by environment, project",
         )
         .fetch_all(db)
         .await?;
         let edge_keys: HashMap<Vec<u8>, String> =
-            sqlx::query_as("select hash, environment from edge_keys")
+            db::query_as("select hash, environment from edge_keys")
                 .fetch_all(db)
                 .await?
                 .into_iter()
@@ -140,7 +139,7 @@ impl Hub {
     }
 
     /// Keeps the copy current. Never returns.
-    pub async fn run(self: Arc<Self>, db: PgPool) {
+    pub async fn run(self: Arc<Self>, db: Db) {
         loop {
             if let Err(error) = self.listen(&db).await {
                 warn!(%error, "snapshot listener lost the database, retrying");
@@ -149,38 +148,20 @@ impl Hub {
         }
     }
 
-    async fn listen(&self, db: &PgPool) -> sqlx::Result<()> {
-        let mut listener = PgListener::connect_with(db).await?;
-        listener.listen(CHANNEL).await?;
+    async fn listen(&self, db: &Db) -> db::Result<()> {
+        let mut listener = db.listen(CHANNEL).await?;
         info!("listening for snapshot changes");
         loop {
             self.refresh(db).await?;
-            // A timeout is a regular poll. `None` is a lost connection.
-            if let Ok(None) =
-                tokio::time::timeout(POLL, listener.try_recv()).await.transpose_ok()?
-            {
+            if !listener.wait(POLL).await? {
                 return Ok(());
             }
         }
     }
 }
 
-/// Lifts the inner error out of a timeout result.
-trait TransposeOk<T> {
-    fn transpose_ok(self) -> sqlx::Result<Result<T, ()>>;
-}
-
-impl<T, E> TransposeOk<T> for Result<sqlx::Result<T>, E> {
-    fn transpose_ok(self) -> sqlx::Result<Result<T, ()>> {
-        match self {
-            Ok(inner) => inner.map(Ok),
-            Err(_) => Ok(Err(())),
-        }
-    }
-}
-
-async fn load(db: &PgPool, key: &Key, revision: i64) -> sqlx::Result<Option<Snapshot>> {
-    let row: Option<(i32, Vec<u8>, Vec<u8>, i64)> = sqlx::query_as(
+async fn load(db: &Db, key: &Key, revision: i64) -> db::Result<Option<Snapshot>> {
+    let row: Option<(i32, Vec<u8>, Vec<u8>, i64)> = db::query_as(
         "select schema_version, checksum, content, extract(epoch from created_at)::bigint
          from snapshots
          where environment = $1 and project = $2 and revision = $3",

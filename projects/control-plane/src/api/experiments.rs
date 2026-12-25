@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use crate::db::Json as Jsonb;
+use crate::db::{self, Db, Tx};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -8,8 +10,6 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use biatec_proto::MAX_METRIC_VALUE;
 use serde_json::{Value, json};
-use sqlx::types::Json as Jsonb;
-use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::installation::own_flag;
@@ -32,7 +32,7 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(e) || jsonb_build_object('units',
                  (select count(*) from exposures where experiment = e.id))
                  order by created_at desc), '[]')
@@ -68,7 +68,7 @@ pub async fn create(
     if body.metrics.len() > limits::METRICS && limits::is_limited(&mut tx, &project).await? {
         return Err(limits::reached(limits::METRICS as i64));
     }
-    let row: Value = sqlx::query_scalar(
+    let row: Value = db::query_scalar(
         "insert into experiments as e (project, key, name, hypothesis, environment, flag,
              control_variant, metrics)
          values ($1, $2, $3, $4, $5, $6, $7, $8) returning to_jsonb(e)",
@@ -81,7 +81,7 @@ pub async fn create(
     .bind(&body.flag)
     .bind(&body.control_variant)
     .bind(Jsonb(&body.metrics))
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     limits::in_project(&mut tx, &project, Limit::Experiments).await?;
     let entry = AuditEntry {
@@ -106,8 +106,8 @@ struct Experiment {
     status: String,
 }
 
-async fn find(tx: &mut sqlx::PgConnection, project: &str, key: &str) -> Result<Experiment> {
-    let row: Option<(Uuid, String, String, String, String)> = sqlx::query_as(
+async fn find(tx: &mut Tx, project: &str, key: &str) -> Result<Experiment> {
+    let row: Option<(Uuid, String, String, String, String)> = db::query_as(
         "select id, environment, flag, control_variant, status from experiments
          where project = $1 and key = $2 for update",
     )
@@ -148,13 +148,13 @@ pub async fn start(
     if allocation.len() < 2 || !allocation.contains_key(experiment.control.as_str()) {
         return Err(Error::Conflict(Message::ExperimentNeedsControl));
     }
-    sqlx::query(
+    db::query(
         "update experiments set status = 'running', started_at = now(), allocation = $2
          where id = $1",
     )
     .bind(experiment.id)
     .bind(Jsonb(&allocation))
-    .execute(&mut *tx)
+    .execute(&mut tx)
     .await?;
     finish(tx, &principal, &project, &key, "experiment.start", &experiment).await
 }
@@ -172,9 +172,9 @@ pub async fn stop(
     if experiment.status != "running" {
         return Err(Error::Conflict(Message::ExperimentNotRunning));
     }
-    sqlx::query("update experiments set status = 'stopped', stopped_at = now() where id = $1")
+    db::query("update experiments set status = 'stopped', stopped_at = now() where id = $1")
         .bind(experiment.id)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await?;
     finish(tx, &principal, &project, &key, "experiment.stop", &experiment).await
 }
@@ -192,15 +192,12 @@ pub async fn delete(
     if experiment.status == "running" {
         return Err(Error::Conflict(Message::ExperimentRunning));
     }
-    sqlx::query("delete from experiments where id = $1")
-        .bind(experiment.id)
-        .execute(&mut *tx)
-        .await?;
+    db::query("delete from experiments where id = $1").bind(experiment.id).execute(&mut tx).await?;
     finish(tx, &principal, &project, &key, "experiment.delete", &experiment).await
 }
 
 async fn finish(
-    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    mut tx: Tx,
     principal: &Principal,
     project: &str,
     key: &str,
@@ -247,48 +244,44 @@ pub async fn results(
 }
 
 /// The next statement ends in time.
-async fn hurry(tx: &mut PgConnection, end: Option<Instant>) -> Result<()> {
+async fn hurry(tx: &mut Tx, end: Option<Instant>) -> Result<()> {
     let Some(end) = end else { return Ok(()) };
-    let left = end.saturating_duration_since(Instant::now()).as_millis();
-    if left == 0 {
+    let left = end.saturating_duration_since(Instant::now());
+    if left.as_millis() == 0 {
         return Err(Error::Unavailable("the results take too long".into()));
     }
-    sqlx::query("select set_config('statement_timeout', $1, true)")
-        .bind(left.to_string())
-        .execute(tx)
-        .await?;
-    Ok(())
+    Ok(tx.limit_time(left).await?)
 }
 
-async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>) -> Result<Value> {
+async fn calculate(db: &Db, project: &str, key: &str, time: Option<Duration>) -> Result<Value> {
     let end = time.map(|time| Instant::now() + time);
     let mut tx = db.begin().await?;
     hurry(&mut tx, end).await?;
     type Row = (Uuid, String, String, Jsonb<Vec<Metric>>, Option<Jsonb<BTreeMap<String, u32>>>);
-    let row: Option<Row> = sqlx::query_as(
+    let row: Option<Row> = db::query_as(
         "select id, environment, control_variant, metrics, allocation from experiments
          where project = $1 and key = $2",
     )
     .bind(project)
     .bind(key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut tx)
     .await?;
     let (id, environment, control, metrics, allocation) =
         row.ok_or_else(|| Error::NotFound(Message::ExperimentNotFound { experiment: key.into() }))?;
     let allocation = allocation.map(|a| a.0).unwrap_or_default();
 
-    let units: Vec<(String, i64)> = sqlx::query_as(
+    let units: Vec<(String, i64)> = db::query_as(
         "select variant, count(*) from exposures where experiment = $1 and not multiple group by 1",
     )
     .bind(id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut tx)
     .await?;
     let units: BTreeMap<String, i64> = units.into_iter().collect();
     hurry(&mut tx, end).await?;
     let excluded: i64 =
-        sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple")
+        db::query_scalar("select count(*) from exposures where experiment = $1 and multiple")
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut tx)
             .await?;
     let observed: Vec<(f64, f64)> = allocation
         .iter()
@@ -300,7 +293,7 @@ async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>
     for metric in &metrics.0 {
         hurry(&mut tx, end).await?;
         // Only events after the exposure can be an effect of it.
-        let rows: Vec<(String, i64, f64, f64)> = sqlx::query_as(
+        let rows: Vec<(String, i64, f64, f64)> = db::query_as(
             "select x.variant, count(*), sum(t.value), sum(t.value * t.value)
              from exposures x cross join lateral (
                  select case when $5 then least(count(*), 1)::float8
@@ -318,7 +311,7 @@ async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>
         .bind(&metric.event)
         .bind(metric.kind == MetricKind::Conversion)
         .bind(MAX_METRIC_VALUE)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut tx)
         .await?;
         let samples: BTreeMap<String, Sample> = rows
             .into_iter()

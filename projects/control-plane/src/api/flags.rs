@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::db::Json as Jsonb;
+use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -8,8 +10,6 @@ use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES, MAX_EXPANDED_BYTES};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use sqlx::types::Json as Jsonb;
-use sqlx::{Acquire, PgConnection};
 use uuid::Uuid;
 
 use super::{Body, created, raw_json};
@@ -38,7 +38,7 @@ pub async fn list(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(f) || jsonb_build_object(
                  'environments', (
                      select coalesce(jsonb_object_agg(c.environment, jsonb_build_object(
@@ -76,7 +76,7 @@ pub async fn read(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     let row: Option<Value> =
-        sqlx::query_scalar("select to_jsonb(f) from flags f where project = $1 and key = $2")
+        db::query_scalar("select to_jsonb(f) from flags f where project = $1 and key = $2")
             .bind(&project)
             .bind(&flag)
             .fetch_optional(&app.db)
@@ -84,7 +84,7 @@ pub async fn read(
     let mut out =
         row.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: (&flag).into() }))?;
     let environments: Vec<String> =
-        sqlx::query_scalar("select key from environments order by position, key")
+        db::query_scalar("select key from environments order by position, key")
             .fetch_all(&app.db)
             .await?;
     let mut tx = app.db.begin().await?;
@@ -166,12 +166,12 @@ pub async fn delete(
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
-    let before: Option<Value> = sqlx::query_scalar(
+    let before: Option<Value> = db::query_scalar(
         "delete from flags f where project = $1 and key = $2 and archived returning to_jsonb(f)",
     )
     .bind(&project)
     .bind(&flag)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut tx)
     .await?;
     let before = before.ok_or(Error::Conflict(Message::FlagNotArchived))?;
     let entry = AuditEntry {
@@ -194,7 +194,7 @@ pub async fn usage(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(jsonb_build_object('environment', environment,
                  'variant', variant, 'day', day, 'count', count) order by day, variant), '[]')
              from usage where project = $1 and flag = $2 and day > current_date - 30",
@@ -252,16 +252,14 @@ pub async fn import_flagd(
 ) -> Result<Response> {
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
-    let mut attempt = tx.begin().await?;
-    let mut result = import_flags(&mut attempt, &principal.name, &project, &body, true).await;
+    tx.savepoint().await?;
+    let mut result = import_flags(&mut tx, &principal.name, &project, &body, true).await;
     if matches!(&result, Err(Error::Invalid(message)) if message.is_too_large()) {
         // Metadata must not stop the import.
-        attempt.rollback().await?;
-        attempt = tx.begin().await?;
-        result = import_flags(&mut attempt, &principal.name, &project, &body, false).await;
+        tx.undo().await?;
+        result = import_flags(&mut tx, &principal.name, &project, &body, false).await;
     }
     let out = result?;
-    attempt.commit().await?;
     tx.commit().await?;
     Ok(created(out))
 }
@@ -271,7 +269,7 @@ pub async fn import_flagd(
 const MAX_IMPORTED_METADATA: usize = MAX_DEFINITION_BYTES / 4;
 
 async fn import_flags(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     body: &FlagdImport,
@@ -293,7 +291,7 @@ async fn import_flags(
     // Every flag gets a copy for each of them.
     let environments: BTreeSet<&String> = body.environments.iter().collect();
     let known: Vec<String> =
-        sqlx::query_scalar("select key from environments").fetch_all(&mut *tx).await?;
+        db::query_scalar("select key from environments").fetch_all(&mut *tx).await?;
     if let Some(unknown) = environments.iter().find(|e| !known.contains(e)) {
         return Err(Error::NotFound(Message::EnvironmentNotFound {
             environment: unknown.as_str().into(),
@@ -386,7 +384,7 @@ pub async fn segments(
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
     Ok(Json(
-        sqlx::query_scalar(
+        db::query_scalar(
             "select coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('used_by', (
                  select coalesce(jsonb_agg(distinct c.flag), '[]') from flag_configs c,
                      jsonb_path_query(c.config, '$.rules[*].conditions[*] ?
@@ -430,7 +428,7 @@ pub async fn change_requests(
 ) -> Result<Response> {
     principal.require_view(&project)?;
     // All that can be open at the same time, and as many others as fit.
-    let list: String = sqlx::query_scalar(
+    let list: String = db::query_scalar(
         "select coalesce(jsonb_agg(to_jsonb(t) - 'bytes' order by created_at desc), '[]')::text
          from (select *, sum(octet_length(change::text))
                       over (order by status = 'open' desc, created_at desc, id) as bytes
@@ -473,7 +471,7 @@ pub async fn propose(
     lock_project(&mut tx, &project).await?;
     let urgent = turns_off(&mut tx, &project, &body.changes).await?
         && any_is_on(&mut tx, &project, &body.changes).await?;
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = db::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ($1, $2, $3, $4, $5) returning id",
     )
@@ -482,7 +480,7 @@ pub async fn propose(
     .bind(Jsonb(&body.changes))
     .bind(&principal.id)
     .bind(&principal.name)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     let limit = if urgent { Limit::UrgentChangeRequests } else { Limit::ChangeRequests };
     limits::in_project(&mut tx, &project, limit).await?;
@@ -525,7 +523,7 @@ pub async fn approve(
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
-    let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
+    let row = db::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut tx);
     let (author, title, changes) = not_open(row.await?)?;
     if author == principal.id {
         return Err(Error::Forbidden(Message::SecondPersonRequired));
@@ -556,7 +554,7 @@ pub async fn reject(
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
-    let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
+    let row = db::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut tx);
     let (author, title, changes) = not_open(row.await?)?;
     let status = if author == principal.id {
         "cancelled"
@@ -580,13 +578,13 @@ pub async fn reject(
 }
 
 async fn resolve(
-    tx: &mut sqlx::PgConnection,
+    tx: &mut Tx,
     id: Uuid,
     status: &str,
     reviewer: &Principal,
     comment: &str,
 ) -> Result<()> {
-    sqlx::query(
+    db::query(
         "update change_requests set status = $2, reviewer = $3, comment = $4, resolved_at = now()
          where id = $1",
     )

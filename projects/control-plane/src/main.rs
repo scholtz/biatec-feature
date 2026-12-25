@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::Router;
+use biatec_control_plane::db::{self, Db};
 use biatec_control_plane::{
     App, api,
     config::{Config, signer_from_env},
@@ -12,8 +13,6 @@ use biatec_control_plane::{
 };
 use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::sync::sync_service_server::SyncServiceServer;
-use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tonic::codec::CompressionEncoding;
@@ -44,10 +43,7 @@ async fn main() -> Result<()> {
     }
     let config = Config::from_env()?;
     let db = connect(&config.database_url).await?;
-    // Migrations only add things, so that the previous version still works with
-    // the schema of this one and a rollback is possible.
-    let mut migrations = sqlx::migrate!();
-    migrations.set_ignore_missing(true).run(&db).await.context("database migration")?;
+    db::migrate(&db).await.context("database migration")?;
     setup::prepare(&db, &config).await?;
 
     if let Some(signer) = &config.signer {
@@ -100,11 +96,12 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+const CONNECTIONS: u32 = 20;
+
 /// The database often starts at the same time as this service.
-async fn connect(url: &str) -> Result<PgPool> {
-    let options = PgPoolOptions::new().max_connections(20).acquire_timeout(Duration::from_secs(5));
+async fn connect(url: &str) -> Result<Db> {
     for attempt in 1.. {
-        match options.clone().connect(url).await {
+        match Db::connect(url, CONNECTIONS).await {
             Ok(pool) => return Ok(pool),
             Err(error) if attempt < 30 => {
                 warn!(%error, "waiting for the database");

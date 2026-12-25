@@ -56,10 +56,10 @@ impl Test {
             },
         };
         // Twice, as with two replicas.
-        setup::prepare(&db, &config).await.unwrap();
-        setup::prepare(&db, &config).await.unwrap();
+        setup::prepare(&db.clone().into(), &config).await.unwrap();
+        setup::prepare(&db.clone().into(), &config).await.unwrap();
         let app = App {
-            db: db.clone(),
+            db: db.clone().into(),
             hub: Arc::new(Hub::new(config.signer)),
             auth: Arc::new(config.auth),
             self_environment: config.self_environment.into(),
@@ -141,7 +141,7 @@ impl Test {
 
     /// Published revision and variant for a context.
     async fn served(&self, environment: &str, context: Value) -> (u64, Option<String>) {
-        self.app.hub.refresh(&self.db).await.unwrap();
+        self.app.hub.refresh(&self.app.db).await.unwrap();
         let snapshot = self.app.hub.snapshot(environment, "shop").unwrap();
         let content = SnapshotContent::decode(snapshot.content.as_slice()).unwrap();
         let flags = FlagSet::parse(&content.flag_configuration).unwrap();
@@ -453,11 +453,11 @@ async fn flagd_definitions_can_be_imported(db: PgPool) {
         and environment = 'development' order by revision desc limit 1";
     let last = async || sqlx::query_scalar::<_, i64>(revisions).fetch_one(&test.db).await.unwrap();
     let before = last().await;
-    setup::republish_projects(&test.db).await;
+    setup::republish_projects(&test.app.db).await;
     assert_eq!(last().await, before, "nothing to do");
     let spoil = "update snapshots set content = '', checksum = '' where revision = $1";
     sqlx::query(spoil).bind(before).execute(&test.db).await.unwrap();
-    setup::republish_projects(&test.db).await;
+    setup::republish_projects(&test.app.db).await;
     assert_eq!(last().await, before + 1);
 }
 
@@ -483,8 +483,8 @@ async fn experiment_from_start_to_result(db: PgPool) {
 
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&admin, "POST", "/edge-keys", key).await["key"].as_str().unwrap().to_owned();
-    test.app.hub.refresh(&test.db).await.unwrap();
-    let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+    test.app.hub.refresh(&test.app.db).await.unwrap();
+    let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
     let id: String =
         sqlx::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
     let now = 4_000_000_000_000;
@@ -584,7 +584,7 @@ async fn experiment_from_start_to_result(db: PgPool) {
 #[sqlx::test]
 async fn own_flags_and_openapi(db: PgPool) {
     let (test, admin) = Test::new(db).await;
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     let body = json!({"context": {}});
     let flags = test.ok(&admin, "POST", "/self/ofrep/v1/evaluate/flags", body).await;
     assert_eq!(flags["flags"].as_array().unwrap().len(), 3);
@@ -613,7 +613,7 @@ async fn metrics_show_edges_that_are_behind(db: PgPool) {
     .await
     .unwrap();
     let request = Request::get("/metrics").body(Body::empty()).unwrap();
-    let response = internal::router(test.db.clone()).oneshot(request).await.unwrap();
+    let response = internal::router(test.app.db.clone()).oneshot(request).await.unwrap();
     let body = axum::body::to_bytes(response.into_body(), 100_000).await.unwrap();
     let text = String::from_utf8(body.to_vec()).unwrap();
     for line in [
@@ -684,7 +684,7 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     let body = json!({"environment": "qa", "name": "cluster"});
     let key = test.ok(&admin, "POST", "/edge-keys", body).await;
     let hash = biatec_proto::sha256(key["key"].as_str().unwrap());
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     assert_eq!(test.app.hub.environment_of(&hash).as_deref(), Some("qa"));
     assert_eq!(test.app.hub.snapshots("qa").len(), 2);
     assert!(test.app.hub.snapshot("qa", "shop").unwrap().published_at > 1_700_000_000);
@@ -692,7 +692,7 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     assert!(listed[0].get("hash").is_none());
     let path = format!("/edge-keys/{}", key["id"].as_str().unwrap());
     test.ok(&admin, "DELETE", &path, none.clone()).await;
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     assert_eq!(test.app.hub.environment_of(&hash), None);
     assert_eq!(test.ok(&admin, "GET", "/edges", none.clone()).await, json!([]));
 
@@ -988,7 +988,7 @@ async fn organizations_work_alone(db: PgPool) {
     test.fails(&acme, "PUT", &format!("{production}1"), off, "approval_required").await;
 
     // The project is served by the edges of the installation.
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     assert!(test.app.hub.snapshot("production", "acme.web").is_some());
 
     // An invitation works once, and gives only what it says.
@@ -1138,7 +1138,7 @@ async fn the_operator_can_block_an_organization(db: PgPool) {
     let token = test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
     let token = User(token["token"].as_str().unwrap().into());
     let keys = async || {
-        test.app.hub.refresh(&test.db).await.unwrap();
+        test.app.hub.refresh(&test.app.db).await.unwrap();
         let snapshot = test.app.hub.snapshot("development", "acme.web").unwrap();
         SnapshotContent::decode(snapshot.content.as_slice()).unwrap().sdk_keys.len()
     };
@@ -1183,7 +1183,7 @@ async fn the_operator_can_block_an_organization(db: PgPool) {
 async fn snapshots_are_signed(db: PgPool) {
     let (mut test, admin) = Test::new(db).await;
     assert_eq!(test.ok(&admin, "GET", "/signing-key", json!({})).await, Value::Null);
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     let unsigned = test.app.hub.snapshot("production", setup::OWN_PROJECT).unwrap();
     assert!(unsigned.signature.is_empty() && unsigned.signing_key.is_empty());
 
@@ -1192,7 +1192,7 @@ async fn snapshots_are_signed(db: PgPool) {
     test.router = api::router(test.app.clone());
     let key = test.ok(&admin, "GET", "/signing-key", json!({})).await;
     let trusted: TrustedKeys = key["public_key"].as_str().unwrap().parse().unwrap();
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     let snapshots = test.app.hub.snapshots("production");
     assert!(!snapshots.is_empty());
     for s in snapshots {
@@ -1728,8 +1728,8 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     test.ok(&acme, "POST", start, json!({})).await;
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
-    test.app.hub.refresh(&test.db).await.unwrap();
-    let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+    test.app.hub.refresh(&test.app.db).await.unwrap();
+    let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
     let id: String =
         sqlx::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
     let report = async |units: std::ops::Range<u32>| {
@@ -1773,7 +1773,7 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
         .execute(&test.db)
         .await
         .unwrap();
-    setup::erase(&test.db).await.unwrap();
+    setup::erase(&test.app.db).await.unwrap();
     sqlx::query("update metric_events set at = now() - interval '1 hour'")
         .execute(&test.db)
         .await
@@ -1783,7 +1783,7 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
         .execute(&test.db)
         .await
         .unwrap();
-    setup::erase(&test.db).await.unwrap();
+    setup::erase(&test.app.db).await.unwrap();
     assert_eq!(report(5..10).await, (10, 10, 40), "nothing new was deleted");
     sqlx::query("update stored_events set count = 19990").execute(&test.db).await.unwrap();
     assert_eq!(report(10..14).await, (14, 14, 19_998));
@@ -1823,7 +1823,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     }
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
-    test.app.hub.refresh(&test.db).await.unwrap();
+    test.app.hub.refresh(&test.app.db).await.unwrap();
     let bearer = format!("Bearer {}", key.as_str().unwrap());
     let report = |n: usize| {
         let (exposed, measured) = (&experiments[n % 2], &experiments[(n + 1) % 2]);
@@ -1844,7 +1844,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
             }],
             ..Default::default()
         };
-        let sync = SyncApi { db: test.db.clone(), hub: test.app.hub.clone() };
+        let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
         let mut request = tonic::Request::new(batch);
         request.metadata_mut().insert("authorization", bearer.parse().unwrap());
         async move { sync.report_events(request).await.map(|_| ()) }
@@ -1920,7 +1920,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     assert!(others.iter().all(|(status, _)| status.as_u16() < 500), "{others:?}");
     assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
     assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
-    setup::erase(&test.db).await.unwrap();
+    setup::erase(&test.app.db).await.unwrap();
     let left: Vec<String> = sqlx::query_scalar(
         "select distinct project from metric_events
          union select distinct coalesce(e.project, 'none')

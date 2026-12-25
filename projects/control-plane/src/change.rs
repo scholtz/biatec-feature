@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::db::Json;
+use crate::db::{self, Db, Tx};
 use biatec_engine::MAX_EXPANDED_BYTES;
 use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
 use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION, sha256};
@@ -12,8 +14,6 @@ use prost::Message as _;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
 
 use crate::compile::{
     self, Flag, RunningExperiment, Source, compile_sized, fits, matcher_logic, observable,
@@ -61,8 +61,8 @@ pub fn name(value: impl Serialize) -> Result<String> {
 
 /// Serialises writers of one project across all replicas. Rows that refer to the
 /// project, such as events of its experiments, can still be added meanwhile.
-pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
-    sqlx::query_scalar::<_, String>("select key from projects where key = $1 for no key update")
+pub async fn lock_project(tx: &mut Tx, project: &str) -> Result<()> {
+    db::query_scalar::<String>("select key from projects where key = $1 for no key update")
         .bind(project)
         .fetch_optional(tx)
         .await?
@@ -72,17 +72,13 @@ pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
 
 /// What is stored already, however large. It must be possible to change it, above
 /// all to turn a flag off.
-async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
+async fn load(tx: &mut Tx, project: &str) -> Result<Project> {
     load_from(tx, project, None, usize::MAX).await
 }
 
 /// `before` is how large it was: a project that is over the limit can still become
 /// smaller.
-async fn load_within_limits(
-    tx: &mut PgConnection,
-    project: &str,
-    before: usize,
-) -> Result<Project> {
+async fn load_within_limits(tx: &mut Tx, project: &str, before: usize) -> Result<Project> {
     let max_expanded = match limits::is_limited(tx, project).await? {
         true => limits::EXPANDED_BYTES,
         false => MAX_EXPANDED_BYTES,
@@ -92,21 +88,21 @@ async fn load_within_limits(
 
 /// Without `environment`, all of them.
 async fn load_from(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     project: &str,
     environment: Option<&str>,
     max_expanded: usize,
 ) -> Result<Project> {
     type Values = Json<BTreeMap<String, Value>>;
     type FlagRow = (String, String, Values, Values, bool);
-    let flags: Vec<FlagRow> = sqlx::query_as(
+    let flags: Vec<FlagRow> = db::query_as(
         "select key, type, variants, metadata, client_visible from flags
          where project = $1 and not archived order by key",
     )
     .bind(project)
     .fetch_all(&mut *tx)
     .await?;
-    let configs: Vec<(String, String, Json<FlagConfig>)> = sqlx::query_as(
+    let configs: Vec<(String, String, Json<FlagConfig>)> = db::query_as(
         "select c.flag, c.environment, c.config
              from flag_configs c join flags f on f.project = c.project and f.key = c.flag
              where c.project = $1 and not f.archived and ($2::text is null or c.environment = $2)",
@@ -118,19 +114,19 @@ async fn load_from(
     let mut configs: BTreeMap<(String, String), FlagConfig> =
         configs.into_iter().map(|(flag, env, config)| ((env, flag), config.0)).collect();
     let segments: Vec<(String, Json<Matcher>)> =
-        sqlx::query_as("select key, rule from segments where project = $1")
+        db::query_as("select key, rule from segments where project = $1")
             .bind(project)
             .fetch_all(&mut *tx)
             .await?;
     let segments: BTreeMap<_, _> = segments.into_iter().map(|(k, rule)| (k, rule.0)).collect();
-    let experiments: Vec<(String, String, String, String)> = sqlx::query_as(
+    let experiments: Vec<(String, String, String, String)> = db::query_as(
         "select environment, id::text, key, flag from experiments
          where project = $1 and status = 'running' order by key",
     )
     .bind(project)
     .fetch_all(&mut *tx)
     .await?;
-    let keys: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
+    let keys: Vec<(String, Vec<u8>, String)> = db::query_as(
         "select environment, hash, kind from sdk_keys where project = $1
              and not exists (select 1 from projects p join organizations o on o.key = p.organization
                  where p.key = $1 and o.blocked)
@@ -139,7 +135,7 @@ async fn load_from(
     .bind(project)
     .fetch_all(&mut *tx)
     .await?;
-    let environments: Vec<(String, bool)> = sqlx::query_as(
+    let environments: Vec<(String, bool)> = db::query_as(
         "select e.key, e.protected and o.approvals
              from environments e, projects p join organizations o on o.key = p.organization
              where p.key = $1 and ($2::text is null or e.key = $2) order by e.position, e.key",
@@ -217,17 +213,12 @@ fn initial_config(variants: &BTreeMap<String, Value>) -> FlagConfig {
 }
 
 /// `limited` refuses snapshots that are too large for the free service.
-async fn publish(
-    tx: &mut PgConnection,
-    project: &str,
-    state: Project,
-    limited: bool,
-) -> Result<()> {
+async fn publish(tx: &mut Tx, project: &str, state: Project, limited: bool) -> Result<()> {
     let mut published = false;
     for (environment, content) in state.environments {
         let content = content.encode_to_vec();
         let checksum = sha256(&content);
-        let last: Option<(i64, Vec<u8>, i32)> = sqlx::query_as(
+        let last: Option<(i64, Vec<u8>, i32)> = db::query_as(
             "select revision, checksum, octet_length(content) from snapshots where project = $1 and environment = $2
              order by revision desc limit 1",
         )
@@ -254,7 +245,7 @@ async fn publish(
         if limited && content.len() > limits::SNAPSHOT_BYTES && content.len() > last_size {
             return Err(too_large(limits::SNAPSHOT_BYTES));
         }
-        sqlx::query(
+        db::query(
             "insert into snapshots (project, environment, revision, schema_version, checksum, content)
              values ($1, $2, $3, $4, $5, $6)",
         )
@@ -266,7 +257,7 @@ async fn publish(
         .bind(content)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
+        db::query(
             "delete from snapshots where project = $1 and environment = $2 and revision <= $3",
         )
         .bind(project)
@@ -283,20 +274,19 @@ async fn publish(
 }
 
 /// Announces new snapshots or keys. Delivered when the transaction commits.
-pub async fn notify(tx: &mut PgConnection) -> Result<()> {
-    sqlx::query("select pg_notify($1, '')").bind(CHANNEL).execute(tx).await?;
-    Ok(())
+pub async fn notify(tx: &mut Tx) -> Result<()> {
+    Ok(tx.notify(CHANNEL).await?)
 }
 
 /// Compiles and publishes after changes that are not subject to approval,
 /// such as new keys. Does nothing for environments without a difference.
-pub async fn republish(tx: &mut PgConnection, project: &str) -> Result<()> {
+pub async fn republish(tx: &mut Tx, project: &str) -> Result<()> {
     let state = load(tx, project).await?;
     publish(tx, project, state, false).await
 }
 
 /// Like `republish`, for changes that can make a snapshot much larger.
-pub async fn republish_within_limits(tx: &mut PgConnection, project: &str) -> Result<()> {
+pub async fn republish_within_limits(tx: &mut Tx, project: &str) -> Result<()> {
     let state = load_within_limits(tx, project, 0).await?;
     let limited = limits::is_limited(tx, project).await?;
     publish(tx, project, state, limited).await
@@ -317,8 +307,8 @@ pub struct AuditEntry<'a> {
     pub urgent: bool,
 }
 
-pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
-    let organization: String = sqlx::query_scalar(
+pub async fn audit(tx: &mut Tx, entry: AuditEntry<'_>) -> Result<()> {
+    let organization: String = db::query_scalar(
         "select coalesce($1, (select organization from projects where key = $2), 'default')",
     )
     .bind(entry.organization)
@@ -334,7 +324,7 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
         true => None,
         false => limits::quota(tx, &organization, entry.urgent).await?,
     };
-    sqlx::query(
+    db::query(
         "insert into audit (actor, action, project, environment, target, before, after,
              organization, quota)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -354,7 +344,7 @@ pub async fn audit(tx: &mut PgConnection, entry: AuditEntry<'_>) -> Result<()> {
 }
 
 /// Whether the changes do nothing but turn flags off.
-pub async fn turns_off(tx: &mut PgConnection, project: &str, changes: &[Change]) -> Result<bool> {
+pub async fn turns_off(tx: &mut Tx, project: &str, changes: &[Change]) -> Result<bool> {
     for change in changes {
         let Change::FlagConfig { flag, environment, config, .. } = change else {
             return Ok(false);
@@ -369,7 +359,7 @@ pub async fn turns_off(tx: &mut PgConnection, project: &str, changes: &[Change])
 }
 
 /// Whether one of the flags is on now. Turning off what is off is not urgent.
-pub async fn any_is_on(tx: &mut PgConnection, project: &str, changes: &[Change]) -> Result<bool> {
+pub async fn any_is_on(tx: &mut Tx, project: &str, changes: &[Change]) -> Result<bool> {
     for change in changes {
         if let Change::FlagConfig { flag, environment, .. } = change
             && current_config(tx, project, flag, environment).await?.0.enabled
@@ -382,7 +372,7 @@ pub async fn any_is_on(tx: &mut PgConnection, project: &str, changes: &[Change])
 
 /// Applies changes, checks protection and publishes, all in one transaction.
 pub async fn execute(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     changes: Vec<Change>,
@@ -413,7 +403,7 @@ fn changes_protected(before: &Project, after: &Project) -> bool {
 }
 
 async fn finish(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     project: &str,
     before: Project,
     approval: Approval,
@@ -432,7 +422,7 @@ async fn finish(
     publish(tx, project, after, limited).await
 }
 
-async fn apply(tx: &mut PgConnection, actor: &str, project: &str, change: Change) -> Result<()> {
+async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Result<()> {
     match change {
         Change::FlagConfig { flag, environment, config, version } => {
             apply_config(tx, actor, project, &flag, &environment, config, version).await
@@ -444,7 +434,7 @@ async fn apply(tx: &mut PgConnection, actor: &str, project: &str, change: Change
             apply_segment(tx, actor, project, segment, version).await
         }
         Change::DeleteSegment { segment } => {
-            let before: Option<Value> = sqlx::query_scalar(
+            let before: Option<Value> = db::query_scalar(
                 "delete from segments s where project = $1 and key = $2 returning to_jsonb(s)",
             )
             .bind(project)
@@ -468,7 +458,7 @@ async fn apply(tx: &mut PgConnection, actor: &str, project: &str, change: Change
 }
 
 async fn apply_config(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     flag: &str,
@@ -492,7 +482,7 @@ async fn apply_config(
             limit: limits::CONFIG_BYTES.to_string().into(),
         }));
     }
-    let running: Option<String> = sqlx::query_scalar(
+    let running: Option<String> = db::query_scalar(
         "select key from experiments
          where project = $1 and flag = $2 and environment = $3 and status = 'running'",
     )
@@ -508,7 +498,7 @@ async fn apply_config(
             experiment: experiment.into(),
         }));
     }
-    sqlx::query(
+    db::query(
         "insert into flag_configs (project, flag, environment, config, version, updated_by)
          values ($1, $2, $3, $4, 1, $5)
          on conflict (project, flag, environment) do update
@@ -546,27 +536,27 @@ async fn apply_config(
 
 /// Configuration and version of a flag, version 0 when it was never set.
 pub async fn current_config(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     project: &str,
     flag: &str,
     environment: &str,
 ) -> Result<(FlagConfig, i64)> {
     let variants: Option<Json<BTreeMap<String, Value>>> =
-        sqlx::query_scalar("select variants from flags where project = $1 and key = $2")
+        db::query_scalar("select variants from flags where project = $1 and key = $2")
             .bind(project)
             .bind(flag)
             .fetch_optional(&mut *tx)
             .await?;
     let variants =
         variants.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: flag.into() }))?;
-    let exists: Option<String> = sqlx::query_scalar("select key from environments where key = $1")
+    let exists: Option<String> = db::query_scalar("select key from environments where key = $1")
         .bind(environment)
         .fetch_optional(&mut *tx)
         .await?;
     exists.ok_or_else(|| {
         Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
     })?;
-    let row: Option<(Json<FlagConfig>, i64)> = sqlx::query_as(
+    let row: Option<(Json<FlagConfig>, i64)> = db::query_as(
         "select config, version from flag_configs
          where project = $1 and flag = $2 and environment = $3",
     )
@@ -589,14 +579,14 @@ fn check_version(expected: i64, current: i64) -> Result<()> {
 }
 
 async fn apply_flag(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     flag: &str,
     update: FlagUpdate,
     version: i64,
 ) -> Result<()> {
-    let row: Option<(Value, String, i64)> = sqlx::query_as(
+    let row: Option<(Value, String, i64)> = db::query_as(
         "select to_jsonb(f), type, version from flags f where project = $1 and key = $2",
     )
     .bind(project)
@@ -614,7 +604,7 @@ async fn apply_flag(
         compile::validate_metadata(metadata).map_err(Error::Invalid)?;
     }
     if update.variants.is_some() || update.archived == Some(true) {
-        let running: i64 = sqlx::query_scalar(
+        let running: i64 = db::query_scalar(
             "select count(*) from experiments
              where project = $1 and flag = $2 and status = 'running'",
         )
@@ -626,7 +616,7 @@ async fn apply_flag(
             return Err(Error::Conflict(Message::ExperimentLocksFlag));
         }
     }
-    let after: Value = sqlx::query_scalar(
+    let after: Value = db::query_scalar(
         "update flags f set
              kind = coalesce($3, kind), description = coalesce($4, description),
              owner = coalesce($5, owner), tags = coalesce($6, tags),
@@ -666,7 +656,7 @@ async fn apply_flag(
 }
 
 async fn apply_segment(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     segment: Segment,
@@ -677,16 +667,15 @@ async fn apply_segment(
     }
     fits([&segment.rule]).map_err(Error::Invalid)?;
     matcher_logic(&segment.rule, None).map_err(Error::Invalid)?;
-    let row: Option<(Value, i64)> = sqlx::query_as(
-        "select to_jsonb(s), version from segments s where project = $1 and key = $2",
-    )
-    .bind(project)
-    .bind(&segment.key)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let row: Option<(Value, i64)> =
+        db::query_as("select to_jsonb(s), version from segments s where project = $1 and key = $2")
+            .bind(project)
+            .bind(&segment.key)
+            .fetch_optional(&mut *tx)
+            .await?;
     let (before, current) = row.map_or((None, 0), |(value, version)| (Some(value), version));
     check_version(version, current)?;
-    sqlx::query(
+    db::query(
         "insert into segments (project, key, name, description, rule) values ($1, $2, $3, $4, $5)
          on conflict (project, key) do update
          set name = excluded.name, description = excluded.description, rule = excluded.rule,
@@ -716,7 +705,7 @@ async fn apply_segment(
 
 /// Creates a flag, optionally with configurations.
 pub async fn create_flag(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     flag: NewFlag,
@@ -728,7 +717,7 @@ pub async fn create_flag(
 
 /// Compiles the project once for all flags.
 pub async fn create_flags(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     flags: Vec<(NewFlag, Vec<(String, FlagConfig)>)>,
@@ -743,7 +732,7 @@ pub async fn create_flags(
 }
 
 async fn insert_flag(
-    tx: &mut PgConnection,
+    tx: &mut Tx,
     actor: &str,
     project: &str,
     mut flag: NewFlag,
@@ -757,7 +746,7 @@ async fn insert_flag(
     }
     compile::validate_variants(flag.flag_type, &flag.variants).map_err(Error::Invalid)?;
     compile::validate_metadata(&flag.metadata).map_err(Error::Invalid)?;
-    let created: Option<Value> = sqlx::query_scalar(
+    let created: Option<Value> = db::query_scalar(
         "insert into flags as f (project, key, type, kind, description, owner, tags, variants,
              client_visible, metadata)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -794,7 +783,7 @@ async fn insert_flag(
 }
 
 /// Compiled content of one environment, including changes of this transaction.
-pub async fn compiled(db: &PgPool, project: &str, environment: &str) -> Result<SnapshotContent> {
+pub async fn compiled(db: &Db, project: &str, environment: &str) -> Result<SnapshotContent> {
     let mut tx = db.begin().await?;
     let mut state = load_from(&mut tx, project, Some(environment), usize::MAX).await?;
     state.environments.pop().map(|(_, content)| content).ok_or_else(|| {

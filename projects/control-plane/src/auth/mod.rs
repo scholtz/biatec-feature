@@ -7,6 +7,7 @@ pub mod oidc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::db::{self, Db, Tx};
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -19,7 +20,6 @@ use biatec_proto::sha256;
 use rand::RngExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -147,11 +147,11 @@ impl Principal {
     /// must not leave a way back.
     pub async fn still_administrator(
         &self,
-        tx: &mut PgConnection,
+        tx: &mut Tx,
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
-        let still: bool = sqlx::query_scalar("select is_administrator($1, $2, $3, $4)")
+        let still: bool = db::query_scalar("select is_administrator($1, $2, $3, $4)")
             .bind(&self.id)
             .bind(&self.organization)
             .bind(project)
@@ -259,16 +259,16 @@ fn grant((role, project, environment): GrantRow) -> Result<Grant> {
     Ok(Grant { role: serde_json::from_value(role.into())?, project, environment })
 }
 
-async fn projects_of(db: &PgPool, organization: &str) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar("select key from projects where organization = $1")
+async fn projects_of(db: &Db, organization: &str) -> Result<Vec<String>> {
+    Ok(db::query_scalar("select key from projects where organization = $1")
         .bind(organization)
         .fetch_all(db)
         .await?)
 }
 
-async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
+async fn from_token(db: &Db, token: &str) -> Result<Principal> {
     type Row = (Uuid, String, String, String, Option<String>, Option<String>);
-    let row: Option<Row> = sqlx::query_as(
+    let row: Option<Row> = db::query_as(
         "select id, name, organization, role, project, environment from organization_tokens t
          where hash = $1 and (expires_at is null or expires_at > now())
            and not exists (select 1 from organizations where key = t.organization and blocked)",
@@ -287,9 +287,9 @@ async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
     })
 }
 
-async fn from_session(db: &PgPool, session: &str, wanted: Option<&str>) -> Result<Principal> {
+async fn from_session(db: &Db, session: &str, wanted: Option<&str>) -> Result<Principal> {
     // The chosen organization counts only as long as the person is a member.
-    let row: Option<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+    let row: Option<(Uuid, String, String, Option<String>)> = db::query_as(
         "select u.id, u.username, u.provider, (
              select o from organization_of(u.id) o
              order by o is distinct from coalesce($2, s.organization), o <> 'default', o limit 1)
@@ -303,7 +303,7 @@ async fn from_session(db: &PgPool, session: &str, wanted: Option<&str>) -> Resul
     let (id, username, provider, organization) = row.ok_or(Error::Unauthorized)?;
     // Without any membership there are no grants either.
     let organization = organization.unwrap_or_else(|| OPERATOR.into());
-    let grants: Vec<GrantRow> = sqlx::query_as(
+    let grants: Vec<GrantRow> = db::query_as(
         "select b.role, b.project, b.environment from organization_roles b, users u
          where u.id = $1 and b.organization = $2 and (b.user_id = u.id
              -- Directory groups never apply to other accounts or organizations.
@@ -380,7 +380,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if username.is_empty() || password.is_empty() {
         return Err(Error::InvalidCredentials);
     }
-    let failures: i64 = sqlx::query_scalar(
+    let failures: i64 = db::query_scalar(
         "select count(*) from login_failures
          where username = $1 and at > now() - interval '15 minutes'",
     )
@@ -404,7 +404,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     };
     if let Err(Error::InvalidCredentials) = result {
-        sqlx::query("insert into login_failures (username) values ($1)")
+        db::query("insert into login_failures (username) values ($1)")
             .bind(&username)
             .execute(&app.db)
             .await?;
@@ -413,7 +413,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
 }
 
 async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> {
-    let row: Option<(Uuid, Option<String>)> = sqlx::query_as(
+    let row: Option<(Uuid, Option<String>)> = db::query_as(
         "select id, password_hash from users
          where provider = 'local' and external_id = $1 and not disabled",
     )
@@ -439,9 +439,9 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> 
 }
 
 /// Creates or updates the account of a directory user.
-pub async fn register(db: &PgPool, identity: Identity) -> Result<Uuid> {
+pub async fn register(db: &Db, identity: Identity) -> Result<Uuid> {
     let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
-    let (id, disabled): (Uuid, bool) = sqlx::query_as(
+    let (id, disabled): (Uuid, bool) = db::query_as(
         "insert into users (provider, external_id, username, display_name, groups)
          values ($1, $2, $3, $4, $5)
          on conflict (provider, external_id) do update
@@ -463,7 +463,7 @@ pub async fn register(db: &PgPool, identity: Identity) -> Result<Uuid> {
 pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     let session = secret("");
     let mut tx = app.db.begin().await?;
-    sqlx::query(
+    db::query(
         "insert into sessions (hash, user_id, expires_at, organization)
          select $1, id, now() + make_interval(hours => $3), last_organization
          from users where id = $2",
@@ -471,24 +471,24 @@ pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     .bind(sha256(&session))
     .bind(user)
     .bind(SESSION_HOURS)
-    .execute(&mut *tx)
+    .execute(&mut tx)
     .await?;
-    let name: String = sqlx::query_scalar(
+    let name: String = db::query_scalar(
         "update users set last_login_at = now() where id = $1
          returning username || ' (' || provider || ')'",
     )
     .bind(user)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     // The log of the operator is kept for good, so it does not hold the people
     // of the public service.
-    let recorded: bool = sqlx::query_scalar(
+    let recorded: bool = db::query_scalar(
         "select provider <> 'github' or $2 in (select organization_of(id))
              from users where id = $1",
     )
     .bind(user)
     .bind(OPERATOR)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
     if recorded {
         let entry = crate::change::AuditEntry {
@@ -542,15 +542,15 @@ impl Flow {
     }
 
     /// Call this after the provider has accepted the code. Each flow works once.
-    pub async fn finish(&self, db: &PgPool) -> Result<()> {
-        let first = sqlx::query(
+    pub async fn finish(&self, db: &Db) -> Result<()> {
+        let first = db::query(
             "insert into oidc_flows (state_hash, verifier, nonce, expires_at)
              values ($1, '', '', now() + interval '1 day') on conflict do nothing",
         )
         .bind(sha256(self.state()))
         .execute(db)
         .await?;
-        (first.rows_affected() == 1).then_some(()).ok_or(Error::InvalidCredentials)
+        (first == 1).then_some(()).ok_or(Error::InvalidCredentials)
     }
 }
 

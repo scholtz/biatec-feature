@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::db;
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -51,7 +52,7 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<impl I
     // Without `Principal`, because this must not wait for others of the organization.
     let session = auth::cookie(&headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
     auth::require_client(&headers)?;
-    sqlx::query("delete from sessions where hash = $1")
+    db::query("delete from sessions where hash = $1")
         .bind(sha256(session))
         .execute(&app.db)
         .await?;

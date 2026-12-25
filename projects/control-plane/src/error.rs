@@ -1,3 +1,4 @@
+use crate::db;
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
@@ -83,26 +84,14 @@ impl IntoResponse for Error {
     }
 }
 
-impl From<sqlx::Error> for Error {
-    fn from(error: sqlx::Error) -> Self {
-        match &error {
-            sqlx::Error::RowNotFound => Self::NotFound(Message::ItemNotFound),
-            sqlx::Error::Database(e) if e.is_unique_violation() => {
-                Self::Conflict(Message::AlreadyExists)
-            }
-            sqlx::Error::Database(e) if e.is_foreign_key_violation() => {
-                Self::Conflict(Message::ReferenceInvalid)
-            }
-            // Deadlock, or a query that took too long. Nothing was changed, and trying
-            // again can help.
-            sqlx::Error::Database(e) if matches!(e.code().as_deref(), Some("40P01" | "57014")) => {
-                Self::Unavailable(error.to_string())
-            }
-            sqlx::Error::Io(_)
-            | sqlx::Error::Tls(_)
-            | sqlx::Error::PoolTimedOut
-            | sqlx::Error::PoolClosed => Self::Unavailable(error.to_string()),
-            _ => Self::Internal(error.to_string()),
+impl From<db::Error> for Error {
+    fn from(error: db::Error) -> Self {
+        match error {
+            db::Error::NotFound => Self::NotFound(Message::ItemNotFound),
+            db::Error::Unique(_) => Self::Conflict(Message::AlreadyExists),
+            db::Error::ForeignKey(_) => Self::Conflict(Message::ReferenceInvalid),
+            db::Error::Unavailable(details) => Self::Unavailable(details),
+            db::Error::Data(details) | db::Error::Other(details) => Self::Internal(details),
         }
     }
 }

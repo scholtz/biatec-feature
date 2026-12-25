@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::db::{self, Db};
 use biatec_proto::sync::sync_service_server::SyncService;
 use biatec_proto::sync::{
     ReportEventsRequest, ReportEventsResponse, ReportStatusRequest, ReportStatusResponse,
@@ -10,7 +11,6 @@ use biatec_proto::sync::{
 use biatec_proto::watch::{self, WatchStream};
 use biatec_proto::{auth, sha256};
 use serde_json::json;
-use sqlx::PgPool;
 use tonic::{Request, Response, Status};
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -19,15 +19,13 @@ use crate::hub::Hub;
 use crate::limits::EVENTS_PER_DAY;
 
 pub struct SyncApi {
-    pub db: PgPool,
+    pub db: Db,
     pub hub: Arc<Hub>,
 }
 
-fn failed(error: sqlx::Error) -> Status {
-    // Class 22 are data errors, for example a NUL character in a text. The edge
-    // drops such a batch. It would send it forever after any other error.
-    let code = error.as_database_error().and_then(|e| e.code());
-    if code.is_some_and(|code| code.starts_with("22")) {
+fn failed(error: db::Error) -> Status {
+    // The edge drops such a batch. It would send it forever after any other error.
+    if matches!(error, db::Error::Data(_)) {
         warn!(%error, "edge sent unusable data");
         return Status::invalid_argument("unusable data");
     }
@@ -91,13 +89,12 @@ impl SyncService for SyncApi {
             .parse()
             .map_err(|_| Status::invalid_argument("batch_id is not a UUID"))?;
         let mut tx = self.db.begin().await.map_err(failed)?;
-        let first =
-            sqlx::query("insert into event_batches (id) values ($1) on conflict do nothing")
-                .bind(batch)
-                .execute(&mut *tx)
-                .await
-                .map_err(failed)?;
-        if first.rows_affected() == 0 {
+        let first = db::query("insert into event_batches (id) values ($1) on conflict do nothing")
+            .bind(batch)
+            .execute(&mut tx)
+            .await
+            .map_err(failed)?;
+        if first == 0 {
             return Ok(Response::new(ReportEventsResponse {}));
         }
 
@@ -110,21 +107,21 @@ impl SyncService for SyncApi {
             request.exposures.iter().map(|e| e.experiment_id.as_str()).collect();
         running.sort_unstable();
         running.dedup();
-        sqlx::query(
+        db::query(
             "select 1 from projects where key = any($1)
                  or key in (select project from experiments where id::text = any($2))
              order by key for key share",
         )
         .bind(named)
         .bind(&running)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await
         .map_err(failed)?;
 
         // Counted twice below. Locking the rows of all projects in one order first
         // keeps the reports of two edges from waiting for each other.
         let mentioned: Vec<&str> = request.metrics.iter().map(|m| m.project.as_str()).collect();
-        sqlx::query(
+        db::query(
             "insert into stored_events as q (project, day, count)
              select key, current_date, 0 from projects
              where organization <> 'default' and (key = any($1)
@@ -134,7 +131,7 @@ impl SyncService for SyncApi {
         )
         .bind(mentioned)
         .bind(running)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await
         .map_err(failed)?;
 
@@ -142,7 +139,7 @@ impl SyncService for SyncApi {
         let (experiments, units, variants) =
             unzip3(request.exposures, |e| (e.experiment_id, e.unit, e.variant));
         // A batch may show one unit two variants, hence the grouping.
-        sqlx::query(
+        db::query(
             "with incoming as (
              select e.id, e.project, i.unit, (array_agg(i.variant order by i.at))[1] as variant,
                     count(distinct i.variant) > 1 as multiple,
@@ -185,7 +182,7 @@ impl SyncService for SyncApi {
         .bind(times)
         .bind(&environment)
         .bind(EVENTS_PER_DAY)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await
         .map_err(failed)?;
 
@@ -193,7 +190,7 @@ impl SyncService for SyncApi {
         let values: Vec<f64> = request.metrics.iter().map(|m| m.value).collect();
         let (projects, names, units) = unzip3(request.metrics, |m| (m.project, m.name, m.unit));
         // Events that no running experiment uses are not stored.
-        sqlx::query(
+        db::query(
             "with incoming as (
              select i.*, row_number() over (partition by i.project order by i.at) as number
              from unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::bigint[])
@@ -223,14 +220,14 @@ impl SyncService for SyncApi {
         .bind(times)
         .bind(&environment)
         .bind(EVENTS_PER_DAY)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await
         .map_err(failed)?;
 
         let counts: Vec<i64> = request.evaluations.iter().map(|e| e.count as i64).collect();
         let (projects, flags, variants) =
             unzip3(request.evaluations, |e| (e.project, e.flag_key, e.variant));
-        sqlx::query(
+        db::query(
             "insert into usage as u (project, environment, flag, variant, day, count)
              select i.project, $5, i.flag, i.variant, current_date, sum(i.count)
              from unnest($1::text[], $2::text[], $3::text[], $4::bigint[])
@@ -246,7 +243,7 @@ impl SyncService for SyncApi {
         .bind(variants)
         .bind(counts)
         .bind(&environment)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await
         .map_err(failed)?;
         tx.commit().await.map_err(failed)?;
@@ -259,7 +256,7 @@ impl SyncService for SyncApi {
     ) -> Result<Response<ReportStatusResponse>, Status> {
         let (_, environment) = self.authorize(&request)?;
         let status = request.into_inner();
-        sqlx::query(
+        db::query(
             "insert into edges (environment, instance_id, version, revisions, last_error)
              values ($1, $2, $3, $4, $5)
              on conflict (environment, instance_id) do update
