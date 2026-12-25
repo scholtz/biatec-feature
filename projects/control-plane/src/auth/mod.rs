@@ -366,14 +366,16 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
         }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     };
-    match &result {
-        Err(Error::InvalidCredentials) => app.db.sign_in_failed(&username).await?,
-        // Many guesses at the same moment all start below the limit. Nobody may learn which
-        // one was right after the others have reached it.
-        Ok(_) if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES => {
-            return Err(Error::TooManyAttempts);
-        }
-        _ => {}
+    let mut allowed = MAX_FAILURES;
+    if let Err(Error::InvalidCredentials) = result {
+        app.db.sign_in_failed(&username).await?;
+        // This one.
+        allowed += 1;
+    }
+    // Many guesses at the same moment all start below the limit. After the others have reached
+    // it, every one gets the same answer, so that nobody learns which one was right.
+    if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= allowed {
+        return Err(Error::TooManyAttempts);
     }
     result
 }
