@@ -164,6 +164,11 @@ impl Housekeeping for SqlServer {
                           or not exists (select 1 from environments where [key] = @P1))");
             let left = limit.saturating_sub_unsigned(erased);
             erased += query.bind(&environment).bind(left).run(db).await?;
+            // A new one with the same key starts without any.
+            let query = sql("delete top (@P2) from usage where environment = @P1
+                     and not exists (select 1 from environments where [key] = @P1)");
+            let left = limit.saturating_sub_unsigned(erased);
+            erased += query.bind(&environment).bind(left).run(db).await?;
         }
         Ok(erased)
     }

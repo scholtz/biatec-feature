@@ -197,7 +197,9 @@ impl Report for Session {
     }
 
     async fn add_usage(&mut self, environment: &str, usage: &[NewUsage]) -> Result<()> {
-        self.keep_environment(environment).await?;
+        if !self.keep_environment(environment).await? {
+            return Err(Error::ForeignKey(format!("no environment {environment}")));
+        }
         for query in [
             "update u set count = u.count + n.count
              from openjson(@P2) with (project nvarchar(201) '$.project',

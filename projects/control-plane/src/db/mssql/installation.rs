@@ -12,6 +12,11 @@ impl Environments for Session {
     }
 
     async fn insert_environment(&mut self, environment: &NewEnvironment<'_>) -> Result<()> {
+        // Of an old one with the same key, if there is still something.
+        sql("delete from usage where environment = @P1")
+            .bind(environment.key)
+            .run(&mut self.db)
+            .await?;
         sql("insert into environments ([key], name, protected, position)
              values (@P1, @P2, @P3, @P4)")
         .bind(environment.key)
@@ -50,7 +55,8 @@ impl Environments for Session {
 
     async fn delete_environment(&mut self, key: &str) -> Result<()> {
         // Whoever changes something in the environment has its project first, and would then
-        // wait for the environment.
+        // wait for the environment. As this stops everybody, `erase_metrics` deletes what can
+        // be much.
         let projects = sql("select [key] from projects order by [key]");
         for project in projects.all::<String>(&mut self.db).await? {
             self.lock_row(&project, Lock::Alone).await?;
@@ -69,7 +75,6 @@ impl Environments for Session {
             "delete from organization_roles where environment = @P1",
             "delete from organization_tokens where environment = @P1",
             "delete from edges where environment = @P1",
-            "delete from usage where environment = @P1",
             "delete from environments where [key] = @P1",
         ] {
             sql(query).bind(key).run(&mut self.db).await?;

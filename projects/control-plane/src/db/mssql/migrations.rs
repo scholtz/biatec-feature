@@ -6,8 +6,11 @@ use crate::db::{Error, Result};
 const ALL: &[&str] = &[include_str!("../../../migrations/mssql/0001_initial.sql")];
 
 pub async fn run(mut db: Connection) -> Result<()> {
+    // It may wait for another replica, and change large tables.
+    db.patient = true;
+    // In Azure, `db_id()` can be another one than here.
     let versions = sql("select is_read_committed_snapshot_on from sys.databases
-         where database_id = db_id()");
+         where name = db_name()");
     if !versions.one::<bool>(&mut db).await? {
         // Readers and writers would wait for each other.
         return Err(Error::Other(

@@ -325,8 +325,8 @@ create table exposures (
     primary key (experiment, unit)
 );
 
--- The environment is no foreign key: there can be too many events to delete them together with
--- it, so `erasures` has it too.
+-- The environment is no foreign key here and in `usage`: there can be too much to delete it
+-- together with the environment, so `erasures` has it too.
 create table metric_events (
     id bigint identity primary key,
     project nvarchar(201) collate Latin1_General_100_BIN2 not null,
@@ -343,7 +343,7 @@ create table metric_events (
 create table usage (
     project nvarchar(201) collate Latin1_General_100_BIN2 not null references projects,
     environment nvarchar(100) collate Latin1_General_100_BIN2 not null
-        references environments index usage_by_environment,
+        index usage_by_environment,
     flag varbinary(200) not null,
     variant varbinary(100) not null,
     day date not null,

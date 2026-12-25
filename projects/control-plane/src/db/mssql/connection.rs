@@ -19,8 +19,11 @@ pub type Pool = managed::Pool<Manager>;
 pub struct Manager(pub Config);
 
 /// For each transaction. Without a limit, a statement waits for a lock forever. And after a
-/// failover, the old server may keep its connections although it only reads.
-const PREPARE: &str = "set transaction isolation level read committed;
+/// failover, the old server may keep its connections although it only reads. The options could
+/// be different by default: the server has to say how many rows have changed, and an error of
+/// one statement does not always end the transaction.
+const PREPARE: &str = "set nocount, xact_abort, implicit_transactions off;
+     set transaction isolation level read committed;
      set lock_timeout 30000;
      if databasepropertyex(db_name(), 'Updateability') <> 'READ_WRITE'
          throw 50002, 'the database only reads', 1;";
@@ -59,11 +62,16 @@ pub struct Connection {
     failed: Option<String>,
     /// Seconds for each statement.
     pub limit: Option<u32>,
+    /// Waits for the answer however long it takes.
+    pub patient: bool,
 }
 
 /// Until a request gets a connection. The pool asks one idle connection after the other
 /// whether it still works, and each of them could take that long.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// For the answer to a statement, much more than one needs that waits for a lock. A server
+/// that is gone without a word would otherwise keep the connection for many minutes.
+const LONGEST: Duration = Duration::from_secs(120);
 
 impl Connection {
     pub async fn take(pool: &Pool) -> Result<Self> {
@@ -76,7 +84,7 @@ impl Connection {
     }
 
     fn new(client: managed::Object<Manager>) -> Self {
-        Self { client: Some(client), transaction: false, failed: None, limit: None }
+        Self { client: Some(client), transaction: false, failed: None, limit: None, patient: false }
     }
 
     /// All rows of all results, and the number of changed ones.
@@ -97,7 +105,12 @@ impl Connection {
 
     async fn send_anyway(&mut self, text: &str, values: Vec<SqlType>) -> Result<(Vec<Row>, u64)> {
         let client = self.client.as_mut().expect("not dropped");
-        execute(client.inner_mut(), text, values, self.limit).await
+        let answer = execute(client.inner_mut(), text, values, self.limit);
+        if self.patient {
+            return answer.await;
+        }
+        let late = |_| Err(Error::Unavailable("no answer in time".into()));
+        timeout(LONGEST, answer).await.unwrap_or_else(late)
     }
 
     pub async fn begin(&mut self) -> Result<()> {
@@ -134,7 +147,7 @@ impl Drop for Connection {
         match Handle::try_current() {
             Ok(runtime) if !open.is_dead() => {
                 runtime.spawn(async move {
-                    if open.rollback().await.is_err() {
+                    if !matches!(timeout(PATIENCE, open.rollback()).await, Ok(Ok(()))) {
                         open.close();
                     }
                 });

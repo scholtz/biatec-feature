@@ -150,6 +150,7 @@ impl Catalog for SqlServer {
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>> {
         let rows = sql("select environment, variant, convert(nchar(10), day, 23) as day, count
              from usage u where project = @P1 and flag = @P2
+                 and environment in (select [key] from environments)
                  and u.day > dateadd(day, -30, cast(sysutcdatetime() as date))
              order by u.day, variant");
         rows.bind(project).bind(flag.as_bytes()).all(&mut self.connection().await?).await

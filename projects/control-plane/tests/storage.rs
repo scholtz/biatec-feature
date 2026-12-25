@@ -511,8 +511,19 @@ async fn events_of_a_deleted_environment_are_erased() {
         let metric = NewMetric { project, name, unit, value: 1.0, at: 1 };
         let mut report = db.report().await.unwrap();
         report.add_metrics("e", &vec![metric; count]).await?;
+        report.commit().await?;
+        let (project, flag, variant) = ("a".into(), "f".into(), "on".into());
+        let mut report = db.report().await.unwrap();
+        report.add_usage("e", &[NewUsage { project, flag, variant, count: count as i64 }]).await?;
         report.commit().await
     };
+    let used = async || {
+        let usage = db.usage("a", "f").await.unwrap();
+        usage.iter().map(|usage| usage.count).collect::<Vec<_>>()
+    };
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("a")).await.unwrap();
+    tx.commit().await.unwrap();
     create().await;
     add(3).await.unwrap();
     let mut tx = db.begin().await.unwrap();
@@ -521,11 +532,30 @@ async fn events_of_a_deleted_environment_are_erased() {
     tx.commit().await.unwrap();
     let late = add(1).await;
     assert!(matches!(late, Err(Error::ForeignKey(_))), "{late:?}");
+    let usage =
+        [NewUsage { project: "a".into(), flag: "f".into(), variant: "on".into(), count: 1 }];
+    let late = db.report().await.unwrap().add_usage("e", &usage).await;
+    assert!(matches!(late, Err(Error::ForeignKey(_))), "{late:?}");
+    assert!(used().await.is_empty());
     // The events of a new one with the same key stay.
     create().await;
     add(2).await.unwrap();
     while db.erase_metrics(1).await.unwrap() > 0 {}
     assert_eq!(direct.number("select count(*) from metric_events").await, 2);
+    assert_eq!(used().await, [2]);
+    // Also without a new one.
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_environment("e").await.unwrap();
+    tx.commit().await.unwrap();
+    while db.erase_metrics(1).await.unwrap() > 0 {}
+    for query in ["select count(*) from metric_events", "select count(*) from usage"] {
+        // The name of the table is reserved in MySQL.
+        let query = match database::engine() {
+            database::Engine::MySql => query.replace("usage", "`usage`"),
+            _ => query.into(),
+        };
+        assert_eq!(direct.number(&query).await, 0, "{query}");
+    }
 }
 
 #[tokio::test]
