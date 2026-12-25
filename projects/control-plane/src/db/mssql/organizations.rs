@@ -71,6 +71,7 @@ impl Organizations for Session {
     }
 
     async fn delete_organization(&mut self, key: &str) -> Result<()> {
+        self.db.patient = true;
         self.leave_organization(key).await?;
         // Nobody can enter it any more. Those who did so meanwhile have to leave too.
         let row = sql("select 1 from organizations with (xlock, rowlock) where [key] = @P1");

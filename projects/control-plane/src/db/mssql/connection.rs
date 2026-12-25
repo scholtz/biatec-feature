@@ -62,7 +62,7 @@ pub struct Connection {
     failed: Option<String>,
     /// Seconds for each statement.
     pub limit: Option<u32>,
-    /// Waits for the answer however long it takes.
+    /// Waits for the answer however long it takes, for work that depends on how much is stored.
     pub patient: bool,
 }
 

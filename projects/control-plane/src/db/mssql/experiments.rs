@@ -97,6 +97,8 @@ impl Results for Session {
     }
 
     async fn plan(&mut self, project: &str, key: &str) -> Result<Option<ExperimentPlan>> {
+        // The time for the statistics is limited only by `limit_time`.
+        self.db.patient = true;
         type Row = (Uuid, String, String, Json<Vec<Metric>>, Option<Json<BTreeMap<String, u32>>>);
         let row = sql("select id, environment, control_variant, metrics, allocation
              from experiments where project = @P1 and [key] = @P2");

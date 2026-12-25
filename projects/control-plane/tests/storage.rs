@@ -496,6 +496,18 @@ async fn an_environment_can_be_deleted_while_somebody_uses_it() {
     assert!(db.edges().await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn an_environment_that_exists_is_found_at_once() {
+    let (db, _own) = prepared().await;
+    let mut report = db.report().await.unwrap();
+    let (project, flag, variant) = ("a".into(), "f".into(), "on".into());
+    report.add_usage("production", &[NewUsage { project, flag, variant, count: 1 }]).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let new = NewEnvironment { key: "production", name: "", protected: false, position: 0 };
+    let known = timeout(SOON, tx.insert_environment(&new)).await.unwrap();
+    assert!(matches!(known, Err(Error::Unique(_))), "{known:?}");
+}
+
 /// Some engines delete them at once, others later.
 #[tokio::test]
 async fn events_of_a_deleted_environment_are_erased() {

@@ -8,6 +8,7 @@ impl Session {
     /// Everything that belongs to a project. The caller has claimed it, so that nobody can
     /// add more.
     pub(super) async fn empty_project(&mut self, key: &str) -> Result<()> {
+        self.db.patient = true;
         for query in [
             "insert into erasures (project) values (@P1)",
             "insert into erasures (experiment) select id from experiments where project = @P1",

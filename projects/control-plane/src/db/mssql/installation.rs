@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use super::quotas::Lock;
 use super::statement::Text;
 use super::{Session, sql};
-use crate::db::{EnvironmentRecord, Environments, NewEnvironment, Result};
+use crate::db::{EnvironmentRecord, Environments, Error, NewEnvironment, Result};
 
 #[async_trait]
 impl Environments for Session {
@@ -12,11 +12,10 @@ impl Environments for Session {
     }
 
     async fn insert_environment(&mut self, environment: &NewEnvironment<'_>) -> Result<()> {
-        // Of an old one with the same key, if there is still something.
-        sql("delete from usage where environment = @P1")
-            .bind(environment.key)
-            .run(&mut self.db)
-            .await?;
+        // The insert would wait until nobody uses the one with this key.
+        if self.keep_environment(environment.key).await? {
+            return Err(Error::Unique(format!("environment {}", environment.key)));
+        }
         sql("insert into environments ([key], name, protected, position)
              values (@P1, @P2, @P3, @P4)")
         .bind(environment.key)
@@ -25,6 +24,11 @@ impl Environments for Session {
         .bind(environment.position)
         .run(&mut self.db)
         .await?;
+        // Of an old one with the same key, if there is still something.
+        sql("delete from usage where environment = @P1")
+            .bind(environment.key)
+            .run(&mut self.db)
+            .await?;
         Ok(())
     }
 
@@ -57,6 +61,7 @@ impl Environments for Session {
         // Whoever changes something in the environment has its project first, and would then
         // wait for the environment. As this stops everybody, `erase_metrics` deletes what can
         // be much.
+        self.db.patient = true;
         let projects = sql("select [key] from projects order by [key]");
         for project in projects.all::<String>(&mut self.db).await? {
             self.lock_row(&project, Lock::Alone).await?;
