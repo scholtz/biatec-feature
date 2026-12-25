@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::App;
 use crate::change::{AuditEntry, audit};
-use crate::db::{Access, Accounts, GrantRecord, NewIdentity};
+use crate::db::{Access, Accounts, GrantRecord, NewIdentity, NewSession};
 use crate::error::{Error, Result};
 use crate::limits::Turn;
 use crate::messages::{Message, Part};
@@ -336,8 +336,15 @@ pub struct Identity {
     pub groups: Vec<String>,
 }
 
+/// Somebody whose identity is confirmed, but who has no session yet.
+pub struct SignedIn {
+    person: Uuid,
+    /// Of a local account, the one that the password was compared with.
+    password_hash: Option<String>,
+}
+
 /// Checks a password against the directory or the local accounts.
-pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<Uuid> {
+pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
     let username = username.trim().to_lowercase();
     // LDAP treats a bind without password as anonymous and lets it succeed.
     if username.is_empty() || password.is_empty() {
@@ -365,7 +372,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     result
 }
 
-async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> {
+async fn login_local(app: &App, username: &str, password: &str) -> Result<SignedIn> {
     let row = app.db.local_account(username).await?;
     let (id, hash) = row.map_or((None, None), |(id, hash)| (Some(id), hash));
     let password = password.to_owned();
@@ -378,15 +385,18 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> 
     // Hashing is slow on purpose and must not block other requests.
     let check = move || {
         let _permit = permit;
-        verify_password(&password, hash.as_deref())
+        verify_password(&password, hash.as_deref()).then_some(hash)
     };
-    let valid =
+    let password_hash =
         tokio::task::spawn_blocking(check).await.map_err(|e| Error::Internal(e.to_string()))?;
-    id.filter(|_| valid).ok_or(Error::InvalidCredentials)
+    match (id, password_hash) {
+        (Some(person), Some(password_hash)) => Ok(SignedIn { person, password_hash }),
+        _ => Err(Error::InvalidCredentials),
+    }
 }
 
 /// Creates or updates the account of a directory user.
-pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<Uuid> {
+pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<SignedIn> {
     let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
     let account = NewIdentity {
         provider: identity.provider,
@@ -396,14 +406,26 @@ pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<Uui
         groups: &groups,
     };
     let (id, disabled) = accounts.save_identity(&account).await?;
-    if disabled { Err(Error::InvalidCredentials) } else { Ok(id) }
+    match disabled {
+        true => Err(Error::InvalidCredentials),
+        false => Ok(SignedIn { person: id, password_hash: None }),
+    }
 }
 
 /// Starts a session and returns the `Set-Cookie` value.
-pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
+pub async fn start_session(app: &App, who: SignedIn) -> Result<String> {
     let session = secret("");
     let mut tx = app.db.begin().await?;
-    tx.start_session(&sha256(&session), user, SESSION_HOURS).await?;
+    let user = who.person;
+    let new = NewSession {
+        hash: &sha256(&session),
+        person: user,
+        password_hash: who.password_hash.as_deref(),
+        hours: SESSION_HOURS,
+    };
+    if !tx.start_session(&new).await? {
+        return Err(Error::InvalidCredentials);
+    }
     let person = tx.person(user).await?;
     let name = format!("{} ({})", person.username, person.provider);
     // The log of the operator is kept for good, so it does not hold the people

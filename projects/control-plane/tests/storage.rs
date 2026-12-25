@@ -9,8 +9,8 @@ use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
     AuditFilter, Database, EdgeStatus, Error, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity,
-    NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSnapshot, NewToken, NewUsage,
-    NewUser, Outdated, Published, Task, Transaction,
+    NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSession, NewSnapshot, NewToken,
+    NewUsage, NewUser, Outdated, Published, Task, Transaction,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use futures::StreamExt;
@@ -685,8 +685,10 @@ async fn everything_outdated_can_be_removed() {
     let id = Uuid::new_v4();
     let user = NewUser { id, username: "eva", display_name: "Eva", password_hash: "x" };
     tx.insert_user(&user).await.unwrap();
-    tx.start_session(b"ended", id, -1).await.unwrap();
-    tx.start_session(b"current", id, 1).await.unwrap();
+    for (hash, hours) in [(&b"ended"[..], -1), (b"current", 1)] {
+        let session = NewSession { hash, person: id, password_hash: None, hours };
+        assert!(tx.start_session(&session).await.unwrap());
+    }
     tx.commit().await.unwrap();
     assert!(db.session(b"ended", None).await.unwrap().is_none());
     for outdated in Outdated::ALL {
@@ -694,6 +696,42 @@ async fn everything_outdated_can_be_removed() {
         assert_eq!(removed, u64::from(outdated == Outdated::Sessions), "{outdated:?}");
     }
     assert_eq!(db.session(b"current", None).await.unwrap().unwrap().username, "eva");
+}
+
+/// The change ends all sessions, and does not know of one that starts at this moment.
+#[tokio::test]
+async fn a_changed_account_starts_no_session() {
+    let (db, _own) = prepared().await;
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "old" };
+    tx.insert_user(&user).await.unwrap();
+    tx.commit().await.unwrap();
+    let start = async |hash: &[u8], password_hash: Option<&str>| {
+        let mut tx = db.begin().await.unwrap();
+        let session = NewSession { hash, person, password_hash, hours: 1 };
+        let started = tx.start_session(&session).await.unwrap();
+        tx.commit().await.unwrap();
+        started
+    };
+    assert!(start(b"1", Some("old")).await);
+    let mut changing = db.begin().await.unwrap();
+    changing.update_user(person, None, Some("new")).await.unwrap();
+    changing.end_sessions_of(person).await.unwrap();
+    let change = async {
+        tokio::time::sleep(WHILE).await;
+        changing.commit().await.unwrap();
+    };
+    let (started, ()) = tokio::join!(start(b"2", Some("old")), change);
+    assert!(!started, "with the old password");
+    assert!(start(b"3", Some("new")).await);
+    // Of a directory, which has no password here.
+    assert!(start(b"4", None).await);
+
+    let mut tx = db.begin().await.unwrap();
+    tx.update_user(person, Some(true), None).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(!start(b"5", Some("new")).await && !start(b"6", None).await, "disabled");
 }
 
 #[tokio::test]
@@ -840,7 +878,8 @@ async fn work_at_the_same_moment_does_not_fail() {
         match kind {
             0 => {
                 // Often in one that is deleted at this moment.
-                tx.start_session(&[n], person, 1).await?;
+                let session = NewSession { hash: &[n], person, password_hash: None, hours: 1 };
+                assert!(tx.start_session(&session).await?);
             }
             1 => {
                 tx.lock_organization(OPERATOR).await?;

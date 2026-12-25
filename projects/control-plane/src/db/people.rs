@@ -19,8 +19,9 @@ pub trait People: Send {
     /// `Error::NotFound` when it does not exist.
     async fn person(&mut self, id: Uuid) -> Result<Person>;
 
-    /// In the organization where the person has worked last.
-    async fn start_session(&mut self, hash: &[u8], person: Uuid, hours: i32) -> Result<()>;
+    /// In the organization where the person has worked last. False when the account is disabled
+    /// or has another password by now: whoever changes that ends only the sessions that exist.
+    async fn start_session(&mut self, session: &NewSession<'_>) -> Result<bool>;
     async fn end_sessions_of(&mut self, person: Uuid) -> Result<()>;
 }
 
@@ -29,6 +30,14 @@ pub struct NewUser<'a> {
     pub username: &'a str,
     pub display_name: &'a str,
     pub password_hash: &'a str,
+}
+
+pub struct NewSession<'a> {
+    pub hash: &'a [u8],
+    pub person: Uuid,
+    /// The one that was compared with the password of this sign-in, if any was.
+    pub password_hash: Option<&'a str>,
+    pub hours: i32,
 }
 
 #[derive(Debug, Clone)]

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::Session;
-use crate::db::{NewUser, People, Person, Result};
+use crate::db::{NewSession, NewUser, People, Person, Result};
 
 #[async_trait]
 impl People for Session {
@@ -50,21 +50,28 @@ impl People for Session {
         Ok(row.bind(id).fetch_one(&mut *self.0).await?)
     }
 
-    async fn start_session(&mut self, hash: &[u8], person: Uuid, hours: i32) -> Result<()> {
+    async fn start_session(&mut self, session: &NewSession<'_>) -> Result<bool> {
         // This first: a new session locks the person too, but less. Two sign-ins at the same
         // time would both have that lock and wait for each other.
-        let seen = sqlx::query("update users set last_login_at = now(6) where id = ?");
-        seen.bind(person).execute(&mut *self.0).await?;
+        let seen = sqlx::query(
+            "update users set last_login_at = now(6)
+             where id = ? and not disabled and (? is null or password_hash = ?)",
+        );
+        let hash = session.password_hash;
+        let seen = seen.bind(session.person).bind(hash).bind(hash);
+        if seen.execute(&mut *self.0).await?.rows_affected() == 0 {
+            return Ok(false);
+        }
         sqlx::query(
             "insert into sessions (hash, user_id, expires_at, organization)
              select ?, id, now(6) + interval ? hour, last_organization from users where id = ?",
         )
-        .bind(hash)
-        .bind(hours)
-        .bind(person)
+        .bind(session.hash)
+        .bind(session.hours)
+        .bind(session.person)
         .execute(&mut *self.0)
         .await?;
-        Ok(())
+        Ok(true)
     }
 
     async fn end_sessions_of(&mut self, person: Uuid) -> Result<()> {
