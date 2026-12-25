@@ -33,12 +33,12 @@ const PARALLEL_REQUESTS: usize = 4;
 
 /// Lets the requests of an organization wait for each other, before they take
 /// anything that others need.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Turns(Mutex<HashMap<String, Weak<Semaphore>>>);
 
 impl Turns {
     /// The request is in progress until the permit is dropped.
-    pub async fn wait(&self, organization: &str) -> Result<Arc<OwnedSemaphorePermit>> {
+    async fn wait(&self, organization: &str) -> Result<OwnedSemaphorePermit> {
         let turns = {
             let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             match all.get(organization).and_then(Weak::upgrade) {
@@ -53,7 +53,36 @@ impl Turns {
         };
         let busy = || Error::Unavailable(format!("too many requests of {organization} at once"));
         let permit = tokio::time::timeout(Duration::from_secs(20), turns.acquire_owned()).await;
-        Ok(Arc::new(permit.map_err(|_| busy())?.map_err(|_| busy())?))
+        permit.map_err(|_| busy())?.map_err(|_| busy())
+    }
+}
+
+/// The place of one request among those of its organization.
+#[derive(Debug)]
+pub struct Turn {
+    turns: Arc<Turns>,
+    organization: String,
+    permit: Mutex<Option<OwnedSemaphorePermit>>,
+}
+
+impl Turn {
+    pub async fn new(turns: Arc<Turns>, organization: &str) -> Result<Arc<Self>> {
+        let permit = Mutex::new(Some(turns.wait(organization).await?));
+        Ok(Arc::new(Self { turns, organization: organization.to_owned(), permit }))
+    }
+
+    /// Others go first while this request waits for its sender.
+    pub fn leave(&self) {
+        self.set(None);
+    }
+
+    pub async fn again(&self) -> Result<()> {
+        self.set(Some(self.turns.wait(&self.organization).await?));
+        Ok(())
+    }
+
+    fn set(&self, permit: Option<OwnedSemaphorePermit>) {
+        *self.permit.lock().unwrap_or_else(PoisonError::into_inner) = permit;
     }
 }
 
@@ -190,11 +219,11 @@ mod tests {
             busy.push(turns.wait("acme").await.unwrap());
         }
         assert!(turns.wait("acme").await.is_err());
-        turns.wait("other").await.unwrap();
+        let _ = turns.wait("other").await.unwrap();
         busy.pop();
-        turns.wait("acme").await.unwrap();
+        let _ = turns.wait("acme").await.unwrap();
         busy.clear();
-        turns.wait("new").await.unwrap();
+        let _ = turns.wait("new").await.unwrap();
         assert_eq!(turns.0.lock().unwrap().len(), 1, "forgets those without requests");
     }
 }

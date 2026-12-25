@@ -20,11 +20,11 @@ use rand::RngExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use tokio::sync::OwnedSemaphorePermit;
 use uuid::Uuid;
 
 use crate::App;
 use crate::error::{Error, Result};
+use crate::limits::Turn;
 use crate::messages::{Message, Part};
 
 pub const SESSION_COOKIE: &str = "biatec_session";
@@ -75,7 +75,7 @@ pub struct Principal {
     pub projects: Vec<String>,
     /// Held until the request is answered. The operator has none.
     #[serde(skip)]
-    pub permit: Option<Arc<OwnedSemaphorePermit>>,
+    pub turn: Option<Arc<Turn>>,
 }
 
 impl Principal {
@@ -165,7 +165,9 @@ impl FromRequestParts<App> for Principal {
                 OPERATOR => &principal.id,
                 organization => organization,
             };
-            principal.permit = Some(app.turns.wait(group).await?);
+            let turn = Turn::new(app.turns.clone(), group).await?;
+            parts.extensions.insert(turn.clone());
+            principal.turn = Some(turn);
         }
         Ok(principal)
     }
@@ -226,7 +228,7 @@ async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
         name: format!("{name} (token)"),
         grants: vec![grant((role, project, environment))?],
         projects: projects_of(db, &organization).await?,
-        permit: None,
+        turn: None,
         organization,
     })
 }
@@ -263,7 +265,7 @@ async fn from_session(db: &PgPool, session: &str, wanted: Option<&str>) -> Resul
         name: format!("{username} ({provider})"),
         grants: grants.into_iter().map(grant).collect::<Result<_>>()?,
         projects: projects_of(db, &organization).await?,
-        permit: None,
+        turn: None,
         organization,
     })
 }
@@ -457,7 +459,7 @@ mod tests {
             organization: "acme".into(),
             grants: vec![grant],
             projects: vec!["a".into(), "b".into()],
-            permit: None,
+            turn: None,
         }
     }
 

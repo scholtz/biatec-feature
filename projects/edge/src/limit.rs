@@ -58,6 +58,12 @@ impl RateLimit {
             bucket.tokens -= requests;
         }
     }
+
+    /// Whether the budget is used up also without what this request has cost,
+    /// which must not be the reason to refuse it.
+    pub fn overdrawn(&self, key: &str, own: f64) -> bool {
+        lock(&self.buckets).get(key).is_some_and(|bucket| bucket.tokens + own < 0.0)
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +92,8 @@ mod tests {
         assert_eq!(limit.check("a", start), Ok(()));
         limit.charge("a", 50.0);
         // 19 were left.
+        assert!(limit.overdrawn("a", 30.0) && !limit.overdrawn("a", 50.0));
+        assert!(!limit.overdrawn("b", 0.0));
         assert_eq!(limit.check("a", start), Err(4));
         assert_eq!(limit.check("a", start + Duration::from_secs(4)), Ok(()));
         assert_eq!(limit.check("b", start), Ok(()));

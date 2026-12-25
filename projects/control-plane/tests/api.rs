@@ -2,6 +2,7 @@
 //! on which databases can be created; every test gets its own.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -1048,9 +1049,36 @@ async fn organizations_can_be_closed_to_the_public(db: PgPool) {
     test.app.auth = Arc::new(auth);
     test.router = api::router(test.app.clone());
     let user = test.user(&admin, "dev", "editor", json!({})).await;
-    let body = json!({"key": "acme", "name": "Acme"});
-    test.fails(&user, "POST", "/organizations", body.clone(), "forbidden").await;
-    test.ok(&admin, "POST", "/organizations", body).await;
+    let body = |n: usize| json!({"key": format!("acme{n}"), "name": "Acme"});
+    test.fails(&user, "POST", "/organizations", body(0), "forbidden").await;
+    // The operator has no limit.
+    for n in 0..5 {
+        test.ok(&admin, "POST", "/organizations", body(n)).await;
+        let own = json!({"organization": "default"});
+        test.ok(&admin, "POST", "/auth/organization", own).await;
+    }
+}
+
+/// Requests whose body never arrives do not take the turns of the others.
+#[sqlx::test]
+async fn slow_senders_do_not_block_their_organization(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let mut slow = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let request = Request::post("/api/v1/projects/acme.web/flags")
+            .header("x-biatec-client", "test")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &acme.0)
+            .body(Body::from_stream(tokio_stream::pending::<Result<Vec<u8>, std::io::Error>>()))
+            .unwrap();
+        slow.spawn(test.router.clone().oneshot(request));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let flag = json!({"key": "f", "type": "boolean"});
+    let request = test.ok(&acme, "POST", "/projects/acme.web/flags", flag);
+    tokio::time::timeout(Duration::from_secs(10), request).await.unwrap();
+    assert!(slow.try_join_next().is_none(), "they still wait");
 }
 
 /// GitHub signs people in, and never by the name that they can choose.

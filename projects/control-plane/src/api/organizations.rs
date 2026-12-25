@@ -99,7 +99,9 @@ pub async fn create(
     .bind(user)
     .fetch_one(&mut *tx)
     .await?;
-    limits::of_person(&mut tx, user).await?;
+    if principal.require_operator().is_err() {
+        limits::of_person(&mut tx, user).await?;
+    }
     sqlx::query(
         "insert into organization_roles (organization, user_id, role) values ($1, $2, 'admin')",
     )

@@ -11,6 +11,8 @@ mod organizations;
 mod projects;
 mod sign_in;
 
+use std::sync::Arc;
+
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
@@ -26,13 +28,13 @@ use tower_http::limit::RequestBodyLimitLayer;
 use crate::App;
 use crate::auth::Unlimited;
 use crate::error::Error;
-use crate::limits::BODY_BYTES;
+use crate::limits::{BODY_BYTES, Turn};
 use crate::messages::{self, Message};
 
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
 
-impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
+impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequest<S> for Body<T> {
     type Rejection = Error;
 
     async fn from_request(mut request: Request, state: &S) -> Result<Self, Error> {
@@ -41,7 +43,15 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
             None => BODY_BYTES,
         };
         DefaultBodyLimit::max(limit).apply(&mut request);
+        // A sender can take as long as it likes.
+        let turn = request.extensions().get::<Arc<Turn>>().cloned();
+        if let Some(turn) = &turn {
+            turn.leave();
+        }
         let result: Result<Json<T>, JsonRejection> = Json::from_request(request, state).await;
+        if let Some(turn) = turn {
+            turn.again().await?;
+        }
         Ok(Self(result?.0))
     }
 }

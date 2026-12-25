@@ -63,8 +63,7 @@ impl App {
     /// Expensive rules use up more of the rate limit than one request, so the
     /// limit also bounds the computing time of a key.
     fn charge(&self, caller: &Caller, steps: u64) {
-        let requests = (steps / STEPS_PER_REQUEST) as f64;
-        self.budget(caller).charge(&caller.key, requests * caller.price());
+        self.budget(caller).charge(&caller.key, caller.price(steps));
     }
 
     fn budget(&self, caller: &Caller) -> &RateLimit {
@@ -152,8 +151,12 @@ struct Caller {
 
 impl Caller {
     /// What expensive rules cost in the budget of the caller.
-    fn price(&self) -> f64 {
-        if self.refetch { f64::from(REFETCH_FACTOR / REFETCH_STEPS_FACTOR) } else { 1.0 }
+    fn price(&self, steps: u64) -> f64 {
+        let requests = (steps / STEPS_PER_REQUEST) as f64;
+        match self.refetch {
+            true => requests * f64::from(REFETCH_FACTOR / REFETCH_STEPS_FACTOR),
+            false => requests,
+        }
     }
 
     fn may_see(&self, flag: &str) -> bool {
@@ -410,7 +413,10 @@ async fn evaluate_all(
             resumed = left;
             tokio::task::yield_now().await;
             // Many such requests at once were all let in before the first cost anything.
-            if let Err(refused) = within(app.budget(&caller), &caller) {
+            let budget = app.budget(&caller);
+            if budget.overdrawn(&caller.key, caller.price(BULK_STEPS - left))
+                && let Err(refused) = within(budget, &caller)
+            {
                 return refused;
             }
         }
@@ -704,6 +710,19 @@ mod tests {
             allowed += 1;
         }
         assert!(allowed < 10, "{allowed} of 200 cheap ones");
+        // A request is not refused because of its own cost.
+        let small = super::tests::app(1, json!({}));
+        small.store.install(snapshot("shop", 1, &flags(10)), false).unwrap();
+        let (status, _, body) = post(&small, ALL, "server-shop", "{}").await;
+        assert_eq!((status, codes(&body)), (StatusCode::OK, vec![false; 10]));
+        assert_eq!(post(&small, ALL, "server-shop", "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
+        // Others that were let in at the same moment are.
+        let many = super::tests::app(5, json!({}));
+        many.store.install(snapshot("shop", 1, &flags(10)), false).unwrap();
+        let all = (0..10).map(|_| post(&many, ALL, "server-shop", "{}"));
+        let all = futures::future::join_all(all).await;
+        let refused = all.iter().filter(|r| r.0 == StatusCode::TOO_MANY_REQUESTS).count();
+        assert!(refused > 5, "{refused}");
         // Other keys, and the answers to a change, have their own budget.
         assert_eq!(post(&app, ONE, "client-shop", "{}").await.0, StatusCode::NOT_FOUND);
         app.store.install(snapshot("shop", 2, &flags(3)), false).unwrap();
