@@ -148,6 +148,8 @@ pub async fn delete(
             count: live.to_string().into(),
         }));
     }
+    // Roles, tokens and invitations for the project go with it.
+    limits::lock(&mut tx, &principal.organization, None).await?;
     sqlx::query("delete from projects where key = $1").bind(&project).execute(&mut *tx).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),

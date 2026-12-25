@@ -157,6 +157,19 @@ pub async fn lock_organization(tx: &mut PgConnection, organization: &str) -> Res
     Ok(())
 }
 
+/// Call this first when changing what belongs to an organization. All
+/// transactions take their locks in this order, so that they cannot wait for each
+/// other in a circle: projects by key, the organization, everything else.
+pub async fn lock(tx: &mut PgConnection, organization: &str, project: Option<&str>) -> Result<()> {
+    if let Some(project) = project {
+        sqlx::query("select 1 from projects where key = $1 for key share")
+            .bind(project)
+            .execute(&mut *tx)
+            .await?;
+    }
+    lock_organization(tx, organization).await
+}
+
 /// Call this after an entry in the audit log.
 pub async fn changes_per_day(tx: &mut PgConnection, organization: &str, limit: i64) -> Result<()> {
     if organization == OPERATOR {

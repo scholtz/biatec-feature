@@ -511,6 +511,7 @@ pub async fn approve(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
     let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
     let (author, title, changes) = not_open(row.await?)?;
     if author == principal.id {
@@ -541,6 +542,7 @@ pub async fn reject(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
+    lock_project(&mut tx, &project).await?;
     let row = sqlx::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut *tx);
     let (author, title, changes) = not_open(row.await?)?;
     let status = if author == principal.id {

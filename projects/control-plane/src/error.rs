@@ -89,6 +89,10 @@ impl From<sqlx::Error> for Error {
             sqlx::Error::Database(e) if e.is_foreign_key_violation() => {
                 Self::Conflict(Message::ReferenceInvalid)
             }
+            // Deadlock. Nothing was changed, and trying again helps.
+            sqlx::Error::Database(e) if e.code().as_deref() == Some("40P01") => {
+                Self::Unavailable(error.to_string())
+            }
             sqlx::Error::Io(_)
             | sqlx::Error::Tls(_)
             | sqlx::Error::PoolTimedOut

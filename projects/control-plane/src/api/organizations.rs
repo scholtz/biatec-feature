@@ -146,6 +146,7 @@ pub async fn select(
     if !member {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
+    limits::lock(&mut tx, &body.organization, None).await?;
     enter(&mut tx, &headers, &body.organization).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -167,7 +168,7 @@ pub async fn update(
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
     let (before, after): (Value, Value) = sqlx::query_as(
-        "with old as (select * from organizations where key = $1 for update)
+        "with old as (select * from organizations where key = $1 for no key update)
          update organizations o set name = coalesce($2, o.name),
              approvals = coalesce($3, o.approvals)
          from old where o.key = old.key
@@ -205,8 +206,7 @@ pub async fn delete(
     }
     let mut tx = app.db.begin().await?;
     sqlx::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
-    // Changes and reports of events lock projects before the organization, and
-    // several projects in this order.
+    // In the order of `limits::lock`.
     sqlx::query("select 1 from projects where organization = $1 order by key for update")
         .bind(&principal.organization)
         .execute(&mut *tx)
@@ -250,6 +250,7 @@ pub async fn invite(
     principal.require(Role::Admin, None, None)?;
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
+    limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into invitations (organization, hash, role, project, created_by, creator)
          values ($1, $2, $3, $4, $5, $6) returning id",
@@ -284,6 +285,7 @@ pub async fn revoke_invitation(
 ) -> Result<StatusCode> {
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
+    limits::lock(&mut tx, &principal.organization, None).await?;
     sqlx::query_scalar::<_, Uuid>(
         "delete from invitations where organization = $1 and id = $2 returning id",
     )
@@ -318,21 +320,13 @@ pub async fn accept(
     let user = person(&principal)?;
     let mut tx = app.db.begin().await?;
     let hash = sha256(&body.invitation);
-    // In the same order as when the organization or the project is deleted.
-    sqlx::query(
-        "select 1 from projects where key = (select project from invitations where hash = $1)
-         for key share",
-    )
-    .bind(&hash)
-    .execute(&mut *tx)
-    .await?;
-    let organization: Option<String> =
-        sqlx::query_scalar("select organization from invitations where hash = $1")
+    let place: Option<(String, Option<String>)> =
+        sqlx::query_as("select organization, project from invitations where hash = $1")
             .bind(&hash)
             .fetch_optional(&mut *tx)
             .await?;
-    let organization = organization.ok_or(Error::NotFound(Message::InvitationInvalid))?;
-    limits::lock_organization(&mut tx, &organization).await?;
+    let (organization, project) = place.ok_or(Error::NotFound(Message::InvitationInvalid))?;
+    limits::lock(&mut tx, &organization, project.as_deref()).await?;
     // Deleting makes each invitation usable once. A removed administrator must
     // not be able to return with an invitation of their own.
     let row: Option<(String, String, Option<String>)> = sqlx::query_as(

@@ -1478,12 +1478,40 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     let invitation = json!({"role": "viewer", "project": "bob.web"});
     let invitation = test.ok(&users[1], "POST", "/invitations", invitation).await;
     let accept = json!({"invitation": invitation["invitation"]});
-    let (results, _, (joined, body)) = tokio::join!(
+    // Everything that others may do at the same moment.
+    let token = json!({"name": "ci", "role": "viewer", "project": "bob.web"});
+    let old = test.ok(&users[1], "POST", "/tokens", token.clone()).await;
+    let approve = "/projects/bob.web/change-requests";
+    let open: String = sqlx::query_scalar(
+        "insert into change_requests (project, title, change, author_id, author)
+         values ('bob.web', 'x', '[]', 'x', 'x') returning id::text",
+    )
+    .fetch_one(&test.db)
+    .await
+    .unwrap();
+    let (approve, revoke) =
+        (format!("{approve}/{open}/approve"), format!("/tokens/{}", old["id"].as_str().unwrap()));
+    let invite = json!({"role": "viewer", "project": "bob.web"});
+    let calls = [
+        ("POST", approve.as_str(), json!({})),
+        ("DELETE", revoke.as_str(), json!({})),
+        ("POST", "/tokens", token.clone()),
+        ("POST", "/tokens", token),
+        ("POST", "/invitations", invite),
+        ("PATCH", "/organization", json!({"name": "Bob"})),
+        ("POST", "/auth/organization", json!({"organization": "bob"})),
+    ];
+    let others = futures_join(
+        calls.into_iter().map(|(method, path, body)| test.call(&users[1], method, path, body)),
+    );
+    let (results, others, _, (joined, body)) = tokio::join!(
         futures_join((40..80).map(report)),
+        others,
         test.ok(&users[1], "DELETE", "/organization", json!({"organization": "bob"})),
         test.call(&users[0], "POST", "/invitations/accept", accept),
     );
     assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    assert!(others.iter().all(|(status, _)| status.as_u16() < 500), "{others:?}");
     assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
     assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
 }
