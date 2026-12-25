@@ -6,6 +6,9 @@ use crate::db::{Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result
 
 impl Session {
     async fn add_role(&mut self, id: Uuid, role: &NewRole<'_>) -> sqlx::Result<()> {
+        if let Some(person) = role.user_id {
+            self.claim_person(person).await?;
+        }
         sqlx::query(
             "insert into organization_roles (id, user_id, group_name, role, project, environment,
                  organization)

@@ -1,5 +1,6 @@
 -- The same tables as in PostgreSQL. What differs has a comment.
 --
+-- Every table has a primary key, because replication between servers of a group needs it.
 -- `utf8mb4_0900_bin` compares every character, also the case and spaces at the end.
 -- Keys have a length here, because an index has at most 3072 bytes.
 
@@ -166,6 +167,7 @@ create table sessions (
 ) collate utf8mb4_0900_bin;
 
 create table login_failures (
+    id bigint auto_increment primary key,
     username mediumtext not null,
     at datetime(6) not null default current_timestamp(6),
     index (username(200), at)
@@ -260,6 +262,9 @@ create table audit (
     after json,
     organization varchar(100) not null default 'default',
     quota varchar(20),
+    -- Large documents would have to be read to get their size.
+    size bigint as (coalesce(json_storage_size(`before`), 0)
+        + coalesce(json_storage_size(after), 0)) stored,
     index (project, id desc),
     index (organization, id desc),
     index (organization, quota, id desc)
@@ -347,10 +352,16 @@ create table erasures (
 
 -- PostgreSQL can lock a row so that others may still refer to it. Here that lock would
 -- stop the reports of edges while somebody changes a flag, so writers lock a row of
--- this table instead.
+-- this table instead. The names of what is locked are spread over the numbers.
 create table locks (
-    name varchar(300) primary key
-) collate utf8mb4_0900_bin;
+    kind tinyint unsigned,
+    number tinyint unsigned,
+    primary key (kind, number)
+);
+insert into locks (kind, number)
+with recursive numbers (n) as (select 0 union all select n + 1 from numbers where n < 255)
+select kind, n from numbers
+cross join (select 0 as kind union all select 1 union all select 2 union all select 3) kinds;
 
 -- What `notify` does in PostgreSQL. Replicas ask how many there are, and for the last one.
 create table signals (
@@ -359,7 +370,8 @@ create table signals (
 ) collate utf8mb4_0900_bin;
 
 -- Where a person is a member, see `organization_of` in PostgreSQL.
-create view memberships as
+-- With the rights of whoever asks, so that the account that created it can be deleted.
+create sql security invoker view memberships as
     select u.id as person, b.organization
     from users u join organization_roles b
         on b.user_id = u.id

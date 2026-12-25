@@ -100,9 +100,7 @@ impl Catalog for MySql {
         let rows = sqlx::query_as(
             "select id, at, actor, action, project, environment, target, `before`, after, organization
              from (select a.*, row_number() over (order by id desc) as number,
-                       sum(coalesce(json_storage_size(`before`), 0)
-                           + coalesce(json_storage_size(after), 0)) over (order by id desc)
-                           as bytes
+                       sum(size) over (order by id desc) as bytes
                    from (select * from audit
                          where organization = ? and (? is null or project = ?)
                            and (? is null or target = ?)

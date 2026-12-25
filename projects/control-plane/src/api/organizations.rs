@@ -394,6 +394,7 @@ pub async fn block(
     let mut tx = app.db.begin().await?;
     // In the order of `limits::lock`.
     let projects = tx.lock_projects_of(&organization).await?;
+    tx.lock_organization(&organization).await?;
     // Nobody can block the organization of the operator.
     if organization == OPERATOR || !tx.set_blocked(&organization, body.blocked).await? {
         return Err(Error::NotFound(Message::ItemNotFound));

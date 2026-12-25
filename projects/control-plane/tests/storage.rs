@@ -458,7 +458,7 @@ async fn work_at_the_same_moment_does_not_fail() {
     tx.commit().await.unwrap();
     let work = async |n: u8| {
         // Some of the same kind and some of another one at a time.
-        let kind = n / 3 % 5;
+        let kind = n / 3 % 6;
         if kind == 4 {
             let mut report = db.report().await?;
             report.keep_projects(&["a", "b"]).await?;
@@ -469,8 +469,8 @@ async fn work_at_the_same_moment_does_not_fail() {
         let mut tx = db.begin().await?;
         match kind {
             0 => {
+                // Often in one that is deleted at this moment.
                 tx.start_session(&[n], person, 1).await?;
-                tx.enter_organization(&[n], OPERATOR).await?;
             }
             1 => {
                 tx.lock_organization(OPERATOR).await?;
@@ -482,6 +482,26 @@ async fn work_at_the_same_moment_does_not_fail() {
                 tx.lock_organization(OPERATOR).await?;
                 tx.insert_project(&project(&key)).await?;
             }
+            5 => {
+                // Somebody creates an organization, works in it, and deletes it.
+                let key = format!("o{n}");
+                tx.insert_organization(&key, "", false, person).await?;
+                let role = NewRole {
+                    organization: &key,
+                    user_id: Some(person),
+                    group_name: None,
+                    role: "admin",
+                    project: None,
+                    environment: None,
+                };
+                tx.insert_role(&role).await?;
+                tx.enter_organization(&[1], &key).await?;
+                tx.commit().await?;
+                tx = db.begin().await?;
+                tx.claim_projects_of(&key).await?;
+                tx.lock_organization(&key).await?;
+                tx.delete_organization(&key).await?;
+            }
             _ => {
                 assert!(tx.lock_project("a").await?);
                 tx.lock_organization(OPERATOR).await?;
@@ -490,7 +510,7 @@ async fn work_at_the_same_moment_does_not_fail() {
         }
         tx.commit().await
     };
-    let done = futures::stream::iter(0..180).map(work).buffer_unordered(5).collect::<Vec<_>>();
+    let done = futures::stream::iter(0..216).map(work).buffer_unordered(5).collect::<Vec<_>>();
     for result in timeout(SOON * 6, done).await.unwrap() {
         result.unwrap();
     }

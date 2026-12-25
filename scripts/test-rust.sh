@@ -28,6 +28,6 @@ run() {
 run "" <<< "$binaries"
 if [ -n "${MYSQL_URL:-}" ]; then
   export DATABASE_URL=$MYSQL_URL
-  run "mysql " <<< "$(grep -E '/(api|storage)-[0-9a-f]+$' <<< "$binaries")"
+  run "mysql " <<< "$(grep -E '/(api|storage|mysql)-[0-9a-f]+$' <<< "$binaries")"
 fi
 exit $status

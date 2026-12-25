@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use uuid::Uuid;
 
 use super::MySql;
 use crate::db::{Housekeeping, Outdated, Result};
@@ -50,23 +51,37 @@ impl Housekeeping for MySql {
         Ok(removed.rows_affected())
     }
 
+    // MySQL would read the whole table to find the rows of several projects or experiments
+    // with a limit, so there is one statement for each.
+
     async fn erase_metrics(&self, limit: i64) -> Result<u64> {
-        let erased = sqlx::query(
-            "delete from metric_events where project in (select project from erasures)
-                 and (stored_at <= (select max(e.at) from erasures e
-                                    where e.project = metric_events.project)
-                      or not exists (select 1 from projects p
-                                     where p.`key` = metric_events.project))
-             limit ?",
-        );
-        Ok(erased.bind(limit).execute(&self.pool).await?.rows_affected())
+        let gone = "select distinct project from erasures where project is not null";
+        let gone: Vec<String> = sqlx::query_scalar(gone).fetch_all(&self.pool).await?;
+        let mut erased = 0;
+        for project in gone {
+            let query = sqlx::query(
+                "delete from metric_events where project = ?
+                     and (stored_at <= (select max(at) from erasures where project = ?)
+                          or not exists (select 1 from projects where `key` = ?))
+                 limit ?",
+            );
+            let query = query.bind(&project).bind(&project).bind(&project);
+            let query = query.bind(limit.saturating_sub_unsigned(erased));
+            erased += query.execute(&self.pool).await?.rows_affected();
+        }
+        Ok(erased)
     }
 
     async fn erase_exposures(&self, limit: i64) -> Result<u64> {
-        let erased = sqlx::query(
-            "delete from exposures where experiment in (select experiment from erasures) limit ?",
-        );
-        Ok(erased.bind(limit).execute(&self.pool).await?.rows_affected())
+        let gone = "select distinct experiment from erasures where experiment is not null";
+        let gone: Vec<Uuid> = sqlx::query_scalar(gone).fetch_all(&self.pool).await?;
+        let mut erased = 0;
+        for experiment in gone {
+            let query = sqlx::query("delete from exposures where experiment = ? limit ?");
+            let query = query.bind(experiment).bind(limit.saturating_sub_unsigned(erased));
+            erased += query.execute(&self.pool).await?.rows_affected();
+        }
+        Ok(erased)
     }
 
     async fn project_keys(&self) -> Result<Vec<String>> {
