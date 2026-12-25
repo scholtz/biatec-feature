@@ -1,6 +1,7 @@
 //! What the rest of the control plane relies on, and every database engine has to do.
 //! The tests know only the interfaces, so that a new engine only has to run them.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,8 +12,9 @@ use biatec_control_plane::db::{
     NewProject, NewRequest, NewRole, NewSnapshot, NewUsage, NewUser, Outdated, Published, Task,
     Transaction,
 };
-use biatec_control_plane::model::{Metric, MetricKind, NewExperiment};
+use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use futures::StreamExt;
+use serde_json::json;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -259,7 +261,8 @@ async fn reports_are_added_to_what_is_stored() {
         metric("buy", "stays", 1.0, 2_999),
         metric("buy", "stays", 1.0, 3_000),
         metric("buy", "stays", 1.0, 3_001),
-        metric("pay", "stays", 2.0, 4_000),
+        metric("pay", "stays", 1.0907025731743183, 4_000),
+        metric("pay", "stays", 0.9092974268256817, 4_000),
         metric("pay", "stays", 3.0, 4_000),
         metric("pay", "stays", 1e200, 4_000),
     ];
@@ -516,6 +519,76 @@ async fn work_at_the_same_moment_does_not_fail() {
     }
     let mut report = db.report().await.unwrap();
     assert_eq!(report.stored_today(&["a", "b"]).await.unwrap()["b"], 36);
+}
+
+/// Applications receive exactly the number that somebody has entered.
+#[tokio::test]
+async fn numbers_do_not_change() {
+    let (db, _own) = prepared().await;
+    let numbers = json!({ "on": [0.9092974268256817, 5e-324, f64::MAX, -0.1, u64::MAX, i64::MIN] });
+    let variants: BTreeMap<_, _> = serde_json::from_value(numbers.clone()).unwrap();
+    let flag = json!({ "key": "f", "type": "object", "variants": numbers, "metadata": numbers });
+    let flag = serde_json::from_value(flag).unwrap();
+    let config = json!({ "enabled": true, "fallthrough": { "variant": "on" }, "custom": numbers });
+    let config: FlagConfig = serde_json::from_value(config).unwrap();
+    let change = json!({ "kind": "flag_config", "flag": "f", "environment": "production",
+                         "config": config, "version": 0 });
+    let change = serde_json::from_value(change).unwrap();
+    let id = Uuid::new_v4();
+
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_flag("a", &flag).await.unwrap();
+    tx.save_config("a", "f", "production", &config, "x").await.unwrap();
+    let request =
+        NewRequest { id, project: "a", title: "", changes: &[change], author_id: "x", author: "x" };
+    tx.insert_request(&request).await.unwrap();
+    let (before, after) = (Some(numbers.clone()), Some(numbers.clone()));
+    let entry =
+        AuditEntry { actor: "x", action: "x", target: "x", before, after, ..Default::default() };
+    tx.append(OPERATOR, entry, None).await.unwrap();
+
+    let stored = tx.flag("a", "f").await.unwrap().unwrap();
+    assert_eq!((&stored.variants, &stored.metadata), (&numbers, &numbers));
+    let update = FlagUpdate { variants: Some(variants.clone()), ..Default::default() };
+    tx.update_flag("a", "f", &update).await.unwrap();
+    assert_eq!(tx.variants("a", "f").await.unwrap().unwrap(), variants);
+    let stored = tx.config("a", "f", "production").await.unwrap().unwrap().config;
+    assert_eq!(stored.custom.as_ref(), Some(&numbers));
+    let request = tx.open_request("a", id).await.unwrap().unwrap();
+    assert_eq!(serde_json::to_value(&request.changes).unwrap()[0]["config"]["custom"], numbers);
+    tx.commit().await.unwrap();
+    let filter = AuditFilter {
+        organization: OPERATOR,
+        project: None,
+        target: None,
+        environment: None,
+        before: None,
+        limit: 1,
+    };
+    let entry = serde_json::to_value(&db.audit(&filter).await.unwrap()[0]).unwrap();
+    assert_eq!((&entry["before"], &entry["after"]), (&numbers, &numbers));
+}
+
+/// Also while the tables are small, when an engine may read all of their rows.
+#[tokio::test]
+async fn reports_of_different_projects_do_not_wait() {
+    let (db, _own) = prepared().await;
+    let mut report = db.report().await.unwrap();
+    report.stored_today(&["a", "b"]).await.unwrap();
+    report.commit().await.unwrap();
+    let mut reports = vec![db.report().await.unwrap(), db.report().await.unwrap()];
+    for (report, project) in reports.iter_mut().zip(["a", "b"]) {
+        let projects = [project];
+        let stored = timeout(SOON, report.stored_today(&projects)).await.expect("does not wait");
+        assert_eq!(stored.unwrap()[project], 0);
+    }
+    for (report, project) in reports.iter_mut().zip(["a", "b"]) {
+        let added = [(project.into(), 1)].into();
+        timeout(SOON, report.count_stored(&added)).await.expect("does not wait").unwrap();
+    }
+    for report in reports {
+        report.commit().await.unwrap();
+    }
 }
 
 /// This may take long, and nobody has to wait for the other one.

@@ -109,8 +109,9 @@ impl Catalog for MySql {
                          order by id desc limit ?) a) t
              where number = 1 or bytes <= 4194304 order by id desc",
         )
-
-        .bind(filter.organization).bind(filter.project).bind(filter.project)
+        .bind(filter.organization)
+        .bind(filter.project)
+        .bind(filter.project)
         .bind(filter.target)
         .bind(filter.target)
         .bind(filter.environment)
@@ -197,7 +198,7 @@ impl Catalog for MySql {
         let rows = sqlx::query_as(
             "select id, project, title, `change`, status, author_id, author, reviewer, comment,
                  created_at, resolved_at
-             from (select r.*, sum(json_storage_size(`change`))
+             from (select r.*, sum(length(`change`))
                           over (order by status = 'open' desc, created_at desc, id) as bytes
                    from (select * from change_requests where project = ?
                          order by status = 'open' desc, created_at desc limit 200) r) t

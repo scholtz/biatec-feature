@@ -1306,9 +1306,13 @@ async fn a_value_that_cannot_be_stored_is_a_mistake_of_the_caller() {
     let group = if database::is_postgres() { "a\0b".into() } else { "x".repeat(701) };
     let binding = json!({"group_name": group, "role": "viewer"});
     test.fails(&operator, "POST", "/role-bindings", binding, "invalid").await;
-    let name = if database::is_postgres() { "a\0b".into() } else { "x".repeat(70_000) };
+    let value = if database::is_postgres() {
+        json!("a\0b")
+    } else {
+        (0..101).fold(json!(1), |value, _| json!([value]))
+    };
     let acme = stranger(&test, &operator, "acme").await;
-    let flag = json!({"key": "f", "type": "object", "variants": {"on": {name: 1}}});
+    let flag = json!({"key": "f", "type": "object", "variants": {"on": {"x": value}}});
     test.fails(&acme, "POST", "/projects/acme.web/flags", flag, "invalid").await;
 }
 

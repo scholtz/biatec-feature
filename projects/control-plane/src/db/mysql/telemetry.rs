@@ -93,16 +93,15 @@ impl Report for Session {
     }
 
     async fn count_stored(&mut self, added: &BTreeMap<String, i64>) -> Result<()> {
-        sqlx::query(
-            "update stored_events q join json_table(?, '$[*]' columns (
-                     project varchar(201) character set utf8mb4 collate utf8mb4_0900_bin
-                         path '$.project',
-                     count bigint path '$.count')) i on q.project = i.project
-             set q.count = q.count + i.count where q.day = cast(@today as date)",
-        )
-        .bind(table(added, |(project, count)| json!({ "project": project, "count": count })))
-        .execute(&mut *self.0)
-        .await?;
+        // One statement for each: with a join, MySQL may read a small table from start to end
+        // and lock the rows of all other projects.
+        for (project, count) in added {
+            let row = sqlx::query(
+                "update stored_events set count = count + ?
+                 where project = ? and day = cast(@today as date)",
+            );
+            row.bind(count).bind(project).execute(&mut *self.0).await?;
+        }
         Ok(())
     }
 
@@ -166,8 +165,9 @@ impl Report for Session {
 
     async fn add_metrics(&mut self, environment: &str, metrics: &[NewMetric]) -> Result<()> {
         let metrics = table(metrics, |m| {
-            json!({ "project": m.project, "name": m.name, "unit": m.unit, "value": m.value,
-                    "at": m.at })
+            // As text, because the JSON of MySQL rounds some numbers.
+            json!({ "project": m.project, "name": m.name, "unit": m.unit,
+                    "value": m.value.to_string(), "at": m.at })
         });
         sqlx::query(
             "insert into metric_events (project, environment, name, unit, value, at)

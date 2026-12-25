@@ -51,6 +51,8 @@ create table projects (
     foreign key (organization) references organizations (`key`) on delete cascade
 ) collate utf8mb4_0900_bin;
 
+-- Documents of users are texts. The type `json` changes some numbers: 0.9092974268256817
+-- comes back as 0.9092974268256816.
 create table flags (
     project varchar(201) not null,
     `key` varchar(200) not null,
@@ -59,11 +61,11 @@ create table flags (
     description mediumtext not null default (''),
     owner mediumtext not null default (''),
     tags json not null default (json_array()),
-    variants json not null,
+    variants longtext not null check (json_valid(variants)),
     client_visible boolean not null default false,
     archived boolean not null default false,
     version bigint not null default 1,
-    metadata json not null default (json_object()),
+    metadata longtext not null default ('{}') check (json_valid(metadata)),
     created_at datetime(6) not null default current_timestamp(6),
     updated_at datetime(6) not null default current_timestamp(6),
     primary key (project, `key`),
@@ -74,7 +76,7 @@ create table flag_configs (
     project varchar(201) not null,
     flag varchar(200) not null,
     environment varchar(100) not null,
-    config json not null,
+    config longtext not null check (json_valid(config)),
     version bigint not null default 1,
     updated_at datetime(6) not null default current_timestamp(6),
     updated_by mediumtext not null,
@@ -88,7 +90,7 @@ create table segments (
     `key` varchar(100) not null,
     name mediumtext not null,
     description mediumtext not null default (''),
-    rule json not null,
+    rule longtext not null check (json_valid(rule)),
     version bigint not null default 1,
     updated_at datetime(6) not null default current_timestamp(6),
     primary key (project, `key`),
@@ -238,7 +240,7 @@ create table change_requests (
     id binary(16) primary key default (uuid_to_bin(uuid())),
     project varchar(201) not null,
     title mediumtext not null,
-    `change` json not null,
+    `change` longtext not null check (json_valid(`change`)),
     status varchar(20) not null default 'open'
         check (status in ('open', 'applied', 'rejected', 'cancelled')),
     author_id varchar(100) not null,
@@ -258,13 +260,12 @@ create table audit (
     project varchar(201),
     environment varchar(100),
     target mediumtext not null,
-    `before` json,
-    after json,
+    `before` longtext check (json_valid(`before`)),
+    after longtext check (json_valid(after)),
     organization varchar(100) not null default 'default',
     quota varchar(20),
     -- Large documents would have to be read to get their size.
-    size bigint as (coalesce(json_storage_size(`before`), 0)
-        + coalesce(json_storage_size(after), 0)) stored,
+    size bigint as (coalesce(length(`before`), 0) + coalesce(length(after), 0)) stored,
     index (project, id desc),
     index (organization, id desc),
     index (organization, quota, id desc)
