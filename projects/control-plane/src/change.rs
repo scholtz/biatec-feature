@@ -5,8 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::db::Json;
-use crate::db::{self, Db, Executor, Tx};
 use biatec_engine::MAX_EXPANDED_BYTES;
 use biatec_proto::sync::{SdkKey, SdkKeyKind, SnapshotContent};
 use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION, sha256};
@@ -15,16 +13,16 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::auth::OPERATOR;
 use crate::compile::{
     self, Flag, RunningExperiment, Source, compile_sized, fits, matcher_logic, observable,
 };
+use crate::db::{self, AuditLog, Database, FlagRecord, Flags, NewSnapshot, Transaction};
 use crate::error::{Error, Result};
-use crate::hub::CHANNEL;
 use crate::limits::{self, Limit};
 use crate::messages::{Message, Part};
 use crate::model::{
-    Change, FlagConfig, FlagType, FlagUpdate, Matcher, NewFlag, Segment, Serve, valid_flag_key,
-    valid_key,
+    Change, FlagConfig, FlagType, FlagUpdate, NewFlag, Segment, Serve, valid_flag_key, valid_key,
 };
 
 const KEPT_SNAPSHOTS: i64 = 50;
@@ -59,26 +57,25 @@ pub fn name(value: impl Serialize) -> Result<String> {
     Ok(serde_json::to_value(value)?.as_str().unwrap_or_default().to_owned())
 }
 
-/// Serialises writers of one project across all replicas. Rows that refer to the
-/// project, such as events of its experiments, can still be added meanwhile.
-pub async fn lock_project(tx: &mut Tx, project: &str) -> Result<()> {
-    db::query_scalar::<String>("select key from projects where key = $1 for no key update")
-        .bind(project)
-        .fetch_optional(tx)
-        .await?
-        .map(|_| ())
-        .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: project.into() }))
+/// Serialises writers of one project across all replicas.
+pub async fn lock_project(tx: &mut dyn Transaction, project: &str) -> Result<()> {
+    let missing = || Error::NotFound(Message::ProjectNotFound { project: project.into() });
+    tx.lock_project(project).await?.then_some(()).ok_or_else(missing)
 }
 
 /// What is stored already, however large. It must be possible to change it, above
 /// all to turn a flag off.
-async fn load(tx: &mut Tx, project: &str) -> Result<Project> {
+async fn load(tx: &mut dyn Transaction, project: &str) -> Result<Project> {
     load_from(tx, project, None, usize::MAX).await
 }
 
 /// `before` is how large it was: a project that is over the limit can still become
 /// smaller.
-async fn load_within_limits(tx: &mut Tx, project: &str, before: usize) -> Result<Project> {
+async fn load_within_limits(
+    tx: &mut dyn Transaction,
+    project: &str,
+    before: usize,
+) -> Result<Project> {
     let max_expanded = match limits::is_limited(tx, project).await? {
         true => limits::EXPANDED_BYTES,
         false => MAX_EXPANDED_BYTES,
@@ -88,76 +85,33 @@ async fn load_within_limits(tx: &mut Tx, project: &str, before: usize) -> Result
 
 /// Without `environment`, all of them.
 async fn load_from(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     project: &str,
     environment: Option<&str>,
     max_expanded: usize,
 ) -> Result<Project> {
-    type Values = Json<BTreeMap<String, Value>>;
-    type FlagRow = (String, String, Values, Values, bool);
-    let flags: Vec<FlagRow> = db::query_as(
-        "select key, type, variants, metadata, client_visible from flags
-         where project = $1 and not archived order by key",
-    )
-    .bind(project)
-    .fetch_all(&mut *tx)
-    .await?;
-    let configs: Vec<(String, String, Json<FlagConfig>)> = db::query_as(
-        "select c.flag, c.environment, c.config
-             from flag_configs c join flags f on f.project = c.project and f.key = c.flag
-             where c.project = $1 and not f.archived and ($2::text is null or c.environment = $2)",
-    )
-    .bind(project)
-    .bind(environment)
-    .fetch_all(&mut *tx)
-    .await?;
+    let flags = tx.active_flags(project).await?;
+    let configs = tx.active_configs(project, environment).await?;
     let mut configs: BTreeMap<(String, String), FlagConfig> =
-        configs.into_iter().map(|(flag, env, config)| ((env, flag), config.0)).collect();
-    let segments: Vec<(String, Json<Matcher>)> =
-        db::query_as("select key, rule from segments where project = $1")
-            .bind(project)
-            .fetch_all(&mut *tx)
-            .await?;
-    let segments: BTreeMap<_, _> = segments.into_iter().map(|(k, rule)| (k, rule.0)).collect();
-    let experiments: Vec<(String, String, String, String)> = db::query_as(
-        "select environment, id::text, key, flag from experiments
-         where project = $1 and status = 'running' order by key",
-    )
-    .bind(project)
-    .fetch_all(&mut *tx)
-    .await?;
-    let keys: Vec<(String, Vec<u8>, String)> = db::query_as(
-        "select environment, hash, kind from sdk_keys where project = $1
-             and not exists (select 1 from projects p join organizations o on o.key = p.organization
-                 where p.key = $1 and o.blocked)
-         order by hash",
-    )
-    .bind(project)
-    .fetch_all(&mut *tx)
-    .await?;
-    let environments: Vec<(String, bool)> = db::query_as(
-        "select e.key, e.protected and o.approvals
-             from environments e, projects p join organizations o on o.key = p.organization
-             where p.key = $1 and ($2::text is null or e.key = $2) order by e.position, e.key",
-    )
-    .bind(project)
-    .bind(environment)
-    .fetch_all(&mut *tx)
-    .await?;
+        configs.into_iter().map(|c| ((c.environment, c.flag), c.config)).collect();
+    let segments = tx.segment_rules(project).await?;
+    let experiments = tx.running_in(project).await?;
+    let keys = tx.active_keys(project).await?;
+    let environments = tx.environments_of(project, environment).await?;
 
     let (mut out, mut expanded) = (Vec::new(), 0);
-    for (key, protected) in environments {
+    for db::ProjectEnvironment { key, needs_approval } in environments {
         let mut compiled = Vec::new();
-        for (flag, flag_type, variants, metadata, client_visible) in &flags {
+        for flag in &flags {
             // An environment without configuration behaves as disabled.
-            let config = configs.remove(&(key.clone(), flag.clone()));
+            let config = configs.remove(&(key.clone(), flag.key.clone()));
             compiled.push(Flag {
-                key: flag.clone(),
-                flag_type: text(flag_type.clone())?,
-                variants: variants.0.clone(),
-                metadata: metadata.0.clone(),
-                client_visible: *client_visible,
-                config: config.unwrap_or_else(|| initial_config(&variants.0)),
+                key: flag.key.clone(),
+                flag_type: text(flag.flag_type.clone())?,
+                variants: flag.variants.clone(),
+                metadata: flag.metadata.clone(),
+                client_visible: flag.client_visible,
+                config: config.unwrap_or_else(|| initial_config(&flag.variants)),
             });
         }
         let source = Source {
@@ -167,19 +121,19 @@ async fn load_from(
             segments: segments.clone(),
             experiments: experiments
                 .iter()
-                .filter(|(env, ..)| *env == key)
-                .map(|(_, id, key, flag)| RunningExperiment {
-                    id: id.clone(),
-                    key: key.clone(),
-                    flag: flag.clone(),
+                .filter(|running| running.environment == key)
+                .map(|running| RunningExperiment {
+                    id: running.id.to_string(),
+                    key: running.key.clone(),
+                    flag: running.flag.clone(),
                 })
                 .collect(),
             sdk_keys: keys
                 .iter()
-                .filter(|(env, ..)| *env == key)
-                .map(|(_, hash, kind)| SdkKey {
-                    hash: hash.clone(),
-                    kind: match kind.as_str() {
+                .filter(|sdk_key| sdk_key.environment == key)
+                .map(|sdk_key| SdkKey {
+                    hash: sdk_key.hash.clone(),
+                    kind: match sdk_key.kind.as_str() {
                         "server" => SdkKeyKind::Server,
                         _ => SdkKeyKind::Client,
                     }
@@ -192,7 +146,7 @@ async fn load_from(
             Error::Invalid(Message::InEnvironment { environment, problem: problem.into() })
         })?;
         expanded = expanded.max(size);
-        out.push((Environment { key, protected }, content));
+        out.push((Environment { key, protected: needs_approval }, content));
     }
     Ok(Project { environments: out, expanded })
 }
@@ -213,22 +167,20 @@ fn initial_config(variants: &BTreeMap<String, Value>) -> FlagConfig {
 }
 
 /// `limited` refuses snapshots that are too large for the free service.
-async fn publish(tx: &mut Tx, project: &str, state: Project, limited: bool) -> Result<()> {
+async fn publish(
+    tx: &mut dyn Transaction,
+    project: &str,
+    state: Project,
+    limited: bool,
+) -> Result<()> {
     let mut published = false;
     for (environment, content) in state.environments {
         let content = content.encode_to_vec();
         let checksum = sha256(&content);
-        let last: Option<(i64, Vec<u8>, i32)> = db::query_as(
-            "select revision, checksum, octet_length(content) from snapshots where project = $1 and environment = $2
-             order by revision desc limit 1",
-        )
-        .bind(project)
-        .bind(&environment.key)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let last = tx.last_snapshot(project, &environment.key).await?;
         let (revision, last_size) = match last {
-            Some((_, current, _)) if current == checksum => continue,
-            Some((revision, _, size)) => (revision + 1, size as usize),
+            Some(last) if last.checksum == checksum => continue,
+            Some(last) => (last.revision + 1, last.size as usize),
             None => (1, 0),
         };
         let too_large = |limit: usize| {
@@ -245,48 +197,33 @@ async fn publish(tx: &mut Tx, project: &str, state: Project, limited: bool) -> R
         if limited && content.len() > limits::SNAPSHOT_BYTES && content.len() > last_size {
             return Err(too_large(limits::SNAPSHOT_BYTES));
         }
-        db::query(
-            "insert into snapshots (project, environment, revision, schema_version, checksum, content)
-             values ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(project)
-        .bind(&environment.key)
-        .bind(revision)
-        .bind(SCHEMA_VERSION as i32)
-        .bind(checksum)
-        .bind(content)
-        .execute(&mut *tx)
-        .await?;
-        db::query(
-            "delete from snapshots where project = $1 and environment = $2 and revision <= $3",
-        )
-        .bind(project)
-        .bind(&environment.key)
-        .bind(revision - KEPT_SNAPSHOTS)
-        .execute(&mut *tx)
-        .await?;
+        let snapshot = NewSnapshot {
+            project,
+            environment: &environment.key,
+            revision,
+            schema_version: SCHEMA_VERSION as i32,
+            checksum: &checksum,
+            content: &content,
+        };
+        tx.insert_snapshot(&snapshot).await?;
+        tx.delete_snapshots(project, &environment.key, revision - KEPT_SNAPSHOTS).await?;
         published = true;
     }
     if published {
-        notify(tx).await?;
+        tx.announce().await?;
     }
     Ok(())
 }
 
-/// Announces new snapshots or keys. Delivered when the transaction commits.
-pub async fn notify(tx: &mut Tx) -> Result<()> {
-    Ok(tx.notify(CHANNEL).await?)
-}
-
 /// Compiles and publishes after changes that are not subject to approval,
 /// such as new keys. Does nothing for environments without a difference.
-pub async fn republish(tx: &mut Tx, project: &str) -> Result<()> {
+pub async fn republish(tx: &mut dyn Transaction, project: &str) -> Result<()> {
     let state = load(tx, project).await?;
     publish(tx, project, state, false).await
 }
 
 /// Like `republish`, for changes that can make a snapshot much larger.
-pub async fn republish_within_limits(tx: &mut Tx, project: &str) -> Result<()> {
+pub async fn republish_within_limits(tx: &mut dyn Transaction, project: &str) -> Result<()> {
     let state = load_within_limits(tx, project, 0).await?;
     let limited = limits::is_limited(tx, project).await?;
     publish(tx, project, state, limited).await
@@ -307,14 +244,13 @@ pub struct AuditEntry<'a> {
     pub urgent: bool,
 }
 
-pub async fn audit(tx: &mut Tx, entry: AuditEntry<'_>) -> Result<()> {
-    let organization: String = db::query_scalar(
-        "select coalesce($1, (select organization from projects where key = $2), 'default')",
-    )
-    .bind(entry.organization)
-    .bind(entry.project)
-    .fetch_one(&mut *tx)
-    .await?;
+pub async fn audit(tx: &mut dyn AuditLog, entry: AuditEntry<'_>) -> Result<()> {
+    let organization = match (entry.organization, entry.project) {
+        (Some(organization), _) => Some(organization.to_owned()),
+        (None, Some(project)) => tx.owner_of(project).await?,
+        (None, None) => None,
+    };
+    let organization = organization.unwrap_or_else(|| OPERATOR.into());
     // Turning something off or taking it away has to work at any time. There
     // cannot be more of that than of what was added before. The changes of an
     // approved request have entries of their own.
@@ -324,27 +260,15 @@ pub async fn audit(tx: &mut Tx, entry: AuditEntry<'_>) -> Result<()> {
         true => None,
         false => limits::quota(tx, &organization, entry.urgent).await?,
     };
-    db::query(
-        "insert into audit (actor, action, project, environment, target, before, after,
-             organization, quota)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    )
-    .bind(entry.actor)
-    .bind(entry.action)
-    .bind(entry.project)
-    .bind(entry.environment)
-    .bind(entry.target)
-    .bind(entry.before)
-    .bind(entry.after)
-    .bind(organization)
-    .bind(quota)
-    .execute(tx)
-    .await?;
-    Ok(())
+    Ok(tx.append(&organization, entry, quota).await?)
 }
 
 /// Whether the changes do nothing but turn flags off.
-pub async fn turns_off(tx: &mut Tx, project: &str, changes: &[Change]) -> Result<bool> {
+pub async fn turns_off(
+    tx: &mut dyn Transaction,
+    project: &str,
+    changes: &[Change],
+) -> Result<bool> {
     for change in changes {
         let Change::FlagConfig { flag, environment, config, .. } = change else {
             return Ok(false);
@@ -359,7 +283,11 @@ pub async fn turns_off(tx: &mut Tx, project: &str, changes: &[Change]) -> Result
 }
 
 /// Whether one of the flags is on now. Turning off what is off is not urgent.
-pub async fn any_is_on(tx: &mut Tx, project: &str, changes: &[Change]) -> Result<bool> {
+pub async fn any_is_on(
+    tx: &mut dyn Transaction,
+    project: &str,
+    changes: &[Change],
+) -> Result<bool> {
     for change in changes {
         if let Change::FlagConfig { flag, environment, .. } = change
             && current_config(tx, project, flag, environment).await?.0.enabled
@@ -372,7 +300,7 @@ pub async fn any_is_on(tx: &mut Tx, project: &str, changes: &[Change]) -> Result
 
 /// Applies changes, checks protection and publishes, all in one transaction.
 pub async fn execute(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     changes: Vec<Change>,
@@ -403,7 +331,7 @@ fn changes_protected(before: &Project, after: &Project) -> bool {
 }
 
 async fn finish(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     project: &str,
     before: Project,
     approval: Approval,
@@ -422,7 +350,7 @@ async fn finish(
     publish(tx, project, after, limited).await
 }
 
-async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Result<()> {
+async fn apply(tx: &mut dyn Transaction, actor: &str, project: &str, change: Change) -> Result<()> {
     match change {
         Change::FlagConfig { flag, environment, config, version } => {
             apply_config(tx, actor, project, &flag, &environment, config, version).await
@@ -434,20 +362,16 @@ async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Resul
             apply_segment(tx, actor, project, segment, version).await
         }
         Change::DeleteSegment { segment } => {
-            let before = find_segment(tx, project, &segment).await?.ok_or_else(|| {
+            let before = tx.segment(project, &segment).await?.ok_or_else(|| {
                 Error::NotFound(Message::SegmentNotFound { segment: (&segment).into() })
             })?;
-            db::query("delete from segments where project = $1 and key = $2")
-                .bind(project)
-                .bind(&segment)
-                .execute(&mut *tx)
-                .await?;
+            tx.delete_segment(project, &segment).await?;
             let entry = AuditEntry {
                 actor,
                 action: "segment.delete",
                 project: Some(project),
                 target: &segment,
-                before: Some(before),
+                before: Some(serde_json::to_value(before)?),
                 ..Default::default()
             };
             audit(tx, entry).await
@@ -455,25 +379,8 @@ async fn apply(tx: &mut Tx, actor: &str, project: &str, change: Change) -> Resul
     }
 }
 
-pub async fn find_flag(on: impl Executor, project: &str, flag: &str) -> Result<Option<Value>> {
-    let row = db::query_as(
-        "select project, key, type, kind, description, owner, tags, variants, client_visible,
-             archived, version, metadata, created_at, updated_at
-         from flags where project = $1 and key = $2",
-    );
-    Ok(row.bind(project).bind(flag).fetch_optional(on).await?)
-}
-
-async fn find_segment(tx: &mut Tx, project: &str, segment: &str) -> Result<Option<Value>> {
-    let row = db::query_as(
-        "select project, key, name, description, rule, version, updated_at
-         from segments where project = $1 and key = $2",
-    );
-    Ok(row.bind(project).bind(segment).fetch_optional(tx).await?)
-}
-
 async fn apply_config(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     flag: &str,
@@ -497,15 +404,7 @@ async fn apply_config(
             limit: limits::CONFIG_BYTES.to_string().into(),
         }));
     }
-    let running: Option<String> = db::query_scalar(
-        "select key from experiments
-         where project = $1 and flag = $2 and environment = $3 and status = 'running'",
-    )
-    .bind(project)
-    .bind(flag)
-    .bind(environment)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let running = tx.running_with(project, flag, Some(environment)).await?;
     if let Some(experiment) = running
         && (config.fallthrough != before.fallthrough || config.custom.is_some())
     {
@@ -513,20 +412,7 @@ async fn apply_config(
             experiment: experiment.into(),
         }));
     }
-    db::query(
-        "insert into flag_configs (project, flag, environment, config, version, updated_by)
-         values ($1, $2, $3, $4, 1, $5)
-         on conflict (project, flag, environment) do update
-         set config = excluded.config, version = flag_configs.version + 1,
-             updated_at = now(), updated_by = excluded.updated_by",
-    )
-    .bind(project)
-    .bind(flag)
-    .bind(environment)
-    .bind(Json(&config))
-    .bind(actor)
-    .execute(&mut *tx)
-    .await?;
+    tx.save_config(project, flag, environment, &config, actor).await?;
     // It was only the default, which follows the variants, and is stored now.
     if same {
         return Ok(());
@@ -551,36 +437,21 @@ async fn apply_config(
 
 /// Configuration and version of a flag, version 0 when it was never set.
 pub async fn current_config(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     project: &str,
     flag: &str,
     environment: &str,
 ) -> Result<(FlagConfig, i64)> {
-    let variants: Option<Json<BTreeMap<String, Value>>> =
-        db::query_scalar("select variants from flags where project = $1 and key = $2")
-            .bind(project)
-            .bind(flag)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let variants = tx.variants(project, flag).await?;
     let variants =
         variants.ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: flag.into() }))?;
-    let exists: Option<String> = db::query_scalar("select key from environments where key = $1")
-        .bind(environment)
-        .fetch_optional(&mut *tx)
-        .await?;
-    exists.ok_or_else(|| {
-        Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
-    })?;
-    let row: Option<(Json<FlagConfig>, i64)> = db::query_as(
-        "select config, version from flag_configs
-         where project = $1 and flag = $2 and environment = $3",
-    )
-    .bind(project)
-    .bind(flag)
-    .bind(environment)
-    .fetch_optional(&mut *tx)
-    .await?;
-    Ok(row.map_or_else(|| (initial_config(&variants.0), 0), |(config, v)| (config.0, v)))
+    if !tx.environment_keys().await?.iter().any(|key| key == environment) {
+        return Err(Error::NotFound(Message::EnvironmentNotFound {
+            environment: environment.into(),
+        }));
+    }
+    let stored = tx.config(project, flag, environment).await?;
+    Ok(stored.map_or_else(|| (initial_config(&variants), 0), |s| (s.config, s.version)))
 }
 
 fn check_version(expected: i64, current: i64) -> Result<()> {
@@ -593,79 +464,56 @@ fn check_version(expected: i64, current: i64) -> Result<()> {
     }))
 }
 
+/// The flag, or an answer that tells which one is missing.
+pub async fn find_flag(tx: &mut dyn Flags, project: &str, flag: &str) -> Result<FlagRecord> {
+    let missing = || Error::NotFound(Message::FlagNotFound { flag: flag.into() });
+    tx.flag(project, flag).await?.ok_or_else(missing)
+}
+
 async fn apply_flag(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     flag: &str,
     update: FlagUpdate,
     version: i64,
 ) -> Result<()> {
-    let missing = || Error::NotFound(Message::FlagNotFound { flag: flag.into() });
-    let before = find_flag(&mut *tx, project, flag).await?.ok_or_else(missing)?;
-    check_version(version, before["version"].as_i64().unwrap_or_default())?;
-    let flag_type: FlagType = serde_json::from_value(before["type"].clone())?;
+    let before = find_flag(tx, project, flag).await?;
+    check_version(version, before.version)?;
+    let flag_type: FlagType = text(before.flag_type.clone())?;
     if let Some(variants) = &update.variants {
         compile::validate_variants(flag_type, variants).map_err(Error::Invalid)?;
     }
     if let Some(metadata) = &update.metadata {
         compile::validate_metadata(metadata).map_err(Error::Invalid)?;
     }
-    if update.variants.is_some() || update.archived == Some(true) {
-        let running: i64 = db::query_scalar(
-            "select count(*) from experiments
-             where project = $1 and flag = $2 and status = 'running'",
-        )
-        .bind(project)
-        .bind(flag)
-        .fetch_one(&mut *tx)
-        .await?;
-        if running > 0 {
-            return Err(Error::Conflict(Message::ExperimentLocksFlag));
-        }
+    if (update.variants.is_some() || update.archived == Some(true))
+        && tx.running_with(project, flag, None).await?.is_some()
+    {
+        return Err(Error::Conflict(Message::ExperimentLocksFlag));
     }
-    db::query(
-        "update flags set
-             kind = coalesce($3, kind), description = coalesce($4, description),
-             owner = coalesce($5, owner), tags = coalesce($6, tags),
-             variants = coalesce($7, variants), client_visible = coalesce($8, client_visible),
-             archived = coalesce($9, archived), metadata = coalesce($10, metadata),
-             version = version + 1, updated_at = now()
-         where project = $1 and key = $2",
-    )
-    .bind(project)
-    .bind(flag)
-    .bind(update.kind.map(name).transpose()?)
-    .bind(update.description)
-    .bind(update.owner)
-    .bind(update.tags)
-    .bind(update.variants.map(Json))
-    .bind(update.client_visible)
-    .bind(update.archived)
-    .bind(update.metadata.map(Json))
-    .execute(&mut *tx)
-    .await?;
-    let after = find_flag(&mut *tx, project, flag).await?.ok_or_else(missing)?;
+    tx.update_flag(project, flag, &update).await?;
+    let after = find_flag(tx, project, flag).await?;
     let entry = AuditEntry {
         actor,
         // Only a real change of the state: archiving does not count for the
         // limit of a day, so it must not cover other updates.
-        action: match (before["archived"] == true, update.archived) {
+        action: match (before.archived, update.archived) {
             (false, Some(true)) => "flag.archive",
             (true, Some(false)) => "flag.restore",
             _ => "flag.update",
         },
         project: Some(project),
         target: flag,
-        before: Some(before),
-        after: Some(after),
+        before: Some(serde_json::to_value(before)?),
+        after: Some(serde_json::to_value(after)?),
         ..Default::default()
     };
     audit(tx, entry).await
 }
 
 async fn apply_segment(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     segment: Segment,
@@ -676,22 +524,10 @@ async fn apply_segment(
     }
     fits([&segment.rule]).map_err(Error::Invalid)?;
     matcher_logic(&segment.rule, None).map_err(Error::Invalid)?;
-    let before = find_segment(tx, project, &segment.key).await?;
-    let current = before.as_ref().and_then(|row| row["version"].as_i64()).unwrap_or_default();
+    let before = tx.segment(project, &segment.key).await?;
+    let current = before.as_ref().map_or(0, |segment| segment.version);
     check_version(version, current)?;
-    db::query(
-        "insert into segments (project, key, name, description, rule) values ($1, $2, $3, $4, $5)
-         on conflict (project, key) do update
-         set name = excluded.name, description = excluded.description, rule = excluded.rule,
-             version = segments.version + 1, updated_at = now()",
-    )
-    .bind(project)
-    .bind(&segment.key)
-    .bind(&segment.name)
-    .bind(&segment.description)
-    .bind(Json(&segment.rule))
-    .execute(&mut *tx)
-    .await?;
+    tx.save_segment(project, &segment).await?;
     if before.is_none() {
         limits::in_project(tx, project, Limit::Segments).await?;
     }
@@ -700,7 +536,7 @@ async fn apply_segment(
         action: if before.is_some() { "segment.update" } else { "segment.create" },
         project: Some(project),
         target: &segment.key,
-        before,
+        before: before.map(serde_json::to_value).transpose()?,
         after: Some(serde_json::to_value(&segment)?),
         ..Default::default()
     };
@@ -709,7 +545,7 @@ async fn apply_segment(
 
 /// Creates a flag, optionally with configurations.
 pub async fn create_flag(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     flag: NewFlag,
@@ -721,7 +557,7 @@ pub async fn create_flag(
 
 /// Compiles the project once for all flags.
 pub async fn create_flags(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     flags: Vec<(NewFlag, Vec<(String, FlagConfig)>)>,
@@ -736,7 +572,7 @@ pub async fn create_flags(
 }
 
 async fn insert_flag(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     mut flag: NewFlag,
@@ -751,35 +587,18 @@ async fn insert_flag(
     compile::validate_variants(flag.flag_type, &flag.variants).map_err(Error::Invalid)?;
     compile::validate_metadata(&flag.metadata).map_err(Error::Invalid)?;
     let exists = || Error::Conflict(Message::FlagExists { flag: (&flag.key).into() });
-    db::query(
-        "insert into flags (project, key, type, kind, description, owner, tags, variants,
-             client_visible, metadata)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-    )
-    .bind(project)
-    .bind(&flag.key)
-    .bind(name(flag.flag_type)?)
-    .bind(name(flag.kind)?)
-    .bind(&flag.description)
-    .bind(&flag.owner)
-    .bind(&flag.tags)
-    .bind(Json(&flag.variants))
-    .bind(flag.client_visible)
-    .bind(Json(&flag.metadata))
-    .execute(&mut *tx)
-    .await
-    .map_err(|error| match error {
+    tx.insert_flag(project, &flag).await.map_err(|error| match error {
         db::Error::Unique(_) => exists(),
         error => error.into(),
     })?;
-    let created = find_flag(&mut *tx, project, &flag.key).await?;
+    let created = find_flag(tx, project, &flag.key).await?;
     limits::in_project(tx, project, Limit::Flags).await?;
     let entry = AuditEntry {
         actor,
         action: "flag.create",
         project: Some(project),
         target: &flag.key,
-        after: created,
+        after: Some(serde_json::to_value(created)?),
         ..Default::default()
     };
     audit(tx, entry).await?;
@@ -790,9 +609,13 @@ async fn insert_flag(
 }
 
 /// Compiled content of one environment, including changes of this transaction.
-pub async fn compiled(db: &Db, project: &str, environment: &str) -> Result<SnapshotContent> {
-    let mut tx = db.begin().await?;
-    let mut state = load_from(&mut tx, project, Some(environment), usize::MAX).await?;
+pub async fn compiled(
+    database: &dyn Database,
+    project: &str,
+    environment: &str,
+) -> Result<SnapshotContent> {
+    let mut tx = database.begin().await?;
+    let mut state = load_from(&mut *tx, project, Some(environment), usize::MAX).await?;
     state.environments.pop().map(|(_, content)| content).ok_or_else(|| {
         Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
     })

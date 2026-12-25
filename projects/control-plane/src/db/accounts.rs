@@ -1,0 +1,68 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::Result;
+
+/// Who calls, and what they may do. Expired sessions and tokens, disabled people and
+/// blocked organizations do not exist here.
+#[async_trait]
+pub trait Accounts: Send + Sync {
+    async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>>;
+
+    /// The organization is `wanted` or else the one that was chosen last, as long as the
+    /// person belongs to it, or else another one of theirs.
+    async fn session(&self, hash: &[u8], wanted: Option<&str>) -> Result<Option<SessionHolder>>;
+
+    /// Those of the person, and of their directory groups. Always in the same order.
+    async fn grants(&self, person: Uuid, organization: &str) -> Result<Vec<GrantRecord>>;
+
+    async fn projects_of(&self, organization: &str) -> Result<Vec<String>>;
+
+    async fn end_session(&self, hash: &[u8]) -> Result<()>;
+
+    /// Within the last `minutes`.
+    async fn failed_sign_ins(&self, username: &str, minutes: i32) -> Result<i64>;
+
+    async fn sign_in_failed(&self, username: &str) -> Result<()>;
+
+    /// The id and the hash of the password.
+    async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>>;
+
+    /// Creates or updates the account. Returns its id, and whether it is disabled.
+    async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)>;
+
+    /// False when this sign-in with a provider was finished before.
+    async fn finish_flow(&self, state_hash: &[u8]) -> Result<bool>;
+}
+
+#[derive(Debug, Clone)]
+pub struct TokenHolder {
+    pub id: Uuid,
+    pub name: String,
+    pub organization: String,
+    pub grant: GrantRecord,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionHolder {
+    pub id: Uuid,
+    pub username: String,
+    pub provider: String,
+    /// `None` for somebody who belongs to none.
+    pub organization: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GrantRecord {
+    pub role: String,
+    pub project: Option<String>,
+    pub environment: Option<String>,
+}
+
+pub struct NewIdentity<'a> {
+    pub provider: &'a str,
+    pub external_id: &'a str,
+    pub username: &'a str,
+    pub display_name: &'a str,
+    pub groups: &'a [String],
+}

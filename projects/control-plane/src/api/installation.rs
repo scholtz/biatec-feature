@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -10,14 +9,18 @@ use biatec_proto::sha256;
 use biatec_proto::sync::SnapshotContent;
 use prost::Message as _;
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Body, created, raw_json};
+use super::{Body, created};
 use crate::App;
 use crate::auth::{Principal, Role, hint, secret};
-use crate::change::{AuditEntry, audit, notify};
+use crate::change::{AuditEntry, audit};
+use crate::db::{
+    AuditFilter, AuditRecord, EdgeKeyRecord, EdgeRecord, EnvironmentRecord, EnvironmentSummary,
+    NewEdgeKey as KeyToInsert, NewEnvironment as EnvironmentToInsert,
+};
 use crate::error::{Error, Result};
 use crate::limits;
 use crate::messages::Message;
@@ -26,20 +29,15 @@ use crate::setup::{OWN_PROJECT, republish_projects};
 
 /// Everybody uses the same environments, but organizations decide whether the
 /// protected ones need a second person: `needs_approval` tells the result.
-pub async fn environments(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+pub async fn environments(
+    State(app): State<App>,
+    principal: Principal,
+) -> Result<Json<Vec<EnvironmentSummary>>> {
     // Everybody with an account at GitHub can sign in, but that gives no rights.
     if principal.grants.is_empty() {
-        return Ok(Json(json!([])));
+        return Ok(Json(vec![]));
     }
-    let rows: Vec<Value> = db::query_as(
-        "select e.key, e.name, e.protected, e.position, e.created_at,
-             e.protected and o.approvals as needs_approval
-         from environments e, organizations o where o.key = $1 order by e.position, e.key",
-    )
-    .bind(&principal.organization)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(rows.into()))
+    Ok(Json(app.db.environments(&principal.organization).await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -54,14 +52,6 @@ pub struct NewEnvironment {
     position: i32,
 }
 
-async fn lock_environment(tx: &mut Tx, key: &str) -> Result<Value> {
-    let row = db::query_as(
-        "select key, name, protected, position, created_at from environments
-         where key = $1 for update",
-    );
-    Ok(row.bind(key).fetch_one(tx).await?)
-}
-
 pub async fn create_environment(
     State(app): State<App>,
     principal: Principal,
@@ -72,14 +62,14 @@ pub async fn create_environment(
         return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
-    db::query("insert into environments (key, name, protected, position) values ($1, $2, $3, $4)")
-        .bind(&body.key)
-        .bind(&body.name)
-        .bind(body.protected)
-        .bind(body.position)
-        .execute(&mut tx)
-        .await?;
-    let row = lock_environment(&mut tx, &body.key).await?;
+    let environment = EnvironmentToInsert {
+        key: &body.key,
+        name: &body.name,
+        protected: body.protected,
+        position: body.position,
+    };
+    tx.insert_environment(&environment).await?;
+    let row = serde_json::to_value(tx.environment(&body.key).await?)?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "environment.create",
@@ -88,12 +78,12 @@ pub async fn create_environment(
         after: Some(row.clone()),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     // One by one, so that no organization waits for the projects of the others. It can
     // take longer than the caller waits.
     let db = app.db.clone();
-    tokio::spawn(async move { republish_projects(&db).await });
+    tokio::spawn(async move { republish_projects(&*db).await });
     Ok(created(row))
 }
 
@@ -110,32 +100,22 @@ pub async fn update_environment(
     principal: Principal,
     Path(key): Path<String>,
     Body(body): Body<EnvironmentUpdate>,
-) -> Result<Json<Value>> {
+) -> Result<Json<EnvironmentRecord>> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    let before = lock_environment(&mut tx, &key).await?;
-    db::query(
-        "update environments set name = coalesce($2, name), protected = coalesce($3, protected),
-             position = coalesce($4, position)
-         where key = $1",
-    )
-    .bind(&key)
-    .bind(body.name)
-    .bind(body.protected)
-    .bind(body.position)
-    .execute(&mut tx)
-    .await?;
-    let after = lock_environment(&mut tx, &key).await?;
+    let before = tx.environment(&key).await?;
+    tx.update_environment(&key, body.name.as_deref(), body.protected, body.position).await?;
+    let after = tx.environment(&key).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "environment.update",
         environment: Some(&key),
         target: &key,
-        before: Some(before),
-        after: Some(after.clone()),
+        before: Some(serde_json::to_value(before)?),
+        after: Some(serde_json::to_value(&after)?),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -147,28 +127,36 @@ pub async fn delete_environment(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    let before = lock_environment(&mut tx, &key).await?;
-    if before["protected"] == true {
+    let before = tx.environment(&key).await?;
+    if before.protected {
         return Err(Error::Conflict(Message::EnvironmentProtected));
     }
-    db::query("delete from environments where key = $1").bind(&key).execute(&mut tx).await?;
+    tx.delete_environment(&key).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "environment.delete",
         environment: Some(&key),
         target: &key,
-        before: Some(before),
+        before: Some(serde_json::to_value(before)?),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    notify(&mut tx).await?;
+    audit(&mut *tx, entry).await?;
+    tx.announce().await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+#[derive(Serialize)]
+pub struct Edge {
+    #[serde(flatten)]
+    edge: EdgeRecord,
+    /// The current revision by project.
+    expected: BTreeMap<String, i64>,
+}
+
+pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<Vec<Edge>>> {
     if !principal.works_for_operator() {
-        return Ok(Json(json!([])));
+        return Ok(Json(vec![]));
     }
     // Edges know the projects of all organizations. Only an administrator sees
     // more than their own ones.
@@ -177,35 +165,23 @@ pub async fn edges(State(app): State<App>, principal: Principal) -> Result<Json<
         let own = principal.projects.iter().any(|p| p == project);
         everything || own && principal.require_view(project).is_ok()
     };
-    let mut edges: Vec<Value> = db::query_as(
-        "select environment, instance_id, version, seen_at, last_error, revisions,
-             seen_at > now() - interval '30 seconds' as online
-         from edges where seen_at > now() - interval '1 day' order by environment, instance_id",
-    )
-    .fetch_all(&app.db)
-    .await?;
-    let published: Vec<(String, String, i64)> = db::query_as(
-        "select environment, project, max(revision) from snapshots group by environment, project",
-    )
-    .fetch_all(&app.db)
-    .await?;
-    let mut expected: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
-    for (environment, project, revision) in published {
-        if visible(&project) {
-            expected.entry(environment).or_default().insert(project, revision.into());
+    let edges = app.db.edges().await?;
+    let mut expected: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
+    for published in app.db.published().await? {
+        if visible(&published.project) {
+            let projects = expected.entry(published.environment).or_default();
+            projects.insert(published.project, published.revision);
         }
     }
-    for edge in &mut edges {
+    let edges = edges.into_iter().map(|mut edge| {
         if !everything {
-            edge["last_error"] = "".into();
+            edge.last_error.clear();
         }
-        if let Some(revisions) = edge["revisions"].as_object_mut() {
-            revisions.retain(|project, _| visible(project));
-        }
-        let environment = edge["environment"].as_str().unwrap_or_default();
-        edge["expected"] = expected.get(environment).cloned().unwrap_or_default().into();
-    }
-    Ok(Json(edges.into()))
+        edge.revisions.retain(|project, _| visible(project));
+        let expected = expected.get(&edge.environment).cloned().unwrap_or_default();
+        Edge { edge, expected }
+    });
+    Ok(Json(edges.collect()))
 }
 
 /// The key is public. It should still reach edges in another way than through the
@@ -217,11 +193,12 @@ pub async fn signing_key(State(app): State<App>, _principal: Principal) -> Json<
     }))
 }
 
-pub async fn edge_keys(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+pub async fn edge_keys(
+    State(app): State<App>,
+    principal: Principal,
+) -> Result<Json<Vec<EdgeKeyRecord>>> {
     principal.require_operator()?;
-    let rows: Vec<Value> =
-        db::query_as("select id, environment, name, hint, created_by, created_at from edge_keys order by created_at").fetch_all(&app.db).await?;
-    Ok(Json(rows.into()))
+    Ok(Json(app.db.list_edge_keys().await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -239,21 +216,18 @@ pub async fn create_edge_key(
     principal.require_operator()?;
     let key = secret("bfe_");
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
+    limits::lock(&mut *tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut *tx, None, None).await?;
     let id = Uuid::new_v4();
-    db::query(
-        "insert into edge_keys (id, environment, name, hash, hint, created_by)
-         values ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(id)
-    .bind(&body.environment)
-    .bind(&body.name)
-    .bind(sha256(&key))
-    .bind(hint(&key))
-    .bind(&principal.name)
-    .execute(&mut tx)
-    .await?;
+    let row = KeyToInsert {
+        id,
+        environment: &body.environment,
+        name: &body.name,
+        hash: &sha256(&key),
+        hint: &hint(&key),
+        created_by: &principal.name,
+    };
+    tx.insert_edge_key(&row).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "edge_key.create",
@@ -261,8 +235,8 @@ pub async fn create_edge_key(
         target: &body.name,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    notify(&mut tx).await?;
+    audit(&mut *tx, entry).await?;
+    tx.announce().await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id, "key": key })))
 }
@@ -274,21 +248,17 @@ pub async fn delete_edge_key(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    let (environment, name): (String, String) =
-        db::query_as("select environment, name from edge_keys where id = $1 for update")
-            .bind(id)
-            .fetch_one(&mut tx)
-            .await?;
-    db::query("delete from edge_keys where id = $1").bind(id).execute(&mut tx).await?;
+    let key = tx.edge_key(id).await?;
+    tx.delete_edge_key(id).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "edge_key.revoke",
-        environment: Some(&environment),
-        target: &name,
+        environment: Some(&key.environment),
+        target: &key.name,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    notify(&mut tx).await?;
+    audit(&mut *tx, entry).await?;
+    tx.announce().await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -306,7 +276,7 @@ pub async fn audit_log(
     State(app): State<App>,
     principal: Principal,
     Query(query): Query<AuditQuery>,
-) -> Result<Response> {
+) -> Result<Json<Vec<AuditRecord>>> {
     match &query.project {
         // An administrator can also look for a project that was deleted.
         Some(project) if !principal.can(Role::Admin, None, None) => {
@@ -315,29 +285,15 @@ pub async fn audit_log(
         // Without a filter the log shows access changes of everybody.
         _ => principal.require(Role::Admin, None, None)?,
     }
-    // A page ends early when its entries are large.
-    let page = db::query_as(
-        "select id, at, actor, action, project, environment, target, before, after, organization
-         from (select *, row_number() over (order by id desc) as number,
-                   sum(coalesce(octet_length(before::text), 0)
-                       + coalesce(octet_length(after::text), 0)) over (order by id desc) as bytes
-               from (select * from audit
-                     where organization = $6 and ($1::text is null or project = $1)
-                       and ($2::text is null or target = $2)
-                       and ($3::text is null or environment = $3)
-                       and ($4::bigint is null or id < $4)
-                     order by id desc limit $5) a) t
-         where number = 1 or bytes <= 4194304 order by id desc",
-    )
-    .bind(query.project)
-    .bind(query.target)
-    .bind(query.environment)
-    .bind(query.before)
-    .bind(query.limit.unwrap_or(50).clamp(1, 200))
-    .bind(&principal.organization)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(raw_json(&page))
+    let filter = AuditFilter {
+        organization: &principal.organization,
+        project: query.project.as_deref(),
+        target: query.target.as_deref(),
+        environment: query.environment.as_deref(),
+        before: query.before,
+        limit: query.limit.unwrap_or(50).clamp(1, 200),
+    };
+    Ok(Json(app.db.audit(&filter).await?))
 }
 
 /// The product uses its own flags through the regular OpenFeature protocol.

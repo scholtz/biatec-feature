@@ -20,29 +20,6 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-impl From<sqlx::Error> for Error {
-    fn from(error: sqlx::Error) -> Self {
-        let text = error.to_string();
-        match &error {
-            sqlx::Error::RowNotFound => Self::NotFound,
-            sqlx::Error::Database(e) if e.is_unique_violation() => Self::Unique(text),
-            sqlx::Error::Database(e) if e.is_foreign_key_violation() => Self::ForeignKey(text),
-            // Deadlock, or a query that took too long.
-            sqlx::Error::Database(e) if matches!(e.code().as_deref(), Some("40P01" | "57014")) => {
-                Self::Unavailable(text)
-            }
-            sqlx::Error::Database(e) if e.code().is_some_and(|code| code.starts_with("22")) => {
-                Self::Data(text)
-            }
-            sqlx::Error::Io(_)
-            | sqlx::Error::Tls(_)
-            | sqlx::Error::PoolTimedOut
-            | sqlx::Error::PoolClosed => Self::Unavailable(text),
-            _ => Self::Other(text),
-        }
-    }
-}
-
 impl From<serde_json::Error> for Error {
     fn from(error: serde_json::Error) -> Self {
         Self::Other(error.to_string())

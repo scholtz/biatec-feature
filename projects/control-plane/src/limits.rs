@@ -4,12 +4,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use crate::db::{self, Tx};
 use serde_json::Value;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use crate::auth::OPERATOR;
+use crate::db::{Locks, Quotas};
 use crate::error::{Error, Result};
 use crate::messages::Message;
 
@@ -159,10 +160,7 @@ impl Turn {
     }
 }
 
-const OPEN_REQUESTS: &str =
-    "select count(*) from change_requests where project = $1 and status = 'open'";
-
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
     // In an organization
     Projects,
@@ -181,39 +179,18 @@ pub enum Limit {
 
 impl Limit {
     pub fn max(self) -> i64 {
-        self.rule().0
-    }
-
-    fn rule(self) -> (i64, &'static str) {
         match self {
-            Self::Projects => (5, "select count(*) from projects where organization = $1"),
-            Self::Members => (
-                25,
-                "select count(distinct user_id) from organization_roles where organization = $1",
-            ),
-            Self::Tokens => {
-                (20, "select count(*) from organization_tokens where organization = $1")
-            }
-            Self::Invitations => (
-                25,
-                "select count(*) from invitations where organization = $1 and expires_at > now()",
-            ),
-            Self::Flags => (200, "select count(*) from flags where project = $1"),
-            Self::Segments => (50, "select count(*) from segments where project = $1"),
-            Self::SdkKeys => (20, "select count(*) from sdk_keys where project = $1"),
-            Self::Experiments => (20, "select count(*) from experiments where project = $1"),
-            Self::ChangeRequests => (50, OPEN_REQUESTS),
-            Self::UrgentChangeRequests => (200, OPEN_REQUESTS),
+            Self::Projects => 5,
+            Self::Tokens | Self::SdkKeys | Self::Experiments => 20,
+            Self::Members | Self::Invitations => 25,
+            Self::Segments | Self::ChangeRequests => 50,
+            Self::Flags | Self::UrgentChangeRequests => 200,
         }
     }
 }
 
-pub async fn is_limited(tx: &mut Tx, project: &str) -> Result<bool> {
-    let owner: Option<String> =
-        db::query_scalar("select organization from projects where key = $1")
-            .bind(project)
-            .fetch_optional(tx)
-            .await?;
+pub async fn is_limited(tx: &mut dyn Quotas, project: &str) -> Result<bool> {
+    let owner = tx.owner_of(project).await?;
     Ok(owner.is_some_and(|owner| owner != OPERATOR))
 }
 
@@ -223,50 +200,30 @@ pub fn reached(limit: i64) -> Error {
 
 /// Call this after adding something. An error rolls the addition back.
 /// The project has to be locked.
-pub async fn in_project(tx: &mut Tx, project: &str, limit: Limit) -> Result<()> {
+pub async fn in_project(tx: &mut dyn Quotas, project: &str, limit: Limit) -> Result<()> {
     if is_limited(tx, project).await? { count(tx, project, limit).await } else { Ok(()) }
 }
 
-/// Every row that belongs to an organization holds a share lock on it since its
-/// insert. `for update` would wait for the one of another writer, who waits for
-/// ours; this mode does not conflict with it.
-pub async fn lock_organization(tx: &mut Tx, organization: &str) -> Result<()> {
-    db::query("select 1 from organizations where key = $1 for no key update")
-        .bind(organization)
-        .execute(tx)
-        .await?;
-    Ok(())
-}
-
-/// Call this first when changing what belongs to an organization. All
-/// transactions take their locks in this order, so that they cannot wait for each
-/// other in a circle: projects by key, the organization, everything else.
-pub async fn lock(tx: &mut Tx, organization: &str, project: Option<&str>) -> Result<()> {
+/// Call this first when changing what belongs to an organization, for the order in
+/// which all transactions take their locks.
+pub async fn lock(tx: &mut dyn Locks, organization: &str, project: Option<&str>) -> Result<()> {
     if let Some(project) = project {
-        db::query("select 1 from projects where key = $1 for key share")
-            .bind(project)
-            .execute(&mut *tx)
-            .await?;
+        tx.keep_project(project).await?;
     }
-    lock_organization(tx, organization).await
+    Ok(tx.lock_organization(organization).await?)
 }
 
 /// Which limit the next entry in the audit log counts for. Only urgent ones can
 /// use what is reserved for them, when the ordinary limit is reached.
-pub async fn quota(tx: &mut Tx, organization: &str, urgent: bool) -> Result<Option<&'static str>> {
+pub async fn quota(
+    tx: &mut dyn Quotas,
+    organization: &str,
+    urgent: bool,
+) -> Result<Option<&'static str>> {
     if organization == OPERATOR {
         return Ok(None);
     }
-    let stored: i64 = db::query_scalar(
-        "select coalesce(sum(coalesce(pg_column_size(before), 0)
-             + coalesce(pg_column_size(after), 0)), 0)::bigint
-         from (select * from audit where organization = $1 order by id desc limit $2) a
-         where at > now() - interval '1 day'",
-    )
-    .bind(organization)
-    .bind(CHANGES_PER_DAY + URGENT_PER_DAY)
-    .fetch_one(&mut *tx)
-    .await?;
+    let stored = tx.audit_bytes(organization, CHANGES_PER_DAY + URGENT_PER_DAY).await?;
     // The second half is only for urgent ones.
     let bytes = AUDIT_BYTES_PER_DAY * if urgent { 2 } else { 1 };
     if stored > bytes {
@@ -274,16 +231,7 @@ pub async fn quota(tx: &mut Tx, organization: &str, urgent: bool) -> Result<Opti
         return Err(Error::Conflict(Message::DailyLimitReached { limit }));
     }
     for (quota, limit) in [("change", CHANGES_PER_DAY), ("urgent", URGENT_PER_DAY)] {
-        let reached: Option<bool> = db::query_scalar(
-            "select at > now() - interval '1 day' from audit
-             where organization = $1 and quota = $2 order by id desc offset $3 limit 1",
-        )
-        .bind(organization)
-        .bind(quota)
-        .bind(limit - 1)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if reached != Some(true) {
+        if !tx.has_entries(organization, quota, limit).await? {
             return Ok(Some(quota));
         }
         if !urgent {
@@ -295,50 +243,132 @@ pub async fn quota(tx: &mut Tx, organization: &str, urgent: bool) -> Result<Opti
 }
 
 /// Call this after adding something. An error rolls the addition back.
-pub async fn in_organization(tx: &mut Tx, organization: &str, limit: Limit) -> Result<()> {
+pub async fn in_organization(tx: &mut dyn Quotas, organization: &str, limit: Limit) -> Result<()> {
     if organization == OPERATOR {
         return Ok(());
     }
     // Others that add at the same moment wait here, and then count this one.
-    lock_organization(tx, organization).await?;
+    tx.lock_organization(organization).await?;
     count(tx, organization, limit).await
 }
 
-async fn count(tx: &mut Tx, owner: &str, limit: Limit) -> Result<()> {
-    let (max, query) = limit.rule();
-    let count: i64 = db::query_scalar(query).bind(owner).fetch_one(tx).await?;
-    if count > max { Err(reached(max)) } else { Ok(()) }
-}
-
-/// Whether the operator has blocked an organization that this person created or
-/// administers. A new one would only continue the abuse.
-pub async fn is_blocked(tx: &mut Tx, user: uuid::Uuid) -> Result<bool> {
-    Ok(db::query_scalar(
-        "select exists (select 1 from organizations o where blocked and (created_by = $1
-             or exists (select 1 from organization_roles r where r.organization = o.key
-                 and r.user_id = $1 and r.role = 'admin' and r.project is null)))",
-    )
-    .bind(user)
-    .fetch_one(tx)
-    .await?)
+async fn count(tx: &mut dyn Quotas, owner: &str, limit: Limit) -> Result<()> {
+    let count = tx.count(limit, owner).await?;
+    if count > limit.max() { Err(reached(limit.max())) } else { Ok(()) }
 }
 
 /// Organizations that this person has created, including a new one.
-pub async fn of_person(tx: &mut Tx, user: uuid::Uuid) -> Result<()> {
-    db::query("select 1 from users where id = $1 for no key update")
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
-    let count: i64 = db::query_scalar("select count(*) from organizations where created_by = $1")
-        .bind(user)
-        .fetch_one(tx)
-        .await?;
+pub async fn of_person(tx: &mut dyn Quotas, person: Uuid) -> Result<()> {
+    tx.lock_person(person).await?;
+    let count = tx.count_organizations_created_by(person).await?;
     if count > ORGANIZATIONS { Err(reached(ORGANIZATIONS)) } else { Ok(()) }
 }
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
+
     use super::*;
+    use crate::db::{Result as Stored, Task};
+
+    /// An organization with these numbers.
+    #[derive(Default)]
+    struct Numbers {
+        count: i64,
+        bytes: i64,
+        changes: i64,
+        urgent: i64,
+        locked: bool,
+    }
+
+    #[async_trait]
+    impl Locks for Numbers {
+        async fn lock_project(&mut self, _: &str) -> Stored<bool> {
+            unreachable!()
+        }
+        async fn lock_projects_of(&mut self, _: &str) -> Stored<Vec<String>> {
+            unreachable!()
+        }
+        async fn keep_project(&mut self, _: &str) -> Stored<()> {
+            assert!(!self.locked, "projects come before the organization");
+            Ok(())
+        }
+        async fn claim_project(&mut self, _: &str) -> Stored<bool> {
+            unreachable!()
+        }
+        async fn claim_projects_of(&mut self, _: &str) -> Stored<()> {
+            unreachable!()
+        }
+        async fn lock_organization(&mut self, _: &str) -> Stored<()> {
+            self.locked = true;
+            Ok(())
+        }
+        async fn lock_person(&mut self, _: Uuid) -> Stored<()> {
+            self.locked = true;
+            Ok(())
+        }
+        async fn lock_task(&mut self, _: Task) -> Stored<()> {
+            unreachable!()
+        }
+    }
+
+    #[async_trait]
+    impl Quotas for Numbers {
+        async fn owner_of(&mut self, project: &str) -> Stored<Option<String>> {
+            Ok(project.split_once('.').map(|(owner, _)| owner.into()).or(Some(OPERATOR.into())))
+        }
+        async fn count(&mut self, _: Limit, _: &str) -> Stored<i64> {
+            Ok(self.count)
+        }
+        async fn count_organizations(&mut self) -> Stored<i64> {
+            unreachable!()
+        }
+        async fn count_organizations_created_by(&mut self, _: Uuid) -> Stored<i64> {
+            assert!(self.locked, "two requests at once would not count each other");
+            Ok(self.count)
+        }
+        async fn audit_bytes(&mut self, _: &str, _: i64) -> Stored<i64> {
+            Ok(self.bytes)
+        }
+        async fn has_entries(&mut self, _: &str, quota: &str, entries: i64) -> Stored<bool> {
+            Ok(entries <= if quota == "urgent" { self.urgent } else { self.changes })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_last_allowed_one_fits() {
+        let mut full = Numbers { count: Limit::Flags.max(), ..Default::default() };
+        in_project(&mut full, "acme.web", Limit::Flags).await.unwrap();
+        full.count += 1;
+        assert!(in_project(&mut full, "acme.web", Limit::Flags).await.is_err());
+        in_project(&mut full, "shop", Limit::Flags).await.unwrap();
+        in_organization(&mut full, OPERATOR, Limit::Tokens).await.unwrap();
+        assert!(!full.locked);
+        assert!(in_organization(&mut full, "acme", Limit::Tokens).await.is_err() && full.locked);
+        for (count, fits) in [(ORGANIZATIONS, true), (ORGANIZATIONS + 1, false)] {
+            let mut numbers = Numbers { count, ..Default::default() };
+            assert_eq!(of_person(&mut numbers, Uuid::nil()).await.is_ok(), fits);
+        }
+        lock(&mut Numbers::default(), "acme", Some("acme.web")).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn urgent_changes_have_places_of_their_own() {
+        let day = |changes, urgent, bytes| Numbers { changes, urgent, bytes, ..Default::default() };
+        let (all, more) = (CHANGES_PER_DAY, URGENT_PER_DAY);
+        for (mut day, ordinary, urgent) in [
+            (day(0, 0, 0), Some("change"), Some("change")),
+            (day(all - 1, 0, AUDIT_BYTES_PER_DAY), Some("change"), Some("change")),
+            (day(all, 0, 0), None, Some("urgent")),
+            (day(all, more, 0), None, None),
+            (day(0, 0, AUDIT_BYTES_PER_DAY + 1), None, Some("change")),
+            (day(0, 0, AUDIT_BYTES_PER_DAY * 2 + 1), None, None),
+        ] {
+            assert_eq!(quota(&mut day, "acme", false).await.ok().flatten(), ordinary);
+            assert_eq!(quota(&mut day, "acme", true).await.ok().flatten(), urgent);
+            assert_eq!(quota(&mut day, OPERATOR, false).await.unwrap(), None);
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn an_organization_waits_only_for_itself() {

@@ -1,47 +1,50 @@
 //! First start and housekeeping.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::db::{self, Db};
 use serde_json::json;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::auth::hash_password;
+use crate::auth::{OPERATOR, hash_password};
 use crate::change::{Approval, create_flag, lock_project, republish};
 use crate::config::Config;
+use crate::db::{
+    Database, Housekeeping, NewEnvironment, NewProject, NewRole, NewUser, Outdated, Task,
+};
 use crate::error::{Error, Result};
 use crate::model::{FlagConfig, FlagKind, FlagType, NewFlag, Serve};
 
 /// Project with the flags that control Biatec Feature itself.
 pub const OWN_PROJECT: &str = "biatec-feature";
 const SYSTEM: &str = "system";
-/// Lets one replica at a time do the setup.
-const LOCK: i64 = 0x6269_6174_6563;
+/// Of a new installation, by key, with their names and whether they are protected.
+const ENVIRONMENTS: [(&str, &str, bool); 3] = [
+    ("development", "Development", false),
+    ("staging", "Staging", false),
+    ("production", "Production", true),
+];
+/// Events that one statement deletes, so that none of them takes long.
+const ERASED_AT_ONCE: i64 = 10_000;
 
-pub async fn prepare(db: &Db, config: &Config) -> Result<()> {
+pub async fn prepare(db: &dyn Database, config: &Config) -> Result<()> {
     let mut tx = db.begin().await?;
-    tx.lock_number(LOCK).await?;
-    let environments: i64 =
-        db::query_scalar("select count(*) from environments").fetch_one(&mut tx).await?;
-    if environments == 0 {
+    tx.lock_task(Task::Setup).await?;
+    if tx.environment_keys().await?.is_empty() {
         info!("first start, creating environments and own flags");
-        db::query(
-            "insert into environments (key, name, protected, position) values
-                 ('development', 'Development', false, 1),
-                 ('staging', 'Staging', false, 2),
-                 ('production', 'Production', true, 3)",
-        )
-        .execute(&mut tx)
-        .await?;
-        db::query(
-            "insert into projects (key, name, description)
-             values ($1, 'Biatec Feature', 'Flags that control this installation')",
-        )
-        .bind(OWN_PROJECT)
-        .execute(&mut tx)
-        .await?;
+        for (position, (key, name, protected)) in ENVIRONMENTS.into_iter().enumerate() {
+            let position = position as i32 + 1;
+            tx.insert_environment(&NewEnvironment { key, name, protected, position }).await?;
+        }
+        let project = NewProject {
+            key: OWN_PROJECT,
+            name: "Biatec Feature",
+            description: "Flags that control this installation",
+            organization: OPERATOR,
+        };
+        tx.insert_project(&project).await?;
         for flag in own_flags() {
             let served = Serve::Variant { variant: Some("default".into()) };
             let config = FlagConfig {
@@ -51,45 +54,41 @@ pub async fn prepare(db: &Db, config: &Config) -> Result<()> {
                 fallthrough: served,
                 custom: None,
             };
-            let configs = ["development", "staging", "production"]
-                .map(|environment| (environment.to_owned(), config.clone()));
-            create_flag(&mut tx, SYSTEM, OWN_PROJECT, flag, configs.into(), Approval::Given)
+            let configs = ENVIRONMENTS.map(|(key, ..)| (key.to_owned(), config.clone()));
+            create_flag(&mut *tx, SYSTEM, OWN_PROJECT, flag, configs.into(), Approval::Given)
                 .await?;
         }
     }
     if let Some(password) = &config.bootstrap_password {
         // Only without any local user, so that a changed password stays.
-        let locals: i64 = db::query_scalar("select count(*) from users where provider = 'local'")
-            .fetch_one(&mut tx)
-            .await?;
-        if locals == 0 {
+        if tx.count_local_users().await? == 0 {
             let id = Uuid::new_v4();
-            db::query(
-                "insert into users (id, provider, external_id, username, display_name,
-                     password_hash)
-                 values ($1, 'local', 'admin', 'admin', 'Administrator', $2)",
-            )
-            .bind(id)
-            .bind(hash_password(password)?)
-            .execute(&mut tx)
-            .await?;
-            db::query("insert into organization_roles (user_id, role) values ($1, 'admin')")
-                .bind(id)
-                .execute(&mut tx)
-                .await?;
+            let user = NewUser {
+                id,
+                username: "admin",
+                display_name: "Administrator",
+                password_hash: &hash_password(password)?,
+            };
+            tx.insert_user(&user).await?;
+            tx.insert_role(&administrator(Some(id), None)).await?;
         }
     }
     if let Some(group) = &config.admin_group {
-        db::query(
-            "insert into organization_roles (group_name, role) values ($1, 'admin')
-             on conflict do nothing",
-        )
-        .bind(group.to_lowercase())
-        .execute(&mut tx)
-        .await?;
+        tx.ensure_role(&administrator(None, Some(&group.to_lowercase()))).await?;
     }
     tx.commit().await?;
     Ok(())
+}
+
+fn administrator(user_id: Option<Uuid>, group_name: Option<&str>) -> NewRole<'_> {
+    NewRole {
+        organization: OPERATOR,
+        user_id,
+        group_name,
+        role: "admin",
+        project: None,
+        environment: None,
+    }
 }
 
 fn own_flags() -> Vec<NewFlag> {
@@ -131,68 +130,40 @@ fn own_flags() -> Vec<NewFlag> {
 }
 
 /// Deletes the events of projects and experiments that are gone, a few at a time.
-/// A new project can have the key of an old one, and keeps its own events.
-pub async fn erase(db: &Db) -> Result<()> {
-    const QUERIES: [&str; 2] = [
-        "delete from metric_events where ctid = any(array(
-             select m.ctid from metric_events m where m.project in (select project from erasures)
-               and (m.stored_at <= (select max(at) from erasures e where e.project = m.project)
-                    or not exists (select 1 from projects where key = m.project))
-             limit 10000))",
-        "delete from exposures where ctid = any(array(
-             select x.ctid from exposures x
-             where x.experiment in (select experiment from erasures) limit 10000))",
-    ];
-    for query in QUERIES {
-        while db::query(query).execute(db).await? > 0 {}
-    }
-    // Kept for a while, for what a replica of the previous version still adds.
-    db::query("delete from erasures where at < now() - interval '1 day'").execute(db).await?;
+pub async fn erase(db: &dyn Housekeeping) -> Result<()> {
+    while db.erase_metrics(ERASED_AT_ONCE).await? > 0 {}
+    while db.erase_exposures(ERASED_AT_ONCE).await? > 0 {}
+    db.remove(Outdated::Erasures).await?;
     Ok(())
 }
 
-pub fn erase_soon(db: &Db) {
+pub fn erase_soon(db: &Arc<dyn Database>) {
     let db = db.clone();
     tokio::spawn(async move {
-        if let Err(error) = erase(&db).await {
+        if let Err(error) = erase(&*db).await {
             warn!(%error, "events are deleted later");
         }
     });
 }
 
-/// Removes data that is no longer needed. Safe to run on every replica.
-pub async fn housekeeping(db: Db) {
-    const TASKS: [&str; 11] = [
-        "delete from sessions where expires_at < now()",
-        "delete from oidc_flows where expires_at < now()",
-        "delete from login_failures where at < now() - interval '1 day'",
-        "delete from event_batches where at < now() - interval '2 days'",
-        "delete from edges where seen_at < now() - interval '1 day'",
-        "delete from usage where day < current_date - 400",
-        "delete from invitations where expires_at < now()",
-        "delete from stored_events where day < current_date",
-        // The operator's own experiments may run longer.
-        "delete from metric_events m using projects p
-         where p.key = m.project and p.organization <> 'default'
-           and m.at < now() - interval '90 days'",
-        "delete from exposures x using experiments e, projects p
-         where e.id = x.experiment and p.key = e.project and p.organization <> 'default'
-           and x.first_at < now() - interval '90 days'",
-        // People that left the service. A new sign-in creates the account again.
-        "delete from users u where provider = 'github' and not disabled
-           and coalesce(last_login_at, created_at) < now() - interval '30 days'
-           and not exists (select 1 from organization_roles where user_id = u.id)",
-    ];
+/// Removes everything that is outdated. One failure does not keep the rest.
+pub async fn clean(db: &dyn Housekeeping) {
+    // `erase` still needs these, and removes them after that.
+    for outdated in Outdated::ALL.into_iter().filter(|o| *o != Outdated::Erasures) {
+        if let Err(error) = db.remove(outdated).await {
+            warn!(%error, ?outdated, "housekeeping failed");
+        }
+    }
+}
+
+/// Safe to run on every replica. Never returns.
+pub async fn housekeeping(db: Arc<dyn Database>) {
     // The second run comes soon, after an upgrade has stopped the old replicas.
     let mut pause = Duration::from_secs(300);
     loop {
-        for task in TASKS {
-            if let Err(error) = db::query(task).execute(&db).await {
-                warn!(%error, "housekeeping failed");
-            }
-        }
+        clean(&*db).await;
         erase_soon(&db);
-        republish_projects(&db).await;
+        republish_projects(&*db).await;
         tokio::time::sleep(pause).await;
         pause = Duration::from_secs(3600);
     }
@@ -200,9 +171,8 @@ pub async fn housekeeping(db: Db) {
 
 /// During an upgrade a replica of the previous version may publish a project
 /// without what it does not know yet. Does nothing for unchanged projects.
-pub async fn republish_projects(db: &Db) {
-    let projects = db::query_scalar("select key from projects order by key").fetch_all(db).await;
-    let mut projects: Vec<String> = projects.unwrap_or_else(|error| {
+pub async fn republish_projects(db: &dyn Database) {
+    let mut projects = db.project_keys().await.unwrap_or_else(|error| {
         warn!(%error, "projects could not be checked");
         vec![]
     });
@@ -217,13 +187,13 @@ pub async fn republish_projects(db: &Db) {
 }
 
 /// Returns the projects that failed.
-async fn publish_each(db: &Db, projects: Vec<String>) -> Vec<String> {
+async fn publish_each(db: &dyn Database, projects: Vec<String>) -> Vec<String> {
     let mut failed = vec![];
     for project in projects {
         let result: Result<()> = async {
             let mut tx = db.begin().await?;
-            lock_project(&mut tx, &project).await?;
-            republish(&mut tx, &project).await?;
+            lock_project(&mut *tx, &project).await?;
+            republish(&mut *tx, &project).await?;
             Ok(tx.commit().await?)
         }
         .await;
@@ -237,4 +207,75 @@ async fn publish_each(db: &Db, projects: Vec<String>) -> Vec<String> {
         }
     }
     failed
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::db;
+
+    /// Some rows that belong to nobody, and what was done.
+    struct Rows {
+        metrics: Mutex<i64>,
+        exposures: Mutex<i64>,
+        done: Mutex<Vec<Outdated>>,
+    }
+
+    impl Rows {
+        fn new(metrics: i64, exposures: i64) -> Self {
+            let done = Mutex::default();
+            Self { metrics: Mutex::new(metrics), exposures: Mutex::new(exposures), done }
+        }
+
+        fn take(rows: &Mutex<i64>, limit: i64) -> u64 {
+            let mut left = rows.lock().unwrap();
+            let taken = limit.min(*left);
+            *left -= taken;
+            taken as u64
+        }
+    }
+
+    #[async_trait]
+    impl Housekeeping for Rows {
+        async fn remove(&self, outdated: Outdated) -> db::Result<u64> {
+            self.done.lock().unwrap().push(outdated);
+            match outdated {
+                Outdated::Usage => Err(db::Error::Unavailable("busy".into())),
+                _ => Ok(1),
+            }
+        }
+
+        async fn erase_metrics(&self, limit: i64) -> db::Result<u64> {
+            Ok(Self::take(&self.metrics, limit))
+        }
+
+        async fn erase_exposures(&self, limit: i64) -> db::Result<u64> {
+            Ok(Self::take(&self.exposures, limit))
+        }
+
+        async fn project_keys(&self) -> db::Result<Vec<String>> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn one_failure_does_not_stop_housekeeping() {
+        let rows = Rows::new(0, 0);
+        clean(&rows).await;
+        let done = rows.done.into_inner().unwrap();
+        assert_eq!(done.len(), Outdated::ALL.len() - 1);
+        assert!(!done.contains(&Outdated::Erasures), "`erase` still needs them");
+    }
+
+    #[tokio::test]
+    async fn all_events_are_erased_before_the_notes_about_them() {
+        let rows = Rows::new(ERASED_AT_ONCE * 2 + 1, 3);
+        erase(&rows).await.unwrap();
+        assert_eq!((*rows.metrics.lock().unwrap(), *rows.exposures.lock().unwrap()), (0, 0));
+        assert_eq!(*rows.done.lock().unwrap(), [Outdated::Erasures]);
+    }
 }

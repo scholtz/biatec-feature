@@ -1,0 +1,166 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use super::Session;
+use crate::db::{
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Result, Results, VariantTotals,
+};
+use crate::model::{Metric, MetricKind, NewExperiment};
+
+#[async_trait]
+impl Experiments for Session {
+    async fn insert_experiment(
+        &mut self,
+        id: Uuid,
+        project: &str,
+        experiment: &NewExperiment,
+    ) -> Result<ExperimentRecord> {
+        let row = sqlx::query_as(
+            "insert into experiments (id, project, key, name, hypothesis, environment, flag,
+                 control_variant, metrics)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             returning id, project, key, name, hypothesis, environment, flag, control_variant,
+                 metrics, status, allocation, created_at, started_at, stopped_at",
+        )
+        .bind(id)
+        .bind(project)
+        .bind(&experiment.key)
+        .bind(&experiment.name)
+        .bind(&experiment.hypothesis)
+        .bind(&experiment.environment)
+        .bind(&experiment.flag)
+        .bind(&experiment.control_variant)
+        .bind(Json(&experiment.metrics));
+        Ok(row.fetch_one(&mut *self.0).await?)
+    }
+
+    async fn experiment(&mut self, project: &str, key: &str) -> Result<Option<ExperimentState>> {
+        let row = sqlx::query_as(
+            "select id, environment, flag, control_variant, status from experiments
+             where project = $1 and key = $2 for update",
+        );
+        Ok(row.bind(project).bind(key).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn start_experiment(
+        &mut self,
+        id: Uuid,
+        allocation: &BTreeMap<String, u32>,
+    ) -> Result<()> {
+        sqlx::query(
+            "update experiments set status = 'running', started_at = now(), allocation = $2
+             where id = $1",
+        )
+        .bind(id)
+        .bind(Json(allocation))
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn stop_experiment(&mut self, id: Uuid) -> Result<()> {
+        sqlx::query("update experiments set status = 'stopped', stopped_at = now() where id = $1")
+            .bind(id)
+            .execute(&mut *self.0)
+            .await?;
+        Ok(())
+    }
+
+    async fn delete_experiment(&mut self, id: Uuid) -> Result<()> {
+        let query = sqlx::query("delete from experiments where id = $1");
+        query.bind(id).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    async fn running_with(
+        &mut self,
+        project: &str,
+        flag: &str,
+        environment: Option<&str>,
+    ) -> Result<Option<String>> {
+        let row = sqlx::query_scalar(
+            "select key from experiments where project = $1 and flag = $2
+                 and ($3::text is null or environment = $3) and status = 'running' limit 1",
+        );
+        let row = row.bind(project).bind(flag).bind(environment);
+        Ok(row.fetch_optional(&mut *self.0).await?)
+    }
+}
+
+#[async_trait]
+impl Results for Session {
+    async fn limit_time(&mut self, time: Duration) -> Result<()> {
+        sqlx::query("select set_config('statement_timeout', $1, true)")
+            .bind(time.as_millis().to_string())
+            .execute(&mut *self.0)
+            .await?;
+        Ok(())
+    }
+
+    async fn plan(&mut self, project: &str, key: &str) -> Result<Option<ExperimentPlan>> {
+        type Row = (Uuid, String, String, Json<Vec<Metric>>, Option<Json<BTreeMap<String, u32>>>);
+        let row: Option<Row> = sqlx::query_as(
+            "select id, environment, control_variant, metrics, allocation from experiments
+             where project = $1 and key = $2",
+        )
+        .bind(project)
+        .bind(key)
+        .fetch_optional(&mut *self.0)
+        .await?;
+        Ok(row.map(|(id, environment, control_variant, metrics, allocation)| ExperimentPlan {
+            id,
+            environment,
+            control_variant,
+            metrics: metrics.0,
+            allocation: allocation.map(|weights| weights.0).unwrap_or_default(),
+        }))
+    }
+
+    async fn units(&mut self, experiment: Uuid) -> Result<BTreeMap<String, i64>> {
+        let rows = sqlx::query_as(
+            "select variant, count(*) from exposures
+             where experiment = $1 and not multiple group by 1",
+        );
+        let rows: Vec<(String, i64)> = rows.bind(experiment).fetch_all(&mut *self.0).await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    async fn count_excluded(&mut self, experiment: Uuid) -> Result<i64> {
+        let count =
+            sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple");
+        Ok(count.bind(experiment).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn totals(
+        &mut self,
+        project: &str,
+        plan: &ExperimentPlan,
+        event: &str,
+        kind: MetricKind,
+        max_value: f64,
+    ) -> Result<Vec<VariantTotals>> {
+        let rows = sqlx::query_as(
+            "select x.variant, count(*) as units, sum(t.value) as sum,
+                 sum(t.value * t.value) as sum_of_squares
+             from exposures x cross join lateral (
+                 select case when $5 then least(count(*), 1)::float8
+                             else coalesce(sum(m.value) filter (
+                                 where abs(m.value) between 1e-100 and $6), 0) end as value
+                 from metric_events m
+                 where m.project = $2 and m.environment = $3 and m.name = $4
+                   and m.unit = x.unit and m.at >= x.first_at) t
+             where x.experiment = $1 and not x.multiple group by 1",
+        )
+        .bind(plan.id)
+        .bind(project)
+        .bind(&plan.environment)
+        .bind(event)
+        .bind(kind == MetricKind::Conversion)
+        .bind(max_value);
+        Ok(rows.fetch_all(&mut *self.0).await?)
+    }
+}

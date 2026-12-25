@@ -1,0 +1,71 @@
+use async_trait::async_trait;
+
+use super::Result;
+
+/// Removes what nobody needs any more. Safe to run on every replica.
+#[async_trait]
+pub trait Housekeeping: Send + Sync {
+    /// Returns how many there were.
+    async fn remove(&self, outdated: Outdated) -> Result<u64>;
+
+    /// Deletes some events of projects that are gone, at most `limit`, and returns how
+    /// many. A new project can have the key of an old one, and keeps its own events.
+    async fn erase_metrics(&self, limit: i64) -> Result<u64>;
+
+    /// The same for exposures of experiments that are gone.
+    async fn erase_exposures(&self, limit: i64) -> Result<u64>;
+
+    /// In order.
+    async fn project_keys(&self) -> Result<Vec<String>>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outdated {
+    Sessions,
+    /// Sign-ins with a provider.
+    Flows,
+    SignInFailures,
+    EventBatches,
+    Edges,
+    Usage,
+    Invitations,
+    /// Counts of the events that a project has stored in a day.
+    EventCounts,
+    /// The operator's own experiments may run longer, so these two are only the events of
+    /// other organizations.
+    Metrics,
+    Exposures,
+    /// People that left the public service. A new sign-in creates the account again.
+    People,
+    /// Notes about what is gone, kept for what a replica of the previous version still adds.
+    Erasures,
+}
+
+impl Outdated {
+    pub const ALL: [Self; 12] = [
+        Self::Sessions,
+        Self::Flows,
+        Self::SignInFailures,
+        Self::EventBatches,
+        Self::Edges,
+        Self::Usage,
+        Self::Invitations,
+        Self::EventCounts,
+        Self::Metrics,
+        Self::Exposures,
+        Self::People,
+        Self::Erasures,
+    ];
+
+    /// How many days it is kept, after it was used last or has expired.
+    pub fn days(self) -> i32 {
+        match self {
+            Self::Sessions | Self::Flows | Self::Invitations | Self::EventCounts => 0,
+            Self::SignInFailures | Self::Edges | Self::Erasures => 1,
+            Self::EventBatches => 2,
+            Self::People => 30,
+            Self::Metrics | Self::Exposures => 90,
+            Self::Usage => 400,
+        }
+    }
+}

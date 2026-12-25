@@ -1,0 +1,382 @@
+//! Which of the events that edges send are stored.
+
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
+
+use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
+use uuid::Uuid;
+
+use crate::auth::OPERATOR;
+use crate::db::{self, NewExposure, NewMetric, NewUsage, Report, RunningMetrics, Telemetry};
+use crate::limits::EVENTS_PER_DAY;
+
+/// Everything of a batch, or nothing. An edge repeats a batch until it gets an answer,
+/// and each counts once.
+pub async fn store(
+    telemetry: &dyn Telemetry,
+    batch: Uuid,
+    environment: &str,
+    request: ReportEventsRequest,
+) -> db::Result<()> {
+    let mut report = telemetry.report().await?;
+    if !report.is_new(batch).await? {
+        return Ok(());
+    }
+    let ReportEventsRequest { exposures, metrics, evaluations, .. } = request;
+    let experiments: BTreeSet<Uuid> =
+        exposures.iter().filter_map(|e| e.experiment_id.parse().ok()).collect();
+    let experiments: Vec<Uuid> = experiments.into_iter().collect();
+    let exposed = report.projects_of_experiments(&experiments).await?;
+
+    // Projects whose exposures or metrics may be stored, and all that are mentioned.
+    let mut counted: BTreeSet<&str> = exposed.iter().map(String::as_str).collect();
+    counted.extend(metrics.iter().map(|m| m.project.as_str()));
+    let mut mentioned = counted.clone();
+    mentioned.extend(evaluations.iter().map(|e| e.project.as_str()));
+
+    // The deletion of a project takes its row first, and then those below.
+    let mentioned: Vec<&str> = mentioned.into_iter().collect();
+    let owners = report.keep_projects(&mentioned).await?;
+    // In one order, so that the reports of two edges cannot wait for each other in a circle.
+    let limited: Vec<&str> = counted
+        .into_iter()
+        .filter(|project| owners.get(*project).is_some_and(|owner| owner != OPERATOR))
+        .collect();
+    let mut room = Room::new(report.stored_today(&limited).await?);
+
+    let known: Vec<&str> = owners.keys().map(String::as_str).collect();
+    let running = report.running_experiments(&known, environment).await?;
+    let exposures = exposures_to_store(&mut *report, &running, exposures, &mut room).await?;
+    if !exposures.is_empty() {
+        report.add_exposures(&exposures).await?;
+    }
+    let metrics = metrics_to_store(&running, metrics, &mut room);
+    if !metrics.is_empty() {
+        report.add_metrics(environment, &metrics).await?;
+    }
+    if !room.added.is_empty() {
+        report.count_stored(&room.added).await?;
+    }
+    let usage = usage_to_store(evaluations, |project| owners.contains_key(project));
+    if !usage.is_empty() {
+        report.add_usage(environment, &usage).await?;
+    }
+    report.commit().await
+}
+
+/// How many more events the projects with a limit may store today.
+struct Room {
+    left: BTreeMap<String, i64>,
+    added: BTreeMap<String, i64>,
+}
+
+impl Room {
+    fn new(stored: BTreeMap<String, i64>) -> Self {
+        let left = stored.into_iter().map(|(project, n)| (project, EVENTS_PER_DAY - n));
+        Self { left: left.collect(), added: BTreeMap::new() }
+    }
+
+    fn take(&mut self, project: &str) -> bool {
+        let Some(left) = self.left.get_mut(project) else { return true };
+        if *left <= 0 {
+            return false;
+        }
+        *left -= 1;
+        *self.added.entry(project.to_owned()).or_default() += 1;
+        true
+    }
+}
+
+/// Only of variants that a running experiment has. One for each unit, in order.
+async fn exposures_to_store(
+    report: &mut dyn Report,
+    running: &[RunningMetrics],
+    events: Vec<Exposure>,
+    room: &mut Room,
+) -> db::Result<Vec<NewExposure>> {
+    let running: BTreeMap<Uuid, &RunningMetrics> = running.iter().map(|e| (e.id, e)).collect();
+    let mut units: BTreeMap<(Uuid, String), NewExposure> = BTreeMap::new();
+    for event in events {
+        let Ok(experiment) = event.experiment_id.parse::<Uuid>() else { continue };
+        if !running.get(&experiment).is_some_and(|e| e.allocation.contains_key(&event.variant)) {
+            continue;
+        }
+        match units.entry((experiment, event.unit.clone())) {
+            Entry::Vacant(entry) => {
+                entry.insert(NewExposure {
+                    experiment,
+                    unit: event.unit,
+                    variant: event.variant,
+                    multiple: false,
+                    first_at: event.timestamp_ms,
+                });
+            }
+            // A batch may show one unit two variants.
+            Entry::Occupied(mut entry) => {
+                let seen = entry.get_mut();
+                seen.multiple |= seen.variant != event.variant;
+                if event.timestamp_ms < seen.first_at {
+                    (seen.first_at, seen.variant) = (event.timestamp_ms, event.variant);
+                }
+            }
+        }
+    }
+    if units.is_empty() {
+        return Ok(vec![]);
+    }
+    // Edges repeat what is stored already. Only new units need room.
+    let keys: Vec<(Uuid, &str)> = units.keys().map(|(id, unit)| (*id, unit.as_str())).collect();
+    let known = report.exposed(&keys).await?;
+    units.retain(|key, _| {
+        known.contains(key) || running.get(&key.0).is_some_and(|e| room.take(&e.project))
+    });
+    Ok(units.into_values().collect())
+}
+
+/// Only those that a running experiment uses. The oldest first.
+fn metrics_to_store(
+    running: &[RunningMetrics],
+    mut events: Vec<MetricEvent>,
+    room: &mut Room,
+) -> Vec<NewMetric> {
+    let used: BTreeSet<(&str, &str)> = running
+        .iter()
+        .flat_map(|e| e.metrics.iter().map(|metric| (e.project.as_str(), metric.event.as_str())))
+        .collect();
+    events.retain(|m| used.contains(&(m.project.as_str(), m.name.as_str())));
+    events.sort_by_key(|m| m.timestamp_ms);
+    events.retain(|m| room.take(&m.project));
+    let metric = |m: MetricEvent| NewMetric {
+        project: m.project,
+        name: m.name,
+        unit: m.unit,
+        value: m.value,
+        at: m.timestamp_ms,
+    };
+    events.into_iter().map(metric).collect()
+}
+
+/// One for each project, flag and variant, in order.
+fn usage_to_store(
+    evaluations: Vec<EvaluationCount>,
+    exists: impl Fn(&str) -> bool,
+) -> Vec<NewUsage> {
+    let mut counts: BTreeMap<(String, String, String), i64> = BTreeMap::new();
+    for e in evaluations.into_iter().filter(|e| exists(&e.project)) {
+        let count = counts.entry((e.project, e.flag_key, e.variant)).or_default();
+        *count = count.saturating_add_unsigned(e.count);
+    }
+    let usage = |((project, flag, variant), count)| NewUsage { project, flag, variant, count };
+    counts.into_iter().map(usage).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::db::{EdgeStatus, Result, UnitOfWork};
+    use crate::model::{Metric, MetricKind};
+
+    const EXPERIMENT: Uuid = Uuid::from_u128(1);
+
+    /// What a batch would change.
+    #[derive(Debug, Default, Clone)]
+    struct Stored {
+        batches: BTreeSet<Uuid>,
+        today: BTreeMap<String, i64>,
+        exposures: Vec<NewExposure>,
+        metrics: Vec<NewMetric>,
+        usage: Vec<NewUsage>,
+    }
+
+    /// The projects `shop` of the operator and `acme.web` of an organization with limits.
+    /// The experiment is in the second one.
+    #[derive(Default)]
+    struct Memory(Arc<Mutex<Stored>>);
+
+    impl Memory {
+        async fn send(&self, batch: u128, request: ReportEventsRequest) -> Stored {
+            store(self, Uuid::from_u128(batch), "production", request).await.unwrap();
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl Telemetry for Memory {
+        async fn report(&self) -> Result<Box<dyn Report>> {
+            let state = self.0.lock().unwrap().clone();
+            Ok(Box::new(Batch { state, target: self.0.clone() }))
+        }
+
+        async fn save_status(&self, _: &EdgeStatus) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    struct Batch {
+        state: Stored,
+        target: Arc<Mutex<Stored>>,
+    }
+
+    #[async_trait]
+    impl UnitOfWork for Batch {
+        async fn commit(self: Box<Self>) -> Result<()> {
+            *self.target.lock().unwrap() = self.state;
+            Ok(())
+        }
+
+        async fn rollback(self: Box<Self>) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[async_trait]
+    impl Report for Batch {
+        async fn is_new(&mut self, batch: Uuid) -> Result<bool> {
+            Ok(self.state.batches.insert(batch))
+        }
+
+        async fn projects_of_experiments(&mut self, experiments: &[Uuid]) -> Result<Vec<String>> {
+            Ok(experiments
+                .iter()
+                .filter(|e| **e == EXPERIMENT)
+                .map(|_| "acme.web".into())
+                .collect())
+        }
+
+        async fn keep_projects(&mut self, projects: &[&str]) -> Result<BTreeMap<String, String>> {
+            assert!(projects.is_sorted());
+            let all = [("shop", OPERATOR), ("acme.web", "acme")];
+            let known = all.into_iter().filter(|(key, _)| projects.contains(key));
+            Ok(known.map(|(key, owner)| (key.into(), owner.into())).collect())
+        }
+
+        async fn stored_today(&mut self, projects: &[&str]) -> Result<BTreeMap<String, i64>> {
+            assert!(!projects.contains(&"shop"), "the operator has no limits");
+            let count = |project: &&str| self.state.today.get(*project).copied().unwrap_or(0);
+            Ok(projects.iter().map(|project| ((*project).into(), count(project))).collect())
+        }
+
+        async fn count_stored(&mut self, added: &BTreeMap<String, i64>) -> Result<()> {
+            for (project, n) in added {
+                *self.state.today.entry(project.clone()).or_default() += n;
+            }
+            Ok(())
+        }
+
+        async fn running_experiments(
+            &mut self,
+            projects: &[&str],
+            _: &str,
+        ) -> Result<Vec<RunningMetrics>> {
+            let metric = Metric {
+                event: "buy".into(),
+                kind: MetricKind::Conversion,
+                guardrail: false,
+                lower_is_better: false,
+            };
+            let experiment = RunningMetrics {
+                id: EXPERIMENT,
+                project: "acme.web".into(),
+                allocation: [("on".into(), 1), ("off".into(), 1)].into(),
+                metrics: vec![metric],
+            };
+            Ok(projects.contains(&"acme.web").then_some(experiment).into_iter().collect())
+        }
+
+        async fn exposed(&mut self, units: &[(Uuid, &str)]) -> Result<BTreeSet<(Uuid, String)>> {
+            let stored = self.state.exposures.iter().map(|e| (e.experiment, e.unit.clone()));
+            Ok(stored.filter(|(id, unit)| units.contains(&(*id, unit.as_str()))).collect())
+        }
+
+        async fn add_exposures(&mut self, exposures: &[NewExposure]) -> Result<()> {
+            self.state.exposures.extend_from_slice(exposures);
+            Ok(())
+        }
+
+        async fn add_metrics(&mut self, _: &str, metrics: &[NewMetric]) -> Result<()> {
+            self.state.metrics.extend_from_slice(metrics);
+            Ok(())
+        }
+
+        async fn add_usage(&mut self, _: &str, usage: &[NewUsage]) -> Result<()> {
+            self.state.usage.extend_from_slice(usage);
+            Ok(())
+        }
+    }
+
+    fn exposure(unit: &str, variant: &str, timestamp_ms: i64) -> Exposure {
+        let (unit, variant) = (unit.into(), variant.into());
+        Exposure { experiment_id: EXPERIMENT.to_string(), unit, variant, timestamp_ms }
+    }
+
+    fn metric(project: &str, name: &str, timestamp_ms: i64) -> MetricEvent {
+        let (project, name) = (project.into(), name.into());
+        MetricEvent { project, name, unit: "u".into(), value: 1.0, timestamp_ms }
+    }
+
+    fn evaluation(project: &str, count: u64) -> EvaluationCount {
+        let (project, flag_key, variant) = (project.into(), "f".into(), "on".into());
+        EvaluationCount { project, flag_key, variant, count }
+    }
+
+    #[tokio::test]
+    async fn a_batch_counts_once() {
+        let memory = Memory::default();
+        let evaluations = vec![evaluation("shop", 2), evaluation("gone", 9), evaluation("shop", 3)];
+        let request = ReportEventsRequest { evaluations, ..Default::default() };
+        memory.send(1, request.clone()).await;
+        let stored = memory.send(1, request).await;
+        assert_eq!(stored.usage.len(), 1);
+        assert_eq!((stored.usage[0].project.as_str(), stored.usage[0].count), ("shop", 5));
+    }
+
+    #[tokio::test]
+    async fn a_unit_has_one_exposure() {
+        let mut other = exposure("a", "on", 1);
+        other.experiment_id = "of the next version".into();
+        let exposures = vec![
+            exposure("a", "on", 5),
+            exposure("a", "off", 3),
+            exposure("b", "on", 4),
+            exposure("b", "on", 2),
+            exposure("c", "unknown", 1),
+            other,
+        ];
+        let request = ReportEventsRequest { exposures, ..Default::default() };
+        let stored = Memory::default().send(1, request).await.exposures;
+        let rows: Vec<_> =
+            stored.iter().map(|e| (&*e.unit, &*e.variant, e.multiple, e.first_at)).collect();
+        assert_eq!(rows, [("a", "off", true, 3), ("b", "on", false, 2)]);
+    }
+
+    #[tokio::test]
+    async fn only_new_events_of_others_need_room() {
+        let memory = Memory::default();
+        let known = ReportEventsRequest {
+            exposures: vec![exposure("known", "on", 1)],
+            ..Default::default()
+        };
+        memory.send(1, known).await;
+        memory.0.lock().unwrap().today.insert("acme.web".into(), EVENTS_PER_DAY - 2);
+        let request = ReportEventsRequest {
+            exposures: vec![exposure("known", "on", 1), exposure("new", "on", 1)],
+            // The oldest one gets the last place.
+            metrics: vec![
+                metric("acme.web", "buy", 3),
+                metric("acme.web", "buy", 2),
+                metric("acme.web", "unused", 1),
+                metric("shop", "buy", 1),
+            ],
+            ..Default::default()
+        };
+        let stored = memory.send(2, request).await;
+        let units: Vec<_> = stored.exposures[1..].iter().map(|e| e.unit.as_str()).collect();
+        assert_eq!(units, ["known", "new"]);
+        assert_eq!(stored.metrics.iter().map(|m| m.at).collect::<Vec<_>>(), [2]);
+        assert_eq!(stored.today["acme.web"], EVENTS_PER_DAY);
+    }
+}

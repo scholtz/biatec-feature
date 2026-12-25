@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use crate::db;
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -52,10 +51,7 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<impl I
     // Without `Principal`, because this must not wait for others of the organization.
     let session = auth::cookie(&headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
     auth::require_client(&headers)?;
-    db::query("delete from sessions where hash = $1")
-        .bind(sha256(session))
-        .execute(&app.db)
-        .await?;
+    app.db.end_session(&sha256(session)).await?;
     let cookie = auth::set_cookie(&app, SESSION_COOKIE, "", 0, "Strict");
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]))
 }
@@ -123,8 +119,8 @@ async fn returned(
         let secret = auth::cookie(headers, FLOW_COOKIE).ok_or(Error::InvalidCredentials)?;
         let flow = Flow::resume(provider, secret, state)?;
         let identity = finish(&flow, code).await?;
-        flow.finish(&app.db).await?;
-        auth::start_session(app, auth::register(&app.db, identity).await?).await
+        flow.finish(&*app.db).await?;
+        auth::start_session(app, auth::register(&*app.db, identity).await?).await
     };
     match sign_in.await {
         // The page load after a cross-site redirect would not send a strict

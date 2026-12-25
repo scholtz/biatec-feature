@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::Router;
-use biatec_control_plane::db::{self, Db};
+use biatec_control_plane::db::{self, Database};
 use biatec_control_plane::{
     App, api,
     config::{Config, signer_from_env},
@@ -43,16 +43,16 @@ async fn main() -> Result<()> {
     }
     let config = Config::from_env()?;
     let db = connect(&config.database_url).await?;
-    db::migrate(&db).await.context("database migration")?;
-    setup::prepare(&db, &config).await?;
+    db.migrate().await.context("database migration")?;
+    setup::prepare(&*db, &config).await?;
 
     if let Some(signer) = &config.signer {
         info!(key = signer.public_key().id(), "snapshots are signed");
     }
-    let hub = Arc::new(Hub::new(config.signer));
-    hub.refresh(&db).await?;
+    let hub = Arc::new(Hub::new(db.clone(), config.signer));
+    hub.refresh().await?;
     let mut background = tokio::task::JoinSet::new();
-    background.spawn(hub.clone().run(db.clone()));
+    background.spawn(hub.clone().run());
     background.spawn(setup::housekeeping(db.clone()));
 
     let app = App {
@@ -73,7 +73,7 @@ async fn main() -> Result<()> {
             anyhow::Ok(())
         }
     };
-    let sync = SyncServiceServer::new(SyncApi { db: app.db.clone(), hub })
+    let sync = SyncServiceServer::new(SyncApi { telemetry: db.clone(), hub })
         .send_compressed(CompressionEncoding::Gzip)
         .max_decoding_message_size(MAX_MESSAGE_BYTES);
     let grpc = async {
@@ -99,10 +99,10 @@ async fn main() -> Result<()> {
 const CONNECTIONS: u32 = 20;
 
 /// The database often starts at the same time as this service.
-async fn connect(url: &str) -> Result<Db> {
+async fn connect(url: &str) -> Result<Arc<dyn Database>> {
     for attempt in 1.. {
-        match Db::connect(url, CONNECTIONS).await {
-            Ok(pool) => return Ok(pool),
+        match db::connect(url, CONNECTIONS).await {
+            Ok(db) => return Ok(db),
             Err(error) if attempt < 30 => {
                 warn!(%error, "waiting for the database");
                 tokio::time::sleep(Duration::from_secs(2)).await;

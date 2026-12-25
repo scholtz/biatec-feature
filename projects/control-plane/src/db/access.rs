@@ -1,0 +1,103 @@
+use async_trait::async_trait;
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::{Result, Timestamp};
+
+/// Roles, API tokens and invitations.
+#[async_trait]
+pub trait Access: Send {
+    /// `principal` is a person or a token, see `auth::Principal`. An administrator of only
+    /// `project` or only `environment` counts too when these are given. Nobody is one in a
+    /// blocked organization.
+    async fn is_administrator(
+        &mut self,
+        principal: &str,
+        organization: &str,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<bool>;
+    /// Whether the person themselves has a role, without directory groups.
+    async fn is_member(&mut self, organization: &str, person: Uuid) -> Result<bool>;
+    /// Those of the whole organization.
+    async fn count_administrators(&mut self, organization: &str) -> Result<i64>;
+
+    /// `Error::Unique` when somebody has given the same role before.
+    async fn insert_role(&mut self, role: &NewRole<'_>) -> Result<RoleRecord>;
+    /// Does nothing when somebody has given the same role before.
+    async fn ensure_role(&mut self, role: &NewRole<'_>) -> Result<()>;
+    /// Locks it. `Error::NotFound` when it does not exist.
+    async fn role(&mut self, organization: &str, id: Uuid) -> Result<RoleRecord>;
+    async fn delete_role(&mut self, id: Uuid) -> Result<()>;
+
+    async fn insert_token(&mut self, token: &NewToken<'_>) -> Result<()>;
+    /// Locks it. `Error::NotFound` when it does not exist.
+    async fn token_name(&mut self, organization: &str, id: Uuid) -> Result<String>;
+    async fn delete_token(&mut self, id: Uuid) -> Result<()>;
+
+    async fn insert_invitation(&mut self, invitation: &NewInvitation<'_>) -> Result<()>;
+    /// Locks it. `None` when it does not exist or has expired.
+    async fn open_invitation(&mut self, hash: &[u8]) -> Result<Option<OpenInvitation>>;
+    /// The organization and the project of an invitation. Without a lock, as those of its
+    /// organization come first.
+    async fn invited_to(&mut self, hash: &[u8]) -> Result<Option<(String, Option<String>)>>;
+    /// False when it does not exist.
+    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<bool>;
+}
+
+/// For either a person or a directory group.
+pub struct NewRole<'a> {
+    pub organization: &'a str,
+    pub user_id: Option<Uuid>,
+    pub group_name: Option<&'a str>,
+    pub role: &'a str,
+    pub project: Option<&'a str>,
+    pub environment: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RoleRecord {
+    pub id: Uuid,
+    pub user_id: Option<Uuid>,
+    pub group_name: Option<String>,
+    pub role: String,
+    pub project: Option<String>,
+    pub environment: Option<String>,
+    pub organization: String,
+    pub created_at: Timestamp,
+}
+
+pub struct NewToken<'a> {
+    pub id: Uuid,
+    pub organization: &'a str,
+    pub name: &'a str,
+    pub hash: &'a [u8],
+    pub hint: &'a str,
+    pub role: &'a str,
+    pub project: Option<&'a str>,
+    pub environment: Option<&'a str>,
+    pub created_by: &'a str,
+    /// `None` for one that does not expire.
+    pub expires_in_days: Option<i32>,
+}
+
+pub struct NewInvitation<'a> {
+    pub id: Uuid,
+    pub organization: &'a str,
+    pub hash: &'a [u8],
+    pub role: &'a str,
+    pub project: Option<&'a str>,
+    /// For people to read.
+    pub created_by: &'a str,
+    /// The principal, who has to be an administrator also when it is used.
+    pub creator: &'a str,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenInvitation {
+    pub id: Uuid,
+    pub creator: String,
+    pub organization: String,
+    pub role: String,
+    pub project: Option<String>,
+}

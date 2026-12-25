@@ -1,0 +1,101 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::Postgres;
+use crate::db::{Accounts, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+
+#[async_trait]
+impl Accounts for Postgres {
+    async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>> {
+        let row = sqlx::query_as(
+            "select id, name, organization, role, project, environment from organization_tokens t
+             where hash = $1 and (expires_at is null or expires_at > now())
+               and not exists (select 1 from organizations where key = t.organization and blocked)",
+        );
+        Ok(row.bind(hash).fetch_optional(&self.pool).await?)
+    }
+
+    async fn session(&self, hash: &[u8], wanted: Option<&str>) -> Result<Option<SessionHolder>> {
+        let row = sqlx::query_as(
+            "select u.id, u.username, u.provider, (
+                 select o from organization_of(u.id) o
+                 order by o is distinct from coalesce($2, s.organization), o <> 'default', o
+                 limit 1) as organization
+             from sessions s join users u on u.id = s.user_id
+             where s.hash = $1 and s.expires_at > now() and not u.disabled",
+        );
+        Ok(row.bind(hash).bind(wanted).fetch_optional(&self.pool).await?)
+    }
+
+    async fn grants(&self, person: Uuid, organization: &str) -> Result<Vec<GrantRecord>> {
+        let rows = sqlx::query_as(
+            "select b.role, b.project, b.environment from organization_roles b, users u
+             where u.id = $1 and b.organization = $2 and (b.user_id = u.id
+                 -- Directory groups never apply to other accounts or organizations.
+                 or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
+                     and b.group_name = any(u.groups)))
+             order by 1, 2, 3",
+        );
+        Ok(rows.bind(person).bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn projects_of(&self, organization: &str) -> Result<Vec<String>> {
+        let rows = sqlx::query_scalar("select key from projects where organization = $1");
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn end_session(&self, hash: &[u8]) -> Result<()> {
+        sqlx::query("delete from sessions where hash = $1").bind(hash).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    async fn failed_sign_ins(&self, username: &str, minutes: i32) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count(*) from login_failures
+             where username = $1 and at > now() - make_interval(mins => $2)",
+        );
+        Ok(count.bind(username).bind(minutes).fetch_one(&self.pool).await?)
+    }
+
+    async fn sign_in_failed(&self, username: &str) -> Result<()> {
+        sqlx::query("insert into login_failures (username) values ($1)")
+            .bind(username)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>> {
+        let row = sqlx::query_as(
+            "select id, password_hash from users
+             where provider = 'local' and external_id = $1 and not disabled",
+        );
+        Ok(row.bind(username).fetch_optional(&self.pool).await?)
+    }
+
+    async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
+        let row = sqlx::query_as(
+            "insert into users (id, provider, external_id, username, display_name, groups)
+             values ($1, $2, $3, $4, $5, $6)
+             on conflict (provider, external_id) do update
+             set username = excluded.username, display_name = excluded.display_name,
+                 groups = excluded.groups
+             returning id, disabled",
+        )
+        .bind(Uuid::new_v4())
+        .bind(identity.provider)
+        .bind(identity.external_id)
+        .bind(identity.username)
+        .bind(identity.display_name)
+        .bind(identity.groups);
+        Ok(row.fetch_one(&self.pool).await?)
+    }
+
+    async fn finish_flow(&self, state_hash: &[u8]) -> Result<bool> {
+        let added = sqlx::query(
+            "insert into oidc_flows (state_hash, verifier, nonce, expires_at)
+             values ($1, '', '', now() + interval '1 day') on conflict do nothing",
+        );
+        Ok(added.bind(state_hash).execute(&self.pool).await?.rows_affected() == 1)
+    }
+}

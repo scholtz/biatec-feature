@@ -18,7 +18,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequest, Request};
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use schemars::generate::SchemaSettings;
@@ -28,7 +28,6 @@ use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::App;
 use crate::auth::{Checked, Unlimited};
-use crate::db::RawJson;
 use crate::error::Error;
 use crate::limits::{BODY_BYTES, Turn};
 use crate::messages::{self, Message};
@@ -67,12 +66,6 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
         }
         Ok(Self(result?.0))
     }
-}
-
-pub fn raw_json(rows: &[RawJson]) -> Response {
-    let rows: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
-    let text = format!("[{}]", rows.join(","));
-    ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
 pub fn created(value: Value) -> Response {

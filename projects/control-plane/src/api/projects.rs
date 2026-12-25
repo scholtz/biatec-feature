@@ -1,4 +1,3 @@
-use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -6,41 +5,30 @@ use axum::response::Response;
 use biatec_proto::sha256;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
 use crate::auth::{OPERATOR, Principal, Role, hint, secret};
-use crate::change::{AuditEntry, audit, lock_project, notify, republish};
+use crate::change::{AuditEntry, audit, lock_project, republish};
+use crate::db::{
+    NewProject as ProjectToInsert, NewSdkKey as KeyToInsert, ProjectRecord, ProjectSummary,
+    SdkKeyRecord,
+};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
 use crate::model::valid_key;
 use crate::setup::{OWN_PROJECT, erase_soon};
 
-pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
-    let all: Vec<Value> = db::query_as(
-        "select key, name, description, organization, created_at,
-             (select count(*) from flags where project = p.key and not archived) as flags,
-             (select count(*) from change_requests where project = p.key and status = 'open')
-                 as open_change_requests,
-             (select count(*) from experiments where project = p.key and status = 'running')
-                 as running_experiments
-         from projects p where organization = $1 order by name",
-    )
-    .bind(&principal.organization)
-    .fetch_all(&app.db)
-    .await?;
-    let visible = |p: &Value| p["key"].as_str().is_some_and(|k| principal.require_view(k).is_ok());
-    Ok(Json(all.into_iter().filter(visible).collect()))
-}
-
-async fn read(tx: &mut Tx, project: &str) -> Result<Value> {
-    let row = db::query_as(
-        "select key, name, description, organization, created_at from projects where key = $1",
-    );
-    Ok(row.bind(project).fetch_one(tx).await?)
+pub async fn list(
+    State(app): State<App>,
+    principal: Principal,
+) -> Result<Json<Vec<ProjectSummary>>> {
+    let mut projects = app.db.projects(&principal.organization).await?;
+    projects.retain(|p| principal.require_view(&p.project.key).is_ok());
+    Ok(Json(projects))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -68,17 +56,15 @@ pub async fn create(
         organization => format!("{organization}.{}", body.key),
     };
     let mut tx = app.db.begin().await?;
-    db::query(
-        "insert into projects (key, name, description, organization) values ($1, $2, $3, $4)",
-    )
-    .bind(&key)
-    .bind(&body.name)
-    .bind(&body.description)
-    .bind(&principal.organization)
-    .execute(&mut tx)
-    .await?;
-    let row = read(&mut tx, &key).await?;
-    limits::in_organization(&mut tx, &principal.organization, Limit::Projects).await?;
+    let project = ProjectToInsert {
+        key: &key,
+        name: &body.name,
+        description: &body.description,
+        organization: &principal.organization,
+    };
+    tx.insert_project(&project).await?;
+    let row = serde_json::to_value(tx.project(&key).await?)?;
+    limits::in_organization(&mut *tx, &principal.organization, Limit::Projects).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "project.create",
@@ -87,8 +73,8 @@ pub async fn create(
         after: Some(row.clone()),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    republish(&mut tx, &key).await?;
+    audit(&mut *tx, entry).await?;
+    republish(&mut *tx, &key).await?;
     tx.commit().await?;
     Ok(created(row))
 }
@@ -105,28 +91,20 @@ pub async fn update(
     principal: Principal,
     Path(project): Path<String>,
     Body(body): Body<ProjectUpdate>,
-) -> Result<Json<Value>> {
+) -> Result<Json<ProjectRecord>> {
     principal.require(Role::Admin, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
-    db::query(
-        "update projects set name = coalesce($2, name), description = coalesce($3, description)
-         where key = $1",
-    )
-    .bind(&project)
-    .bind(body.name)
-    .bind(body.description)
-    .execute(&mut tx)
-    .await?;
-    let row = read(&mut tx, &project).await?;
+    tx.update_project(&project, body.name.as_deref(), body.description.as_deref()).await?;
+    let row = tx.project(&project).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "project.update",
         project: Some(&project),
         target: &project,
-        after: Some(row.clone()),
+        after: Some(serde_json::to_value(&row)?),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(Json(row))
 }
@@ -144,28 +122,18 @@ pub async fn delete(
     let mut tx = app.db.begin().await?;
     // The strongest lock at once: others can get one that allows `lock_project`,
     // and then wait for the organization.
-    db::query_scalar::<i32>("select 1 from projects where key = $1 for update")
-        .bind(&project)
-        .fetch_optional(&mut tx)
-        .await?
-        .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: (&project).into() }))?;
-    let live: i64 = db::query_scalar(
-        "select count(*) from flags f join flag_configs c on c.project = f.project and c.flag = f.key
-             join environments e on e.key = c.environment
-         where f.project = $1 and not f.archived and e.protected
-           and (c.config ->> 'enabled')::boolean",
-    )
-    .bind(&project)
-    .fetch_one(&mut tx)
-    .await?;
+    if !tx.claim_project(&project).await? {
+        return Err(Error::NotFound(Message::ProjectNotFound { project: (&project).into() }));
+    }
+    let live = tx.count_live_flags(&project).await?;
     if live > 0 {
         return Err(Error::Conflict(Message::ProjectHasLiveFlags {
             count: live.to_string().into(),
         }));
     }
     // Roles, tokens and invitations for the project go with it.
-    limits::lock(&mut tx, &principal.organization, None).await?;
-    db::query("delete from projects where key = $1").bind(&project).execute(&mut tx).await?;
+    limits::lock(&mut *tx, &principal.organization, None).await?;
+    tx.delete_project(&project).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
@@ -174,8 +142,8 @@ pub async fn delete(
         target: &project,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    notify(&mut tx).await?;
+    audit(&mut *tx, entry).await?;
+    tx.announce().await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
@@ -185,16 +153,9 @@ pub async fn sdk_keys(
     State(app): State<App>,
     principal: Principal,
     Path(project): Path<String>,
-) -> Result<Json<Value>> {
+) -> Result<Json<Vec<SdkKeyRecord>>> {
     principal.require_view(&project)?;
-    let rows: Vec<Value> = db::query_as(
-        "select id, project, environment, kind, name, hint, created_by, created_at
-         from sdk_keys where project = $1 order by environment, created_at",
-    )
-    .bind(project)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(rows.into()))
+    Ok(Json(app.db.sdk_keys(&project).await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -227,25 +188,22 @@ pub async fn create_sdk_key(
     };
     let key = secret(prefix);
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
-    limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx, Some(&project), Some(&body.environment)).await?;
+    lock_project(&mut *tx, &project).await?;
+    limits::lock(&mut *tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut *tx, Some(&project), Some(&body.environment)).await?;
     let id = Uuid::new_v4();
-    db::query(
-        "insert into sdk_keys (id, project, environment, kind, name, hash, hint, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)",
-    )
-    .bind(id)
-    .bind(&project)
-    .bind(&body.environment)
-    .bind(kind)
-    .bind(&body.name)
-    .bind(sha256(&key))
-    .bind(hint(&key))
-    .bind(&principal.name)
-    .execute(&mut tx)
-    .await?;
-    limits::in_project(&mut tx, &project, Limit::SdkKeys).await?;
+    let row = KeyToInsert {
+        id,
+        project: &project,
+        environment: &body.environment,
+        kind,
+        name: &body.name,
+        hash: &sha256(&key),
+        hint: &hint(&key),
+        created_by: &principal.name,
+    };
+    tx.insert_sdk_key(&row).await?;
+    limits::in_project(&mut *tx, &project, Limit::SdkKeys).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "sdk_key.create",
@@ -254,8 +212,8 @@ pub async fn create_sdk_key(
         target: &body.name,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    republish(&mut tx, &project).await?;
+    audit(&mut *tx, entry).await?;
+    republish(&mut *tx, &project).await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id, "key": key })))
 }
@@ -267,26 +225,20 @@ pub async fn delete_sdk_key(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     principal.require_view(&project)?;
-    lock_project(&mut tx, &project).await?;
-    let (environment, name): (String, String) = db::query_as(
-        "select environment, name from sdk_keys where project = $1 and id = $2 for update",
-    )
-    .bind(&project)
-    .bind(id)
-    .fetch_one(&mut tx)
-    .await?;
-    principal.require(Role::Admin, Some(&project), Some(&environment))?;
-    db::query("delete from sdk_keys where id = $1").bind(id).execute(&mut tx).await?;
+    lock_project(&mut *tx, &project).await?;
+    let key = tx.sdk_key(&project, id).await?;
+    principal.require(Role::Admin, Some(&project), Some(&key.environment))?;
+    tx.delete_sdk_key(id).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "sdk_key.revoke",
         project: Some(&project),
-        environment: Some(&environment),
-        target: &name,
+        environment: Some(&key.environment),
+        target: &key.name,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    republish(&mut tx, &project).await?;
+    audit(&mut *tx, entry).await?;
+    republish(&mut *tx, &project).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

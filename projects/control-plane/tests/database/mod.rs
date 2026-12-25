@@ -1,7 +1,9 @@
 //! Every test has a database of its own.
 
-use biatec_control_plane::db::{self, Db};
-use sqlx::{Connection, Executor, PgConnection};
+use std::sync::Arc;
+
+use biatec_control_plane::db::{self, Database};
+use sqlx::{Connection, Executor, PgConnection, PgPool};
 
 const CONNECTIONS: u32 = 5;
 
@@ -12,16 +14,18 @@ pub struct Own {
     name: String,
 }
 
-pub async fn create() -> (Db, Own) {
+/// The storage, and a connection of the test that goes around it.
+pub async fn create() -> (Arc<dyn Database>, PgPool, Own) {
     let server = std::env::var("DATABASE_URL").expect("DATABASE_URL");
     let name = format!("test_{}", uuid::Uuid::new_v4().simple());
     let own = Own { name: name.clone(), server: server.clone() };
     run(&server, format!("create database {name}")).await;
     let (address, options) = server.split_once('?').unwrap_or((&server, ""));
     let base = &address[..address.rfind('/').expect("a name of a database")];
-    let db = Db::connect(&format!("{base}/{name}?{options}"), CONNECTIONS).await.unwrap();
-    db::migrate(&db).await.unwrap();
-    (db, own)
+    let url = format!("{base}/{name}?{options}");
+    let db = db::connect(&url, CONNECTIONS).await.unwrap();
+    db.migrate().await.unwrap();
+    (db, PgPool::connect_lazy(&url).unwrap(), own)
 }
 
 async fn run(server: &str, statement: String) {
