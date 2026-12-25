@@ -10,7 +10,7 @@ use biatec_proto::backoff::Backoff;
 use biatec_proto::sync::sync_service_client::SyncServiceClient;
 use biatec_proto::sync::watch_response::Message;
 use biatec_proto::sync::{ReportStatusRequest, WatchRequest, WatchResponse};
-use biatec_proto::watch::HEARTBEAT;
+use biatec_proto::watch::{HEARTBEAT, signature_hash};
 use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION};
 use tokio::time::{sleep, timeout};
 use tonic::codec::CompressionEncoding;
@@ -88,7 +88,7 @@ impl Upstream {
         let projects = self.store.projects();
         let keys = projects.iter().map(|p| &p.snapshot);
         WatchRequest {
-            held_signing_keys: keys.map(|s| (s.project.clone(), s.signing_key.clone())).collect(),
+            held_signatures: keys.map(|s| (s.project.clone(), signature_hash(s))).collect(),
             instance_id: self.instance_id.clone(),
             client_version: env!("CARGO_PKG_VERSION").into(),
             max_schema_version: SCHEMA_VERSION,
@@ -184,26 +184,28 @@ impl Upstream {
         }
     }
 
-    /// Gets the first state from another replica while the upstream is down.
+    /// Gets the first state from another replica while the upstream is down, and
+    /// what this edge could not read from its disk.
     pub async fn bootstrap_from_peers(self: Arc<Self>, peers: String, key: String) {
-        loop {
-            sleep(Duration::from_secs(2)).await;
+        let mut backoff = Backoff::new(Duration::from_secs(2), Duration::from_secs(30));
+        while self.store.needs_peers() {
+            // Many edges wait for their first state only for a moment.
+            let ready = self.store.is_ready();
+            sleep(if ready { backoff.next_delay() } else { Duration::from_secs(2) }).await;
             if !self.store.needs_peers() {
                 return;
             }
             let Ok(addresses) = tokio::net::lookup_host(&peers).await else { continue };
             for address in addresses {
                 match self.copy_from(&format!("http://{address}"), &key).await {
+                    // The address can also be the one of this edge.
+                    Ok(()) if self.store.needs_peers() => {}
                     Ok(()) => {
                         info!(%address, "state copied from peer");
                         return;
                     }
                     Err(error) => info!(%address, "peer not usable: {error:#}"),
                 }
-            }
-            // It was about what the disk did not have, and nobody has it.
-            if self.store.is_ready() {
-                return;
             }
         }
     }
@@ -212,21 +214,17 @@ impl Upstream {
         let mut client = client(url, None, key)?;
         let request = client.watch(self.watch_request());
         let mut stream = timeout(Duration::from_secs(5), request).await??.into_inner();
-        let mut refused = false;
         while let Some(message) = next(&mut stream).await? {
             match message {
                 Message::Snapshot(snapshot) => {
                     let name = snapshot.project.clone();
                     if let Err(error) = self.store.install_missing(snapshot) {
                         warn!("peer sent an unusable snapshot of {name}: {error:#}");
-                        refused = true;
                     }
                 }
                 Message::SyncComplete(_) => {
                     self.store.set_ready();
                     ensure!(self.store.is_ready(), "it has no usable flags");
-                    // Another one may have better ones.
-                    ensure!(!refused, "some of its flags are not usable");
                     return Ok(());
                 }
                 Message::Heartbeat(_) => {}
@@ -376,6 +374,17 @@ pub mod tests {
         let store = Arc::new(trusting(&signer(), Some(dir.clone())));
         Arc::get_mut(&mut replica).unwrap().store = store.clone();
         assert!(store.is_ready() && store.needs_peers() && store.last_error().contains("refused"));
+
+        // The first neighbour lacks the project as well.
+        let poor = Arc::new(Store::open(None));
+        poor.install(signed(snapshot("web", 2, FLAGS), &signer()), false).unwrap();
+        poor.set_ready();
+        let poor = parent(poor).await;
+        replica.copy_from(&format!("http://{poor}"), KEY).await.unwrap();
+        assert!(store.needs_peers());
+        // The upstream has the project, but cannot deliver it.
+        store.retain(&["shop".into(), "web".into()]).unwrap();
+        assert!(store.needs_peers() && !store.last_error().is_empty());
 
         let neighbour = Arc::new(Store::open(None));
         for name in ["shop", "web"] {

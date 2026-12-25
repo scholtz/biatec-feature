@@ -30,9 +30,9 @@ message WatchRequest {
   map<string, uint64> held_revisions = 5;
   // Whether the client knows `SyncComplete.incomplete`.
   bool accepts_incomplete = 6;
-  // Snapshot.signing_key of what is already held, by project key, empty for
-  // unsigned ones. After a change of the key the content is the same.
-  map<string, string> held_signing_keys = 7;
+  // SHA-256 of Snapshot.signature of what is already held, by project key, empty
+  // for unsigned ones. After a change of the signing key the content is the same.
+  map<string, bytes> held_signatures = 7;
 }
 
 message WatchResponse {

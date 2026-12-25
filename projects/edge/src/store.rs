@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -181,8 +180,8 @@ pub struct Store {
     trust: Trust,
     /// By project. An empty name stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
-    /// The disk had more than this edge could use. Only until the first sync.
-    gaps: AtomicBool,
+    /// Projects that this edge had to refuse on its disk.
+    refused: Mutex<BTreeSet<String>>,
 }
 
 impl Store {
@@ -199,7 +198,7 @@ impl Store {
             dir,
             trust,
             errors: Mutex::default(),
-            gaps: AtomicBool::new(false),
+            refused: Mutex::default(),
         };
         store.load_from_disk();
         store
@@ -224,8 +223,10 @@ impl Store {
                 .and_then(|project| self.activate(project, false));
             if let Err(error) = loaded {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
+                if !name.is_empty() {
+                    lock(&self.refused).insert(name.clone());
+                }
                 lock(&self.errors).insert(name, format!("stored snapshot refused: {error:#}"));
-                self.gaps.store(true, Ordering::Relaxed);
             }
         }
         self.set_ready();
@@ -331,12 +332,15 @@ impl Store {
                 }
                 keep
             });
-            self.gaps.store(false, Ordering::Relaxed);
             self.remove_files_except(names);
             state.rejected.retain(|name| names.contains(name));
             // The upstream has sent everything that differs. What it did not send again
             // is in order.
-            lock(&self.errors).retain(|name, _| state.rejected.contains(name));
+            lock(&self.errors).retain(|name, _| {
+                let missing = names.contains(name) && !state.projects.contains_key(name);
+                missing || state.rejected.contains(name)
+            });
+            lock(&self.refused).retain(|name| names.contains(name));
             state.expected = Some(names.to_vec());
             state.uncertain = !certain;
             state.synced = true;
@@ -398,7 +402,8 @@ impl Store {
 
     /// Whether a neighbour could still have something that this edge lacks.
     pub fn needs_peers(&self) -> bool {
-        !self.is_ready() || self.gaps.load(Ordering::Relaxed)
+        let state = self.state();
+        !state.ready || lock(&self.refused).iter().any(|name| !state.projects.contains_key(name))
     }
 
     pub fn checks_signatures(&self) -> bool {
