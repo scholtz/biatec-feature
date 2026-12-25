@@ -42,13 +42,20 @@ fn settings(config: &LdapConfig) -> Result<LdapConnSettings> {
         .set_config(Arc::new(tls)))
 }
 
-pub async fn authenticate(config: &LdapConfig, username: &str, password: &str) -> Result<Identity> {
+/// Calls `settle` with the name of the account and whether the password is right, before
+/// anything takes longer for a right one. Goes on only if that succeeds.
+pub async fn authenticate(
+    config: &LdapConfig,
+    username: &str,
+    password: &str,
+    settle: impl AsyncFnOnce(&str, bool) -> Result<()>,
+) -> Result<Identity> {
     let (connection, mut ldap) =
         LdapConnAsync::with_settings(settings(config)?, &config.url).await.map_err(unavailable)?;
     let driver = tokio::spawn(async move {
         let _ = connection.drive().await;
     });
-    let result = lookup(config, &mut ldap, username, password).await;
+    let result = lookup(config, &mut ldap, username, password, settle).await;
     let _ = ldap.unbind().await;
     driver.abort();
     result
@@ -59,6 +66,7 @@ async fn lookup(
     ldap: &mut ldap3::Ldap,
     username: &str,
     password: &str,
+    settle: impl AsyncFnOnce(&str, bool) -> Result<()>,
 ) -> Result<Identity> {
     let service = async |ldap: &mut ldap3::Ldap| -> Result<()> {
         let bind = ldap.simple_bind(&config.bind_dn, &config.bind_password).await;
@@ -76,13 +84,20 @@ async fn lookup(
     // More than one match would leave open who is signing in.
     let mut users = entries.into_iter().filter(|e| !e.is_ref()).map(SearchEntry::construct);
     let (Some(user), None) = (users.next(), users.next()) else {
+        settle(username, false).await?;
         return Err(Error::InvalidCredentials);
     };
+    // The directory can find the same person by several names.
+    let account = first(&user, "sAMAccountName").or_else(|| first(&user, "uid"));
+    let username = account.unwrap_or_else(|| username.to_owned()).to_lowercase();
 
     let bind = ldap.simple_bind(&user.dn, password).await.map_err(unavailable)?;
     match bind.rc {
-        0 => {}
-        INVALID_CREDENTIALS => return Err(Error::InvalidCredentials),
+        0 => settle(&username, true).await?,
+        INVALID_CREDENTIALS => {
+            settle(&username, false).await?;
+            return Err(Error::InvalidCredentials);
+        }
         _ => return Err(unavailable(bind)),
     }
 
@@ -100,8 +115,6 @@ async fn lookup(
         .filter_map(|e| first(&SearchEntry::construct(e), &config.group_attribute))
         .collect();
 
-    let account = first(&user, "sAMAccountName").or_else(|| first(&user, "uid"));
-    let username = account.unwrap_or_else(|| username.to_owned()).to_lowercase();
     Ok(Identity {
         provider: "ldap",
         external_id: username.clone(),

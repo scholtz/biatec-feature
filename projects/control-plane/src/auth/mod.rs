@@ -353,23 +353,11 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
         return Err(Error::TooManyAttempts);
     }
-    let result = check(app, method, &username, password).await;
-    // Many guesses at the same moment all start below the limit. After the others have reached
-    // it, every one gets the same answer, so that nobody learns which one was right.
-    if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
-        return Err(Error::TooManyAttempts);
-    }
-    if let Err(Error::InvalidCredentials) = result {
-        app.db.sign_in_failed(&username).await?;
-    }
-    result
-}
-
-async fn check(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
     match (method, &app.auth.ldap) {
-        ("local", _) => login_local(app, username, password).await,
+        ("local", _) => login_local(app, &username, password).await,
         ("ldap", Some(config)) => {
-            let identity = ldap::authenticate(config, username, password);
+            let settle = async |name: &str, right: bool| settle(&*app.db, name, right).await;
+            let identity = ldap::authenticate(config, &username, password, settle);
             let identity = tokio::time::timeout(Duration::from_secs(15), identity)
                 .await
                 .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
@@ -377,6 +365,20 @@ async fn check(app: &App, method: &str, username: &str, password: &str) -> Resul
         }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     }
+}
+
+/// After a password was compared. Many guesses at the same moment all start below the limit.
+/// After the others have reached it, every one gets the same answer, so that nobody learns
+/// which one was right.
+async fn settle(accounts: &dyn Accounts, username: &str, right: bool) -> Result<()> {
+    if accounts.failed_sign_ins(username, FAILURE_MINUTES).await? >= MAX_FAILURES {
+        return Err(Error::TooManyAttempts);
+    }
+    if !right {
+        accounts.sign_in_failed(username).await?;
+        return Err(Error::InvalidCredentials);
+    }
+    Ok(())
 }
 
 async fn login_local(app: &App, username: &str, password: &str) -> Result<SignedIn> {
@@ -396,6 +398,7 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Signed
     };
     let password_hash =
         tokio::task::spawn_blocking(check).await.map_err(|e| Error::Internal(e.to_string()))?;
+    settle(&*app.db, username, id.is_some() && password_hash.is_some()).await?;
     match (id, password_hash) {
         (Some(person), Some(password_hash)) => Ok(SignedIn { person, password_hash }),
         _ => Err(Error::InvalidCredentials),
