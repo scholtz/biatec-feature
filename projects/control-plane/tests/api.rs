@@ -2039,6 +2039,9 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     let request = test.ok(&acme, "POST", requests, both).await;
     let approve = format!("{requests}/{}/approve", request["id"].as_str().unwrap());
     test.ok(&bob, "POST", &approve, json!({})).await;
+    // The default was sent, so from now on it is stored.
+    let other = test.ok(&acme, "GET", "/projects/acme.web/flags/g", json!({})).await;
+    assert_eq!(other["environments"]["production"]["version"], 1);
     let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;
     let config = &current["environments"]["production"]["config"];
     assert_eq!(config["enabled"], false);

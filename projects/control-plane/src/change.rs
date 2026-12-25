@@ -474,7 +474,8 @@ async fn apply_config(
     let (before, current) = current_config(tx, project, flag, environment).await?;
     check_version(version, current)?;
     // Nothing to do, and nothing that a limit could refuse.
-    if config == before {
+    let same = config == before;
+    if same && current > 0 {
         return Ok(());
     }
     let size = serde_json::to_string(&config)?.len();
@@ -516,6 +517,10 @@ async fn apply_config(
     .bind(actor)
     .execute(&mut *tx)
     .await?;
+    // It was only the default, which follows the variants, and is stored now.
+    if same {
+        return Ok(());
+    }
     let entry = AuditEntry {
         organization: None,
         actor,
