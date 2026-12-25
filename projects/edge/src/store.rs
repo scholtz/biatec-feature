@@ -314,20 +314,33 @@ impl Store {
             }
             state.projects.retain(|name, _| {
                 let keep = names.contains(name);
-                if !keep && let Some(path) = self.path(name) {
+                if !keep {
                     info!(project = name, "project removed");
-                    let _ = std::fs::remove_file(path);
                 }
                 keep
             });
+            self.remove_files_except(names);
             state.rejected.retain(|name| names.contains(name));
+            // The upstream has sent everything that differs. What it did not send again
+            // is in order.
+            lock(&self.errors).retain(|name, _| state.rejected.contains(name));
             state.expected = Some(names.to_vec());
             state.uncertain = !certain;
             state.synced = true;
             Ok(())
-        })?;
-        lock(&self.errors).retain(|name, _| names.contains(name));
-        Ok(())
+        })
+    }
+
+    /// Also those of projects that were refused at the start: with other keys they
+    /// would come back.
+    fn remove_files_except(&self, names: &[String]) {
+        let Some(dir) = self.dir.as_ref().filter(|_| !names.is_empty()) else { return };
+        let kept: HashSet<PathBuf> = names.iter().filter_map(|name| self.path(name)).collect();
+        for file in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path()) {
+            if file.extension().is_some_and(|e| e == "snap") && !kept.contains(&file) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
     }
 
     fn path(&self, project: &str) -> Option<PathBuf> {
@@ -506,6 +519,9 @@ pub mod tests {
         assert_eq!(from_disk(), 1);
         Store::open(Some(dir.clone())).install(snapshot("shop", 9, FLAGS), true).unwrap();
         assert_eq!(from_disk(), 0);
+        // The project is deleted while its file is not trusted.
+        trusting(&signer, Some(dir.clone())).retain(&["other".into()]).unwrap();
+        assert_eq!(Store::open(Some(dir.clone())).projects().len(), 0);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -532,6 +548,11 @@ pub mod tests {
         store.install(snapshot("web", 2, "{"), false).unwrap_err();
         store.install(snapshot("shop", 6, FLAGS), false).unwrap();
         assert!(store.last_error().starts_with("snapshot web@2"));
+        store.retain(&["shop".into()]).unwrap();
+        assert_eq!(store.last_error(), "");
+        // The upstream takes a change back and has nothing to send after that.
+        store.install(snapshot("shop", 7, "{"), false).unwrap_err();
+        store.disconnected();
         store.retain(&["shop".into()]).unwrap();
         assert_eq!(store.last_error(), "");
     }
