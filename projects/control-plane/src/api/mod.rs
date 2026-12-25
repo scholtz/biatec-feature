@@ -155,7 +155,8 @@ routes! {
     patch "/all-organizations/{organization}" organizations::block, private,
         "Block an organization, or allow it again. For the operator", organizations::Blocking;
     delete "/all-organizations/{organization}" organizations::delete_blocked, private,
-        "Delete a blocked organization with everything in it. For the operator";
+        "Delete a blocked organization with everything in it. Its people can then create a new \
+         one, unless their accounts are disabled. For the operator";
 
     get "/environments" installation::environments, private, "List environments";
     post "/environments" installation::create_environment, private, "Create an environment",

@@ -172,7 +172,12 @@ impl FromStr for TrustedKeys {
 
     fn from_str(text: &str) -> Result<Self, Error> {
         let keys = text.split(|c: char| c == ',' || c.is_whitespace()).filter(|k| !k.is_empty());
-        keys.map(str::parse).collect::<Result<_, _>>().map(Self)
+        let keys = keys.map(str::parse).collect::<Result<Vec<_>, _>>()?;
+        // Separators alone are a mistake, and must not turn the check off.
+        if keys.is_empty() && !text.trim().is_empty() {
+            return Err(Error::PublicKey);
+        }
+        Ok(Self(keys))
     }
 }
 
@@ -247,7 +252,7 @@ mod tests {
         for seed in ["", "short", "AAAA", &STANDARD.encode([1; 33])] {
             assert_eq!(seed.parse::<Signer>().err(), Some(Error::Seed), "{seed}");
         }
-        for key in ["falcon1024:AAAA", "falcon1024:?", "ed25519:AAAA"] {
+        for key in ["falcon1024:AAAA", "falcon1024:?", "ed25519:AAAA", ",", " , "] {
             assert_eq!(key.parse::<TrustedKeys>().err(), Some(Error::PublicKey), "{key}");
         }
         assert!("".parse::<TrustedKeys>().unwrap().is_empty());

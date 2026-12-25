@@ -38,6 +38,7 @@ async fn main() -> Result<()> {
         )
         .init();
     let config = Config::from_env()?;
+    info!(signatures = !config.trusted_keys.is_empty(), "starting");
     let store = Arc::new(store::Store::with_trust(
         config.data_dir.clone(),
         store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },

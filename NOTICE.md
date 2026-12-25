@@ -4,7 +4,7 @@ Biatec Feature has the [MIT licence](LICENSE). The libraries that it uses have l
 
 **Falcon signatures.** The signatures of flag data use the crate [`algo-falcon`](https://github.com/xarmian/algod-rust/tree/b002fae4744f6f082396e698795fe53eb3131e3f/crates/core/algo-falcon) of algod-rust. That repository has the licence AGPL-3.0-or-later, and the files of the crate say so. Ludovit Scholtz, its author and a maintainer of algod-rust, allows the use of the Falcon implementation in this crate under the MIT licence (25 December 2026). The permission is for this crate only. Nothing else of algod-rust is used here.
 
-The crate follows the [reference implementation of Falcon](https://falcon-sign.info) and the [deterministic variant of Algorand](https://github.com/algorand/falcon), which have this licence:
+The Rust code of the crate is a port of the C code of the [reference implementation of Falcon](https://falcon-sign.info) in the [deterministic variant of Algorand](https://github.com/algorand/falcon), which has this licence:
 
 ```
 Original Falcon implementation: Copyright (c) 2017-2019 Falcon Project

@@ -142,6 +142,16 @@ fn metrics(app: &App, upstream: &Upstream) -> String {
         let (name, revision) = (&project.snapshot.project, project.snapshot.revision);
         let _ = writeln!(out, "biatec_edge_snapshot_revision{{project=\"{name}\"}} {revision}");
     }
+    out += "# TYPE biatec_edge_snapshot_signed gauge\n";
+    for project in app.store.projects() {
+        let (name, key) = (&project.snapshot.project, &project.snapshot.signing_key);
+        let signed = u8::from(!key.is_empty());
+        let _ = writeln!(
+            out,
+            "biatec_edge_snapshot_signed{{project=\"{name}\",key=\"{}\"}} {signed}",
+            key.escape_default()
+        );
+    }
     out
 }
 
@@ -980,6 +990,7 @@ mod tests {
             "biatec_edge_upstream_connected 0",
             "biatec_edge_rate_limited_total 0",
             "biatec_edge_snapshot_revision{project=\"shop\"} 5",
+            "biatec_edge_snapshot_signed{project=\"shop\",key=\"\"} 0",
         ] {
             assert!(text.lines().any(|l| l == line), "{line} is missing in\n{text}");
         }

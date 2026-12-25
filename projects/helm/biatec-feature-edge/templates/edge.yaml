@@ -55,7 +55,7 @@ spec:
             - name: INSTANCE_ID
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - { name: UPSTREAM_URL, value: {{ required "upstream.url is required" .Values.upstream.url | quote }} }
-            - { name: ENVIRONMENT, value: {{ .Values.environment | quote }} }
+            - { name: EDGE_ENVIRONMENT, value: {{ if .Values.trustedKeys }}{{ required "environment is required with trustedKeys" .Values.environment | quote }}{{ else }}{{ .Values.environment | quote }}{{ end }} }
             - { name: TRUSTED_KEYS, value: {{ join "," .Values.trustedKeys | quote }} }
             - { name: PEERS, value: "{{ $name }}-peers:9090" }
             - { name: DATA_DIR, value: /data }
