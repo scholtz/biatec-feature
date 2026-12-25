@@ -8,7 +8,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 use rustls::{ClientConfig, RootCertStore};
 
-use super::Identity;
+use super::{Guess, Identity};
 use crate::config::LdapConfig;
 use crate::error::{Error, Result};
 
@@ -42,20 +42,14 @@ fn settings(config: &LdapConfig) -> Result<LdapConnSettings> {
         .set_config(Arc::new(tls)))
 }
 
-/// Calls `settle` with the name of the account and whether the password is right, before
-/// anything takes longer for a right one. Goes on only if that succeeds.
-pub async fn authenticate(
-    config: &LdapConfig,
-    username: &str,
-    password: &str,
-    settle: impl AsyncFnOnce(&str, bool) -> Result<()>,
-) -> Result<Identity> {
+/// Also returns the name under which failures of the account count.
+pub async fn authenticate(config: &LdapConfig, guess: &Guess<'_>) -> Result<(String, Identity)> {
     let (connection, mut ldap) =
         LdapConnAsync::with_settings(settings(config)?, &config.url).await.map_err(unavailable)?;
     let driver = tokio::spawn(async move {
         let _ = connection.drive().await;
     });
-    let result = lookup(config, &mut ldap, username, password, settle).await;
+    let result = lookup(config, &mut ldap, guess).await;
     let _ = ldap.unbind().await;
     driver.abort();
     result
@@ -64,17 +58,15 @@ pub async fn authenticate(
 async fn lookup(
     config: &LdapConfig,
     ldap: &mut ldap3::Ldap,
-    username: &str,
-    password: &str,
-    settle: impl AsyncFnOnce(&str, bool) -> Result<()>,
-) -> Result<Identity> {
+    guess: &Guess<'_>,
+) -> Result<(String, Identity)> {
     let service = async |ldap: &mut ldap3::Ldap| -> Result<()> {
         let bind = ldap.simple_bind(&config.bind_dn, &config.bind_password).await;
         bind.and_then(|r| r.success()).map(|_| ()).map_err(unavailable)
     };
     service(ldap).await?;
 
-    let filter = config.user_filter.replace("{username}", &ldap_escape(username));
+    let filter = config.user_filter.replace("{username}", &ldap_escape(guess.username));
     let attributes = vec!["sAMAccountName", "uid", "displayName", "cn"];
     let (entries, _) = ldap
         .search(&config.base_dn, Scope::Subtree, &filter, attributes)
@@ -84,18 +76,20 @@ async fn lookup(
     // More than one match would leave open who is signing in.
     let mut users = entries.into_iter().filter(|e| !e.is_ref()).map(SearchEntry::construct);
     let (Some(user), None) = (users.next(), users.next()) else {
-        settle(username, false).await?;
+        guess.settle(guess.username, false).await?;
         return Err(Error::InvalidCredentials);
     };
-    // The directory can find the same person by several names.
-    let account = first(&user, "sAMAccountName").or_else(|| first(&user, "uid"));
-    let username = account.unwrap_or_else(|| username.to_owned()).to_lowercase();
+    let name = first(&user, "sAMAccountName").or_else(|| first(&user, "uid"));
+    let account = name.as_ref().unwrap_or(&user.dn).to_lowercase();
+    let username = name.map_or_else(|| guess.username.to_owned(), |name| name.to_lowercase());
 
-    let bind = ldap.simple_bind(&user.dn, password).await.map_err(unavailable)?;
+    // The directory may lock the account too, for everything else.
+    guess.allow(&account).await?;
+    let bind = ldap.simple_bind(&user.dn, guess.password).await.map_err(unavailable)?;
     match bind.rc {
-        0 => settle(&username, true).await?,
+        0 => guess.settle(&account, true).await?,
         INVALID_CREDENTIALS => {
-            settle(&username, false).await?;
+            guess.settle(&account, false).await?;
             return Err(Error::InvalidCredentials);
         }
         _ => return Err(unavailable(bind)),
@@ -115,7 +109,7 @@ async fn lookup(
         .filter_map(|e| first(&SearchEntry::construct(e), &config.group_attribute))
         .collect();
 
-    Ok(Identity {
+    let identity = Identity {
         provider: "ldap",
         external_id: username.clone(),
         display_name: first(&user, "displayName")
@@ -123,7 +117,8 @@ async fn lookup(
             .unwrap_or_else(|| username.clone()),
         username,
         groups,
-    })
+    };
+    Ok((account, identity))
 }
 
 fn first(entry: &SearchEntry, attribute: &str) -> Option<String> {
