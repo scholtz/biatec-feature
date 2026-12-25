@@ -183,6 +183,9 @@ pub struct Store {
     errors: Mutex<BTreeMap<String, String>>,
     /// Ids of projects that this edge had to refuse from its disk or a peer.
     refused: Mutex<HashSet<String>>,
+    /// The disk alone was not enough at the start, so somebody else has to say when
+    /// this edge is ready.
+    pub incomplete_disk: AtomicBool,
     /// There are no neighbours that could deliver them.
     alone: AtomicBool,
 }
@@ -202,6 +205,7 @@ impl Store {
             trust,
             errors: Mutex::default(),
             refused: Mutex::default(),
+            incomplete_disk: AtomicBool::new(false),
             alone: AtomicBool::new(false),
         };
         store.load_from_disk();
@@ -232,6 +236,8 @@ impl Store {
         // Otherwise the neighbours get a chance to deliver the rest first.
         if lock(&self.refused).is_empty() {
             self.set_ready();
+        } else {
+            self.incomplete_disk.store(true, Ordering::Relaxed);
         }
         info!(projects = self.projects().len(), "loaded snapshots from disk");
     }

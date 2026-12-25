@@ -219,7 +219,9 @@ impl Upstream {
             }
             // Everybody was asked, and what this edge has is better than nothing. But an
             // upstream that is still sending says itself when it has finished.
-            if !self.store.has_everything() && !self.receiving.load(Ordering::Relaxed) {
+            let partial =
+                self.store.incomplete_disk.load(Ordering::Relaxed) || !self.store.has_everything();
+            if partial && !self.receiving.load(Ordering::Relaxed) {
                 self.store.set_ready();
             }
         }
@@ -410,6 +412,15 @@ pub mod tests {
         assert!(copy.needs_peers(), "it goes on asking");
         asking.abort();
         following.abort();
+
+        // The upstream delivered the project and was gone before it had finished.
+        let mut cut_off = upstream("127.0.0.1:1", KEY);
+        let copy = Arc::new(trusting(&signer(), Some(dir.clone())));
+        Arc::get_mut(&mut cut_off).unwrap().store = copy.clone();
+        copy.install(signed(snapshot("shop", 1, FLAGS), &signer()), false).unwrap();
+        assert!(!copy.is_ready() && copy.has_everything());
+        cut_off.bootstrap_from_peers("127.0.0.1:1".into(), KEY.into()).await;
+        assert!(copy.is_ready());
 
         // The first neighbour lacks the project as well.
         let poor = Arc::new(Store::open(None));
