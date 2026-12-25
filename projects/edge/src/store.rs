@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -182,6 +183,8 @@ pub struct Store {
     errors: Mutex<BTreeMap<String, String>>,
     /// Ids of projects that this edge had to refuse from its disk or a peer.
     refused: Mutex<HashSet<String>>,
+    /// There are no neighbours that could deliver them.
+    alone: AtomicBool,
 }
 
 impl Store {
@@ -199,6 +202,7 @@ impl Store {
             trust,
             errors: Mutex::default(),
             refused: Mutex::default(),
+            alone: AtomicBool::new(false),
         };
         store.load_from_disk();
         store
@@ -324,7 +328,8 @@ impl Store {
         self.update(|state| {
             let had_some = !state.projects.is_empty() || !lock(&self.refused).is_empty();
             if names.is_empty() && had_some {
-                // More likely a broken or empty upstream database than the
+                // Every environment has at least the project of this product itself, so this
+                // is more likely a broken or empty upstream database than the
                 // deletion of every project.
                 bail!("upstream reports no projects, keeping the current ones");
             }
@@ -407,11 +412,17 @@ impl Store {
         !self.is_ready() || !self.has_everything()
     }
 
-    /// Whether nothing is missing that this edge had to refuse before.
+    /// This edge has no neighbours to wait for.
+    pub fn set_alone(&self) {
+        self.alone.store(true, Ordering::Relaxed);
+        self.set_ready();
+    }
+
+    /// Whether nothing is missing that a neighbour could deliver.
     pub fn has_everything(&self) -> bool {
         let state = self.state();
         let present: HashSet<String> = state.projects.keys().map(|name| id(name)).collect();
-        lock(&self.refused).is_subset(&present)
+        self.alone.load(Ordering::Relaxed) || lock(&self.refused).is_subset(&present)
     }
 
     pub fn checks_signatures(&self) -> bool {

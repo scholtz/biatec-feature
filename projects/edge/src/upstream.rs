@@ -60,6 +60,8 @@ pub fn client(url: &str, ca: Option<&str>, key: &str) -> Result<Client> {
 pub struct Upstream {
     pub client: Client,
     pub connected: AtomicBool,
+    /// The first state after a connection is on its way.
+    receiving: AtomicBool,
     instance_id: String,
     store: Arc<Store>,
     events: Arc<Events>,
@@ -70,6 +72,7 @@ impl Upstream {
         Ok(Self {
             client: client(&config.upstream_url, config.upstream_ca.as_deref(), &config.edge_key)?,
             connected: AtomicBool::new(false),
+            receiving: AtomicBool::new(false),
             instance_id: config.instance_id.clone(),
             store,
             events,
@@ -104,6 +107,7 @@ impl Upstream {
         loop {
             let result = self.follow_once(&mut backoff).await;
             self.store.disconnected();
+            self.receiving.store(false, Ordering::Relaxed);
             if self.connected.swap(false, Ordering::Relaxed) {
                 warn!("upstream connection lost, serving the last known state");
             }
@@ -122,7 +126,11 @@ impl Upstream {
         while let Some(message) = next(&mut stream).await? {
             if !self.connected.swap(true, Ordering::Relaxed) {
                 info!("connected to upstream");
+                self.receiving.store(true, Ordering::Relaxed);
                 backoff.reset();
+            }
+            if matches!(message, Message::SyncComplete(_)) {
+                self.receiving.store(false, Ordering::Relaxed);
             }
             match message {
                 // A rejected snapshot is recorded by the store. The stream
@@ -133,7 +141,9 @@ impl Upstream {
                 // The parent does not know which projects exist.
                 Message::SyncComplete(state) if state.incomplete && state.projects.is_empty() => {
                     self.store.uncertain();
-                    self.store.set_ready();
+                    if self.store.has_everything() {
+                        self.store.set_ready();
+                    }
                 }
                 Message::SyncComplete(complete) => {
                     if let Err(error) =
@@ -207,8 +217,11 @@ impl Upstream {
                     Err(error) => info!(%address, "peer not usable: {error:#}"),
                 }
             }
-            // Everybody was asked. What this edge has is better than nothing.
-            self.store.set_ready();
+            // Everybody was asked, and what this edge has is better than nothing. But an
+            // upstream that is still sending says itself when it has finished.
+            if !self.store.has_everything() && !self.receiving.load(Ordering::Relaxed) {
+                self.store.set_ready();
+            }
         }
     }
 
@@ -378,6 +391,25 @@ pub mod tests {
         let store = Arc::new(trusting(&signer(), Some(dir.clone())));
         Arc::get_mut(&mut replica).unwrap().store = store.clone();
         assert!(!store.is_ready() && store.needs_peers() && store.last_error().contains("refused"));
+
+        // The parent does not know which projects exist, and lacks this one too. That
+        // alone is no reason to answer without having asked the neighbours.
+        let lost = Arc::new(Store::open(None));
+        lost.install(signed(snapshot("web", 1, FLAGS), &signer()), false).unwrap();
+        lost.set_ready();
+        let mut child = upstream(&parent(lost).await, KEY);
+        let copy = Arc::new(trusting(&signer(), Some(dir.clone())));
+        Arc::get_mut(&mut child).unwrap().store = copy.clone();
+        let following = tokio::spawn(child.clone().follow());
+        until("connected", || child.connected.load(Ordering::Relaxed)).await;
+        until("the state", || !child.receiving.load(Ordering::Relaxed)).await;
+        assert!(!copy.is_ready());
+        let asking = child.clone().bootstrap_from_peers("127.0.0.1:1".into(), KEY.into());
+        let asking = tokio::spawn(asking);
+        until("ready after all neighbours failed", || copy.is_ready()).await;
+        assert!(copy.needs_peers(), "it goes on asking");
+        asking.abort();
+        following.abort();
 
         // The first neighbour lacks the project as well.
         let poor = Arc::new(Store::open(None));

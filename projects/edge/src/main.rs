@@ -53,8 +53,7 @@ async fn main() -> Result<()> {
     if let Some(peers) = config.peers.clone() {
         background.spawn(upstream.clone().bootstrap_from_peers(peers, config.edge_key.clone()));
     } else {
-        // Nobody else can deliver what the disk lacks.
-        store.set_ready();
+        store.set_alone();
     }
 
     let context_values = Arc::new(config.context_values.clone());
