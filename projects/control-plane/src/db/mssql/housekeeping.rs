@@ -13,6 +13,7 @@ impl SqlServer {
     /// Repeats the statement as long as there is more.
     async fn remove_all(&self, query: impl Fn() -> Statement) -> Result<u64> {
         let db = &mut self.connection().await?;
+        db.patient = true;
         let mut removed = 0;
         loop {
             let part = query().run(db).await?;
@@ -148,6 +149,7 @@ impl Housekeeping for SqlServer {
 
     async fn erase_metrics(&self, limit: i64) -> Result<u64> {
         let db = &mut self.connection().await?;
+        db.patient = true;
         let gone = sql("select distinct project from erasures where project is not null");
         let mut erased = 0;
         for project in gone.all::<String>(db).await? {
@@ -160,8 +162,10 @@ impl Housekeeping for SqlServer {
         let gone = sql("select distinct environment from erasures where environment is not null");
         for environment in gone.all::<String>(db).await? {
             let query = sql("delete top (@P2) from metric_events where environment = @P1
-                     and (stored_at <= (select max(at) from erasures where environment = @P1)
-                          or not exists (select 1 from environments where [key] = @P1))");
+                     and stored_at <= (
+                         select iif(exists (select 1 from environments where [key] = @P1),
+                             max(at), '9999-12-31')
+                         from erasures where environment = @P1)");
             let left = limit.saturating_sub_unsigned(erased);
             erased += query.bind(&environment).bind(left).run(db).await?;
             // A new one with the same key starts without any.
@@ -175,6 +179,7 @@ impl Housekeeping for SqlServer {
 
     async fn erase_exposures(&self, limit: i64) -> Result<u64> {
         let db = &mut self.connection().await?;
+        db.patient = true;
         let gone = sql("select distinct experiment from erasures where experiment is not null");
         let mut erased = 0;
         for experiment in gone.all::<Uuid>(db).await? {

@@ -25,6 +25,7 @@ impl Environments for Session {
         .run(&mut self.db)
         .await?;
         // Of an old one with the same key, if there is still something.
+        self.db.patient = true;
         sql("delete from usage where environment = @P1")
             .bind(environment.key)
             .run(&mut self.db)

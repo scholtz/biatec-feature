@@ -330,13 +330,13 @@ create table exposures (
 create table metric_events (
     id bigint identity primary key,
     project nvarchar(201) collate Latin1_General_100_BIN2 not null,
-    environment nvarchar(100) collate Latin1_General_100_BIN2 not null
-        index metric_events_by_environment,
+    environment nvarchar(100) collate Latin1_General_100_BIN2 not null,
     name varbinary(100) not null,
     unit varbinary(700) not null,
     value float not null,
     at datetime2(6) not null,
     stored_at datetime2(6) not null default sysutcdatetime(),
+    index metric_events_by_environment (environment, stored_at),
     index metric_events_by_unit (project, environment, name, unit, at) include (value)
 );
 
