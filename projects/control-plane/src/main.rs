@@ -9,7 +9,7 @@ use biatec_control_plane::{
     config::{Config, signer_from_env},
     grpc::SyncApi,
     hub::Hub,
-    internal, setup,
+    internal, logging, setup,
 };
 use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::sync::sync_service_server::SyncServiceServer;
@@ -23,7 +23,10 @@ use tracing::{info, warn};
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .json()
-        .with_env_filter(db::log_filter(std::env::var("RUST_LOG").ok()))
+        .with_env_filter(logging::filter(
+            &std::env::var("RUST_LOG").unwrap_or_default(),
+            &db::TALKATIVE,
+        ))
         .init();
     biatec_control_plane::tls_provider()
         .install_default()

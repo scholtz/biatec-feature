@@ -8,8 +8,8 @@ pub trait Housekeeping: Send + Sync {
     /// Returns how many there were.
     async fn remove(&self, outdated: Outdated) -> Result<u64>;
 
-    /// Deletes some events of projects that are gone, at most `limit`, and returns how
-    /// many. A new project can have the key of an old one, and keeps its own events.
+    /// Deletes some events of projects and environments that are gone, at most `limit`, and
+    /// returns how many. A new one can have the key of an old one, and keeps its own events.
     async fn erase_metrics(&self, limit: i64) -> Result<u64>;
 
     /// The same for exposures of experiments that are gone.

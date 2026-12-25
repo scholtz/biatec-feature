@@ -58,6 +58,7 @@ impl Environments for Session {
         for query in [
             "insert into erasures (experiment)
              select id from experiments where environment = @P1",
+            "insert into erasures (environment) values (@P1)",
             "delete from experiments where environment = @P1",
             "delete from flag_configs where environment = @P1",
             "delete from sdk_keys where environment = @P1",
@@ -66,7 +67,6 @@ impl Environments for Session {
             "delete from organization_roles where environment = @P1",
             "delete from organization_tokens where environment = @P1",
             "delete from edges where environment = @P1",
-            "delete from metric_events where environment = @P1",
             "delete from usage where environment = @P1",
             "delete from environments where [key] = @P1",
         ] {

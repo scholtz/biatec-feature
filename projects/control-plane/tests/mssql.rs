@@ -36,11 +36,13 @@ async fn half_a_transaction_is_never_stored() {
     assert!(tx.undo().await.is_err());
     assert!(tx.commit().await.is_err());
 
+    direct.run("insert into environments ([key], name) values ('production', '')").await.unwrap();
     let mut report = db.report().await.unwrap();
     assert!(report.is_new(Uuid::new_v4()).await.unwrap());
     let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
     let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
-    assert!(report.add_metrics("production", &[unusable]).await.is_err());
+    let error = report.add_metrics("production", &[unusable]).await;
+    assert!(matches!(error, Err(Error::Data(_))), "{error:?}");
     assert!(report.is_new(Uuid::new_v4()).await.is_err());
     assert!(report.commit().await.is_err());
     assert!(db.project_keys().await.unwrap().is_empty());

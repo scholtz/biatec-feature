@@ -5,13 +5,9 @@ use sqlx::postgres::PgDatabaseError;
 
 use super::{Error, mysql, postgres};
 
-/// What the program logs. `wanted` comes from `RUST_LOG`. One driver logs all errors of the
-/// server by itself, also those that are expected, and their texts have stored values. So
-/// somebody has to ask for it by its name.
-pub fn log_filter(wanted: Option<String>) -> String {
-    let wanted = wanted.filter(|wanted| !wanted.is_empty()).unwrap_or_else(|| "info".into());
-    if wanted.contains("mssql") { wanted } else { wanted + ",mssql_tds=off,mssql_rs=off" }
-}
+/// Crates that log all errors of the server by themselves, also those that are expected. Their
+/// texts have stored values, so somebody has to ask for them by name.
+pub const TALKATIVE: [&str; 2] = ["mssql_tds", "mssql_rs"];
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
@@ -34,22 +30,6 @@ impl From<sqlx::Error> for Error {
                 }
             }
             _ => Self::Other(text),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stored_values_are_logged_only_on_purpose() {
-        for (wanted, filter) in [
-            (None, "info,mssql_tds=off,mssql_rs=off"),
-            (Some("debug"), "debug,mssql_tds=off,mssql_rs=off"),
-            (Some("info,mssql_tds=warn"), "info,mssql_tds=warn"),
-        ] {
-            assert_eq!(log_filter(wanted.map(String::from)), filter);
         }
     }
 }

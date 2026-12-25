@@ -157,6 +157,14 @@ impl Housekeeping for SqlServer {
             let left = limit.saturating_sub_unsigned(erased);
             erased += query.bind(&project).bind(left).run(db).await?;
         }
+        let gone = sql("select distinct environment from erasures where environment is not null");
+        for environment in gone.all::<String>(db).await? {
+            let query = sql("delete top (@P2) from metric_events where environment = @P1
+                     and (stored_at <= (select max(at) from erasures where environment = @P1)
+                          or not exists (select 1 from environments where [key] = @P1))");
+            let left = limit.saturating_sub_unsigned(erased);
+            erased += query.bind(&environment).bind(left).run(db).await?;
+        }
         Ok(erased)
     }
 

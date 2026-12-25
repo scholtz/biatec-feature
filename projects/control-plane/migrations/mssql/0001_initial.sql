@@ -325,11 +325,13 @@ create table exposures (
     primary key (experiment, unit)
 );
 
+-- The environment is no foreign key: there can be too many events to delete them together with
+-- it, so `erasures` has it too.
 create table metric_events (
     id bigint identity primary key,
     project nvarchar(201) collate Latin1_General_100_BIN2 not null,
     environment nvarchar(100) collate Latin1_General_100_BIN2 not null
-        references environments index metric_events_by_environment,
+        index metric_events_by_environment,
     name varbinary(100) not null,
     unit varbinary(700) not null,
     value float not null,
@@ -361,6 +363,7 @@ create table erasures (
     id bigint identity primary key,
     project nvarchar(201) collate Latin1_General_100_BIN2,
     experiment uniqueidentifier,
+    environment nvarchar(100) collate Latin1_General_100_BIN2,
     at datetime2(6) not null default sysutcdatetime()
 );
 

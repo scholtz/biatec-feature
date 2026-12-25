@@ -12,6 +12,7 @@ pub mod grpc;
 pub mod hub;
 pub mod internal;
 pub mod limits;
+pub mod logging;
 pub mod messages;
 pub mod model;
 pub mod setup;

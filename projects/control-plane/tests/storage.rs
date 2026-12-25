@@ -426,6 +426,38 @@ async fn events_of_a_deleted_project_are_erased() {
     assert_eq!(db.erase_exposures(9).await.unwrap(), 1);
 }
 
+/// Some engines delete them at once, others later.
+#[tokio::test]
+async fn events_of_a_deleted_environment_are_erased() {
+    let (db, direct, _own) = database::create().await;
+    let create = async || {
+        let mut tx = db.begin().await.unwrap();
+        let new = NewEnvironment { key: "e", name: "e", protected: false, position: 0 };
+        tx.insert_environment(&new).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    let add = async |count: usize| {
+        let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
+        let metric = NewMetric { project, name, unit, value: 1.0, at: 1 };
+        let mut report = db.report().await.unwrap();
+        report.add_metrics("e", &vec![metric; count]).await?;
+        report.commit().await
+    };
+    create().await;
+    add(3).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    tx.environment("e").await.unwrap();
+    tx.delete_environment("e").await.unwrap();
+    tx.commit().await.unwrap();
+    let late = add(1).await;
+    assert!(matches!(late, Err(Error::ForeignKey(_))), "{late:?}");
+    // The events of a new one with the same key stay.
+    create().await;
+    add(2).await.unwrap();
+    while db.erase_metrics(1).await.unwrap() > 0 {}
+    assert_eq!(direct.number("select count(*) from metric_events").await, 2);
+}
+
 #[tokio::test]
 async fn everything_outdated_can_be_removed() {
     let (db, _own) = prepared().await;

@@ -43,7 +43,7 @@ pub use catalog::{
     Membership, OrganizationSummary, ProjectSummary, RoleBinding, SdkKeyRecord, TokenRecord,
     UsageRecord, UserRecord,
 };
-pub use driver::log_filter;
+pub use driver::TALKATIVE;
 pub use error::{Error, Result};
 pub use experiments::{
     ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Results, VariantTotals,
