@@ -134,7 +134,8 @@ impl Catalog for SqlServer {
              from flags f outer apply (
                  select max(day) as day from usage where project = f.project
                      and flag = cast(cast(f.[key] collate Latin1_General_100_BIN2_UTF8
-                         as varchar(600)) as varbinary(600))) u
+                         as varchar(600)) as varbinary(600))
+                     and environment in (select [key] from environments)) u
              where project = @P1 order by f.[key]",
         );
         rows.bind(project).all(&mut self.connection().await?).await

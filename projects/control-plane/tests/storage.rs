@@ -639,6 +639,8 @@ async fn events_of_a_deleted_environment_are_erased() {
     };
     let mut tx = db.begin().await.unwrap();
     tx.insert_project(&project("a")).await.unwrap();
+    let flag = json!({ "key": "f", "type": "boolean", "variants": { "on": true } });
+    tx.insert_flag("a", &serde_json::from_value(flag).unwrap()).await.unwrap();
     tx.commit().await.unwrap();
     create().await;
     add(3).await.unwrap();
@@ -653,12 +655,14 @@ async fn events_of_a_deleted_environment_are_erased() {
     let late = db.report().await.unwrap().add_usage("e", &usage).await;
     assert!(matches!(late, Err(Error::ForeignKey(_))), "{late:?}");
     assert!(used().await.is_empty());
+    assert_eq!(db.flags("a").await.unwrap()[0].last_evaluated, None);
     // The events of a new one with the same key stay.
     create().await;
     add(2).await.unwrap();
     while db.erase_metrics(1).await.unwrap() > 0 {}
     assert_eq!(direct.number("select count(*) from metric_events").await, 2);
     assert_eq!(used().await, [2]);
+    assert!(db.flags("a").await.unwrap()[0].last_evaluated.is_some());
     // Also without a new one.
     let mut tx = db.begin().await.unwrap();
     tx.delete_environment("e").await.unwrap();
