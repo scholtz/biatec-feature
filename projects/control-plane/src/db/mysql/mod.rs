@@ -133,9 +133,12 @@ fn added<T>(result: Result<T, sqlx::Error>) -> Result<bool> {
 /// Which kind of error a number is.
 pub(super) fn meaning(number: u16) -> fn(String) -> Error {
     match number {
-        // Too many connections, shutdown, too long for a lock, deadlock, a server that only
-        // reads, stopped, or too long for a query.
-        1040 | 1053 | 1205 | 1213 | 1290 | 1317 | 1836 | 3024 => Error::Unavailable,
+        // Too many connections (1203 and 1226 are limits of the account), shutdown, too long
+        // for a lock, deadlock, a server that only reads, stopped, too long for a query, or a
+        // connection that the server has closed.
+        1040 | 1053 | 1203 | 1205 | 1213 | 1226 | 1290 | 1317 | 1836 | 3024 | 4031 => {
+            Error::Unavailable
+        }
         // Null, out of range, no date, wrong characters, too long, a date or a number out of
         // range in a calculation, no valid JSON or too many levels of it, or a check that
         // failed. What does not fit becomes null in `json_table`.
