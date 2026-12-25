@@ -9,16 +9,19 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use biatec_proto::sha256;
 use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
+use biatec_proto::{MAX_MESSAGE_BYTES, sha256};
+use prost::Message;
 
 use crate::store::lock;
 
 const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
-/// Of each kind in one report. An entry has a few names of at most 100 bytes
-/// each, so a report stays below the limit of a gRPC message.
+/// Of each kind in one report.
 const BATCH: usize = 8_000;
+/// Of each kind as well, so that a report with long names stays below the limit
+/// of a message: the upstream refuses a larger one, with the data of everybody.
+const BATCH_BYTES: usize = MAX_MESSAGE_BYTES / 4;
 
 /// Entries of all projects. When it is full, the project with the most entries
 /// loses one for each new entry of another project, so nobody can push out the
@@ -59,9 +62,11 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
         full
     }
 
-    /// Up to `max` entries, the same number of each project if there are more.
-    fn take(&mut self, max: usize) -> Vec<(String, K, V)> {
+    /// Up to `max` entries, the same number of each project if there are more,
+    /// and none after [`BATCH_BYTES`].
+    fn take<M: Message>(&mut self, max: usize, message: fn(K, V) -> M) -> Vec<M> {
         let mut out = Vec::new();
+        let mut bytes = 0;
         // The smallest first, what they do not need is left for the others.
         let mut order: Vec<_> =
             self.projects.iter().map(|(p, own)| (own.len(), p.clone())).collect();
@@ -73,8 +78,11 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
             let Some(own) = self.projects.get_mut(&project) else { continue };
             let keys: Vec<K> = own.keys().take(share).cloned().collect();
             for key in keys {
-                if let Some(value) = own.remove(&key) {
-                    out.push((project.clone(), key, value));
+                if bytes < BATCH_BYTES
+                    && let Some(value) = own.remove(&key)
+                {
+                    out.push(message(key, value));
+                    bytes += out.last().map_or(0, size);
                 }
             }
         }
@@ -82,6 +90,11 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
         self.len -= out.len();
         out
     }
+}
+
+/// In a report, with its header.
+fn size<M: Message>(entry: &M) -> usize {
+    entry.encoded_len() + 8
 }
 
 struct Buffer {
@@ -152,30 +165,23 @@ impl Events {
     pub fn next_batch(&self) -> Option<ReportEventsRequest> {
         let mut buffer = lock(&self.buffer);
         if buffer.pending.is_none() {
-            let exposures: Vec<_> = buffer
-                .exposures
-                .take(BATCH)
-                .into_iter()
-                .map(|(_, (experiment_id, unit, variant), timestamp_ms)| Exposure {
-                    experiment_id,
-                    unit,
-                    variant,
-                    timestamp_ms,
-                })
-                .collect();
-            let metrics: Vec<_> =
-                buffer.metrics.take(BATCH).into_iter().map(|(_, _, metric)| metric).collect();
+            let exposures =
+                buffer.exposures.take(BATCH, |(experiment_id, unit, variant), timestamp_ms| {
+                    Exposure { experiment_id, unit, variant, timestamp_ms }
+                });
+            let metrics = buffer.metrics.take(BATCH, |_, metric| metric);
+            let mut evaluations = Vec::new();
+            let mut bytes = 0;
             let counted: Vec<_> = buffer.counts.keys().take(BATCH).cloned().collect();
-            let evaluations: Vec<_> = counted
-                .into_iter()
-                .filter_map(|key| buffer.counts.remove_entry(&key))
-                .map(|((project, flag_key, variant), count)| EvaluationCount {
-                    project,
-                    flag_key,
-                    variant,
-                    count,
-                })
-                .collect();
+            for key in counted {
+                if bytes >= BATCH_BYTES {
+                    break;
+                }
+                let count = buffer.counts.remove(&key).unwrap_or_default();
+                let (project, flag_key, variant) = key;
+                evaluations.push(EvaluationCount { project, flag_key, variant, count });
+                bytes += evaluations.last().map_or(0, size);
+            }
             if exposures.is_empty() && metrics.is_empty() && evaluations.is_empty() {
                 return None;
             }
@@ -225,6 +231,26 @@ mod tests {
         }
         assert_eq!(events.dropped.load(Ordering::Relaxed), 5);
         assert_eq!(events.next_batch().unwrap().metrics.len(), BATCH);
+    }
+
+    #[test]
+    fn long_names_do_not_make_a_report_too_large() {
+        let events = Events::default();
+        let long = |i: usize| format!("{i:0>200}");
+        for i in 0..BATCH {
+            events.count(&long(0), &long(i), Some(&long(1)));
+            events.metric(&long(0), long(1), long(i), 1.0);
+            events.exposure(&long(0), &long(0), long(i), &long(1));
+        }
+        let (mut counts, mut metrics, mut exposures) = (0, 0, 0);
+        while let Some(batch) = events.next_batch() {
+            assert!(batch.encoded_len() < MAX_MESSAGE_BYTES);
+            counts += batch.evaluations.len();
+            metrics += batch.metrics.len();
+            exposures += batch.exposures.len();
+            events.confirm();
+        }
+        assert_eq!((counts, metrics, exposures), (BATCH, BATCH, BATCH));
     }
 
     #[test]

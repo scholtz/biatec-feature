@@ -41,8 +41,8 @@ export async function followProject(project: string) {
 export const organization = computed(() => state.organizations.find((o) => o.current));
 /** The operator of the installation manages environments, edges and accounts for everybody. */
 export const isOperator = computed(() => state.me?.organization === 'default');
-/** Installations with a single organization do not show that there could be more. */
-export const showOrganization = computed(() => !!organization.value && (!isOperator.value || state.organizations.length > 1));
+/** Installations for a single organization do not show that there could be more. */
+export const showOrganization = computed(() => !!organization.value && (!isOperator.value || state.organizations.length > 1 || !!state.methods?.sign_up));
 
 const invitationKey = 'biatec-invitation';
 // The browser throws when it blocks the storage.

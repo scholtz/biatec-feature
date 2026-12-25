@@ -435,7 +435,16 @@ impl<'a> Scope<'a> {
         let path = match args.first().map(|a| a.as_ref()) {
             None | Some(Value::Null) => return Cow::Borrowed(self.data),
             Some(Value::String(s)) if s.is_empty() => return Cow::Borrowed(self.data),
-            Some(path) => to_text(path),
+            Some(path) => {
+                // A list or an object becomes text as a whole.
+                if (path.is_array() || path.is_object())
+                    && !weight(path, 0).is_some_and(|steps| self.spend(steps))
+                {
+                    self.steps.set(0);
+                    return own(Value::Null);
+                }
+                to_text(path)
+            }
         };
         self.lookup(&path).filter(|v| !v.is_null()).unwrap_or(default)
     }
@@ -703,8 +712,9 @@ mod tests {
             json!({"map": [list(50_000), {"==": ["x".repeat(100_000), "x".repeat(100_000)]}]}),
             json!({"map": [list(50_000), {"sem_ver": ["1".repeat(100_000), "=", "1"]}]}),
             json!({"map": [list(50_000), {"in": [list(1_000), [list(1_000)]]}]}),
+            json!({"or": vec![json!({"var": [{"var": "big"}]}); 2_000]}),
         ] {
-            assert_eq!(try_run(rule, json!({})), None);
+            assert_eq!(try_run(rule, json!({ "big": list(50_000) })), None);
         }
         let data = json!({"items": list(1_000), "text": "x".repeat(200_000)});
         assert!(try_run(whole, data).is_some());
