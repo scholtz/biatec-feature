@@ -225,6 +225,12 @@ impl Checked {
 #[derive(Clone, Copy)]
 pub struct Unlimited;
 
+/// Other websites cannot send this header.
+pub fn require_client(headers: &HeaderMap) -> Result<()> {
+    let missing = || Error::Forbidden(Message::HeaderMissing { header: CLIENT_HEADER.into() });
+    headers.contains_key(CLIENT_HEADER).then_some(()).ok_or_else(missing)
+}
+
 async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
     if let Some(value) = parts.headers.get(header::AUTHORIZATION) {
         let value = value.to_str().map_err(|_| Error::Unauthorized)?;
@@ -232,8 +238,8 @@ async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
     }
     let session = cookie(&parts.headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
     let changes = !matches!(parts.method, Method::GET | Method::HEAD);
-    if changes && !parts.headers.contains_key(CLIENT_HEADER) {
-        return Err(Error::Forbidden(Message::HeaderMissing { header: CLIENT_HEADER.into() }));
+    if changes {
+        require_client(&parts.headers)?;
     }
     let wanted = match parts.headers.get(ORGANIZATION_HEADER) {
         Some(key) => Some(key.to_str().map_err(|_| Error::NotFound(Message::ItemNotFound))?),
@@ -493,6 +499,57 @@ pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     }
     tx.commit().await?;
     Ok(set_cookie(app, SESSION_COOKIE, &session, SESSION_HOURS * 3600, "Strict"))
+}
+
+/// One sign-in with a provider. The browser keeps the secret in a cookie, and
+/// everything else follows from it: whoever only starts sign-ins stores nothing.
+pub struct Flow {
+    provider: &'static str,
+    pub secret: String,
+}
+
+impl Flow {
+    pub fn new(provider: &'static str) -> Self {
+        Self { provider, secret: secret("") }
+    }
+
+    /// The flow of this browser, if the answer belongs to it.
+    pub fn resume(provider: &'static str, secret: &str, state: &str) -> Result<Self> {
+        let flow = Self { provider, secret: secret.to_owned() };
+        (flow.state() == state).then_some(flow).ok_or(Error::InvalidCredentials)
+    }
+
+    fn part(&self, purpose: &str) -> String {
+        URL_SAFE_NO_PAD.encode(sha256(format!("{} {purpose} {}", self.provider, self.secret)))
+    }
+
+    pub fn state(&self) -> String {
+        self.part("state")
+    }
+
+    pub fn verifier(&self) -> String {
+        self.part("verifier")
+    }
+
+    pub fn nonce(&self) -> String {
+        self.part("nonce")
+    }
+
+    pub fn challenge(&self) -> String {
+        URL_SAFE_NO_PAD.encode(sha256(self.verifier()))
+    }
+
+    /// Call this after the provider has accepted the code. Each flow works once.
+    pub async fn finish(&self, db: &PgPool) -> Result<()> {
+        let first = sqlx::query(
+            "insert into oidc_flows (state_hash, verifier, nonce, expires_at)
+             values ($1, '', '', now() + interval '1 day') on conflict do nothing",
+        )
+        .bind(sha256(self.state()))
+        .execute(db)
+        .await?;
+        (first.rows_affected() == 1).then_some(()).ok_or(Error::InvalidCredentials)
+    }
 }
 
 pub fn set_cookie(app: &App, name: &str, value: &str, seconds: i32, same_site: &str) -> String {

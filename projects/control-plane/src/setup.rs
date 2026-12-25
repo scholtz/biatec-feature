@@ -192,10 +192,23 @@ pub async fn housekeeping(db: PgPool) {
 /// without what it does not know yet. Does nothing for unchanged projects.
 pub async fn republish_projects(db: &PgPool) {
     let projects = sqlx::query_scalar("select key from projects order by key").fetch_all(db).await;
-    let projects: Vec<String> = projects.unwrap_or_else(|error| {
+    let mut projects: Vec<String> = projects.unwrap_or_else(|error| {
         warn!(%error, "projects could not be checked");
         vec![]
     });
+    // What fails for a moment is repeated soon, and the rest after an hour.
+    for pause in [0, 5, 30, 120] {
+        if projects.is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(pause)).await;
+        projects = publish_each(db, projects).await;
+    }
+}
+
+/// Returns the projects that failed.
+async fn publish_each(db: &PgPool, projects: Vec<String>) -> Vec<String> {
+    let mut failed = vec![];
     for project in projects {
         let result: Result<()> = async {
             let mut tx = db.begin().await?;
@@ -207,7 +220,11 @@ pub async fn republish_projects(db: &PgPool) {
         match result {
             // Deleted since the list was read.
             Ok(()) | Err(Error::NotFound(_)) => {}
-            Err(error) => warn!(%error, project, "project could not be published again"),
+            Err(error) => {
+                warn!(%error, project, "project could not be published again");
+                failed.push(project);
+            }
         }
     }
+    failed
 }

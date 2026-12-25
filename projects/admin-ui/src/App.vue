@@ -39,9 +39,9 @@ async function enter(event: Event) {
 }
 
 async function logout() {
-  await attempt(() => request('POST', '/auth/logout'));
-  // A full load also clears data of the previous user from memory.
-  location.href = '/login';
+  // A full load also clears data of the previous user from memory. Never show the
+  // sign-in page while the session still works.
+  if (await attempt(() => request('POST', '/auth/logout'))) location.href = '/login';
 }
 </script>
 

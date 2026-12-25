@@ -82,11 +82,10 @@ pub async fn create_environment(
     };
     audit(&mut tx, entry).await?;
     tx.commit().await?;
-    // One by one, so that no organization waits for the projects of the others. Goes
-    // on when the caller leaves, and what fails is repeated every hour.
+    // One by one, so that no organization waits for the projects of the others. It can
+    // take longer than the caller waits.
     let db = app.db.clone();
-    let work = tokio::spawn(async move { republish_projects(&db).await });
-    work.await.map_err(|e| Error::Internal(e.to_string()))?;
+    tokio::spawn(async move { republish_projects(&db).await });
     Ok(created(row))
 }
 

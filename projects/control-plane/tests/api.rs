@@ -635,7 +635,19 @@ async fn projects_environments_and_keys_can_be_managed(db: PgPool) {
     test.fails(&admin, "POST", "/environments", qa, "conflict").await;
     let bad = json!({"key": "Q A", "name": "QA"});
     test.fails(&admin, "POST", "/environments", bad, "invalid").await;
-    assert!(test.served("qa", json!({})).await.0 >= 1, "a new environment gets all projects");
+    // In the background, one after the other.
+    let mut left = 100;
+    while sqlx::query_scalar::<_, i64>("select count(*) from snapshots where environment = 'qa'")
+        .fetch_one(&test.db)
+        .await
+        .unwrap()
+        < 2
+    {
+        left -= 1;
+        assert!(left > 0, "a new environment gets all projects");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(test.served("qa", json!({})).await.0 >= 1);
     test.ok(&admin, "PATCH", "/environments/qa", json!({"protected": true})).await;
     test.fails(&admin, "DELETE", "/environments/qa", none.clone(), "conflict").await;
     test.fails(&admin, "PATCH", "/environments/nope", json!({"name": "x"}), "not_found").await;
@@ -1286,22 +1298,16 @@ async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
 #[sqlx::test]
 async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
     let (test, operator) = Test::new(db).await;
-    for name in ["acme", "bob"] {
+    for name in ["acme", "bob", "zed"] {
         let user = stranger(&test, &operator, name).await;
         furnish(&test, &user, &format!("{name}.web")).await;
     }
     let mut lock = test.db.begin().await.unwrap();
     let hold = "select 1 from projects where key = 'bob.web' for update";
     sqlx::query(hold).execute(&mut *lock).await.unwrap();
-    let request = Request::post("/api/v1/environments")
-        .header("x-biatec-client", "test")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::COOKIE, &operator.0)
-        .body(Body::from(json!({"key": "qa", "name": "QA"}).to_string()))
-        .unwrap();
-    let creating = tokio::spawn(test.router.clone().oneshot(request));
+    let create = test.ok(&operator, "POST", "/environments", json!({"key": "qa", "name": "QA"}));
+    tokio::time::timeout(Duration::from_secs(5), create).await.unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert!(!creating.is_finished(), "waits for the project of bob");
     let published = "select count(*) from snapshots where environment = 'qa' and project = $1";
     let count = async |project: &str| -> i64 {
         sqlx::query_scalar(published).bind(project).fetch_one(&test.db).await.unwrap()
@@ -1311,10 +1317,16 @@ async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
     let path = "/projects/acme.web/flags/secret-flag/environments/development/kill";
     let kill = test.ok(&acme, "POST", path, json!({}));
     tokio::time::timeout(Duration::from_secs(5), kill).await.unwrap();
-    // The project disappears while the request waits for it.
+    // The project disappears while the publishing waits for it.
     sqlx::query("delete from projects where key = 'bob.web'").execute(&mut *lock).await.unwrap();
     lock.commit().await.unwrap();
-    assert_eq!(creating.await.unwrap().unwrap().status(), StatusCode::CREATED);
+    // The one after it.
+    let mut left = 100;
+    while count("zed.web").await == 0 {
+        left -= 1;
+        assert!(left > 0, "goes on after a deleted project");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     assert_eq!(count("bob.web").await, 0);
 }
 
@@ -1377,10 +1389,13 @@ async fn sign_in_with_github(db: PgPool) {
     test.router = api::router(test.app.clone());
     for (code, accepted) in [("good", true), ("bad", false)] {
         let start = Request::get("/api/v1/auth/github/start").body(Body::empty()).unwrap();
-        let (status, _, cookie) = test.send(start).await;
-        assert_eq!(status, StatusCode::SEE_OTHER);
-        let cookie = cookie.unwrap().split(';').next().unwrap().to_owned();
-        let state = cookie.split_once('=').unwrap().1;
+        let start = test.router.clone().oneshot(start).await.unwrap();
+        assert_eq!(start.status(), StatusCode::SEE_OTHER);
+        let value = |name| start.headers().get(name).unwrap().to_str().unwrap();
+        let cookie = value(header::SET_COOKIE).split(';').next().unwrap().to_owned();
+        let address = reqwest::Url::parse(value(header::LOCATION)).unwrap();
+        let state = address.query_pairs().find(|(name, _)| name == "state").unwrap().1;
+        assert!(!address.as_str().contains(cookie.split_once('=').unwrap().1), "stays secret");
         let callback = format!("/api/v1/auth/github/callback?state={state}&code={code}");
         // Another browser cannot finish the flow.
         let foreign = Request::get(&callback).body(Body::empty()).unwrap();
@@ -1412,6 +1427,12 @@ async fn sign_in_with_github(db: PgPool) {
             assert_eq!(sign_ins, ["admin (local)"]);
             // Once only.
             assert!(test.send(finish()).await.2.is_none());
+            // Only sign-ins that worked store something, not everybody who starts one.
+            let stored: i64 = sqlx::query_scalar("select count(*) from oidc_flows")
+                .fetch_one(&test.db)
+                .await
+                .unwrap();
+            assert_eq!(stored, 1);
         }
     }
 }

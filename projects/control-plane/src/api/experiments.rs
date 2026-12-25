@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -229,17 +229,12 @@ pub async fn results(
     Path((project, key)): Path<(String, String)>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
+    let name = format!("{project} {key}");
     let Some(turn) = &principal.turn else {
         return calculate(&app.db, &project, &key, None).await.map(Json);
     };
-    let places = turn.for_results().await?;
-    // The database goes on with a query when the caller leaves, so the places have
-    // to be held until it is done.
-    let work = tokio::spawn(async move {
-        let _places = places;
-        calculate(&app.db, &project, &key, Some(Instant::now() + RESULTS_TIME)).await
-    });
-    work.await.map_err(|e| Error::Internal(e.to_string()))?.map(Json)
+    let work = async move { calculate(&app.db, &project, &key, Some(RESULTS_TIME)).await };
+    turn.results(name, work).await.map(Json)
 }
 
 /// The next statement ends in time.
@@ -256,7 +251,8 @@ async fn hurry(tx: &mut PgConnection, end: Option<Instant>) -> Result<()> {
     Ok(())
 }
 
-async fn calculate(db: &PgPool, project: &str, key: &str, end: Option<Instant>) -> Result<Value> {
+async fn calculate(db: &PgPool, project: &str, key: &str, time: Option<Duration>) -> Result<Value> {
+    let end = time.map(|time| Instant::now() + time);
     let mut tx = db.begin().await?;
     hurry(&mut tx, end).await?;
     type Row = (Uuid, String, String, Jsonb<Vec<Metric>>, Option<Jsonb<BTreeMap<String, u32>>>);

@@ -41,9 +41,9 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
     type Rejection = Error;
 
     async fn from_request(mut request: Request, app: &App) -> Result<Self, Error> {
-        let limit = match request.extensions().get::<Unlimited>() {
-            Some(_) => MAX_BODY_BYTES,
-            None => BODY_BYTES,
+        let (limit, time) = match request.extensions().get::<Unlimited>() {
+            Some(_) => (MAX_BODY_BYTES, 15 * BODY_TIME),
+            None => (BODY_BYTES, BODY_TIME),
         };
         DefaultBodyLimit::max(limit).apply(&mut request);
         let checked = request.extensions().get::<Checked>().cloned();
@@ -55,9 +55,9 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
             turn.leave();
         }
         let result: Result<Json<T>, JsonRejection> =
-            tokio::time::timeout(BODY_TIME, Json::from_request(request, app))
+            tokio::time::timeout(time, Json::from_request(request, app))
                 .await
-                .map_err(|_| Error::Invalid(Message::InvalidBody { detail: "timeout".into() }))?;
+                .map_err(|_| Error::TooSlow)?;
         if let Some(turn) = turn {
             turn.again().await?;
         }

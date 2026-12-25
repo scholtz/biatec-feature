@@ -4,8 +4,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use serde_json::Value;
 use sqlx::PgConnection;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, SemaphorePermit};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
 
 use crate::auth::OPERATOR;
 use crate::error::{Error, Result};
@@ -42,28 +44,52 @@ const PARALLEL_REQUESTS: usize = 4;
 /// else.
 static RESULTS: Semaphore = Semaphore::const_new(4);
 /// Time for the results of one experiment.
-pub const RESULTS_TIME: Duration = Duration::from_secs(30);
+pub const RESULTS_TIME: Duration = Duration::from_secs(20);
+/// Time to wait for one of the common places.
+const RESULTS_WAIT: Duration = Duration::from_secs(5);
+
+/// The last results of an organization, for those that waited meanwhile.
+#[derive(Debug)]
+struct Results {
+    experiment: String,
+    at: Instant,
+    value: Value,
+}
+
+type Slot = tokio::sync::Mutex<Option<Results>>;
 
 /// Lets the requests of an organization wait for each other, before they take
 /// anything that others need.
 #[derive(Debug, Default)]
-pub struct Turns(Mutex<HashMap<String, Weak<Semaphore>>>);
+pub struct Turns {
+    requests: Mutex<HashMap<String, Weak<Semaphore>>>,
+    results: Mutex<HashMap<String, Weak<Slot>>>,
+}
+
+/// What the organization has, or something new when nobody uses it any more.
+fn shared<T>(
+    all: &Mutex<HashMap<String, Weak<T>>>,
+    organization: &str,
+    new: impl FnOnce() -> T,
+) -> Arc<T> {
+    let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(used) = all.get(organization).and_then(Weak::upgrade) {
+        return used;
+    }
+    all.retain(|_, one| one.strong_count() > 0);
+    let one = Arc::new(new());
+    all.insert(organization.to_owned(), Arc::downgrade(&one));
+    one
+}
 
 impl Turns {
+    fn slot(&self, organization: &str) -> Arc<Slot> {
+        shared(&self.results, organization, Slot::default)
+    }
+
     /// The request is in progress until the permit is dropped.
-    async fn wait(&self, organization: &str, places: usize) -> Result<OwnedSemaphorePermit> {
-        let turns = {
-            let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            match all.get(organization).and_then(Weak::upgrade) {
-                Some(turns) => turns,
-                None => {
-                    all.retain(|_, turns| turns.strong_count() > 0);
-                    let turns = Arc::new(Semaphore::new(places));
-                    all.insert(organization.to_owned(), Arc::downgrade(&turns));
-                    turns
-                }
-            }
-        };
+    async fn wait(&self, organization: &str) -> Result<OwnedSemaphorePermit> {
+        let turns = shared(&self.requests, organization, || Semaphore::new(PARALLEL_REQUESTS));
         let busy = || Error::Unavailable(format!("too many requests of {organization} at once"));
         let permit = tokio::time::timeout(Duration::from_secs(20), turns.acquire_owned()).await;
         permit.map_err(|_| busy())?.map_err(|_| busy())
@@ -80,7 +106,7 @@ pub struct Turn {
 
 impl Turn {
     pub async fn new(turns: Arc<Turns>, organization: &str) -> Result<Arc<Self>> {
-        let permit = Mutex::new(Some(turns.wait(organization, PARALLEL_REQUESTS).await?));
+        let permit = Mutex::new(Some(turns.wait(organization).await?));
         Ok(Arc::new(Self { turns, organization: organization.to_owned(), permit }))
     }
 
@@ -90,18 +116,42 @@ impl Turn {
     }
 
     pub async fn again(&self) -> Result<()> {
-        self.set(Some(self.turns.wait(&self.organization, PARALLEL_REQUESTS).await?));
+        self.set(Some(self.turns.wait(&self.organization).await?));
         Ok(())
     }
 
-    /// Gives up the place among the ordinary requests for one that is only for
-    /// results, so that they never hold up a change.
-    pub async fn for_results(&self) -> Result<(OwnedSemaphorePermit, SemaphorePermit<'static>)> {
+    /// Gives up the place among the ordinary requests, so that results never hold up
+    /// a change, and calculates the ones of an experiment. An organization gets one
+    /// calculation at a time, and those that wait for the same results share it.
+    pub async fn results(
+        &self,
+        experiment: String,
+        work: impl Future<Output = Result<Value>> + Send + 'static,
+    ) -> Result<Value> {
         self.leave();
-        let own = self.turns.wait(&format!("{} results", self.organization), 1).await?;
+        let arrived = Instant::now();
+        let slot = self.turns.slot(&self.organization);
         let busy = || Error::Unavailable("too many results at once".into());
-        let shared = tokio::time::timeout(Duration::from_secs(20), RESULTS.acquire()).await;
-        Ok((own, shared.map_err(|_| busy())?.map_err(|_| busy())?))
+        // Longer than others need: they wait for a common place, and calculate.
+        let own = tokio::time::timeout(RESULTS_TIME + RESULTS_WAIT * 2, slot.lock_owned()).await;
+        let mut own = own.map_err(|_| busy())?;
+        if let Some(last) = own.as_ref()
+            && last.experiment == experiment
+            && last.at >= arrived
+        {
+            return Ok(last.value.clone());
+        }
+        let shared = tokio::time::timeout(RESULTS_WAIT, RESULTS.acquire()).await;
+        let shared = shared.map_err(|_| busy())?.map_err(|_| busy())?;
+        // The database goes on with a query when the caller leaves, so the places
+        // have to be held until it is done.
+        let work = tokio::spawn(async move {
+            let _shared = shared;
+            let value = work.await?;
+            *own = Some(Results { experiment, at: Instant::now(), value: value.clone() });
+            Ok(value)
+        });
+        work.await.map_err(|e| Error::Internal(e.to_string()))?
     }
 
     fn set(&self, permit: Option<OwnedSemaphorePermit>) {
@@ -286,14 +336,38 @@ mod tests {
         let turns = Turns::default();
         let mut busy = vec![];
         for _ in 0..PARALLEL_REQUESTS {
-            busy.push(turns.wait("acme", PARALLEL_REQUESTS).await.unwrap());
+            busy.push(turns.wait("acme").await.unwrap());
         }
-        assert!(turns.wait("acme", PARALLEL_REQUESTS).await.is_err());
-        let _ = turns.wait("other", PARALLEL_REQUESTS).await.unwrap();
+        assert!(turns.wait("acme").await.is_err());
+        let _ = turns.wait("other").await.unwrap();
         busy.pop();
-        let _ = turns.wait("acme", PARALLEL_REQUESTS).await.unwrap();
+        let _ = turns.wait("acme").await.unwrap();
         busy.clear();
-        let _ = turns.wait("new", PARALLEL_REQUESTS).await.unwrap();
-        assert_eq!(turns.0.lock().unwrap().len(), 1, "forgets those without requests");
+        let _ = turns.wait("new").await.unwrap();
+        assert_eq!(turns.requests.lock().unwrap().len(), 1, "forgets those without requests");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_requests_share_the_results() {
+        let turns = Arc::new(Turns::default());
+        let calculated = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ask = |experiment: &'static str| {
+            let (turns, calculated) = (turns.clone(), calculated.clone());
+            tokio::spawn(async move {
+                let turn = Turn::new(turns, "acme").await?;
+                let work = async move {
+                    tokio::time::sleep(RESULTS_TIME).await;
+                    Ok((calculated.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1).into())
+                };
+                turn.results(experiment.into(), work).await
+            })
+        };
+        let asked: Vec<_> = (0..20).map(|_| ask("a")).collect();
+        for answer in asked {
+            assert_eq!(answer.await.unwrap().unwrap(), 1);
+        }
+        let (other, later) = (ask("b"), ask("a"));
+        assert_eq!(other.await.unwrap().unwrap(), 2);
+        assert_eq!(later.await.unwrap().unwrap(), 3, "nobody gets old results");
     }
 }
