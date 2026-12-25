@@ -34,7 +34,7 @@ The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@ho
 - Create the database first (`create database feature`). Its user needs all privileges on it.
 - Two triggers keep the audit log append-only. With binary logging, MySQL lets only administrators create triggers, so set `log_bin_trust_function_creators=1` for the first start. MySQL runs triggers with the rights of the account that created them, so this account has to stay. If the start failed with error 1419, create the empty database again.
 - MySQL cannot notify the replicas about changes. Each one asks twice a second, so a change reaches edges at other replicas up to half a second later.
-- A directory group or the identifier of an account has at most 700 characters.
+- Texts have a limited length, for example 700 characters for a directory group or the identifier of an account, and JSON values at most 100 levels. The API answers longer ones with 422.
 - API tokens expire at the latest at the end of the year 9999.
 - MySQL cannot undo a migration that stops halfway. Restore the backup before you try again.
 

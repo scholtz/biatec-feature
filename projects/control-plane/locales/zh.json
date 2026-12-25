@@ -13,6 +13,7 @@
   "ItemNotFound": "找不到该项",
   "AlreadyExists": "该项已存在",
   "ReferenceInvalid": "引用的项不存在或仍在使用中",
+  "ValueNotStorable": "某个值过长、嵌套过深或包含无法存储的字符",
   "RoleRequired": "需要{role}角色",
   "ProjectRoleRequired": "需要在整个项目 '{project}' 中拥有{role}角色",
   "EnvironmentRoleRequired": "需要在项目 '{project}' 的环境 '{environment}' 中拥有{role}角色",

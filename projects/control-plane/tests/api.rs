@@ -1299,53 +1299,69 @@ async fn lists_and_imports_have_a_limited_size() {
     test.fails(&acme, "POST", &format!("{base}/flags"), flag, "conflict").await;
 }
 
-/// The rights are read before the body, and it can take its time.
+/// Engines differ in what they can store, but not in the answer.
+#[tokio::test]
+async fn a_value_that_cannot_be_stored_is_a_mistake_of_the_caller() {
+    let (test, operator) = Test::new().await;
+    let group = if database::is_postgres() { "a\0b".into() } else { "x".repeat(701) };
+    let binding = json!({"group_name": group, "role": "viewer"});
+    test.fails(&operator, "POST", "/role-bindings", binding, "invalid").await;
+}
+
+/// The rights are read before the body, and it can take its time. After a while they are read
+/// again, and in any case in the transaction.
 #[tokio::test]
 async fn a_removed_administrator_cannot_finish_a_request() {
     let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
     let bob = stranger(&test, &operator, "bob").await;
-    let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
-    let accept = json!({"invitation": invitation["invitation"]});
-    test.ok(&bob, "POST", "/invitations/accept", accept).await;
-    let direct = test.direct.clone();
-    let late = futures::stream::once(async move {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let remove = "delete from organization_roles where organization = 'acme' and user_id =
-            (select id from users where username = 'bob')";
-        direct.run(remove).await.unwrap();
-        Ok::<_, std::io::Error>(json!({"name": "back", "role": "admin"}).to_string())
-    });
-    let request = |method: &str, path: &str, body: Body| {
-        Request::builder()
-            .method(method)
-            .uri(format!("/api/v1{path}"))
-            .header("x-biatec-client", "test")
-            .header("x-biatec-organization", "acme")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::COOKIE, &bob.0)
-            .body(body)
-            .unwrap()
-    };
-    let later = |body: Value| {
-        Body::from_stream(futures::stream::once(async move {
-            tokio::time::sleep(Duration::from_millis(1_000)).await;
-            Ok::<_, std::io::Error>(body.to_string())
-        }))
-    };
-    let key = json!({"environment": "production", "kind": "server", "name": "x"});
-    let own = json!({"organization": "acme"});
-    let answers = futures_join(
-        [
-            request("POST", "/tokens", Body::from_stream(late)),
-            request("POST", "/projects/acme.web/sdk-keys", later(key)),
-            request("DELETE", "/organization", later(own)),
-        ]
-        .into_iter()
-        .map(|request| test.send(request)),
-    )
-    .await;
-    assert!(answers.iter().all(|a| a.0 == StatusCode::CONFLICT), "{answers:?}");
+    for pause in [Duration::ZERO, Duration::from_millis(300)] {
+        let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
+        let accept = json!({"invitation": invitation["invitation"]});
+        test.ok(&bob, "POST", "/invitations/accept", accept).await;
+        // The rights of all three were read when they wait for their body.
+        let started = Arc::new(tokio::sync::Barrier::new(3));
+        let removed = Arc::new(tokio::sync::Barrier::new(3));
+        let request = |method: &str, path: &str, body: Value, removes: bool| {
+            let (started, removed) = (started.clone(), removed.clone());
+            let direct = test.direct.clone();
+            let body = futures::stream::once(async move {
+                started.wait().await;
+                if removes {
+                    let remove = "delete from organization_roles where organization = 'acme'
+                        and user_id = (select id from users where username = 'bob')";
+                    direct.run(remove).await.unwrap();
+                    tokio::time::sleep(pause).await;
+                }
+                removed.wait().await;
+                Ok::<_, std::io::Error>(body.to_string())
+            });
+            Request::builder()
+                .method(method)
+                .uri(format!("/api/v1{path}"))
+                .header("x-biatec-client", "test")
+                .header("x-biatec-organization", "acme")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &bob.0)
+                .body(Body::from_stream(body))
+                .unwrap()
+        };
+        let token = json!({"name": "back", "role": "admin"});
+        let key = json!({"environment": "production", "kind": "server", "name": "x"});
+        let own = json!({"organization": "acme"});
+        let requests = [
+            request("POST", "/tokens", token, true),
+            request("POST", "/projects/acme.web/sdk-keys", key, false),
+            request("DELETE", "/organization", own, false),
+        ];
+        let answers = futures_join(requests.into_iter().map(|request| test.send(request))).await;
+        for (status, body, _) in &answers {
+            // A slow computer can also make the first round take a while.
+            let refused = *status == StatusCode::CONFLICT
+                || pause.is_zero() && *status == StatusCode::FORBIDDEN;
+            assert!(refused, "{status} {body}");
+        }
+    }
     let keys = test.ok(&acme, "GET", "/projects/acme.web/sdk-keys", json!({})).await;
     assert_eq!(keys, json!([]));
     assert_eq!(test.ok(&acme, "GET", "/tokens", json!({})).await, json!([]));

@@ -13,6 +13,7 @@
   "ItemNotFound": "項目が見つかりませんでした",
   "AlreadyExists": "すでに存在します",
   "ReferenceInvalid": "参照先の項目が存在しないか、まだ使用中です",
+  "ValueNotStorable": "値が長すぎるか、入れ子が深すぎるか、保存できない文字が含まれています",
   "RoleRequired": "{role}ロールが必要です",
   "ProjectRoleRequired": "プロジェクト'{project}'全体に対する{role}ロールが必要です",
   "EnvironmentRoleRequired": "プロジェクト'{project}'の環境'{environment}'に対する{role}ロールが必要です",

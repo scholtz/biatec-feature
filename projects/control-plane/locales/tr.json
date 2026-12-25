@@ -13,6 +13,7 @@
   "ItemNotFound": "öğe bulunamadı",
   "AlreadyExists": "bu öğe zaten var",
   "ReferenceInvalid": "başvurulan bir öğe mevcut değil veya hâlâ kullanılıyor",
+  "ValueNotStorable": "bir değer çok uzun, çok derin iç içe geçmiş veya saklanamayan karakterler içeriyor",
   "RoleRequired": "{role} rolü gerekli",
   "ProjectRoleRequired": "'{project}' projesinin tamamında {role} rolü gerekli",
   "EnvironmentRoleRequired": "'{project}' projesinde ve '{environment}' ortamında {role} rolü gerekli",

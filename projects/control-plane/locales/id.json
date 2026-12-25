@@ -13,6 +13,7 @@
   "ItemNotFound": "item tidak ditemukan",
   "AlreadyExists": "ini sudah ada",
   "ReferenceInvalid": "item yang dirujuk tidak ada atau masih digunakan",
+  "ValueNotStorable": "sebuah nilai terlalu panjang, bersarang terlalu dalam, atau memiliki karakter yang tidak dapat disimpan",
   "RoleRequired": "diperlukan peran {role}",
   "ProjectRoleRequired": "diperlukan peran {role} di seluruh proyek '{project}'",
   "EnvironmentRoleRequired": "diperlukan peran {role} di proyek '{project}' dan lingkungan '{environment}'",

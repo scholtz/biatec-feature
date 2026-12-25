@@ -13,6 +13,7 @@
   "ItemNotFound": "لم يُعثر على العنصر",
   "AlreadyExists": "هذا العنصر موجود بالفعل",
   "ReferenceInvalid": "أحد العناصر المشار إليها غير موجود أو لا يزال مستخدمًا",
+  "ValueNotStorable": "إحدى القيم طويلة جدًا أو متداخلة بعمق كبير أو تحتوي على محارف لا يمكن تخزينها",
   "RoleRequired": "يلزم دور {role}",
   "ProjectRoleRequired": "يلزم دور {role} في كامل المشروع '{project}'",
   "EnvironmentRoleRequired": "يلزم دور {role} في المشروع '{project}' والبيئة '{environment}'",

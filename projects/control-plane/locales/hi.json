@@ -13,6 +13,7 @@
   "ItemNotFound": "आइटम नहीं मिला",
   "AlreadyExists": "यह पहले से मौजूद है",
   "ReferenceInvalid": "जिस आइटम का रेफ़रेंस दिया गया है वह मौजूद नहीं है या अब भी इस्तेमाल में है",
+  "ValueNotStorable": "कोई मान बहुत लंबा है, बहुत गहराई तक नेस्टेड है या उसमें ऐसे वर्ण हैं जिन्हें सहेजा नहीं जा सकता",
   "RoleRequired": "{role} रोल ज़रूरी है",
   "ProjectRoleRequired": "पूरे प्रोजेक्ट '{project}' में {role} रोल ज़रूरी है",
   "EnvironmentRoleRequired": "प्रोजेक्ट '{project}' और एनवायरनमेंट '{environment}' में {role} रोल ज़रूरी है",
