@@ -63,7 +63,7 @@ pub trait FromRow: Sized {
 
 /// A row as a JSON object with the names of the columns. The statement has to name them
 /// too: with `select *` a column that the next version adds would break this one, which
-/// still runs during an upgrade. Bytes are not supported, so no hash gets into an answer.
+/// still runs during an upgrade, and secrets such as `password_hash` would get into answers.
 impl FromRow for Value {
     fn from_row(row: &Row) -> Result<Self> {
         let mut object = Map::new();
