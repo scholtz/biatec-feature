@@ -53,7 +53,7 @@ A signature does not say that data is the newest. Somebody who controls that way
 2. Get the public key, where the private one is: `docker run --rm -e SIGNING_KEY ghcr.io/scholtz/biatec-feature/control-plane:<version> public-key`. `GET /api/v1/signing-key` shows it too, but whoever controls the control plane could exchange it there.
 3. Upgrade all edges, parents before their children, because an older edge does not pass signatures on. Then set `trustedKeys` and `environment` in the edge chart. An edge that gets no signed flags does not become ready, and Kubernetes keeps the old replicas.
 
-To change the key, first give the edges both public keys, then change `SIGNING_KEY`. Wait until `biatec_edge_snapshot_signed` names the new key for every project on every edge: what an edge has on its disk is refused without the old public key. Then remove it. An error of a signature appears in the GUI under *Environments*, and flags stay at the last good state.
+To change the key, first give the edges both public keys, then change `SIGNING_KEY`. Wait until `biatec_edge_snapshot_signed` names the new key for every project on every edge: what an edge has on its disk is refused without the old public key. Then remove it. An edge that restarts without contact to the control plane serves the projects whose files it accepts, and answers requests for the others with status 503. An error of a signature appears in the GUI under *Environments*, and flags stay at the last good state.
 
 ### Access to flagd ports
 

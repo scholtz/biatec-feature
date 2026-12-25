@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -133,8 +132,6 @@ pub struct State {
     ready: bool,
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
-    /// The last list of the upstream, also after the connection is lost.
-    last_expected: Option<Vec<String>>,
     /// The upstream itself may be out of date.
     uncertain: bool,
     /// Projects whose last snapshot from the upstream was not usable.
@@ -167,11 +164,6 @@ impl State {
                 .is_some_and(|names| names.iter().all(|n| self.projects.contains_key(n)))
     }
 
-    /// Whether the upstream has ever sent everything that it has.
-    pub fn had_list(&self) -> bool {
-        self.last_expected.is_some()
-    }
-
     /// Names of all projects that exist, also of those without a usable state.
     pub fn known_projects(&self) -> Option<BTreeSet<String>> {
         let expected = self.expected.as_ref()?;
@@ -188,13 +180,6 @@ pub struct Store {
     trust: Trust,
     /// By `id` of the project. An empty one stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
-    /// Ids of projects that this edge had to refuse, wherever they came from.
-    refused: Mutex<HashSet<String>>,
-    /// The disk alone was not enough at the start, so somebody else has to say when
-    /// this edge is ready.
-    pub incomplete_disk: AtomicBool,
-    /// There are no neighbours that could deliver them.
-    alone: AtomicBool,
 }
 
 impl Store {
@@ -211,9 +196,6 @@ impl Store {
             dir,
             trust,
             errors: Mutex::default(),
-            refused: Mutex::default(),
-            incomplete_disk: AtomicBool::new(false),
-            alone: AtomicBool::new(false),
         };
         store.load_from_disk();
         store
@@ -236,16 +218,10 @@ impl Store {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
                 // The name of the file is the id, also when nothing in it can be read.
                 let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                lock(&self.refused).insert(id.clone());
                 lock(&self.errors).insert(id, format!("stored snapshot refused: {error:#}"));
             }
         }
-        // Otherwise the neighbours get a chance to deliver the rest first.
-        if lock(&self.refused).is_empty() {
-            self.set_ready();
-        } else {
-            self.incomplete_disk.store(true, Ordering::Relaxed);
-        }
+        self.set_ready();
         info!(projects = self.projects().len(), "loaded snapshots from disk");
     }
 
@@ -259,8 +235,6 @@ impl Store {
         let guard = lock(&self.write);
         let mut state = State::clone(&self.state.load());
         change(&mut state)?;
-        // As long as something is missing, the neighbours are asked first.
-        state.synced |= state.expected.is_some() && self.has_everything_in(&state);
         let nothing_exists = state.expected.as_ref().is_some_and(Vec::is_empty);
         state.ready |= state.synced && (nothing_exists || !state.projects.is_empty());
         state.keys = state
@@ -284,7 +258,6 @@ impl Store {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
                 lock(&self.errors).insert(id(&name), message);
-                lock(&self.refused).insert(id(&name));
                 self.update(|state| {
                     state.rejected.insert(name);
                     Ok(())
@@ -313,29 +286,18 @@ impl Store {
     }
 
     /// Uses a snapshot of a peer, unless the upstream has already sent the
-    /// project or a list without it. Its state is at least as recent. A project that
-    /// was created after the last list waits for the upstream too: a neighbour cannot
-    /// tell it from a deleted one, whose keys must not work again.
+    /// project or a list without it. Its state is at least as recent.
     pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
-        let name = snapshot.project.clone();
-        let wanted = |state: &State| {
-            let listed = state.last_expected.as_ref().is_none_or(|names| names.contains(&name));
-            listed && !state.projects.contains_key(&name)
-        };
-        if !wanted(&self.state()) {
-            return Ok(());
-        }
-        let project = Project::load(snapshot, &self.trust).inspect_err(|_| {
-            lock(&self.refused).insert(id(&name));
-        })?;
-        let project = Arc::new(project);
+        let project = Arc::new(Project::load(snapshot, &self.trust)?);
+        let name = project.snapshot.project.clone();
         self.update(|state| {
-            if wanted(state) {
+            let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
+            if !deleted && !state.projects.contains_key(&name) {
                 self.persist(&project.snapshot);
                 if !state.rejected.contains(&name) {
                     lock(&self.errors).remove(&id(&name));
                 }
-                state.projects.insert(name.clone(), project);
+                state.projects.insert(name, project);
             }
             Ok(())
         })
@@ -350,7 +312,7 @@ impl Store {
     /// `certain` is false when the upstream may be out of date itself.
     pub fn retain_from(&self, names: &[String], certain: bool) -> Result<()> {
         self.update(|state| {
-            let had_some = !state.projects.is_empty() || !lock(&self.refused).is_empty();
+            let had_some = !state.projects.is_empty() || !lock(&self.errors).is_empty();
             if names.is_empty() && had_some {
                 // Every environment has at least the project of this product itself, so this
                 // is more likely a broken or empty upstream database than the
@@ -373,10 +335,9 @@ impl Store {
             };
             let missing: HashSet<String> = names.iter().filter(missing).map(|n| id(n)).collect();
             lock(&self.errors).retain(|id, _| missing.contains(id));
-            lock(&self.refused).retain(|id| missing.contains(id));
             state.expected = Some(names.to_vec());
-            state.last_expected = Some(names.to_vec());
             state.uncertain = !certain;
+            state.synced = true;
             Ok(())
         })
     }
@@ -429,27 +390,6 @@ impl Store {
             state.rejected.clear();
             Ok(())
         });
-    }
-
-    /// Whether a neighbour could still have something that this edge lacks.
-    pub fn needs_peers(&self) -> bool {
-        !self.is_ready() || !self.has_everything()
-    }
-
-    /// This edge has no neighbours to wait for.
-    pub fn set_alone(&self) {
-        self.alone.store(true, Ordering::Relaxed);
-        self.set_ready();
-    }
-
-    /// Whether nothing is missing that a neighbour could deliver.
-    pub fn has_everything(&self) -> bool {
-        self.has_everything_in(&self.state())
-    }
-
-    fn has_everything_in(&self, state: &State) -> bool {
-        let present: HashSet<String> = state.projects.keys().map(|name| id(name)).collect();
-        self.alone.load(Ordering::Relaxed) || lock(&self.refused).is_subset(&present)
     }
 
     pub fn checks_signatures(&self) -> bool {
@@ -693,11 +633,6 @@ pub mod tests {
         assert!(store.project("deleted").is_none() && store.project("b").is_some());
         assert!(!store.state().is_complete(), "b is old");
         assert_eq!(store.state().known_projects().unwrap().len(), 2);
-        store.disconnected();
-        store.install_missing(snapshot("deleted", 1, FLAGS)).unwrap();
-        assert!(store.project("deleted").is_none(), "the neighbour did not hear of it");
-        store.install_missing(snapshot("deleted", 1, "{")).unwrap();
-        assert!(!store.needs_peers(), "nobody wants it");
     }
 
     #[test]
@@ -710,10 +645,7 @@ pub mod tests {
         std::fs::write(dir.join("broken.snap"), b"garbage").unwrap();
 
         let restarted = Store::open(Some(dir.clone()));
-        assert!(!restarted.is_ready() && restarted.needs_peers(), "a neighbour may have the rest");
-        restarted.retain(&[]).unwrap_err();
-        restarted.set_ready();
-        assert!(restarted.is_ready() && restarted.needs_peers());
+        assert!(restarted.is_ready());
         assert_eq!(restarted.project("a").unwrap().snapshot.revision, 7);
         assert!(restarted.authenticate("server-b").is_some());
 

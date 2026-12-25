@@ -60,8 +60,6 @@ pub fn client(url: &str, ca: Option<&str>, key: &str) -> Result<Client> {
 pub struct Upstream {
     pub client: Client,
     pub connected: AtomicBool,
-    /// The first state after a connection is on its way.
-    receiving: AtomicBool,
     instance_id: String,
     store: Arc<Store>,
     events: Arc<Events>,
@@ -72,7 +70,6 @@ impl Upstream {
         Ok(Self {
             client: client(&config.upstream_url, config.upstream_ca.as_deref(), &config.edge_key)?,
             connected: AtomicBool::new(false),
-            receiving: AtomicBool::new(false),
             instance_id: config.instance_id.clone(),
             store,
             events,
@@ -107,7 +104,6 @@ impl Upstream {
         loop {
             let result = self.follow_once(&mut backoff).await;
             self.store.disconnected();
-            self.receiving.store(false, Ordering::Relaxed);
             if self.connected.swap(false, Ordering::Relaxed) {
                 warn!("upstream connection lost, serving the last known state");
             }
@@ -126,11 +122,7 @@ impl Upstream {
         while let Some(message) = next(&mut stream).await? {
             if !self.connected.swap(true, Ordering::Relaxed) {
                 info!("connected to upstream");
-                self.receiving.store(true, Ordering::Relaxed);
                 backoff.reset();
-            }
-            if matches!(message, Message::SyncComplete(_)) {
-                self.receiving.store(false, Ordering::Relaxed);
             }
             match message {
                 // A rejected snapshot is recorded by the store. The stream
@@ -141,9 +133,7 @@ impl Upstream {
                 // The parent does not know which projects exist.
                 Message::SyncComplete(state) if state.incomplete && state.projects.is_empty() => {
                     self.store.uncertain();
-                    if self.store.has_everything() {
-                        self.store.set_ready();
-                    }
+                    self.store.set_ready();
                 }
                 Message::SyncComplete(complete) => {
                     if let Err(error) =
@@ -194,67 +184,27 @@ impl Upstream {
         }
     }
 
-    /// Gets from other replicas what this edge lacks: the first state while the
-    /// upstream is down, and projects that it had to refuse. Never returns.
-    pub async fn follow_peers(self: Arc<Self>, peers: String, key: String) {
-        let mut changes = self.store.changes();
+    /// Gets the first state from another replica while the upstream is down.
+    pub async fn bootstrap_from_peers(self: Arc<Self>, peers: String, key: String) {
         loop {
-            self.ask_peers(&peers, &key).await;
-            if changes.changed().await.is_err() {
+            sleep(Duration::from_secs(2)).await;
+            if self.store.is_ready() {
                 return;
             }
-        }
-    }
-
-    async fn ask_peers(&self, peers: &str, key: &str) {
-        let mut backoff = Backoff::new(Duration::from_secs(2), Duration::from_secs(30));
-        let mut lookups = 0;
-        while self.store.needs_peers() {
-            // Edges without a first state wait only for a moment.
-            let ready = self.store.is_ready();
-            sleep(if ready { backoff.next_delay() } else { Duration::from_secs(2) }).await;
-            if !self.store.needs_peers() {
-                return;
-            }
-            let addresses = match tokio::net::lookup_host(peers).await {
-                Ok(addresses) => addresses.collect(),
-                // There is no address as long as no replica is ready, but the name
-                // service can also have a problem of its own.
-                Err(error) => {
-                    info!(peers, %error, "no address of a peer");
-                    lookups += 1;
-                    if lookups < 5 {
-                        continue;
-                    }
-                    vec![]
-                }
-            };
-            let mut copied = false;
+            let Ok(addresses) = tokio::net::lookup_host(&peers).await else { continue };
             for address in addresses {
-                match self.copy_from(&format!("http://{address}"), key).await {
-                    Ok(complete) => {
+                match self.copy_from(&format!("http://{address}"), &key).await {
+                    Ok(()) => {
                         info!(%address, "state copied from peer");
-                        copied = true;
-                        if complete && self.store.has_everything() {
-                            break;
-                        }
+                        return;
                     }
                     Err(error) => info!(%address, "peer not usable: {error:#}"),
                 }
             }
-            // Everybody was asked, and what this edge has is better than nothing. But an
-            // upstream that is still sending says itself when it has finished, and one
-            // that was cut off may have had much more.
-            let partial = self.store.incomplete_disk.load(Ordering::Relaxed)
-                || (self.store.state().had_list() && !self.store.has_everything());
-            if (copied || partial) && !self.receiving.load(Ordering::Relaxed) {
-                self.store.set_ready();
-            }
         }
     }
 
-    /// Says whether the other one was sure to have all projects.
-    async fn copy_from(&self, url: &str, key: &str) -> Result<bool> {
+    async fn copy_from(&self, url: &str, key: &str) -> Result<()> {
         let mut client = client(url, None, key)?;
         let request = client.watch(self.watch_request());
         let mut stream = timeout(Duration::from_secs(5), request).await??.into_inner();
@@ -266,9 +216,10 @@ impl Upstream {
                         warn!("peer sent an unusable snapshot of {name}: {error:#}");
                     }
                 }
-                Message::SyncComplete(state) => {
-                    ensure!(!self.store.projects().is_empty(), "it has no usable flags");
-                    return Ok(!state.incomplete);
+                Message::SyncComplete(_) => {
+                    self.store.set_ready();
+                    ensure!(self.store.is_ready(), "it has no usable flags");
+                    return Ok(());
                 }
                 Message::Heartbeat(_) => {}
             }
@@ -288,7 +239,7 @@ async fn next(stream: &mut Streaming<WatchResponse>) -> Result<Option<Message>> 
 pub mod tests {
     use super::*;
     use crate::relay::Relay;
-    use crate::store::tests::{FLAGS, signed, signer, snapshot, trusting};
+    use crate::store::tests::{FLAGS, signed, signer, snapshot};
     use biatec_proto::sha256;
     use biatec_proto::sync::sync_service_server::SyncServiceServer;
     use biatec_proto::watch;
@@ -334,7 +285,7 @@ pub mod tests {
     }
 
     async fn until(what: &str, check: impl Fn() -> bool) {
-        for _ in 0..1500 {
+        for _ in 0..500 {
             if check() {
                 return;
             }
@@ -402,96 +353,8 @@ pub mod tests {
         store.set_ready();
         assert!(replica.copy_from(&url, "wrong").await.is_err());
         assert!(!replica.store.is_ready());
-        replica.ask_peers(&address, KEY).await;
+        replica.clone().bootstrap_from_peers(address, KEY.into()).await;
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
-    }
-
-    /// The control plane is down, and a restarted replica cannot use one of its files.
-    #[tokio::test]
-    async fn a_neighbour_fills_what_the_disk_lacks() {
-        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let before = trusting(&signer(), Some(dir.clone()));
-        before.install(signed(snapshot("web", 1, FLAGS), &signer()), true).unwrap();
-        Store::open(Some(dir.clone())).install(snapshot("shop", 1, FLAGS), true).unwrap();
-        let mut replica = upstream("127.0.0.1:1", KEY);
-        let store = Arc::new(trusting(&signer(), Some(dir.clone())));
-        Arc::get_mut(&mut replica).unwrap().store = store.clone();
-        assert!(!store.is_ready() && store.needs_peers() && store.last_error().contains("refused"));
-
-        // The parent does not know which projects exist, and lacks this one too. That
-        // alone is no reason to answer without having asked the neighbours.
-        let lost = Arc::new(Store::open(None));
-        lost.install(signed(snapshot("web", 1, FLAGS), &signer()), false).unwrap();
-        lost.set_ready();
-        let mut child = upstream(&parent(lost).await, KEY);
-        let copy = Arc::new(trusting(&signer(), Some(dir.clone())));
-        Arc::get_mut(&mut child).unwrap().store = copy.clone();
-        let following = tokio::spawn(child.clone().follow());
-        until("connected", || child.connected.load(Ordering::Relaxed)).await;
-        until("the state", || !child.receiving.load(Ordering::Relaxed)).await;
-        assert!(!copy.is_ready());
-        let asking = child.clone().follow_peers("127.0.0.1:1".into(), KEY.into());
-        let asking = tokio::spawn(asking);
-        until("ready after all neighbours failed", || copy.is_ready()).await;
-        assert!(copy.needs_peers(), "it goes on asking");
-        asking.abort();
-        following.abort();
-
-        // A new edge refuses what the upstream has, and the neighbour is better.
-        let fresh = upstream("127.0.0.1:1", KEY);
-        fresh.store.install(snapshot("web", 1, FLAGS), false).unwrap();
-        fresh.store.install(snapshot("shop", 3, "{"), false).unwrap_err();
-        let cut_off = timeout(Duration::from_secs(3), fresh.ask_peers("127.0.0.1:1", KEY)).await;
-        assert!(cut_off.is_err() && !fresh.store.is_ready(), "there may be more projects");
-        fresh.store.retain(&["shop".into(), "web".into()]).unwrap();
-        assert!(!fresh.store.is_ready() && fresh.store.needs_peers());
-        let good = Arc::new(Store::open(None));
-        good.install(snapshot("shop", 2, FLAGS), false).unwrap();
-        good.set_ready();
-        let address = parent(good.clone()).await;
-        let asking = tokio::spawn(fresh.clone().follow_peers(address, KEY.into()));
-        until("ready", || fresh.store.is_ready()).await;
-        assert!(fresh.store.is_ready() && fresh.store.project("shop").is_some());
-        assert!(fresh.store.last_error().contains("shop@3"), "the upstream is still wrong");
-        // The same with a project that is new long after the start.
-        until("nothing to ask", || !fresh.store.needs_peers()).await;
-        good.install(snapshot("new", 1, FLAGS), false).unwrap();
-        fresh.store.install(snapshot("new", 2, "{"), false).unwrap_err();
-        fresh.store.retain(&["shop".into(), "web".into(), "new".into()]).unwrap();
-        until("the new project", || fresh.store.project("new").is_some()).await;
-        asking.abort();
-
-        // The upstream delivered the project and was gone before it had finished.
-        let mut cut_off = upstream("127.0.0.1:1", KEY);
-        let copy = Arc::new(trusting(&signer(), Some(dir.clone())));
-        Arc::get_mut(&mut cut_off).unwrap().store = copy.clone();
-        copy.install(signed(snapshot("shop", 1, FLAGS), &signer()), false).unwrap();
-        assert!(!copy.is_ready() && copy.has_everything());
-        cut_off.ask_peers("127.0.0.1:1", KEY).await;
-        assert!(copy.is_ready());
-
-        // The first neighbour lacks the project as well.
-        let poor = Arc::new(Store::open(None));
-        poor.install(signed(snapshot("web", 2, FLAGS), &signer()), false).unwrap();
-        poor.set_ready();
-        let poor = parent(poor).await;
-        replica.copy_from(&format!("http://{poor}"), KEY).await.unwrap();
-        assert!(store.needs_peers());
-        // The upstream has the project, but cannot deliver it.
-        store.retain(&["shop".into(), "web".into()]).unwrap();
-        assert!(store.needs_peers() && !store.last_error().is_empty());
-
-        let neighbour = Arc::new(Store::open(None));
-        for name in ["shop", "web"] {
-            neighbour.install(signed(snapshot(name, 2, FLAGS), &signer()), false).unwrap();
-        }
-        neighbour.set_ready();
-        replica.ask_peers(&parent(neighbour).await, KEY).await;
-        assert_eq!(store.project("shop").unwrap().snapshot.revision, 2);
-        assert_eq!(store.project("web").unwrap().snapshot.revision, 1);
-        assert_eq!(store.last_error(), "");
-        assert!(store.is_ready() && !store.needs_peers());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
