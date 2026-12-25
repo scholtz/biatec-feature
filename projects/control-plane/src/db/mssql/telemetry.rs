@@ -177,9 +177,7 @@ impl Report for Session {
 
     async fn add_metrics(&mut self, environment: &str, metrics: &[NewMetric]) -> Result<()> {
         // Also keeps it: whoever deletes it erases only what is stored before.
-        let known = sql("select 1 from environments with (repeatableread, rowlock)
-             where [key] = @P1");
-        if known.bind(environment).optional::<i64>(&mut self.db).await?.is_none() {
+        if !self.keep_environment(environment).await? {
             return Err(Error::ForeignKey(format!("no environment {environment}")));
         }
         let metrics = table(metrics, |m| {

@@ -49,6 +49,30 @@ async fn half_a_transaction_is_never_stored() {
     assert_eq!(direct.number("select count(*) from event_batches").await, 0);
 }
 
+/// As when the server moves to another machine.
+#[tokio::test]
+async fn a_statement_that_the_server_ends_can_be_repeated() {
+    if database::engine() != Engine::SqlServer {
+        return;
+    }
+    let (db, direct, _own) = database::create().await;
+    let mut holder = db.begin().await.unwrap();
+    holder.insert_project(&project("a")).await.unwrap();
+    let mut waiting = db.begin().await.unwrap();
+    let new = project("a");
+    let kill = async {
+        let blocked = "select cast(session_id as nvarchar(10)) from sys.dm_exec_requests
+             where database_id = db_id() and blocking_session_id <> 0";
+        let mut sessions = vec![];
+        while sessions.is_empty() {
+            sessions = direct.texts(blocked).await;
+        }
+        direct.run(&format!("kill {}", sessions[0])).await.unwrap();
+    };
+    let (ended, ()) = tokio::join!(waiting.insert_project(&new), kill);
+    assert!(matches!(ended, Err(Error::Unavailable(_))), "{ended:?}");
+}
+
 #[tokio::test]
 async fn readers_that_would_wait_for_writers_are_refused() {
     if database::engine() != Engine::SqlServer {

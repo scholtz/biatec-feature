@@ -56,6 +56,8 @@ impl Environments for Session {
             self.lock_row(&project, Lock::Alone).await?;
         }
         for query in [
+            // Nobody can add something to it any more.
+            "select 1 from environments with (xlock, rowlock) where [key] = @P1",
             "insert into erasures (experiment)
              select id from experiments where environment = @P1",
             "insert into erasures (environment) values (@P1)",

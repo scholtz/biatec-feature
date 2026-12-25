@@ -8,9 +8,9 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    AuditFilter, Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewIdentity, NewMetric,
-    NewProject, NewRequest, NewRole, NewSnapshot, NewUsage, NewUser, Outdated, Published, Task,
-    Transaction,
+    AuditFilter, Database, EdgeStatus, Error, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity,
+    NewMetric, NewProject, NewRequest, NewRole, NewSnapshot, NewUsage, NewUser, Outdated,
+    Published, Task, Transaction,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use futures::StreamExt;
@@ -424,6 +424,39 @@ async fn events_of_a_deleted_project_are_erased() {
         assert_eq!(db.erase_metrics(1).await.unwrap(), left);
     }
     assert_eq!(db.erase_exposures(9).await.unwrap(), 1);
+}
+
+/// Whoever adds something to an environment while it is deleted hears that it is gone.
+#[tokio::test]
+async fn an_environment_can_be_deleted_while_somebody_uses_it() {
+    let (db, _own) = prepared().await;
+    let key = async |n: u8| {
+        let mut tx = db.begin().await?;
+        let key = NewEdgeKey {
+            id: Uuid::new_v4(),
+            environment: "development",
+            name: "",
+            hash: &[n],
+            hint: "",
+            created_by: "",
+        };
+        tx.insert_edge_key(&key).await?;
+        tx.commit().await
+    };
+    let delete = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let mut tx = db.begin().await?;
+        tx.environment("development").await?;
+        tx.delete_environment("development").await?;
+        tx.commit().await
+    };
+    let keys = futures::stream::iter(0..100).map(key).buffer_unordered(4).collect::<Vec<_>>();
+    let (deleted, keys) = tokio::join!(delete, keys);
+    deleted.unwrap();
+    for result in keys {
+        assert!(matches!(result, Ok(()) | Err(Error::ForeignKey(_))), "{result:?}");
+    }
+    assert!(db.list_edge_keys().await.unwrap().is_empty());
 }
 
 /// Some engines delete them at once, others later.

@@ -40,7 +40,8 @@ pub fn parse(url: &str) -> Result<Config> {
             ("serverCertificate", path) => config.trust_cert_ca(path),
             ("encrypt", "true") => &mut config,
             ("encrypt", "strict") => config.encryption(EncryptionLevel::Strict),
-            _ => return Err(invalid(&format!("an unknown option or value: {option}"))),
+            // It could be a part of a password with characters that are not encoded.
+            _ => return Err(invalid("an unknown option or value")),
         };
     }
     Ok(config)
@@ -56,8 +57,9 @@ mod tests {
         assert_eq!(config.unwrap().datasource_string(), "tcp:db.example,1433");
         for (url, reason) in [
             ("mssql://sa:secret@db", "no name of a database"),
-            ("mssql://sa:secret@db/feature?encrypt=false", "encrypt"),
+            ("mssql://sa:secret@db/feature?encrypt=false", "unknown option"),
             ("mssql://sa:secret@db:x/feature", "port"),
+            ("mssql://sa:12/x?secret@db/feature", "unknown option"),
         ] {
             let error = parse(url).unwrap_err().to_string();
             assert!(error.contains(reason) && !error.contains("secret"), "{error}");

@@ -76,6 +76,7 @@ impl Publishing for Session {
     }
 
     async fn insert_snapshot(&mut self, snapshot: &NewSnapshot<'_>) -> Result<()> {
+        self.keep_environment(snapshot.environment).await?;
         sql("insert into snapshots (project, environment, revision, schema_version, checksum,
                  content)
              values (@P1, @P2, @P3, @P4, @P5, @P6)")

@@ -12,7 +12,11 @@ pub fn error(error: Tds) -> Error {
             let text = errors.iter().map(|e| format!("{}: {}", e.number, public(&e.message)));
             let text = text.collect::<Vec<_>>().join(" ");
             let known = errors.iter().map(|e| meaning(e.number, &e.message));
-            known.flatten().next().unwrap_or(Error::Other)(text)
+            known.flatten().next().unwrap_or(match errors.iter().any(|e| e.class >= 20) {
+                // The server ends the connection with these.
+                true => Error::Unavailable,
+                false => Error::Other,
+            })(text)
         }
         Tds::EncodedValueTooLong { .. } => Error::Data(text),
         Tds::UsageError(_)

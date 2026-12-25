@@ -10,6 +10,9 @@ impl Session {
         if let Some(person) = role.user_id {
             self.claim_person(person).await?;
         }
+        if let Some(environment) = role.environment {
+            self.keep_environment(environment).await?;
+        }
         sql("insert into organization_roles (id, user_id, group_name, role, project, environment,
                  organization)
              values (@P1, @P2, @P3, @P4, @P5, @P6, @P7)")
@@ -102,6 +105,9 @@ impl Access for Session {
     }
 
     async fn insert_token(&mut self, token: &NewToken<'_>) -> Result<()> {
+        if let Some(environment) = token.environment {
+            self.keep_environment(environment).await?;
+        }
         // SQL Server knows no later years.
         sql("insert into organization_tokens (id, name, hash, hint, role, project, environment,
                  created_by, organization, expires_at)
