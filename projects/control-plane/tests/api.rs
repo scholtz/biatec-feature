@@ -866,6 +866,7 @@ fn body_of(method: &str, path: &str) -> Value {
         ("post", "/invitations") => json!({"role": "admin", "project": "acme.web"}),
         ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
         ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
+        ("patch", "/all-organizations/{organization}") => json!({"blocked": true}),
         ("post", "/auth/organization") | ("delete", "/organization") => {
             json!({"organization": "acme"})
         }
@@ -903,6 +904,7 @@ async fn no_route_reaches_another_organization(db: PgPool) {
                 ("{segment}", "secret-segment"),
                 ("{experiment}", "secret-experiment"),
                 ("{environment}", "development"),
+                ("{organization}", "acme"),
                 ("{id}", "00000000-0000-0000-0000-000000000000"),
             ] {
                 path = path.replace(name, value);
@@ -1100,6 +1102,81 @@ async fn administrators_of_a_part_create_its_keys(db: PgPool) {
     test.ok(&user, "POST", "/projects/shop/sdk-keys", key("staging")).await;
     test.fails(&user, "POST", "/projects/shop/sdk-keys", key("production"), "forbidden").await;
     test.fails(&user, "POST", "/projects/other/sdk-keys", key("staging"), "not_found").await;
+}
+
+#[sqlx::test]
+async fn the_operator_can_block_an_organization(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let token = test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
+    let token = User(token["token"].as_str().unwrap().into());
+    let keys = async || {
+        test.app.hub.refresh(&test.db).await.unwrap();
+        let snapshot = test.app.hub.snapshot("development", "acme.web").unwrap();
+        SnapshotContent::decode(snapshot.content.as_slice()).unwrap().sdk_keys.len()
+    };
+    let before = keys().await;
+    assert!(before > 0);
+    let block = |blocked: bool| json!({"blocked": blocked});
+    let path = "/all-organizations/acme";
+    test.fails(&acme, "PATCH", path, block(true), "forbidden").await;
+    test.fails(&operator, "PATCH", "/all-organizations/default", block(true), "not_found").await;
+    test.ok(&operator, "PATCH", path, block(true)).await;
+    let listed = test.ok(&operator, "GET", "/all-organizations", json!({})).await;
+    let listed = listed.as_array().unwrap().iter().find(|o| o["key"] == "acme").unwrap();
+    assert_eq!((&listed["blocked"], &listed["projects"]), (&json!(true), &json!(1)));
+    test.fails(&token, "GET", "/projects", json!({}), "unauthorized").await;
+    test.fails(&acme, "GET", "/projects/acme.web/flags", json!({}), "not_found").await;
+    assert_eq!(keys().await, 0);
+    test.ok(&operator, "PATCH", path, block(false)).await;
+    test.ok(&token, "GET", "/projects/acme.web/flags", json!({})).await;
+    assert_eq!(keys().await, before);
+}
+
+/// Small requests with a large effect.
+#[sqlx::test]
+async fn lists_and_imports_have_a_limited_size(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let base = "/projects/acme.web";
+    let flags = |n: usize| -> serde_json::Map<String, Value> {
+        (0..n).map(|n| (format!("f{n}"), json!({"variants": {"a": 1}}))).collect()
+    };
+    let import = |environments: Value, n: usize| json!({"environments": environments, "definition": {"flags": flags(n)}});
+    let path = format!("{base}/import/flagd");
+    test.fails(&acme, "POST", &path, import(json!(["none"]), 1), "not_found").await;
+    test.fails(&acme, "POST", &path, import(json!(["staging"]), 201), "conflict").await;
+    test.ok(&acme, "POST", &path, import(json!(vec!["staging"; 1_000]), 2)).await;
+
+    let metrics = vec![json!({"event": "buy", "kind": "conversion"}); 21];
+    let experiment = json!({"key": "e", "name": "e", "environment": "staging", "flag": "f0",
+        "control_variant": "a", "metrics": metrics});
+    let path = format!("{base}/experiments");
+    test.fails(&acme, "POST", &path, experiment, "conflict").await;
+
+    // Many small objects need much more memory than their text.
+    let custom = json!({"enabled": false, "fallthrough": {"variant": "a"},
+        "custom": {"and": vec![json!({"!": 1}); 5_000]}});
+    let path = format!("{base}/flags/f0/environments/development?version=0");
+    test.fails(&acme, "PUT", &path, custom, "invalid").await;
+
+    sqlx::query(
+        "insert into audit (actor, action, target, organization, quota, after)
+         select 'x', 'x', n::text, 'acme', 'change', to_jsonb((
+             select string_agg(md5(random()::text || m), '') from generate_series(1, 32000) m))
+         from generate_series(1, 11) n",
+    )
+    .execute(&test.db)
+    .await
+    .unwrap();
+    let page = test.ok(&acme, "GET", "/audit", json!({})).await;
+    let page = page.as_array().unwrap();
+    assert!((1..11).contains(&page.len()), "{}", page.len());
+    let next = format!("/audit?before={}", page.last().unwrap()["id"]);
+    assert!(!test.ok(&acme, "GET", &next, json!({})).await.as_array().unwrap().is_empty());
+    let flag = json!({"key": "more", "type": "boolean"});
+    test.fails(&acme, "POST", &format!("{base}/flags"), flag, "conflict").await;
 }
 
 /// The rights are read before the body, and it can take its time.
@@ -1525,12 +1602,12 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
         .unwrap();
     setup::erase(&test.db).await.unwrap();
     assert_eq!(report(5..10).await, (10, 10, 40), "nothing new was deleted");
-    sqlx::query("update stored_events set count = 99990").execute(&test.db).await.unwrap();
-    assert_eq!(report(10..14).await, (14, 14, 99_998));
-    assert_eq!(report(14..20).await, (16, 14, 100_000));
+    sqlx::query("update stored_events set count = 19990").execute(&test.db).await.unwrap();
+    assert_eq!(report(10..14).await, (14, 14, 19_998));
+    assert_eq!(report(14..20).await, (16, 14, 20_000));
     // Units that are stored already need no room.
-    sqlx::query("update stored_events set count = 99998").execute(&test.db).await.unwrap();
-    assert_eq!(report(0..18).await, (18, 14, 100_000));
+    sqlx::query("update stored_events set count = 19998").execute(&test.db).await.unwrap();
+    assert_eq!(report(0..18).await, (18, 14, 20_000));
 }
 
 /// Two edges report the same projects in the opposite order, also while one

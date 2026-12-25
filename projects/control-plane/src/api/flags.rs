@@ -12,7 +12,7 @@ use sqlx::types::Json as Jsonb;
 use sqlx::{Acquire, PgConnection};
 use uuid::Uuid;
 
-use super::{Body, created};
+use super::{Body, created, raw_json};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
@@ -285,10 +285,20 @@ async fn import_flags(
         .ok_or(Error::Invalid(Message::DefinitionNeedsFlags))?;
     let none = Map::new();
     let evaluators = body.definition["$evaluators"].as_object().unwrap_or(&none);
-    let mut budget = match limits::is_limited(tx, project).await? {
-        true => limits::EXPANDED_BYTES,
-        false => MAX_EXPANDED_BYTES,
-    };
+    let limited = limits::is_limited(tx, project).await?;
+    if limited && flags.len() as i64 > Limit::Flags.max() {
+        return Err(limits::reached(Limit::Flags.max()));
+    }
+    let mut budget = if limited { limits::EXPANDED_BYTES } else { MAX_EXPANDED_BYTES };
+    // Every flag gets a copy for each of them.
+    let environments: BTreeSet<&String> = body.environments.iter().collect();
+    let known: Vec<String> =
+        sqlx::query_scalar("select key from environments").fetch_all(&mut *tx).await?;
+    if let Some(unknown) = environments.iter().find(|e| !known.contains(e)) {
+        return Err(Error::NotFound(Message::EnvironmentNotFound {
+            environment: unknown.as_str().into(),
+        }));
+    }
     let mut imported = Vec::new();
     let mut created = Vec::new();
     let mut ignored = BTreeSet::new();
@@ -359,7 +369,7 @@ async fn import_flags(
             metadata,
             client_visible: false,
         };
-        let configs = body.environments.iter().map(|e| (e.clone(), config.clone())).collect();
+        let configs = environments.iter().map(|e| (e.to_string(), config.clone())).collect();
         created.push((new, configs));
         imported.push(key);
     }
@@ -417,18 +427,21 @@ pub async fn change_requests(
     State(app): State<App>,
     principal: Principal,
     Path(project): Path<String>,
-) -> Result<Json<Value>> {
+) -> Result<Response> {
     principal.require_view(&project)?;
-    Ok(Json(
-        sqlx::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(t) order by created_at desc), '[]') from (
-                 select * from change_requests where project = $1
-                 order by status = 'open' desc, created_at desc limit 200) t",
-        )
-        .bind(project)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    // All that can be open at the same time, and as many others as fit.
+    let list: String = sqlx::query_scalar(
+        "select coalesce(jsonb_agg(to_jsonb(t) - 'bytes' order by created_at desc), '[]')::text
+         from (select *, sum(octet_length(change::text))
+                      over (order by status = 'open' desc, created_at desc, id) as bytes
+               from (select * from change_requests where project = $1
+                     order by status = 'open' desc, created_at desc limit 200) r) t
+         where bytes <= 8388608 or status = 'open'",
+    )
+    .bind(project)
+    .fetch_one(&app.db)
+    .await?;
+    Ok(raw_json(list))
 }
 
 #[derive(Deserialize, JsonSchema)]

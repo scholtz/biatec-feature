@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{Body, created};
 use crate::App;
 use crate::auth::{self, OPERATOR, Principal, Role, SESSION_COOKIE, secret};
-use crate::change::{AuditEntry, audit, name, notify};
+use crate::change::{AuditEntry, audit, name, notify, republish};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
@@ -384,4 +384,68 @@ pub async fn accept(
     enter(&mut tx, &headers, &organization).await?;
     tx.commit().await?;
     Ok(Json(json!({ "organization": organization })))
+}
+
+/// Without the projects and flags of others.
+pub async fn all(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+    principal.require_operator()?;
+    Ok(Json(
+        sqlx::query_scalar(
+            "select coalesce(jsonb_agg(jsonb_build_object('key', o.key, 'name', o.name,
+                 'blocked', o.blocked, 'created_at', o.created_at,
+                 'created_by', (select username || ' (' || provider || ')' from users
+                                where id = o.created_by),
+                 'projects', (select count(*) from projects where organization = o.key))
+                 order by o.created_at desc, o.key), '[]')
+             from organizations o",
+        )
+        .fetch_one(&app.db)
+        .await?,
+    ))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Blocking {
+    /// Nobody can work in a blocked organization, and its tokens and SDK keys do
+    /// not work. Everything in it is kept.
+    blocked: bool,
+}
+
+pub async fn block(
+    State(app): State<App>,
+    principal: Principal,
+    Path(organization): Path<String>,
+    Body(body): Body<Blocking>,
+) -> Result<StatusCode> {
+    principal.require_operator()?;
+    let mut tx = app.db.begin().await?;
+    // In the order of `limits::lock`.
+    let projects: Vec<String> = sqlx::query_scalar(
+        "select key from projects where organization = $1 order by key for no key update",
+    )
+    .bind(&organization)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query_scalar::<_, String>(
+        "update organizations set blocked = $2 where key = $1 and key <> $3 returning key",
+    )
+    .bind(&organization)
+    .bind(body.blocked)
+    .bind(OPERATOR)
+    .fetch_one(&mut *tx)
+    .await?;
+    for project in &projects {
+        republish(&mut tx, project).await?;
+    }
+    let entry = AuditEntry {
+        organization: Some(OPERATOR),
+        actor: &principal.name,
+        action: if body.blocked { "organization.block" } else { "organization.allow" },
+        target: &organization,
+        ..Default::default()
+    };
+    audit(&mut tx, entry).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

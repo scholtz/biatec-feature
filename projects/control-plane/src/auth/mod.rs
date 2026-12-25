@@ -20,6 +20,7 @@ use rand::RngExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::App;
@@ -262,8 +263,9 @@ async fn projects_of(db: &PgPool, organization: &str) -> Result<Vec<String>> {
 async fn from_token(db: &PgPool, token: &str) -> Result<Principal> {
     type Row = (Uuid, String, String, String, Option<String>, Option<String>);
     let row: Option<Row> = sqlx::query_as(
-        "select id, name, organization, role, project, environment from organization_tokens
-         where hash = $1 and (expires_at is null or expires_at > now())",
+        "select id, name, organization, role, project, environment from organization_tokens t
+         where hash = $1 and (expires_at is null or expires_at > now())
+           and not exists (select 1 from organizations where key = t.organization and blocked)",
     )
     .bind(sha256(token))
     .fetch_optional(db)
@@ -412,10 +414,19 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> 
     .await?;
     let (id, hash) = row.map_or((None, None), |(id, hash)| (Some(id), hash));
     let password = password.to_owned();
-    // Hashing is slow on purpose and must not block other requests.
-    let valid = tokio::task::spawn_blocking(move || verify_password(&password, hash.as_deref()))
+    // Each check needs 19 MiB, and everybody can ask for one.
+    static CHECKS: Semaphore = Semaphore::const_new(4);
+    let permit = tokio::time::timeout(Duration::from_secs(10), CHECKS.acquire())
         .await
+        .map_err(|_| Error::Unavailable("too many sign-ins at once".into()))?
         .map_err(|e| Error::Internal(e.to_string()))?;
+    // Hashing is slow on purpose and must not block other requests.
+    let check = move || {
+        let _permit = permit;
+        verify_password(&password, hash.as_deref())
+    };
+    let valid =
+        tokio::task::spawn_blocking(check).await.map_err(|e| Error::Internal(e.to_string()))?;
     id.filter(|_| valid).ok_or(Error::InvalidCredentials)
 }
 

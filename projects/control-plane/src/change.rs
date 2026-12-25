@@ -131,7 +131,10 @@ async fn load_from(
     .fetch_all(&mut *tx)
     .await?;
     let keys: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
-        "select environment, hash, kind from sdk_keys where project = $1 order by hash",
+        "select environment, hash, kind from sdk_keys where project = $1
+             and not exists (select 1 from projects p join organizations o on o.key = p.organization
+                 where p.key = $1 and o.blocked)
+         order by hash",
     )
     .bind(project)
     .fetch_all(&mut *tx)

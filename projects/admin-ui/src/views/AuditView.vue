@@ -20,7 +20,8 @@ async function load() {
     if (entries.value.length) query.set('before', String(entries.value.at(-1)!.id));
     const page = await get<AuditEntry[]>(`/audit?${query}`);
     entries.value.push(...page);
-    more.value = page.length === 50;
+    // The server ends a page early when its entries are very large.
+    more.value = page.length === 50 || JSON.stringify(page).length > 1_000_000;
   });
 }
 onMounted(load);

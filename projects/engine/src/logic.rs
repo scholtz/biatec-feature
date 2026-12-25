@@ -84,6 +84,16 @@ fn memory(value: &Value) -> usize {
     }
 }
 
+/// Rough memory of a value with everything in it.
+pub fn memory_of(value: &Value) -> usize {
+    memory(value)
+        + match value {
+            Value::Array(items) => items.iter().map(memory_of).sum(),
+            Value::Object(map) => map.values().map(memory_of).sum(),
+            _ => 0,
+        }
+}
+
 fn prepare_at(
     rule: &Value,
     refs: &Map<String, Value>,

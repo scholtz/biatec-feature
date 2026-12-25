@@ -1,8 +1,8 @@
 //! Limits the requests of each SDK key.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::store::lock;
@@ -68,6 +68,46 @@ impl RateLimit {
     /// which must not be the reason to refuse it.
     pub fn overdrawn(&self, key: &str, own: f64) -> bool {
         lock(&self.buckets).get(key).is_some_and(|bucket| bucket.tokens + own < 0.0)
+    }
+}
+
+/// How many event streams of each project are open. 0 means no limit.
+pub struct Streams {
+    max: usize,
+    open: Mutex<HashMap<String, usize>>,
+}
+
+/// One open stream.
+pub struct Place {
+    streams: Arc<Streams>,
+    project: String,
+}
+
+impl Streams {
+    pub fn new(max: usize) -> Arc<Self> {
+        Arc::new(Self { max, open: Mutex::default() })
+    }
+
+    pub fn enter(self: &Arc<Self>, project: &str) -> Option<Place> {
+        let mut all = lock(&self.open);
+        let open = all.entry(project.to_owned()).or_default();
+        if self.max > 0 && *open >= self.max {
+            return None;
+        }
+        *open += 1;
+        Some(Place { streams: self.clone(), project: project.to_owned() })
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut all = lock(&self.streams.open);
+        if let Some(open) = all.get_mut(&self.project) {
+            *open -= 1;
+            if *open == 0 {
+                all.remove(&self.project);
+            }
+        }
     }
 }
 

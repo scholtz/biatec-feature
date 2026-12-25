@@ -61,6 +61,9 @@ pub async fn create(
     }
     let mut tx = app.db.begin().await?;
     lock_project(&mut tx, &project).await?;
+    if body.metrics.len() > limits::METRICS && limits::is_limited(&mut tx, &project).await? {
+        return Err(limits::reached(limits::METRICS as i64));
+    }
     let row: Value = sqlx::query_scalar(
         "insert into experiments as e (project, key, name, hypothesis, environment, flag,
              control_variant, metrics)
@@ -224,6 +227,8 @@ pub async fn results(
     Path((project, key)): Path<(String, String)>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("set local statement_timeout = '30s'").execute(&mut *tx).await?;
     type Row = (Uuid, String, String, Jsonb<Vec<Metric>>, Option<Jsonb<BTreeMap<String, u32>>>);
     let row: Option<Row> = sqlx::query_as(
         "select id, environment, control_variant, metrics, allocation from experiments
@@ -231,7 +236,7 @@ pub async fn results(
     )
     .bind(&project)
     .bind(&key)
-    .fetch_optional(&app.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let (id, environment, control, metrics, allocation) =
         row.ok_or_else(|| Error::NotFound(Message::ExperimentNotFound { experiment: key.into() }))?;
@@ -241,13 +246,13 @@ pub async fn results(
         "select variant, count(*) from exposures where experiment = $1 and not multiple group by 1",
     )
     .bind(id)
-    .fetch_all(&app.db)
+    .fetch_all(&mut *tx)
     .await?;
     let units: BTreeMap<String, i64> = units.into_iter().collect();
     let excluded: i64 =
         sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple")
             .bind(id)
-            .fetch_one(&app.db)
+            .fetch_one(&mut *tx)
             .await?;
     let observed: Vec<(f64, f64)> = allocation
         .iter()
@@ -273,7 +278,7 @@ pub async fn results(
         .bind(&environment)
         .bind(&metric.event)
         .bind(metric.kind == MetricKind::Conversion)
-        .fetch_all(&app.db)
+        .fetch_all(&mut *tx)
         .await?;
         let samples: BTreeMap<String, Sample> = rows
             .into_iter()

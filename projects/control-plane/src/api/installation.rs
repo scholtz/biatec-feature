@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Body, created};
+use super::{Body, created, raw_json};
 use crate::App;
 use crate::auth::{Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit, notify, republish_all};
@@ -278,7 +278,7 @@ pub async fn audit_log(
     State(app): State<App>,
     principal: Principal,
     Query(query): Query<AuditQuery>,
-) -> Result<Json<Value>> {
+) -> Result<Response> {
     match &query.project {
         // An administrator can also look for a project that was deleted.
         Some(project) if !principal.can(Role::Admin, None, None) => {
@@ -287,23 +287,30 @@ pub async fn audit_log(
         // Without a filter the log shows access changes of everybody.
         _ => principal.require(Role::Admin, None, None)?,
     }
-    Ok(Json(
-        sqlx::query_scalar(
-            "select coalesce(jsonb_agg(to_jsonb(t) - 'quota' order by id desc), '[]') from (
-                 select * from audit
-                 where organization = $6 and ($1::text is null or project = $1) and ($2::text is null or target = $2)
-                   and ($3::text is null or environment = $3) and ($4::bigint is null or id < $4)
-                 order by id desc limit $5) t",
-        )
-        .bind(query.project)
-        .bind(query.target)
-        .bind(query.environment)
-        .bind(query.before)
-        .bind(query.limit.unwrap_or(50).clamp(1, 200))
-        .bind(&principal.organization)
-        .fetch_one(&app.db)
-        .await?,
-    ))
+    // A page ends early when its entries are large.
+    let page: String = sqlx::query_scalar(
+        "select coalesce(jsonb_agg(to_jsonb(t) - '{quota,bytes,number}'::text[]
+                                   order by id desc), '[]')::text
+         from (select *, row_number() over (order by id desc) as number,
+                   sum(coalesce(octet_length(before::text), 0)
+                       + coalesce(octet_length(after::text), 0)) over (order by id desc) as bytes
+               from (select * from audit
+                     where organization = $6 and ($1::text is null or project = $1)
+                       and ($2::text is null or target = $2)
+                       and ($3::text is null or environment = $3)
+                       and ($4::bigint is null or id < $4)
+                     order by id desc limit $5) a) t
+         where number = 1 or bytes <= 4194304",
+    )
+    .bind(query.project)
+    .bind(query.target)
+    .bind(query.environment)
+    .bind(query.before)
+    .bind(query.limit.unwrap_or(50).clamp(1, 200))
+    .bind(&principal.organization)
+    .fetch_one(&app.db)
+    .await?;
+    Ok(raw_json(page))
 }
 
 /// The product uses its own flags through the regular OpenFeature protocol.

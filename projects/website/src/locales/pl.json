@@ -361,7 +361,7 @@
     "- 25 osób i 20 tokenów API",
     "- 1000 zmian w ciągu 24 godzin; flagę można wyłączyć zawsze",
     "- około 200 żądań na sekundę dla każdego klucza SDK",
-    "- 100 000 zdarzeń eksperymentów na projekt dziennie; kolejne nie są liczone",
+    "- 20 000 zdarzeń eksperymentów na projekt dziennie; kolejne nie są liczone",
     "- dane eksperymentów są przechowywane przez 90 dni",
     "- aplikacje łączą się przez OFREP; providery flagd działające w procesie wymagają własnej instalacji",
     "Jeśli potrzebujesz więcej, [zainstaluj go samodzielnie](/docs). To to samo oprogramowanie, bez limitów.",

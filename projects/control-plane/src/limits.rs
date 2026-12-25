@@ -26,7 +26,11 @@ pub const CHANGES_PER_DAY: i64 = 1000;
 /// On top of that, for proposals to turn something off.
 pub const URGENT_PER_DAY: i64 = 200;
 /// Stored exposures and metrics of one project in a day. More are dropped.
-pub const EVENTS_PER_DAY: i64 = 100_000;
+pub const EVENTS_PER_DAY: i64 = 20_000;
+/// Metrics of one experiment. Each one is a query over all of its events.
+pub const METRICS: usize = 20;
+/// Audit entries of an organization in a day.
+const AUDIT_BYTES_PER_DAY: i64 = 10 * 1024 * 1024;
 /// Organizations that one person may create.
 pub const ORGANIZATIONS: i64 = 3;
 
@@ -105,6 +109,10 @@ pub enum Limit {
 }
 
 impl Limit {
+    pub fn max(self) -> i64 {
+        self.rule().0
+    }
+
     fn rule(self) -> (i64, &'static str) {
         match self {
             Self::Projects => (5, "select count(*) from projects where organization = $1"),
@@ -139,7 +147,7 @@ pub async fn is_limited(tx: &mut PgConnection, project: &str) -> Result<bool> {
     Ok(owner.is_some_and(|owner| owner != OPERATOR))
 }
 
-fn reached(limit: i64) -> Error {
+pub fn reached(limit: i64) -> Error {
     Error::Conflict(Message::LimitReached { limit: limit.to_string().into() })
 }
 
@@ -182,6 +190,22 @@ pub async fn quota(
 ) -> Result<Option<&'static str>> {
     if organization == OPERATOR {
         return Ok(None);
+    }
+    if !urgent {
+        let stored: i64 = sqlx::query_scalar(
+            "select coalesce(sum(coalesce(pg_column_size(before), 0)
+                 + coalesce(pg_column_size(after), 0)), 0)::bigint
+             from (select * from audit where organization = $1 order by id desc limit $2) a
+             where at > now() - interval '1 day'",
+        )
+        .bind(organization)
+        .bind(CHANGES_PER_DAY + URGENT_PER_DAY)
+        .fetch_one(&mut *tx)
+        .await?;
+        if stored > AUDIT_BYTES_PER_DAY {
+            let limit = format!("{} MiB", AUDIT_BYTES_PER_DAY >> 20).into();
+            return Err(Error::Conflict(Message::DailyLimitReached { limit }));
+        }
     }
     for (quota, limit) in [("change", CHANGES_PER_DAY), ("urgent", URGENT_PER_DAY)] {
         let reached: Option<bool> = sqlx::query_scalar(

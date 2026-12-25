@@ -313,10 +313,12 @@ fn least(matcher: &Matcher) -> usize {
 }
 
 fn least_of_flag(flag: &Flag) -> usize {
+    let conditions = flag.config.rules.iter().flat_map(|rule| &rule.when.conditions);
+    let values: usize = conditions.map(|c| c.values.len() * size_of::<Value>()).sum();
     let rules: usize = flag.config.rules.iter().map(|rule| least(&rule.when)).sum();
-    let custom = flag.config.custom.as_ref().map_or(0, |rule| rule.to_string().len());
+    let custom = flag.config.custom.as_ref().map_or(0, biatec_engine::memory_of);
     let metadata: usize = flag.metadata.values().filter_map(Value::as_str).map(str::len).sum();
-    rules + custom + metadata
+    rules + values + custom + metadata
 }
 
 /// Refuses lists of values that cannot fit into a definition, before the rules

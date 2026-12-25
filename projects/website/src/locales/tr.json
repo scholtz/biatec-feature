@@ -361,7 +361,7 @@
     "- 25 kişi ve 20 API belirteci",
     "- 24 saatte 1.000 değişiklik; bir bayrağı her zaman kapatabilirsiniz",
     "- her SDK anahtarı için saniyede yaklaşık 200 istek",
-    "- proje başına günde 100.000 deney olayı; fazlası sayılmaz",
+    "- proje başına günde 20.000 deney olayı; fazlası sayılmaz",
     "- deney verileri 90 gün saklanır",
     "- uygulamalar OFREP ile bağlanır; süreç içi flagd sağlayıcıları için kendi kurulumunuz gerekir",
     "Daha fazlası gerekiyorsa [kendiniz kurun](/docs). Aynı yazılımdır, sınırı yoktur.",

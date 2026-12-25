@@ -24,7 +24,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::events::{Events, unit};
-use crate::limit::RateLimit;
+use crate::limit::{RateLimit, Streams};
 use crate::store::{Project, State, Store, unix_now};
 use crate::upstream::Upstream;
 
@@ -46,6 +46,11 @@ pub const BULK_STEPS: u64 = 20 * MAX_STEPS;
 /// Steps that a request may use before it counts as more than one.
 const STEPS_PER_REQUEST: u64 = 5_000;
 
+/// Open streams of a project for each request per second that a key may send.
+pub fn streams(per_second: u32) -> Arc<Streams> {
+    Streams::new(per_second as usize * 25)
+}
+
 pub fn refetches(per_second: u32) -> RateLimit {
     RateLimit::with_burst(
         per_second.saturating_mul(REFETCH_FACTOR_LATER),
@@ -59,6 +64,7 @@ pub struct App {
     pub events: Arc<Events>,
     pub limit: Arc<RateLimit>,
     pub refetches: Arc<RateLimit>,
+    pub streams: Arc<Streams>,
     pub context_values: Arc<Map<String, Value>>,
 }
 
@@ -459,8 +465,13 @@ async fn stream(
     // All browsers connect again at the same time after a restart.
     within(&app.refetches, &caller)?;
     let Caller { project, key, .. } = caller;
+    let place = app.streams.enter(&project.snapshot.project).ok_or_else(|| {
+        refused(StatusCode::TOO_MANY_REQUESTS, 60, "too many open streams of this project")
+    })?;
     let start = (changes, project.snapshot.revision);
     let events = futures::stream::unfold(start, move |(mut changes, seen)| {
+        // Free again when the client leaves.
+        let _ = &place;
         let (store, key) = (app.store.clone(), key.clone());
         async move {
             loop {
@@ -581,6 +592,7 @@ mod tests {
             limit: Arc::new(RateLimit::new(limit)),
             context_values: Arc::new(context.as_object().unwrap().clone()),
             refetches: Arc::new(refetches(limit)),
+            streams: streams(limit),
         }
     }
 
@@ -673,6 +685,28 @@ mod tests {
         let request = Request::get("/ofrep/v1/stream?key=client-shop").body(HttpBody::empty());
         let refused = router(app.clone(), &["*".into()]).oneshot(request.unwrap()).await.unwrap();
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn open_streams_are_limited_per_project() {
+        let app = app(1, json!({}));
+        for name in ["shop", "other"] {
+            app.store.install(snapshot(name, 1, FLAGS), false).unwrap();
+        }
+        let open = async |key: &str| {
+            let request = Request::get(format!("/ofrep/v1/stream?key={key}"));
+            let request = request.body(HttpBody::empty()).unwrap();
+            router(app.clone(), &["*".into()]).oneshot(request).await.unwrap()
+        };
+        let mut held = vec![];
+        for _ in 0..25 {
+            held.push(open("client-shop").await);
+        }
+        assert!(held.iter().all(|r| r.status() == StatusCode::OK));
+        assert_eq!(open("server-shop").await.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(open("client-other").await.status(), StatusCode::OK);
+        held.pop();
+        assert_eq!(open("server-shop").await.status(), StatusCode::OK);
     }
 
     #[tokio::test(start_paused = true)]

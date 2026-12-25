@@ -18,7 +18,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequest, Request};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use schemars::generate::SchemaSettings;
@@ -66,6 +66,11 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
         }
         Ok(Self(result?.0))
     }
+}
+
+/// JSON from the database, for long lists: as values they need many times the memory.
+pub fn raw_json(text: String) -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
 pub fn created(value: Value) -> Response {
@@ -144,6 +149,11 @@ routes! {
     delete "/invitations/{id}" organizations::revoke_invitation, private, "Revoke an invitation";
     post "/invitations/accept" organizations::accept, private,
         "Join an organization", organizations::Acceptance;
+
+    get "/all-organizations" organizations::all, private,
+        "Organizations of the installation, for its operator";
+    patch "/all-organizations/{organization}" organizations::block, private,
+        "Block an organization, or allow it again. For the operator", organizations::Blocking;
 
     get "/environments" installation::environments, private, "List environments";
     post "/environments" installation::create_environment, private, "Create an environment",

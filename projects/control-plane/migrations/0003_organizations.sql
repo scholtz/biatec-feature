@@ -6,6 +6,8 @@ create table organizations (
     -- Whether protected environments need a second person.
     approvals boolean not null default true,
     created_by uuid references users on delete set null,
+    -- Set by the operator. Nobody can work in it, and its keys do not work.
+    blocked boolean not null default false,
     created_at timestamptz not null default now()
 );
 insert into organizations (key, name) values ('default', 'Default');
@@ -129,7 +131,8 @@ create table invitations (
 create function is_administrator(person text, wanted text, within text, stage text)
 returns boolean
 language sql stable as $$
-    select exists (select 1 from organization_roles b join users u on b.user_id = u.id
+    select not exists (select 1 from organizations where key = wanted and blocked) and (
+    exists (select 1 from organization_roles b join users u on b.user_id = u.id
             or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
                 and b.group_name = any(u.groups))
         where person = 'user:' || u.id and not u.disabled and b.organization = wanted
@@ -139,12 +142,13 @@ language sql stable as $$
         where person = 'token:' || t.id and t.organization = wanted
           and t.role = 'admin' and (t.project is null or t.project = within)
           and (t.environment is null or t.environment = stage)
-          and (t.expires_at is null or t.expires_at > now()))
+          and (t.expires_at is null or t.expires_at > now())))
 $$;
 
 create function organization_of(person uuid) returns setof text language sql stable as $$
     select distinct b.organization from organization_roles b join users u on u.id = person
-    where b.user_id = person
+    where (b.user_id = person
        or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
-           and b.group_name = any (u.groups))
+           and b.group_name = any (u.groups)))
+      and not exists (select 1 from organizations where key = b.organization and blocked)
 $$;

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use logic::{MAX_DEPTH, MAX_STEPS, truthy};
+pub use logic::{MAX_DEPTH, MAX_STEPS, memory_of, truthy};
 
 /// Largest accepted flag definition document.
 pub const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
