@@ -144,10 +144,17 @@ impl Principal {
     /// The rights were read before the body arrived. Call this with the lock of the
     /// organization before giving somebody access: whoever was removed meanwhile
     /// must not leave a way back.
-    pub async fn still_administrator(&self, tx: &mut PgConnection) -> Result<()> {
-        let still: bool = sqlx::query_scalar("select is_administrator($1, $2)")
+    pub async fn still_administrator(
+        &self,
+        tx: &mut PgConnection,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        let still: bool = sqlx::query_scalar("select is_administrator($1, $2, $3, $4)")
             .bind(&self.id)
             .bind(&self.organization)
+            .bind(project)
+            .bind(environment)
             .fetch_one(tx)
             .await?;
         let role = Part::from(Message::RoleAdmin);

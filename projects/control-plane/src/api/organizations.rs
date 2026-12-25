@@ -183,7 +183,7 @@ pub async fn update(
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
     let (before, after): (Value, Value) = sqlx::query_as(
         "with old as (select * from organizations where key = $1 for no key update)
          update organizations o set name = coalesce($2, o.name),
@@ -229,7 +229,7 @@ pub async fn delete(
         .execute(&mut *tx)
         .await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
     for query in
         ["delete from organizations where key = $1", "delete from audit where organization = $1"]
     {
@@ -271,7 +271,7 @@ pub async fn invite(
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
-    principal.still_administrator(&mut tx).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into invitations (organization, hash, role, project, created_by, creator)
          values ($1, $2, $3, $4, $5, $6) returning id",
@@ -307,7 +307,7 @@ pub async fn revoke_invitation(
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
     sqlx::query_scalar::<_, Uuid>(
         "delete from invitations where organization = $1 and id = $2 returning id",
     )
@@ -353,7 +353,7 @@ pub async fn accept(
     // not be able to return with an invitation of their own.
     let row: Option<(String, String, Option<String>)> = sqlx::query_as(
         "delete from invitations where hash = $1 and expires_at > now()
-             and is_administrator(creator, organization)
+             and is_administrator(creator, organization, null, null)
          returning organization, role, project",
     )
     .bind(&hash)

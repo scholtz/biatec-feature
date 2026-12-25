@@ -16,6 +16,7 @@ use crate::App;
 use crate::auth::{Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit, notify, republish_all};
 use crate::error::{Error, Result};
+use crate::limits;
 use crate::messages::Message;
 use crate::model::valid_key;
 use crate::setup::OWN_PROJECT;
@@ -213,6 +214,8 @@ pub async fn create_edge_key(
     principal.require_operator()?;
     let key = secret("bfe_");
     let mut tx = app.db.begin().await?;
+    limits::lock(&mut tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into edge_keys (environment, name, hash, hint, created_by)
          values ($1, $2, $3, $4, $5) returning id",

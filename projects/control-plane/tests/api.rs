@@ -1088,6 +1088,20 @@ async fn organizations_can_be_closed_to_the_public(db: PgPool) {
     }
 }
 
+#[sqlx::test]
+async fn administrators_of_a_part_create_its_keys(db: PgPool) {
+    let (test, admin) = Test::new(db).await;
+    test.shop(&admin).await;
+    test.ok(&admin, "POST", "/projects", json!({"key": "other", "name": "x"})).await;
+    let part = json!({"project": "shop", "environment": "staging"});
+    let user = test.user(&admin, "part", "admin", part).await;
+    let key =
+        |environment: &str| json!({"environment": environment, "kind": "client", "name": "x"});
+    test.ok(&user, "POST", "/projects/shop/sdk-keys", key("staging")).await;
+    test.fails(&user, "POST", "/projects/shop/sdk-keys", key("production"), "forbidden").await;
+    test.fails(&user, "POST", "/projects/other/sdk-keys", key("staging"), "not_found").await;
+}
+
 /// The rights are read before the body, and it can take its time.
 #[sqlx::test]
 async fn a_removed_administrator_cannot_finish_a_request(db: PgPool) {
