@@ -52,7 +52,7 @@ const terms = [
   '## {#processing} Personal data that we process for you',
   'If your applications send personal data to the service, you are its controller and we are your processor. This section is then our contract under Article 28 of the GDPR. The [privacy notice](/privacy#applications) says which data it is, for what, and how long we keep it. It is about the users of your applications.',
   '- We process the data only to provide the service, as you instruct us with your settings and requests, unless the law requires something else.',
-  '- People with access to the data are bound to secrecy. We protect the data with encrypted connections, separated organizations, roles and an audit log.',
+  '- People with access to the data are bound to secrecy. We protect the data with encrypted connections between you and the service, separated organizations, roles and an audit log.',
   '- You allow us to use other processors, such as the provider of our servers, with the same duties. We announce a change in the GUI at least 30 days before, and you can object by deleting your organization.',
   '- We help you, as far as is reasonable for a free service, to answer requests of the people concerned and to meet Articles 32 to 36 of the GDPR. We tell you without undue delay when we learn of a breach of your data.',
   '- Deleting your organization deletes the data. We give you the information that you need to show that these duties are met, and allow audits at your cost.',
