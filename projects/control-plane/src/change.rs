@@ -67,6 +67,15 @@ pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
 }
 
 async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
+    load_from(tx, project, None).await
+}
+
+/// `None` loads all environments.
+async fn load_from(
+    tx: &mut PgConnection,
+    project: &str,
+    environment: Option<&str>,
+) -> Result<Project> {
     type Values = Json<BTreeMap<String, Value>>;
     type FlagRow = (String, String, Values, Values, bool);
     let flags: Vec<FlagRow> = sqlx::query_as(
@@ -76,11 +85,15 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
     .bind(project)
     .fetch_all(&mut *tx)
     .await?;
-    let configs: Vec<(String, String, Json<FlagConfig>)> =
-        sqlx::query_as("select flag, environment, config from flag_configs where project = $1")
-            .bind(project)
-            .fetch_all(&mut *tx)
-            .await?;
+    let configs: Vec<(String, String, Json<FlagConfig>)> = sqlx::query_as(
+        "select c.flag, c.environment, c.config
+             from flag_configs c join flags f on f.project = c.project and f.key = c.flag
+             where c.project = $1 and not f.archived and ($2::text is null or c.environment = $2)",
+    )
+    .bind(project)
+    .bind(environment)
+    .fetch_all(&mut *tx)
+    .await?;
     let mut configs: BTreeMap<(String, String), FlagConfig> =
         configs.into_iter().map(|(flag, env, config)| ((env, flag), config.0)).collect();
     let segments: Vec<(String, Json<Matcher>)> =
@@ -105,9 +118,10 @@ async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
     let environments: Vec<(String, bool)> = sqlx::query_as(
         "select e.key, e.protected and o.approvals
              from environments e, projects p join organizations o on o.key = p.organization
-             where p.key = $1 order by e.position, e.key",
+             where p.key = $1 and ($2::text is null or e.key = $2) order by e.position, e.key",
     )
     .bind(project)
+    .bind(environment)
     .fetch_all(&mut *tx)
     .await?;
 
@@ -728,13 +742,8 @@ async fn insert_flag(
 /// Compiled content of one environment, including changes of this transaction.
 pub async fn compiled(db: &PgPool, project: &str, environment: &str) -> Result<SnapshotContent> {
     let mut tx = db.begin().await?;
-    let state = load(&mut tx, project).await?;
-    state
-        .environments
-        .into_iter()
-        .find(|(e, _)| e.key == environment)
-        .map(|(_, content)| content)
-        .ok_or_else(|| {
-            Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
-        })
+    let mut state = load_from(&mut tx, project, Some(environment)).await?;
+    state.environments.pop().map(|(_, content)| content).ok_or_else(|| {
+        Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
+    })
 }

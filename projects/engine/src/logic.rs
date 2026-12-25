@@ -373,6 +373,12 @@ impl<'a> Scope<'a> {
             },
             "sem_ver" => own(sem_ver(&args).map_or(Value::Null, Value::Bool)),
             "fractional" => {
+                // Then the group depends on the targeting key.
+                let key = self.data.get("targetingKey");
+                let key = key.filter(|_| arg(0).is_array()).and_then(Value::as_str);
+                if !self.spend(key.map_or(0, |key| key.len() as u64 / 32)) {
+                    return own(Value::Null);
+                }
                 let args: Vec<Value> = args.into_iter().map(|a| self.take(a)).collect();
                 let group = fractional(&args, self.flag_key, self.data.get("targetingKey"));
                 self.split.set(self.split.get() || group.is_some());
@@ -713,8 +719,12 @@ mod tests {
             json!({"map": [list(50_000), {"sem_ver": ["1".repeat(100_000), "=", "1"]}]}),
             json!({"map": [list(50_000), {"in": [list(1_000), [list(1_000)]]}]}),
             json!({"or": vec![json!({"var": [{"var": "big"}]}); 2_000]}),
+            json!({"and": vec![json!({"fractional": [["a", 1]]}); 5_000]}),
         ] {
-            assert_eq!(try_run(rule, json!({ "big": list(50_000) })), None);
+            assert_eq!(
+                try_run(rule, json!({ "big": list(50_000), "targetingKey": "x".repeat(200_000) })),
+                None
+            );
         }
         let data = json!({"items": list(1_000), "text": "x".repeat(200_000)});
         assert!(try_run(whole, data).is_some());

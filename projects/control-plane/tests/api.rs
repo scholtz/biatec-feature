@@ -1571,6 +1571,20 @@ async fn references_cannot_make_a_snapshot_huge(db: PgPool) {
     let listed = test.ok(&acme, "GET", &format!("{base}/experiments"), json!({})).await;
     assert_eq!(listed[0]["status"], "draft");
 
+    // Disabled flags count together, because each change checks all of them.
+    let dates = |n: usize| json!({"key": format!("d{n}"), "type": "boolean", "variants": {"on": true, "off": false}});
+    let config = json!({"enabled": false, "fallthrough": {"variant": "on"},
+        "rules": [{"name": "r", "match": "any", "serve": {"variant": "on"}, "conditions": [
+            {"attribute": "a", "operator": "before", "values": vec!["2027-01-31"; 1_500]}]}]});
+    for n in 0..3 {
+        test.ok(&acme, "POST", &format!("{base}/flags"), dates(n)).await;
+        let path = format!("{base}/flags/d{n}/environments/staging?version=0");
+        match n {
+            0 | 1 => drop(test.ok(&acme, "PUT", &path, config.clone()).await),
+            _ => test.fails(&acme, "PUT", &path, config.clone(), "invalid").await,
+        }
+    }
+
     // An import writes references out. Later requests have to send all of it.
     let long: Vec<String> = (0..9_000).map(|n| format!("user-{n}")).collect();
     let import = |times: usize| {

@@ -26,6 +26,8 @@ export async function loadShared() {
     }),
     get<Methods>('/auth/methods'),
   ]);
+  // Neither does it send this.
+  for (const environment of environments) environment.needs_approval ??= environment.protected;
   Object.assign(state, { me, projects, environments, organizations, methods });
 }
 
