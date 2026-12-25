@@ -17,7 +17,7 @@ interface Page {
 /** Guides in the order of the menu. */
 export const guides: Record<string, { article: ArticleKey } & Omit<Page, 'component'>> = {
   '/docs': { article: 'docs.start', title: 'docs.start.title', description: 'docs.start.description' },
-  ...(service.operator && {
+  ...(service.live && {
     '/docs/hosted': { article: 'docs.hosted', title: 'docs.hosted.title', description: 'docs.hosted.description' },
   }),
   '/docs/first-flag': { article: 'docs.flag', title: 'docs.flag.title', description: 'docs.flag.description' },
@@ -36,9 +36,7 @@ export const pages: Record<string, Page> = {
   ),
   '/openfeature': { title: 'openfeature.title', description: 'openfeature.description', component: OpenFeaturePage },
   '/compare': { title: 'compare.title', description: 'compare.description', component: ComparePage },
-  ...(service.operator && {
-    '/terms': { title: 'legal.terms', description: 'legal.terms', component: LegalPage },
-    '/privacy': { title: 'legal.privacy', description: 'legal.privacy', component: LegalPage },
-  }),
+  '/terms': { title: 'legal.terms', description: 'legal.terms', component: LegalPage },
+  '/privacy': { title: 'legal.privacy', description: 'legal.privacy', component: LegalPage },
   '/404': { title: 'notFound.title', description: 'notFound.description', component: NotFoundPage },
 };
