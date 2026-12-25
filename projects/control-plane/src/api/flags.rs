@@ -1,18 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::db::Json as Jsonb;
-use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES, MAX_EXPANDED_BYTES};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use super::{Body, created, raw_json};
+use super::{Body, created};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
@@ -20,6 +18,10 @@ use crate::change::{
     execute, find_flag, lock_project, turns_off,
 };
 use crate::compile::validate_metadata;
+use crate::db::{
+    ChangeRequestRecord, FlagRecord, FlagSummary, NewRequest, OpenRequest, SegmentRecord,
+    Transaction, UsageRecord,
+};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
@@ -31,39 +33,37 @@ pub struct Version {
     version: i64,
 }
 
+#[derive(Serialize)]
+pub struct FlagState {
+    enabled: Option<bool>,
+    version: i64,
+}
+
+#[derive(Serialize)]
+pub struct FlagWithStates {
+    #[serde(flatten)]
+    flag: FlagSummary,
+    environments: BTreeMap<String, FlagState>,
+}
+
 pub async fn list(
     State(app): State<App>,
     principal: Principal,
     Path(project): Path<String>,
-) -> Result<Json<Value>> {
+) -> Result<Json<Vec<FlagWithStates>>> {
     principal.require_view(&project)?;
-    let mut flags: Vec<Value> = db::query_as(
-        "select project, key, type, kind, description, owner, tags, variants, client_visible,
-             archived, version, metadata, created_at, updated_at,
-             (select max(day) from usage u where u.project = f.project and u.flag = f.key)
-             as last_evaluated
-         from flags f where project = $1 order by f.key",
-    )
-    .bind(&project)
-    .fetch_all(&app.db)
-    .await?;
-    let configs: Vec<(String, String, Option<Value>, i64)> = db::query_as(
-        "select flag, environment, config -> 'enabled', version from flag_configs
-         where project = $1",
-    )
-    .bind(&project)
-    .fetch_all(&app.db)
-    .await?;
-    let mut environments: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
-    for (flag, environment, enabled, version) in configs {
-        let config = json!({ "enabled": enabled, "version": version });
-        environments.entry(flag).or_default().insert(environment, config);
+    let flags = app.db.flags(&project).await?;
+    let mut states: BTreeMap<String, BTreeMap<String, FlagState>> = BTreeMap::new();
+    for state in app.db.flag_states(&project).await? {
+        let environments = states.entry(state.flag).or_default();
+        let (enabled, version) = (state.enabled, state.version);
+        environments.insert(state.environment, FlagState { enabled, version });
     }
-    for flag in &mut flags {
-        let key = flag["key"].as_str().unwrap_or_default();
-        flag["environments"] = environments.remove(key).unwrap_or_default().into();
-    }
-    Ok(Json(flags.into()))
+    let flags = flags.into_iter().map(|flag| {
+        let environments = states.remove(&flag.flag.key).unwrap_or_default();
+        FlagWithStates { flag, environments }
+    });
+    Ok(Json(flags.collect()))
 }
 
 pub async fn create(
@@ -75,32 +75,38 @@ pub async fn create(
     principal.require(Role::Editor, Some(&project), None)?;
     let key = flag.key.clone();
     let mut tx = app.db.begin().await?;
-    create_flag(&mut tx, &principal.name, &project, flag, vec![], Approval::Missing).await?;
+    create_flag(&mut *tx, &principal.name, &project, flag, vec![], Approval::Missing).await?;
     tx.commit().await?;
     Ok(created(json!({ "key": key })))
+}
+
+#[derive(Serialize)]
+pub struct VersionedConfig {
+    config: FlagConfig,
+    version: i64,
+}
+
+#[derive(Serialize)]
+pub struct FlagWithConfigs {
+    #[serde(flatten)]
+    flag: FlagRecord,
+    environments: BTreeMap<String, VersionedConfig>,
 }
 
 pub async fn read(
     State(app): State<App>,
     principal: Principal,
-    Path((project, flag)): Path<(String, String)>,
-) -> Result<Json<Value>> {
+    Path((project, key)): Path<(String, String)>,
+) -> Result<Json<FlagWithConfigs>> {
     principal.require_view(&project)?;
-    let mut out = find_flag(&app.db, &project, &flag)
-        .await?
-        .ok_or_else(|| Error::NotFound(Message::FlagNotFound { flag: (&flag).into() }))?;
-    let environments: Vec<String> =
-        db::query_scalar("select key from environments order by position, key")
-            .fetch_all(&app.db)
-            .await?;
     let mut tx = app.db.begin().await?;
-    let mut configs = Map::new();
-    for environment in environments {
-        let (config, version) = current_config(&mut tx, &project, &flag, &environment).await?;
-        configs.insert(environment, json!({ "config": config, "version": version }));
+    let flag = find_flag(&mut *tx, &project, &key).await?;
+    let mut environments = BTreeMap::new();
+    for environment in tx.environment_keys().await? {
+        let (config, version) = current_config(&mut *tx, &project, &key, &environment).await?;
+        environments.insert(environment, VersionedConfig { config, version });
     }
-    out["environments"] = configs.into();
-    Ok(Json(out))
+    Ok(Json(FlagWithConfigs { flag, environments }))
 }
 
 pub async fn update(
@@ -141,7 +147,7 @@ async fn direct(
 ) -> Result<StatusCode> {
     principal.require(Role::Editor, Some(project), scope(&change))?;
     let mut tx = app.db.begin().await?;
-    execute(&mut tx, &principal.name, project, vec![change], Approval::Missing).await?;
+    execute(&mut *tx, &principal.name, project, vec![change], Approval::Missing).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -153,12 +159,12 @@ pub async fn kill(
 ) -> Result<StatusCode> {
     principal.require(Role::Approver, Some(&project), Some(&environment))?;
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
-    let (mut config, version) = current_config(&mut tx, &project, &flag, &environment).await?;
+    lock_project(&mut *tx, &project).await?;
+    let (mut config, version) = current_config(&mut *tx, &project, &flag, &environment).await?;
     if config.enabled {
         config.enabled = false;
         let change = Change::FlagConfig { flag, environment, config, version };
-        execute(&mut tx, &principal.name, &project, vec![change], Approval::Given).await?;
+        execute(&mut *tx, &principal.name, &project, vec![change], Approval::Given).await?;
         tx.commit().await?;
     }
     Ok(StatusCode::NO_CONTENT)
@@ -171,23 +177,19 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
-    let before = find_flag(&mut tx, &project, &flag).await?.filter(|f| f["archived"] == true);
+    lock_project(&mut *tx, &project).await?;
+    let before = tx.flag(&project, &flag).await?.filter(|flag| flag.archived);
     let before = before.ok_or(Error::Conflict(Message::FlagNotArchived))?;
-    db::query("delete from flags where project = $1 and key = $2")
-        .bind(&project)
-        .bind(&flag)
-        .execute(&mut tx)
-        .await?;
+    tx.delete_flag(&project, &flag).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "flag.delete",
         project: Some(&project),
         target: &flag,
-        before: Some(before),
+        before: Some(serde_json::to_value(before)?),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -196,17 +198,9 @@ pub async fn usage(
     State(app): State<App>,
     principal: Principal,
     Path((project, flag)): Path<(String, String)>,
-) -> Result<Json<Value>> {
+) -> Result<Json<Vec<UsageRecord>>> {
     principal.require_view(&project)?;
-    let rows: Vec<Value> = db::query_as(
-        "select environment, variant, day, count from usage
-         where project = $1 and flag = $2 and day > current_date - 30 order by day, variant",
-    )
-    .bind(project)
-    .bind(flag)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(rows.into()))
+    Ok(Json(app.db.usage(&project, &flag).await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -226,7 +220,7 @@ pub async fn evaluate(
     Body(trial): Body<Trial>,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let content = compiled(&app.db, &project, &trial.environment).await?;
+    let content = compiled(&*app.db, &project, &trial.environment).await?;
     let flags =
         FlagSet::parse(&content.flag_configuration).map_err(|e| Error::Internal(e.to_string()))?;
     let now = std::time::SystemTime::now()
@@ -256,11 +250,11 @@ pub async fn import_flagd(
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
     tx.savepoint().await?;
-    let mut result = import_flags(&mut tx, &principal.name, &project, &body, true).await;
+    let mut result = import_flags(&mut *tx, &principal.name, &project, &body, true).await;
     if matches!(&result, Err(Error::Invalid(message)) if message.is_too_large()) {
         // Metadata must not stop the import.
         tx.undo().await?;
-        result = import_flags(&mut tx, &principal.name, &project, &body, false).await;
+        result = import_flags(&mut *tx, &principal.name, &project, &body, false).await;
     }
     let out = result?;
     tx.commit().await?;
@@ -272,7 +266,7 @@ pub async fn import_flagd(
 const MAX_IMPORTED_METADATA: usize = MAX_DEFINITION_BYTES / 4;
 
 async fn import_flags(
-    tx: &mut Tx,
+    tx: &mut dyn Transaction,
     actor: &str,
     project: &str,
     body: &FlagdImport,
@@ -293,8 +287,7 @@ async fn import_flags(
     let mut budget = if limited { limits::EXPANDED_BYTES } else { MAX_EXPANDED_BYTES };
     // Every flag gets a copy for each of them.
     let environments: BTreeSet<&String> = body.environments.iter().collect();
-    let known: Vec<String> =
-        db::query_scalar("select key from environments").fetch_all(&mut *tx).await?;
+    let known = tx.environment_keys().await?;
     if let Some(unknown) = environments.iter().find(|e| !known.contains(e)) {
         return Err(Error::NotFound(Message::EnvironmentNotFound {
             environment: unknown.as_str().into(),
@@ -380,39 +373,30 @@ async fn import_flags(
     Ok(json!({ "imported": imported, "ignored_metadata": ignored }))
 }
 
+#[derive(Serialize)]
+pub struct UsedSegment {
+    #[serde(flatten)]
+    segment: SegmentRecord,
+    /// Keys of flags.
+    used_by: BTreeSet<String>,
+}
+
 pub async fn segments(
     State(app): State<App>,
     principal: Principal,
     Path(project): Path<String>,
-) -> Result<Json<Value>> {
+) -> Result<Json<Vec<UsedSegment>>> {
     principal.require_view(&project)?;
-    let mut segments: Vec<Value> = db::query_as(
-        "select project, key, name, description, rule, version, updated_at
-             from segments where project = $1 order by key",
-    )
-    .bind(&project)
-    .fetch_all(&app.db)
-    .await?;
-    // Only the names, because the configurations of all flags can be large.
-    let uses: Vec<(String, String)> = db::query_as(
-        "select distinct s.key, c.flag from flag_configs c
-         cross join lateral jsonb_path_query(c.config, '$.rules[*].conditions[*]
-             ? (@.operator == \"in_segment\" || @.operator == \"not_in_segment\").values[*]') v
-         join segments s on s.project = c.project and s.key = v #>> '{}'
-         where c.project = $1",
-    )
-    .bind(&project)
-    .fetch_all(&app.db)
-    .await?;
-    let mut users: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (segment, flag) in uses {
-        users.entry(segment).or_default().insert(flag);
+    let segments = app.db.segments(&project).await?;
+    let mut flags: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (segment, flag) in app.db.segment_uses(&project).await? {
+        flags.entry(segment).or_default().insert(flag);
     }
-    for segment in &mut segments {
-        let key = segment["key"].as_str().unwrap_or_default();
-        segment["used_by"] = json!(users.remove(key).unwrap_or_default());
-    }
-    Ok(Json(segments.into()))
+    let segments = segments.into_iter().map(|segment| {
+        let used_by = flags.remove(&segment.key).unwrap_or_default();
+        UsedSegment { segment, used_by }
+    });
+    Ok(Json(segments.collect()))
 }
 
 pub async fn save_segment(
@@ -441,22 +425,9 @@ pub async fn change_requests(
     State(app): State<App>,
     principal: Principal,
     Path(project): Path<String>,
-) -> Result<Response> {
+) -> Result<Json<Vec<ChangeRequestRecord>>> {
     principal.require_view(&project)?;
-    // All that can be open at the same time, and as many others as fit.
-    let list = db::query_as(
-        "select id, project, title, change, status, author_id, author, reviewer, comment,
-             created_at, resolved_at
-         from (select *, sum(octet_length(change::text))
-                      over (order by status = 'open' desc, created_at desc, id) as bytes
-               from (select * from change_requests where project = $1
-                     order by status = 'open' desc, created_at desc limit 200) r) t
-         where bytes <= 8388608 or status = 'open' order by created_at desc",
-    )
-    .bind(project)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(raw_json(&list))
+    Ok(Json(app.db.change_requests(&project).await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -481,28 +452,25 @@ pub async fn propose(
     }
     // A trial run reports mistakes to the author instead of the reviewer.
     let mut trial = app.db.begin().await?;
-    execute(&mut trial, &principal.name, &project, body.changes.clone(), Approval::Given).await?;
+    execute(&mut *trial, &principal.name, &project, body.changes.clone(), Approval::Given).await?;
     trial.rollback().await?;
 
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
-    let urgent = turns_off(&mut tx, &project, &body.changes).await?
-        && any_is_on(&mut tx, &project, &body.changes).await?;
+    lock_project(&mut *tx, &project).await?;
+    let urgent = turns_off(&mut *tx, &project, &body.changes).await?
+        && any_is_on(&mut *tx, &project, &body.changes).await?;
     let id = Uuid::new_v4();
-    db::query(
-        "insert into change_requests (id, project, title, change, author_id, author)
-         values ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(id)
-    .bind(&project)
-    .bind(body.title.trim())
-    .bind(Jsonb(&body.changes))
-    .bind(&principal.id)
-    .bind(&principal.name)
-    .execute(&mut tx)
-    .await?;
+    let request = NewRequest {
+        id,
+        project: &project,
+        title: body.title.trim(),
+        changes: &body.changes,
+        author_id: &principal.id,
+        author: &principal.name,
+    };
+    tx.insert_request(&request).await?;
     let limit = if urgent { Limit::UrgentChangeRequests } else { Limit::ChangeRequests };
-    limits::in_project(&mut tx, &project, limit).await?;
+    limits::in_project(&mut *tx, &project, limit).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.create",
@@ -512,7 +480,7 @@ pub async fn propose(
         urgent,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id })))
 }
@@ -524,13 +492,9 @@ pub struct Review {
     comment: String,
 }
 
-type OpenRequest = (String, String, Jsonb<Vec<Change>>);
-
-const OPEN_REQUEST: &str = "select author_id, title, change from change_requests
-    where project = $1 and id = $2 and status = 'open' for update";
-
-fn not_open(row: Option<OpenRequest>) -> Result<OpenRequest> {
-    row.ok_or(Error::Conflict(Message::RequestNotOpen))
+async fn find_request(tx: &mut dyn Transaction, project: &str, id: Uuid) -> Result<OpenRequest> {
+    let request = tx.open_request(project, id).await?;
+    request.ok_or(Error::Conflict(Message::RequestNotOpen))
 }
 
 pub async fn approve(
@@ -541,25 +505,24 @@ pub async fn approve(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
-    let row = db::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut tx);
-    let (author, title, changes) = not_open(row.await?)?;
-    if author == principal.id {
+    lock_project(&mut *tx, &project).await?;
+    let request = find_request(&mut *tx, &project, id).await?;
+    if request.author_id == principal.id {
         return Err(Error::Forbidden(Message::SecondPersonRequired));
     }
-    for change in &changes.0 {
+    for change in &request.changes {
         principal.require(Role::Approver, Some(&project), scope(change))?;
     }
-    resolve(&mut tx, id, "applied", &principal, &review.comment).await?;
+    tx.resolve_request(id, "applied", &principal.name, &review.comment).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.approve",
         project: Some(&project),
-        target: &title,
+        target: &request.title,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    execute(&mut tx, &principal.name, &project, changes.0, Approval::Given).await?;
+    audit(&mut *tx, entry).await?;
+    execute(&mut *tx, &principal.name, &project, request.changes, Approval::Given).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -572,46 +535,25 @@ pub async fn reject(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
-    let row = db::query_as(OPEN_REQUEST).bind(&project).bind(id).fetch_optional(&mut tx);
-    let (author, title, changes) = not_open(row.await?)?;
-    let status = if author == principal.id {
+    lock_project(&mut *tx, &project).await?;
+    let request = find_request(&mut *tx, &project, id).await?;
+    let status = if request.author_id == principal.id {
         "cancelled"
     } else {
-        for change in &changes.0 {
+        for change in &request.changes {
             principal.require(Role::Approver, Some(&project), scope(change))?;
         }
         "rejected"
     };
-    resolve(&mut tx, id, status, &principal, &review.comment).await?;
+    tx.resolve_request(id, status, &principal.name, &review.comment).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.reject",
         project: Some(&project),
-        target: &title,
+        target: &request.title,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn resolve(
-    tx: &mut Tx,
-    id: Uuid,
-    status: &str,
-    reviewer: &Principal,
-    comment: &str,
-) -> Result<()> {
-    db::query(
-        "update change_requests set status = $2, reviewer = $3, comment = $4, resolved_at = now()
-         where id = $1",
-    )
-    .bind(id)
-    .bind(status)
-    .bind(&reviewer.name)
-    .bind(comment)
-    .execute(tx)
-    .await?;
-    Ok(())
 }

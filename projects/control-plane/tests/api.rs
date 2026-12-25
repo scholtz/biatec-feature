@@ -8,7 +8,6 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::config::{AuthConfig, Config};
-use biatec_control_plane::db::{self, Db};
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::{App, api, internal, setup};
@@ -21,6 +20,7 @@ use biatec_proto::sync::{
 use biatec_signing::{Statement, TrustedKeys};
 use prost::Message;
 use serde_json::{Value, json};
+use sqlx::PgPool;
 use tower::ServiceExt;
 
 mod database;
@@ -28,7 +28,8 @@ mod database;
 const PASSWORD: &str = "correct horse battery";
 
 struct Test {
-    db: Db,
+    /// To look at what is stored, and to change it behind the back of the control plane.
+    sql: PgPool,
     app: App,
     router: Router,
     _own: database::Own,
@@ -39,7 +40,7 @@ struct User(String);
 
 impl Test {
     async fn new() -> (Self, User) {
-        let (db, own) = database::create().await;
+        let (db, sql, own) = database::create().await;
         let config = Config {
             database_url: String::new(),
             http_addr: "127.0.0.1:0".parse().unwrap(),
@@ -60,16 +61,16 @@ impl Test {
             },
         };
         // Twice, as with two replicas.
-        setup::prepare(&db, &config).await.unwrap();
-        setup::prepare(&db, &config).await.unwrap();
+        setup::prepare(&*db, &config).await.unwrap();
+        setup::prepare(&*db, &config).await.unwrap();
         let app = App {
             db: db.clone(),
-            hub: Arc::new(Hub::new(config.signer)),
+            hub: Arc::new(Hub::new(db.clone(), config.signer)),
             auth: Arc::new(config.auth),
             self_environment: config.self_environment.into(),
             turns: Default::default(),
         };
-        let test = Self { db, router: api::router(app.clone()), app, _own: own };
+        let test = Self { sql, router: api::router(app.clone()), app, _own: own };
         let admin = test.login("admin").await;
         (test, admin)
     }
@@ -145,7 +146,7 @@ impl Test {
 
     /// Published revision and variant for a context.
     async fn served(&self, environment: &str, context: Value) -> (u64, Option<String>) {
-        self.app.hub.refresh(&self.app.db).await.unwrap();
+        self.app.hub.refresh().await.unwrap();
         let snapshot = self.app.hub.snapshot(environment, "shop").unwrap();
         let content = SnapshotContent::decode(snapshot.content.as_slice()).unwrap();
         let flags = FlagSet::parse(&content.flag_configuration).unwrap();
@@ -382,8 +383,8 @@ async fn audit_log_is_complete_and_append_only() {
         (&log[0]["before"]["enabled"], &log[0]["after"]["enabled"]),
         (&json!(false), &json!(true))
     );
-    assert!(db::query("delete from audit").execute(&test.db).await.is_err());
-    assert!(db::query("update audit set actor = 'x'").execute(&test.db).await.is_err());
+    assert!(sqlx::query("delete from audit").execute(&test.sql).await.is_err());
+    assert!(sqlx::query("update audit set actor = 'x'").execute(&test.sql).await.is_err());
 }
 
 #[tokio::test]
@@ -441,11 +442,11 @@ async fn flagd_definitions_can_be_imported() {
     let path = format!("{path}?version={}", flag["version"]);
     test.fails(&admin, "PATCH", &path, update(json!({"revision": 1})), "invalid").await;
     test.ok(&admin, "PATCH", &path, update(json!({"owner": "eva"}))).await;
-    let snapshot: Vec<u8> = db::query_scalar(
+    let snapshot: Vec<u8> = sqlx::query_scalar(
         "select content from snapshots where project = 'shop' and environment = 'development'
          order by revision desc limit 1",
     )
-    .fetch_one(&test.db)
+    .fetch_one(&test.sql)
     .await
     .unwrap();
     let content = SnapshotContent::decode(snapshot.as_slice()).unwrap();
@@ -455,13 +456,13 @@ async fn flagd_definitions_can_be_imported() {
     // A replica of the previous version published something else.
     let revisions = "select revision from snapshots where project = 'shop'
         and environment = 'development' order by revision desc limit 1";
-    let last = async || db::query_scalar::<i64>(revisions).fetch_one(&test.db).await.unwrap();
+    let last = async || sqlx::query_scalar::<_, i64>(revisions).fetch_one(&test.sql).await.unwrap();
     let before = last().await;
-    setup::republish_projects(&test.app.db).await;
+    setup::republish_projects(&*test.app.db).await;
     assert_eq!(last().await, before, "nothing to do");
     let spoil = "update snapshots set content = '', checksum = '' where revision = $1";
-    db::query(spoil).bind(before).execute(&test.db).await.unwrap();
-    setup::republish_projects(&test.app.db).await;
+    sqlx::query(spoil).bind(before).execute(&test.sql).await.unwrap();
+    setup::republish_projects(&*test.app.db).await;
     assert_eq!(last().await, before + 1);
 }
 
@@ -487,10 +488,10 @@ async fn experiment_from_start_to_result() {
 
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&admin, "POST", "/edge-keys", key).await["key"].as_str().unwrap().to_owned();
-    test.app.hub.refresh(&test.app.db).await.unwrap();
-    let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
     let id: String =
-        db::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
+        sqlx::query_scalar("select id::text from experiments").fetch_one(&test.sql).await.unwrap();
     let now = 4_000_000_000_000;
     let mut batch = ReportEventsRequest {
         batch_id: "7b0a4ae8-3c58-4a86-bb7d-0a4c1f0e8a11".into(),
@@ -543,24 +544,31 @@ async fn experiment_from_start_to_result() {
         request.metadata_mut().insert("authorization", format!("Bearer {key}").parse().unwrap());
         request
     };
+    // During an upgrade, the next version can have metrics that this one does not know.
+    let metrics = "update experiments set metrics = $1";
+    let next = json!([{"event": "purchase", "kind": "median", "window": 7}, {"event": "revenue"}]);
+    let known: Value =
+        sqlx::query_scalar("select metrics from experiments").fetch_one(&test.sql).await.unwrap();
+    sqlx::query(metrics).bind(next).execute(&test.sql).await.unwrap();
     // A repeated delivery must not count twice.
     sync.report_events(request(&batch, &key)).await.unwrap();
     sync.report_events(request(&batch, &key)).await.unwrap();
     assert!(sync.report_events(request(&batch, "bfe_wrong")).await.is_err());
+    sqlx::query(metrics).bind(known).execute(&test.sql).await.unwrap();
     // The edge must not send a batch forever that the database cannot store.
     let mut unusable = batch.clone();
     unusable.batch_id = uuid::Uuid::new_v4().to_string();
-    unusable.metrics[0].name = "a\0".into();
+    unusable.metrics[0].unit = "a\0".into();
     let error = sync.report_events(request(&unusable, &key)).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
 
     // An edge of the previous version accepts values whose square is out of range.
-    db::query(
+    sqlx::query(
         "insert into metric_events (project, environment, name, unit, value, at)
          select project, environment, m.name, unit, v, at + interval '1 minute' from metric_events m,
              unnest(array[1e200, -1e308, 1e-200]::float8[]) v where m.name = 'revenue'",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     let results = test.ok(&admin, "GET", &format!("{experiments}/cta/results"), json!({})).await;
@@ -576,8 +584,8 @@ async fn experiment_from_start_to_result() {
     let usage = test.ok(&admin, "GET", "/projects/shop/flags/checkout/usage", json!({})).await;
     assert_eq!(usage[0]["count"], 5);
     let stored: i64 =
-        db::query_scalar("select count(*) from metric_events where name = 'unrelated'")
-            .fetch_one(&test.db)
+        sqlx::query_scalar("select count(*) from metric_events where name = 'unrelated'")
+            .fetch_one(&test.sql)
             .await
             .unwrap();
     assert_eq!(stored, 0);
@@ -588,7 +596,7 @@ async fn experiment_from_start_to_result() {
 #[tokio::test]
 async fn own_flags_and_openapi() {
     let (test, admin) = Test::new().await;
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     let body = json!({"context": {}});
     let flags = test.ok(&admin, "POST", "/self/ofrep/v1/evaluate/flags", body).await;
     assert_eq!(flags["flags"].as_array().unwrap().len(), 3);
@@ -606,14 +614,14 @@ async fn own_flags_and_openapi() {
 #[tokio::test]
 async fn metrics_show_edges_that_are_behind() {
     let (test, _) = Test::new().await;
-    db::query(
+    sqlx::query(
         "insert into edges (environment, instance_id, version, revisions, last_error)
          select 'production', 'current', '1', jsonb_object_agg(project, revision), ''
          from (select project, max(revision) as revision from snapshots
                where environment = 'production' group by project) s
          union all select 'production', 'old', '1', '{}', ''",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     let request = Request::get("/metrics").body(Body::empty()).unwrap();
@@ -655,8 +663,8 @@ async fn projects_environments_and_keys_can_be_managed() {
     test.fails(&admin, "POST", "/environments", bad, "invalid").await;
     // In the background, one after the other.
     let mut left = 100;
-    while db::query_scalar::<i64>("select count(*) from snapshots where environment = 'qa'")
-        .fetch_one(&test.db)
+    while sqlx::query_scalar::<_, i64>("select count(*) from snapshots where environment = 'qa'")
+        .fetch_one(&test.sql)
         .await
         .unwrap()
         < 2
@@ -688,7 +696,7 @@ async fn projects_environments_and_keys_can_be_managed() {
     let body = json!({"environment": "qa", "name": "cluster"});
     let key = test.ok(&admin, "POST", "/edge-keys", body).await;
     let hash = biatec_proto::sha256(key["key"].as_str().unwrap());
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     assert_eq!(test.app.hub.environment_of(&hash).as_deref(), Some("qa"));
     assert_eq!(test.app.hub.snapshots("qa").len(), 2);
     assert!(test.app.hub.snapshot("qa", "shop").unwrap().published_at > 1_700_000_000);
@@ -696,7 +704,7 @@ async fn projects_environments_and_keys_can_be_managed() {
     assert!(listed[0].get("hash").is_none());
     let path = format!("/edge-keys/{}", key["id"].as_str().unwrap());
     test.ok(&admin, "DELETE", &path, none.clone()).await;
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     assert_eq!(test.app.hub.environment_of(&hash), None);
     assert_eq!(test.ok(&admin, "GET", "/edges", none.clone()).await, json!([]));
 
@@ -704,15 +712,18 @@ async fn projects_environments_and_keys_can_be_managed() {
     test.ok(&admin, "PATCH", "/environments/qa", json!({"protected": false})).await;
     test.ok(&admin, "DELETE", "/environments/qa", none.clone()).await;
     test.fails(&admin, "DELETE", "/projects/biatec-feature", none.clone(), "conflict").await;
-    db::query(
+    sqlx::query(
         "insert into flag_configs (project, flag, environment, config, updated_by)
          values ('shop', 'checkout', 'production', '{\"enabled\": true}', 'test')",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     test.fails(&admin, "DELETE", "/projects/shop", none.clone(), "conflict").await;
-    db::query("delete from flag_configs where project = 'shop'").execute(&test.db).await.unwrap();
+    sqlx::query("delete from flag_configs where project = 'shop'")
+        .execute(&test.sql)
+        .await
+        .unwrap();
     test.ok(&admin, "DELETE", "/projects/shop", none.clone()).await;
     test.fails(&admin, "DELETE", "/projects/shop", none.clone(), "not_found").await;
     let log = test.ok(&admin, "GET", "/audit?target=shop&limit=1", none).await;
@@ -742,8 +753,8 @@ async fn users_roles_and_tokens_can_be_managed() {
     test.ok(&admin, "PATCH", &id("eva"), password).await;
     let (status, _) = test.call(&eva, "GET", "/auth/me", none.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "a new password ends all sessions");
-    db::query("update users set provider = 'ldap' where username = 'eva'")
-        .execute(&test.db)
+    sqlx::query("update users set provider = 'ldap' where username = 'eva'")
+        .execute(&test.sql)
         .await
         .unwrap();
     let password = json!({"password": "another long password"});
@@ -775,7 +786,7 @@ async fn users_roles_and_tokens_can_be_managed() {
     let listed = test.ok(&admin, "GET", "/tokens", none.clone()).await;
     assert!(listed[0].get("hash").is_none());
     let expire = "update organization_tokens set expires_at = now() - interval '1 second'";
-    db::query(expire).execute(&test.db).await.unwrap();
+    sqlx::query(expire).execute(&test.sql).await.unwrap();
     let (status, _) = test.call(&token, "GET", "/projects/shop/flags", none.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let path = format!("/tokens/{}", created["id"].as_str().unwrap());
@@ -839,8 +850,8 @@ async fn furnish(test: &Test, user: &User, project: &str) -> Vec<(&'static str, 
 }
 
 /// Every row of every table that belongs to an organization or project.
-async fn everything(db: &Db, organization: &str) -> String {
-    db::query_scalar(
+async fn everything(db: &PgPool, organization: &str) -> String {
+    sqlx::query_scalar(
         "select jsonb_build_array(
              (select jsonb_agg(to_jsonb(t) order by key) from organizations t where key = $1),
              (select jsonb_agg(to_jsonb(t) order by key) from projects t where organization = $1),
@@ -917,7 +928,7 @@ async fn no_route_reaches_another_organization() {
     let evil_token = json!({"name": "ci", "role": "admin"});
     let evil_token = test.ok(&evil, "POST", "/tokens", evil_token).await;
     let evil_token = User(evil_token["token"].as_str().unwrap().into());
-    let before = everything(&test.db, "acme").await;
+    let before = everything(&test.sql, "acme").await;
 
     for route in api::ROUTES.iter().filter(|r| r.path != "/auth/logout") {
         // Their identifiers in their project, and in our own one.
@@ -962,12 +973,12 @@ async fn no_route_reaches_another_organization() {
                 for (_, id) in &ids {
                     assert!(!answer.to_string().contains(id), "{request}: {answer}");
                 }
-                assert_eq!(before, everything(&test.db, "acme").await, "{request} changed data");
+                assert_eq!(before, everything(&test.sql, "acme").await, "{request} changed data");
             }
         }
     }
     let environments: i64 =
-        db::query_scalar("select count(*) from environments").fetch_one(&test.db).await.unwrap();
+        sqlx::query_scalar("select count(*) from environments").fetch_one(&test.sql).await.unwrap();
     assert_eq!(environments, 3);
 }
 
@@ -992,7 +1003,7 @@ async fn organizations_work_alone() {
     test.fails(&acme, "PUT", &format!("{production}1"), off, "approval_required").await;
 
     // The project is served by the edges of the installation.
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     assert!(test.app.hub.snapshot("production", "acme.web").is_some());
 
     // An invitation works once, and gives only what it says.
@@ -1067,8 +1078,10 @@ async fn organizations_work_alone() {
         test.ok(&operator, "POST", "/users", account).await;
         people.push(test.login(&name).await);
     }
-    let places: i64 =
-        db::query_scalar("select count(*) from organizations").fetch_one(&test.db).await.unwrap();
+    let places: i64 = sqlx::query_scalar("select count(*) from organizations")
+        .fetch_one(&test.sql)
+        .await
+        .unwrap();
     let auth = AuthConfig { sign_up: true, max_organizations: places + 1, ..closed() };
     test.router = api::router(App { auth: Arc::new(auth), ..test.app.clone() });
     let answers = futures_join(people.iter().enumerate().map(|(n, person)| {
@@ -1082,14 +1095,14 @@ async fn organizations_work_alone() {
     // Leaving removes everything, also the history, and nothing of others.
     let wrong = json!({"organization": "bob"});
     test.fails(&acme, "DELETE", "/organization", wrong, "conflict").await;
-    let bobs = everything(&test.db, "bob").await;
+    let bobs = everything(&test.sql, "bob").await;
     test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
-    assert_eq!(everything(&test.db, "acme").await, everything(&test.db, "never").await);
-    assert_eq!(bobs, everything(&test.db, "bob").await);
+    assert_eq!(everything(&test.sql, "acme").await, everything(&test.sql, "never").await);
+    assert_eq!(bobs, everything(&test.sql, "bob").await);
     let own = json!({"organization": "default"});
     test.fails(&operator, "DELETE", "/organization", own, "conflict").await;
     // Outside of that, the history still cannot be changed.
-    assert!(db::query("delete from audit").execute(&test.db).await.is_err());
+    assert!(sqlx::query("delete from audit").execute(&test.sql).await.is_err());
 }
 
 fn closed() -> AuthConfig {
@@ -1142,7 +1155,7 @@ async fn the_operator_can_block_an_organization() {
     let token = test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
     let token = User(token["token"].as_str().unwrap().into());
     let keys = async || {
-        test.app.hub.refresh(&test.app.db).await.unwrap();
+        test.app.hub.refresh().await.unwrap();
         let snapshot = test.app.hub.snapshot("development", "acme.web").unwrap();
         SnapshotContent::decode(snapshot.content.as_slice()).unwrap().sdk_keys.len()
     };
@@ -1170,12 +1183,12 @@ async fn the_operator_can_block_an_organization() {
     test.fails(&operator, "DELETE", "/all-organizations/default", json!({}), "not_found").await;
     test.ok(&operator, "PATCH", path, block(true)).await;
     test.ok(&operator, "DELETE", path, json!({})).await;
-    let left: i64 = db::query_scalar(
+    let left: i64 = sqlx::query_scalar(
         "select (select count(*) from organizations where key = 'acme')
              + (select count(*) from projects where organization = 'acme')
              + (select count(*) from audit where organization = 'acme')",
     )
-    .fetch_one(&test.db)
+    .fetch_one(&test.sql)
     .await
     .unwrap();
     assert_eq!(left, 0);
@@ -1187,16 +1200,16 @@ async fn the_operator_can_block_an_organization() {
 async fn snapshots_are_signed() {
     let (mut test, admin) = Test::new().await;
     assert_eq!(test.ok(&admin, "GET", "/signing-key", json!({})).await, Value::Null);
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     let unsigned = test.app.hub.snapshot("production", setup::OWN_PROJECT).unwrap();
     assert!(unsigned.signature.is_empty() && unsigned.signing_key.is_empty());
 
     let signer = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".parse().unwrap();
-    test.app.hub = Arc::new(Hub::new(Some(signer)));
+    test.app.hub = Arc::new(Hub::new(test.app.db.clone(), Some(signer)));
     test.router = api::router(test.app.clone());
     let key = test.ok(&admin, "GET", "/signing-key", json!({})).await;
     let trusted: TrustedKeys = key["public_key"].as_str().unwrap().parse().unwrap();
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     let snapshots = test.app.hub.snapshots("production");
     assert!(!snapshots.is_empty());
     for s in snapshots {
@@ -1241,13 +1254,13 @@ async fn lists_and_imports_have_a_limited_size() {
     let path = format!("{base}/flags/f0/environments/development?version=0");
     test.fails(&acme, "PUT", &path, custom, "invalid").await;
 
-    db::query(
+    sqlx::query(
         "insert into audit (actor, action, target, organization, quota, after)
          select 'x', 'x', n::text, 'acme', 'change', to_jsonb((
              select string_agg(md5(random()::text || m), '') from generate_series(1, 32000) m))
          from generate_series(1, 11) n",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     let page = test.ok(&acme, "GET", "/audit", json!({})).await;
@@ -1268,12 +1281,12 @@ async fn a_removed_administrator_cannot_finish_a_request() {
     let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
     let accept = json!({"invitation": invitation["invitation"]});
     test.ok(&bob, "POST", "/invitations/accept", accept).await;
-    let db = test.db.clone();
+    let db = test.sql.clone();
     let late = futures::stream::once(async move {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let remove = "delete from organization_roles where organization = 'acme' and user_id =
             (select id from users where username = 'bob')";
-        db::query(remove).execute(&db).await.unwrap();
+        sqlx::query(remove).execute(&db).await.unwrap();
         Ok::<_, std::io::Error>(json!({"name": "back", "role": "admin"}).to_string())
     });
     let request = |method: &str, path: &str, body: Body| {
@@ -1341,8 +1354,8 @@ async fn slow_results_do_not_block_the_kill_switch() {
     let acme = stranger(&test, &operator, "acme").await;
     furnish(&test, &acme, "acme.web").await;
     let base = "/projects/acme.web";
-    let mut lock = test.db.begin().await.unwrap();
-    db::query("lock table metric_events").execute(&mut lock).await.unwrap();
+    let mut lock = test.sql.begin().await.unwrap();
+    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
     let mut slow = tokio::task::JoinSet::new();
     for _ in 0..8 {
         let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
@@ -1362,16 +1375,16 @@ async fn slow_results_do_not_block_the_kill_switch() {
     }
 
     // Whoever is removed while waiting gets nothing.
-    let mut lock = test.db.begin().await.unwrap();
-    db::query("lock table metric_events").execute(&mut lock).await.unwrap();
+    let mut lock = test.sql.begin().await.unwrap();
+    sqlx::query("lock table metric_events").execute(&mut *lock).await.unwrap();
     let request = Request::get(format!("/api/v1{base}/experiments/secret-experiment/results"))
         .header(header::COOKIE, &acme.0)
         .body(Body::empty())
         .unwrap();
     let late = tokio::spawn(test.router.clone().oneshot(request));
     tokio::time::sleep(Duration::from_millis(500)).await;
-    db::query("delete from organization_roles where organization = 'acme'")
-        .execute(&test.db)
+    sqlx::query("delete from organization_roles where organization = 'acme'")
+        .execute(&test.sql)
         .await
         .unwrap();
     lock.rollback().await.unwrap();
@@ -1386,15 +1399,15 @@ async fn a_new_environment_does_not_hold_up_other_organizations() {
         let user = stranger(&test, &operator, name).await;
         furnish(&test, &user, &format!("{name}.web")).await;
     }
-    let mut lock = test.db.begin().await.unwrap();
+    let mut lock = test.sql.begin().await.unwrap();
     let hold = "select 1 from projects where key = 'bob.web' for update";
-    db::query(hold).execute(&mut lock).await.unwrap();
+    sqlx::query(hold).execute(&mut *lock).await.unwrap();
     let create = test.ok(&operator, "POST", "/environments", json!({"key": "qa", "name": "QA"}));
     tokio::time::timeout(Duration::from_secs(5), create).await.unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let published = "select count(*) from snapshots where environment = 'qa' and project = $1";
     let count = async |project: &str| -> i64 {
-        db::query_scalar(published).bind(project).fetch_one(&test.db).await.unwrap()
+        sqlx::query_scalar(published).bind(project).fetch_one(&test.sql).await.unwrap()
     };
     assert_eq!(count("acme.web").await, 1);
     let acme = test.login("acme").await;
@@ -1402,7 +1415,7 @@ async fn a_new_environment_does_not_hold_up_other_organizations() {
     let kill = test.ok(&acme, "POST", path, json!({}));
     tokio::time::timeout(Duration::from_secs(5), kill).await.unwrap();
     // The project disappears while the publishing waits for it.
-    db::query("delete from projects where key = 'bob.web'").execute(&mut lock).await.unwrap();
+    sqlx::query("delete from projects where key = 'bob.web'").execute(&mut *lock).await.unwrap();
     lock.commit().await.unwrap();
     // The one after it.
     let mut left = 100;
@@ -1505,16 +1518,16 @@ async fn sign_in_with_github() {
                 .await;
             // The operator keeps no record of when others sign in.
             let sign_ins: Vec<String> =
-                db::query_scalar("select actor from audit where action = 'auth.login'")
-                    .fetch_all(&test.db)
+                sqlx::query_scalar("select actor from audit where action = 'auth.login'")
+                    .fetch_all(&test.sql)
                     .await
                     .unwrap();
             assert_eq!(sign_ins, ["admin (local)"]);
             // Once only.
             assert!(test.send(finish()).await.2.is_none());
             // Only sign-ins that worked store something, not everybody who starts one.
-            let stored: i64 = db::query_scalar("select count(*) from oidc_flows")
-                .fetch_one(&test.db)
+            let stored: i64 = sqlx::query_scalar("select count(*) from oidc_flows")
+                .fetch_one(&test.sql)
                 .await
                 .unwrap();
             assert_eq!(stored, 1);
@@ -1555,7 +1568,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator() {
     let acme = stranger(&test, &operator, "acme").await;
     test.ok(&acme, "POST", "/tokens", json!({"name": "ci", "role": "admin"})).await;
     let count = async |query: &'static str| -> i64 {
-        db::query_scalar(query).fetch_one(&test.db).await.unwrap()
+        sqlx::query_scalar(query).fetch_one(&test.sql).await.unwrap()
     };
     let grants = "select count(*) from role_bindings b, users u where u.username = 'acme'
         and (b.user_id = u.id or (u.provider <> 'local' and b.group_name = any(u.groups)))";
@@ -1563,16 +1576,16 @@ async fn the_previous_version_sees_only_roles_of_the_operator() {
     assert_eq!(count("select count(*) from api_tokens").await, 0);
     // It can still work for the operator.
     for _ in 0..2 {
-        db::query(
+        sqlx::query(
             "insert into role_bindings (group_name, role) values ($1, 'admin')
              on conflict do nothing",
         )
         .bind("admins")
-        .execute(&test.db)
+        .execute(&test.sql)
         .await
         .unwrap();
     }
-    let row: Value = db::query_scalar(
+    let row: Value = sqlx::query_scalar(
         "insert into role_bindings as b (user_id, group_name, role, project, environment)
          values ($1, $2, $3, $4, $5) returning to_jsonb(b)",
     )
@@ -1581,16 +1594,16 @@ async fn the_previous_version_sees_only_roles_of_the_operator() {
     .bind("viewer")
     .bind(None::<String>)
     .bind(None::<String>)
-    .fetch_one(&test.db)
+    .fetch_one(&test.sql)
     .await
     .unwrap();
     assert!(row["id"].is_string() && row["created_at"].is_string(), "{row}");
-    db::query(
+    sqlx::query(
         "insert into api_tokens (name, hash, hint, role, project, environment, created_by,
              expires_at)
          values ('old', 'x', 'x', 'viewer', null, null, 'x', now() + make_interval(days => 1))",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     assert_eq!(count("select count(*) from organization_roles where organization = 'default' and group_name = 'admins'").await, 1);
@@ -1599,7 +1612,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator() {
         1
     );
     // It cannot remove what it does not see.
-    db::query("delete from role_bindings").execute(&test.db).await.unwrap();
+    sqlx::query("delete from role_bindings").execute(&test.sql).await.unwrap();
     assert_eq!(count("select count(*) from organization_roles").await, 1);
 }
 
@@ -1647,12 +1660,12 @@ async fn a_flag_can_be_turned_off_at_every_limit() {
     // More than allowed, as after a limit was made lower.
     let snapshot = "update flags set variants = variants || jsonb_build_object('on', true, 'x',
         true), metadata = jsonb_build_object('text', repeat('x', 1200000)) where key = 'other'";
-    db::query(snapshot).execute(&test.db).await.unwrap();
-    db::query(
+    sqlx::query(snapshot).execute(&test.sql).await.unwrap();
+    sqlx::query(
         "insert into audit (actor, action, target, organization, quota)
          select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     let project = json!({"key": "more", "name": "x"});
@@ -1705,11 +1718,11 @@ async fn edges_name_foreign_projects_only_to_the_operator() {
     test.shop(&operator).await;
     let acme = stranger(&test, &operator, "acme").await;
     let viewer = test.user(&operator, "guest", "viewer", json!({"project": "shop"})).await;
-    db::query(
+    sqlx::query(
         "insert into edges (environment, instance_id, version, revisions, last_error)
          values ('production', 'one', '1', jsonb_build_object('shop', 1, 'acme.web', 1), 'acme.web is wrong')",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     let all = test.ok(&operator, "GET", "/edges", json!({})).await;
@@ -1732,10 +1745,10 @@ async fn events_of_a_project_have_a_daily_limit() {
     test.ok(&acme, "POST", start, json!({})).await;
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
-    test.app.hub.refresh(&test.app.db).await.unwrap();
-    let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
     let id: String =
-        db::query_scalar("select id::text from experiments").fetch_one(&test.db).await.unwrap();
+        sqlx::query_scalar("select id::text from experiments").fetch_one(&test.sql).await.unwrap();
     let report = async |units: std::ops::Range<u32>| {
         let mut batch = ReportEventsRequest {
             batch_id: uuid::Uuid::new_v4().to_string(),
@@ -1760,11 +1773,11 @@ async fn events_of_a_project_have_a_daily_limit() {
         let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
         request.metadata_mut().insert("authorization", bearer);
         sync.report_events(request).await.unwrap();
-        let rows: (i64, i64, i64) = db::query_as(
+        let rows: (i64, i64, i64) = sqlx::query_as(
             "select (select count(*) from exposures), (select count(*) from metric_events),
                  (select sum(count)::bigint from stored_events)",
         )
-        .fetch_one(&test.db)
+        .fetch_one(&test.sql)
         .await
         .unwrap();
         rows
@@ -1773,33 +1786,33 @@ async fn events_of_a_project_have_a_daily_limit() {
     // A repeated exposure adds no row.
     assert_eq!(report(0..10).await, (10, 20, 30));
     // The clock of an edge can be slow, and a new project can have an old key.
-    db::query("insert into erasures (project) values ('acme.web')")
-        .execute(&test.db)
+    sqlx::query("insert into erasures (project) values ('acme.web')")
+        .execute(&test.sql)
         .await
         .unwrap();
-    setup::erase(&test.app.db).await.unwrap();
-    db::query("update metric_events set at = now() - interval '1 hour'")
-        .execute(&test.db)
+    setup::erase(&*test.app.db).await.unwrap();
+    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+        .execute(&test.sql)
         .await
         .unwrap();
     assert_eq!(report(0..5).await, (10, 5, 35));
-    db::query("update metric_events set at = now() - interval '1 hour'")
-        .execute(&test.db)
+    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+        .execute(&test.sql)
         .await
         .unwrap();
-    setup::erase(&test.app.db).await.unwrap();
+    setup::erase(&*test.app.db).await.unwrap();
     assert_eq!(report(5..10).await, (10, 10, 40), "nothing new was deleted");
-    db::query("update stored_events set count = 19990").execute(&test.db).await.unwrap();
+    sqlx::query("update stored_events set count = 19990").execute(&test.sql).await.unwrap();
     assert_eq!(report(10..14).await, (14, 14, 19_998));
     assert_eq!(report(14..20).await, (16, 14, 20_000));
     // Units that are stored already need no room.
-    db::query("update stored_events set count = 19998").execute(&test.db).await.unwrap();
+    sqlx::query("update stored_events set count = 19998").execute(&test.sql).await.unwrap();
     assert_eq!(report(0..18).await, (18, 14, 20_000));
     // Creating the project again does not start from zero.
     test.ok(&acme, "DELETE", "/projects/acme.web", json!({})).await;
     let counted: i64 =
-        db::query_scalar("select count from stored_events where project = 'acme.web'")
-            .fetch_one(&test.db)
+        sqlx::query_scalar("select count from stored_events where project = 'acme.web'")
+            .fetch_one(&test.sql)
             .await
             .unwrap();
     assert_eq!(counted, 20_000);
@@ -1817,9 +1830,9 @@ async fn reports_of_two_edges_do_not_wait_for_each_other() {
         furnish(&test, &user, &project).await;
         let start = format!("/projects/{project}/experiments/secret-experiment/start");
         test.ok(&user, "POST", &start, json!({})).await;
-        let id: String = db::query_scalar("select id::text from experiments where project = $1")
+        let id: String = sqlx::query_scalar("select id::text from experiments where project = $1")
             .bind(&project)
-            .fetch_one(&test.db)
+            .fetch_one(&test.sql)
             .await
             .unwrap();
         experiments.push((project, id));
@@ -1827,7 +1840,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other() {
     }
     let key = json!({"environment": "development", "name": "edge"});
     let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
-    test.app.hub.refresh(&test.app.db).await.unwrap();
+    test.app.hub.refresh().await.unwrap();
     let bearer = format!("Bearer {}", key.as_str().unwrap());
     let report = |n: usize| {
         let (exposed, measured) = (&experiments[n % 2], &experiments[(n + 1) % 2]);
@@ -1848,15 +1861,15 @@ async fn reports_of_two_edges_do_not_wait_for_each_other() {
             }],
             ..Default::default()
         };
-        let sync = SyncApi { db: test.app.db.clone(), hub: test.app.hub.clone() };
+        let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
         let mut request = tonic::Request::new(batch);
         request.metadata_mut().insert("authorization", bearer.parse().unwrap());
         async move { sync.report_events(request).await.map(|_| ()) }
     };
     let results = futures_join((0..40).map(report)).await;
     assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
-    let stored: i64 = db::query_scalar("select sum(count)::bigint from stored_events")
-        .fetch_one(&test.db)
+    let stored: i64 = sqlx::query_scalar("select sum(count)::bigint from stored_events")
+        .fetch_one(&test.sql)
         .await
         .unwrap();
     assert_eq!(stored, 80);
@@ -1892,11 +1905,11 @@ async fn reports_of_two_edges_do_not_wait_for_each_other() {
     let token = json!({"name": "ci", "role": "viewer", "project": "bob.web"});
     let old = test.ok(&users[1], "POST", "/tokens", token.clone()).await;
     let approve = "/projects/bob.web/change-requests";
-    let open: String = db::query_scalar(
+    let open: String = sqlx::query_scalar(
         "insert into change_requests (project, title, change, author_id, author)
          values ('bob.web', 'x', '[]', 'x', 'x') returning id::text",
     )
-    .fetch_one(&test.db)
+    .fetch_one(&test.sql)
     .await
     .unwrap();
     let (approve, revoke) =
@@ -1923,14 +1936,14 @@ async fn reports_of_two_edges_do_not_wait_for_each_other() {
     assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
     assert!(others.iter().all(|(status, _)| status.as_u16() < 500), "{others:?}");
     assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&joined), "{joined} {body}");
-    assert_eq!(everything(&test.db, "bob").await, everything(&test.db, "never").await);
-    setup::erase(&test.app.db).await.unwrap();
-    let left: Vec<String> = db::query_scalar(
+    assert_eq!(everything(&test.sql, "bob").await, everything(&test.sql, "never").await);
+    setup::erase(&*test.app.db).await.unwrap();
+    let left: Vec<String> = sqlx::query_scalar(
         "select distinct project from metric_events
          union select distinct coalesce(e.project, 'none')
          from exposures x left join experiments e on e.id = x.experiment",
     )
-    .fetch_all(&test.db)
+    .fetch_all(&test.sql)
     .await
     .unwrap();
     assert_eq!(left, ["acme.web"]);
@@ -1968,9 +1981,9 @@ async fn references_cannot_make_a_snapshot_huge() {
     assert_eq!(listed[0]["status"], "draft");
 
     // A project that is over the limit can become smaller, but not larger.
-    db::query("update flag_configs set config = $1 where flag = 'f'")
-        .bind(db::Json(config(10)))
-        .execute(&test.db)
+    sqlx::query("update flag_configs set config = $1 where flag = 'f'")
+        .bind(sqlx::types::Json(config(10)))
+        .execute(&test.sql)
         .await
         .unwrap();
     let path = |version: i32| format!("{base}/flags/f/environments/development?version={version}");
@@ -2044,29 +2057,29 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day() {
     let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "approver"})).await;
     let accept = json!({"invitation": invitation["invitation"]});
     test.ok(&bob, "POST", "/invitations/accept", accept).await;
-    db::query(
+    sqlx::query(
         "insert into audit (actor, action, target, organization, quota)
          select 'x', 'x', 'x', 'acme', 'change' from generate_series(1, 1000)",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
 
     // Neither what is always allowed nor other urgent proposals use up the reserve.
-    db::query(
+    sqlx::query(
         "insert into audit (actor, action, target, organization, quota)
          select 'x', 'flag.archive', 'x', 'acme', null from generate_series(1, 300)
          union all select 'x', 'x', 'x', 'acme', 'urgent' from generate_series(1, 199)",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
     // As many proposals as can be open.
-    db::query(
+    sqlx::query(
         "insert into change_requests (project, title, change, author_id, author)
          select 'acme.web', 'x', '[]', 'x', 'x' from generate_series(1, 50)",
     )
-    .execute(&test.db)
+    .execute(&test.sql)
     .await
     .unwrap();
 
@@ -2126,7 +2139,7 @@ async fn lists_are_complete() {
     test.ok(&acme, "PUT", &path, config).await;
     let usage = "insert into usage (project, environment, flag, variant, day, count)
          values ('acme.web', 'staging', 'secret-flag', 'on', current_date, 3)";
-    db::query(usage).execute(&test.db).await.unwrap();
+    sqlx::query(usage).execute(&test.sql).await.unwrap();
     let mut change = json!({"title": "second", "changes": [{"kind": "flag",
         "flag": "secret-flag", "update": {"owner": "you"}, "version": 1}]});
     test.ok(&acme, "POST", &format!("{base}/change-requests"), change.clone()).await;

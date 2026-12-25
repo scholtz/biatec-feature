@@ -1,0 +1,123 @@
+use std::collections::BTreeMap;
+
+use async_trait::async_trait;
+use sqlx::types::Json;
+
+use super::{CHANNEL, Session};
+use crate::db::{
+    ActiveConfig, ActiveFlag, ActiveKey, LastSnapshot, NewSnapshot, ProjectEnvironment, Publishing,
+    Result, RunningRecord,
+};
+use crate::model::Matcher;
+
+#[async_trait]
+impl Publishing for Session {
+    async fn active_flags(&mut self, project: &str) -> Result<Vec<ActiveFlag>> {
+        let rows = sqlx::query_as(
+            "select key, type as flag_type, variants, metadata, client_visible from flags
+             where project = $1 and not archived order by key",
+        );
+        Ok(rows.bind(project).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn active_configs(
+        &mut self,
+        project: &str,
+        environment: Option<&str>,
+    ) -> Result<Vec<ActiveConfig>> {
+        let rows = sqlx::query_as(
+            "select c.flag, c.environment, c.config
+             from flag_configs c join flags f on f.project = c.project and f.key = c.flag
+             where c.project = $1 and not f.archived and ($2::text is null or c.environment = $2)",
+        );
+        Ok(rows.bind(project).bind(environment).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn segment_rules(&mut self, project: &str) -> Result<BTreeMap<String, Matcher>> {
+        let rows = sqlx::query_as("select key, rule from segments where project = $1");
+        let rows: Vec<(String, Json<Matcher>)> = rows.bind(project).fetch_all(&mut *self.0).await?;
+        Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
+    }
+
+    async fn running_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
+        let rows = sqlx::query_as(
+            "select environment, id, key, flag from experiments
+             where project = $1 and status = 'running' order by key",
+        );
+        Ok(rows.bind(project).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn active_keys(&mut self, project: &str) -> Result<Vec<ActiveKey>> {
+        let rows = sqlx::query_as(
+            "select environment, hash, kind from sdk_keys where project = $1
+                 and not exists (select 1 from projects p
+                     join organizations o on o.key = p.organization where p.key = $1 and o.blocked)
+             order by hash",
+        );
+        Ok(rows.bind(project).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn environments_of(
+        &mut self,
+        project: &str,
+        environment: Option<&str>,
+    ) -> Result<Vec<ProjectEnvironment>> {
+        let rows = sqlx::query_as(
+            "select e.key, e.protected and o.approvals as needs_approval
+             from environments e, projects p join organizations o on o.key = p.organization
+             where p.key = $1 and ($2::text is null or e.key = $2) order by e.position, e.key",
+        );
+        Ok(rows.bind(project).bind(environment).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn last_snapshot(
+        &mut self,
+        project: &str,
+        environment: &str,
+    ) -> Result<Option<LastSnapshot>> {
+        let row = sqlx::query_as(
+            "select revision, checksum, octet_length(content) as size from snapshots
+             where project = $1 and environment = $2 order by revision desc limit 1",
+        );
+        Ok(row.bind(project).bind(environment).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn insert_snapshot(&mut self, snapshot: &NewSnapshot<'_>) -> Result<()> {
+        sqlx::query(
+            "insert into snapshots (project, environment, revision, schema_version, checksum,
+                 content)
+             values ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(snapshot.project)
+        .bind(snapshot.environment)
+        .bind(snapshot.revision)
+        .bind(snapshot.schema_version)
+        .bind(snapshot.checksum)
+        .bind(snapshot.content)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_snapshots(
+        &mut self,
+        project: &str,
+        environment: &str,
+        until: i64,
+    ) -> Result<()> {
+        sqlx::query(
+            "delete from snapshots where project = $1 and environment = $2 and revision <= $3",
+        )
+        .bind(project)
+        .bind(environment)
+        .bind(until)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn announce(&mut self) -> Result<()> {
+        sqlx::query("select pg_notify($1, '')").bind(CHANNEL).execute(&mut *self.0).await?;
+        Ok(())
+    }
+}

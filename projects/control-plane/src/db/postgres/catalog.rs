@@ -1,0 +1,214 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::Postgres;
+use crate::db::*;
+
+#[async_trait]
+impl Catalog for Postgres {
+    async fn users(&self) -> Result<Vec<UserRecord>> {
+        let rows = sqlx::query_as(
+            "select id, provider, external_id, username, display_name, groups, disabled,
+                 created_at, last_login_at, last_organization
+             from users order by username",
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+
+    async fn members(&self, organization: &str) -> Result<Vec<MemberRecord>> {
+        let rows = sqlx::query_as(
+            "select id, provider, username, display_name, disabled from users u where exists (
+                 select 1 from organization_roles where organization = $1 and user_id = u.id)
+             order by username",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn role_bindings(&self, organization: &str) -> Result<Vec<RoleBinding>> {
+        let rows = sqlx::query_as(
+            "select id, user_id, group_name, role, project, environment, organization, created_at,
+                 (select username || ' (' || provider || ')' from users
+                  where id = b.user_id) as username
+             from organization_roles b where organization = $1 order by created_at",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn tokens(&self, organization: &str) -> Result<Vec<TokenRecord>> {
+        let rows = sqlx::query_as(
+            "select id, name, hint, role, project, environment, organization, created_by,
+                 created_at, expires_at
+             from organization_tokens where organization = $1 order by created_at",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn invitations(&self, organization: &str) -> Result<Vec<InvitationRecord>> {
+        let rows = sqlx::query_as(
+            "select id, organization, role, project, created_by, created_at, expires_at
+             from invitations where organization = $1 and expires_at > now() order by created_at",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn organizations_of(&self, person: Uuid) -> Result<Vec<Membership>> {
+        let rows = sqlx::query_as(
+            "select key, name, approvals from organizations
+             where key in (select organization_of($1)) order by name, key",
+        );
+        Ok(rows.bind(person).fetch_all(&self.pool).await?)
+    }
+
+    async fn all_organizations(&self) -> Result<Vec<OrganizationSummary>> {
+        let rows = sqlx::query_as(
+            "select key, name, blocked, created_at,
+                 (select username || ' (' || provider || ')' from users where id = o.created_by)
+                     as created_by,
+                 (select count(*) from projects where organization = o.key) as projects
+             from organizations o order by o.created_at desc, o.key",
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+
+    async fn environments(&self, organization: &str) -> Result<Vec<EnvironmentSummary>> {
+        let rows = sqlx::query_as(
+            "select e.key, e.name, e.protected, e.position, e.created_at,
+                 e.protected and o.approvals as needs_approval
+             from environments e, organizations o where o.key = $1 order by e.position, e.key",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn edges(&self) -> Result<Vec<EdgeRecord>> {
+        let rows = sqlx::query_as(
+            "select environment, instance_id, version, seen_at, last_error, revisions,
+                 seen_at > now() - interval '30 seconds' as online
+             from edges where seen_at > now() - interval '1 day' order by environment, instance_id",
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+
+    async fn list_edge_keys(&self) -> Result<Vec<EdgeKeyRecord>> {
+        let rows = sqlx::query_as(
+            "select id, environment, name, hint, created_by, created_at
+             from edge_keys order by created_at",
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+
+    async fn audit(&self, filter: &AuditFilter<'_>) -> Result<Vec<AuditRecord>> {
+        let rows = sqlx::query_as(
+            "select id, at, actor, action, project, environment, target, before, after, organization
+             from (select *, row_number() over (order by id desc) as number,
+                       sum(coalesce(octet_length(before::text), 0)
+                           + coalesce(octet_length(after::text), 0)) over (order by id desc)
+                           as bytes
+                   from (select * from audit
+                         where organization = $6 and ($1::text is null or project = $1)
+                           and ($2::text is null or target = $2)
+                           and ($3::text is null or environment = $3)
+                           and ($4::bigint is null or id < $4)
+                         order by id desc limit $5) a) t
+             where number = 1 or bytes <= 4194304 order by id desc",
+        )
+        .bind(filter.project)
+        .bind(filter.target)
+        .bind(filter.environment)
+        .bind(filter.before)
+        .bind(filter.limit)
+        .bind(filter.organization);
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+
+    async fn projects(&self, organization: &str) -> Result<Vec<ProjectSummary>> {
+        let rows = sqlx::query_as(
+            "select key, name, description, organization, created_at,
+                 (select count(*) from flags where project = p.key and not archived) as flags,
+                 (select count(*) from change_requests where project = p.key and status = 'open')
+                     as open_change_requests,
+                 (select count(*) from experiments where project = p.key and status = 'running')
+                     as running_experiments
+             from projects p where organization = $1 order by name",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn sdk_keys(&self, project: &str) -> Result<Vec<SdkKeyRecord>> {
+        let rows = sqlx::query_as(
+            "select id, project, environment, kind, name, hint, created_by, created_at
+             from sdk_keys where project = $1 order by environment, created_at",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn flags(&self, project: &str) -> Result<Vec<FlagSummary>> {
+        let rows = sqlx::query_as(
+            "select project, key, type as flag_type, kind, description, owner, tags, variants,
+                 client_visible, archived, version, metadata, created_at, updated_at,
+                 (select max(day)::text from usage u where u.project = f.project and u.flag = f.key)
+                     as last_evaluated
+             from flags f where project = $1 order by f.key",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn flag_states(&self, project: &str) -> Result<Vec<FlagState>> {
+        let rows = sqlx::query_as(
+            "select flag, environment, (config ->> 'enabled')::boolean as enabled, version
+             from flag_configs where project = $1",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>> {
+        let rows = sqlx::query_as(
+            "select environment, variant, day::text as day, count from usage u
+             where project = $1 and flag = $2 and u.day > current_date - 30
+             order by u.day, variant",
+        );
+        Ok(rows.bind(project).bind(flag).fetch_all(&self.pool).await?)
+    }
+
+    async fn segments(&self, project: &str) -> Result<Vec<SegmentRecord>> {
+        let rows = sqlx::query_as(
+            "select project, key, name, description, rule, version, updated_at
+             from segments where project = $1 order by key",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+        // Only the names, because the configurations of all flags can be large.
+        let rows = sqlx::query_as(
+            "select distinct s.key, c.flag from flag_configs c
+             cross join lateral jsonb_path_query(c.config, '$.rules[*].conditions[*]
+                 ? (@.operator == \"in_segment\" || @.operator == \"not_in_segment\").values[*]') v
+             join segments s on s.project = c.project and s.key = v #>> '{}'
+             where c.project = $1",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>> {
+        let rows = sqlx::query_as(
+            "select id, project, title, change, status, author_id, author, reviewer, comment,
+                 created_at, resolved_at
+             from (select *, sum(octet_length(change::text))
+                          over (order by status = 'open' desc, created_at desc, id) as bytes
+                   from (select * from change_requests where project = $1
+                         order by status = 'open' desc, created_at desc limit 200) r) t
+             where bytes <= 8388608 or status = 'open' order by created_at desc",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn experiments(&self, project: &str) -> Result<Vec<ExperimentSummary>> {
+        let rows = sqlx::query_as(
+            "select id, project, key, name, hypothesis, environment, flag, control_variant,
+                 metrics, status, allocation, created_at, started_at, stopped_at,
+                 (select count(*) from exposures where experiment = e.id) as units
+             from experiments e where project = $1 order by created_at desc",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+}

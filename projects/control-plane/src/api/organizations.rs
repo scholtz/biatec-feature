@@ -1,6 +1,5 @@
 //! Organizations, their members and invitations.
 
-use crate::db::{self, Tx};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -14,7 +13,11 @@ use uuid::Uuid;
 use super::{Body, created};
 use crate::App;
 use crate::auth::{self, OPERATOR, Principal, Role, SESSION_COOKIE, secret};
-use crate::change::{AuditEntry, audit, name, notify, republish};
+use crate::change::{AuditEntry, audit, name, republish};
+use crate::db::{
+    InvitationRecord, NewInvitation as InvitationToInsert, NewRole, OrganizationRecord,
+    OrganizationSummary, Task, Transaction,
+};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
@@ -28,20 +31,10 @@ fn person(principal: &Principal) -> Result<Uuid> {
     id.ok_or(Error::Forbidden(Message::PersonRequired))
 }
 
-/// Any number that nothing else uses.
-const CREATION_LOCK: i64 = 0x6f72_6773;
-
-async fn enter(tx: &mut Tx, headers: &HeaderMap, organization: &str) -> Result<()> {
+/// The next requests of this session act in the organization.
+async fn enter(tx: &mut dyn Transaction, headers: &HeaderMap, organization: &str) -> Result<()> {
     let session = sha256(auth::cookie(headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?);
-    // The person before the session, as when an account is disabled.
-    for query in [
-        "update users set last_organization = $2
-         where id = (select user_id from sessions where hash = $1)",
-        "update sessions set organization = $2 where hash = $1",
-    ] {
-        db::query(query).bind(&session).bind(organization).execute(&mut *tx).await?;
-    }
-    Ok(())
+    Ok(tx.enter_organization(&session, organization).await?)
 }
 
 fn valid_name(name: &str) -> Result<&str> {
@@ -52,28 +45,18 @@ fn valid_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-/// Without the person who created it.
-async fn read(tx: &mut Tx, organization: &str) -> Result<Value> {
-    let row = db::query_as(
-        "select key, name, approvals, blocked, created_at from organizations where key = $1",
-    );
-    Ok(row.bind(organization).fetch_one(tx).await?)
-}
-
 /// The organizations of the caller.
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
     let Ok(user) = person(&principal) else {
         return Ok(Json(json!([{ "key": principal.organization, "current": true }])));
     };
-    let rows: Vec<Value> = db::query_as(
-        "select key, name, approvals, key = $2 as current from organizations
-         where key in (select organization_of($1)) order by name, key",
-    )
-    .bind(user)
-    .bind(&principal.organization)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(rows.into()))
+    let memberships = app.db.organizations_of(user).await?;
+    let rows = memberships.into_iter().map(|organization| {
+        json!({ "key": organization.key, "name": organization.name,
+                "approvals": organization.approvals,
+                "current": organization.key == principal.organization })
+    });
+    Ok(Json(rows.collect()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -100,36 +83,30 @@ pub async fn create(
     let mut tx = app.db.begin().await?;
     if principal.require_operator().is_err() {
         // One after the other, so that they count each other.
-        tx.lock_number(CREATION_LOCK).await?;
+        tx.lock_task(Task::CreateOrganization).await?;
     }
     // A person alone could otherwise never change production.
-    db::query(
-        "insert into organizations (key, name, approvals, created_by) values ($1, $2, false, $3)",
-    )
-    .bind(&body.key)
-    .bind(valid_name(&body.name)?)
-    .bind(user)
-    .execute(&mut tx)
-    .await?;
-    let row = read(&mut tx, &body.key).await?;
+    let approvals = false;
+    tx.insert_organization(&body.key, valid_name(&body.name)?, approvals, user).await?;
+    let row = serde_json::to_value(tx.organization(&body.key).await?)?;
     if principal.require_operator().is_err() {
-        if limits::is_blocked(&mut tx, user).await? {
+        if tx.has_blocked_organization(user).await? {
             return Err(Error::Forbidden(Message::SignUpClosed));
         }
-        limits::of_person(&mut tx, user).await?;
-        let all: i64 =
-            db::query_scalar("select count(*) from organizations").fetch_one(&mut tx).await?;
-        if all > app.auth.max_organizations {
+        limits::of_person(&mut *tx, user).await?;
+        if tx.count_organizations().await? > app.auth.max_organizations {
             return Err(Error::Forbidden(Message::SignUpClosed));
         }
     }
-    db::query(
-        "insert into organization_roles (organization, user_id, role) values ($1, $2, 'admin')",
-    )
-    .bind(&body.key)
-    .bind(user)
-    .execute(&mut tx)
-    .await?;
+    let role = NewRole {
+        organization: &body.key,
+        user_id: Some(user),
+        group_name: None,
+        role: "admin",
+        project: None,
+        environment: None,
+    };
+    tx.insert_role(&role).await?;
     let entry = AuditEntry {
         organization: Some(&body.key),
         actor: &principal.name,
@@ -138,8 +115,8 @@ pub async fn create(
         after: Some(row.clone()),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    enter(&mut tx, &headers, &body.key).await?;
+    audit(&mut *tx, entry).await?;
+    enter(&mut *tx, &headers, &body.key).await?;
     tx.commit().await?;
     Ok(created(row))
 }
@@ -159,16 +136,11 @@ pub async fn select(
 ) -> Result<StatusCode> {
     let user = person(&principal)?;
     let mut tx = app.db.begin().await?;
-    let member: bool = db::query_scalar("select $2 in (select organization_of($1))")
-        .bind(user)
-        .bind(&body.organization)
-        .fetch_one(&mut tx)
-        .await?;
-    if !member {
+    if !tx.belongs_to(user, &body.organization).await? {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
-    limits::lock(&mut tx, &body.organization, None).await?;
-    enter(&mut tx, &headers, &body.organization).await?;
+    limits::lock(&mut *tx, &body.organization, None).await?;
+    enter(&mut *tx, &headers, &body.organization).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -185,33 +157,26 @@ pub async fn update(
     State(app): State<App>,
     principal: Principal,
     Body(body): Body<OrganizationUpdate>,
-) -> Result<Json<Value>> {
+) -> Result<Json<OrganizationRecord>> {
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
+    limits::lock(&mut *tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut *tx, None, None).await?;
     // `limits::lock` keeps others from changing it between the two.
-    let before = read(&mut tx, &principal.organization).await?;
-    db::query(
-        "update organizations set name = coalesce($2, name), approvals = coalesce($3, approvals)
-         where key = $1",
-    )
-    .bind(&principal.organization)
-    .bind(body.name.as_deref().map(valid_name).transpose()?)
-    .bind(body.approvals)
-    .execute(&mut tx)
-    .await?;
-    let after = read(&mut tx, &principal.organization).await?;
+    let before = tx.organization(&principal.organization).await?;
+    let name = body.name.as_deref().map(valid_name).transpose()?;
+    tx.update_organization(&principal.organization, name, body.approvals).await?;
+    let after = tx.organization(&principal.organization).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
         action: "organization.update",
         target: &principal.organization,
-        before: Some(before),
-        after: Some(after.clone()),
+        before: Some(serde_json::to_value(before)?),
+        after: Some(serde_json::to_value(&after)?),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -228,31 +193,23 @@ pub async fn delete(
         return Err(Error::Conflict(Message::OrganizationNotConfirmed));
     }
     let mut tx = app.db.begin().await?;
-    lock_everything(&mut tx, &principal.organization).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
-    erase(&mut tx, &principal.organization).await?;
+    lock_everything(&mut *tx, &principal.organization).await?;
+    principal.still_administrator(&mut *tx, None, None).await?;
+    erase(&mut *tx, &principal.organization).await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// In the order of `limits::lock`.
-async fn lock_everything(tx: &mut Tx, organization: &str) -> Result<()> {
-    db::query("select 1 from projects where organization = $1 order by key for update")
-        .bind(organization)
-        .execute(&mut *tx)
-        .await?;
+async fn lock_everything(tx: &mut dyn Transaction, organization: &str) -> Result<()> {
+    tx.claim_projects_of(organization).await?;
     limits::lock(tx, organization, None).await
 }
 
-async fn erase(tx: &mut Tx, organization: &str) -> Result<()> {
-    db::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
-    for query in
-        ["delete from organizations where key = $1", "delete from audit where organization = $1"]
-    {
-        db::query(query).bind(organization).execute(&mut *tx).await?;
-    }
-    notify(tx).await
+async fn erase(tx: &mut dyn Transaction, organization: &str) -> Result<()> {
+    tx.delete_organization(organization).await?;
+    Ok(tx.announce().await?)
 }
 
 /// Its own administrators cannot do it any more. The operator has to block an
@@ -264,13 +221,12 @@ pub async fn delete_blocked(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    lock_everything(&mut tx, &organization).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
-    db::query_scalar::<String>("select key from organizations where key = $1 and blocked")
-        .bind(&organization)
-        .fetch_one(&mut tx)
-        .await?;
-    erase(&mut tx, &organization).await?;
+    lock_everything(&mut *tx, &organization).await?;
+    principal.still_administrator(&mut *tx, None, None).await?;
+    if !tx.organization(&organization).await?.blocked {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
+    erase(&mut *tx, &organization).await?;
     let entry = AuditEntry {
         organization: Some(OPERATOR),
         actor: &principal.name,
@@ -278,22 +234,18 @@ pub async fn delete_blocked(
         target: &organization,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn invitations(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+pub async fn invitations(
+    State(app): State<App>,
+    principal: Principal,
+) -> Result<Json<Vec<InvitationRecord>>> {
     principal.require(Role::Admin, None, None)?;
-    let rows: Vec<Value> = db::query_as(
-        "select id, organization, role, project, created_by, created_at, expires_at
-         from invitations where organization = $1 and expires_at > now() order by created_at",
-    )
-    .bind(&principal.organization)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(rows.into()))
+    Ok(Json(app.db.invitations(&principal.organization).await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -312,23 +264,20 @@ pub async fn invite(
     principal.require(Role::Admin, None, None)?;
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut tx, &principal.organization, body.project.as_deref()).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
+    limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
+    principal.still_administrator(&mut *tx, None, None).await?;
     let id = Uuid::new_v4();
-    db::query(
-        "insert into invitations (id, organization, hash, role, project, created_by, creator)
-         values ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(id)
-    .bind(&principal.organization)
-    .bind(sha256(&invitation))
-    .bind(name(body.role)?)
-    .bind(&body.project)
-    .bind(&principal.name)
-    .bind(&principal.id)
-    .execute(&mut tx)
-    .await?;
-    limits::in_organization(&mut tx, &principal.organization, Limit::Invitations).await?;
+    let row = InvitationToInsert {
+        id,
+        organization: &principal.organization,
+        hash: &sha256(&invitation),
+        role: &name(body.role)?,
+        project: body.project.as_deref(),
+        created_by: &principal.name,
+        creator: &principal.id,
+    };
+    tx.insert_invitation(&row).await?;
+    limits::in_organization(&mut *tx, &principal.organization, Limit::Invitations).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
@@ -338,7 +287,7 @@ pub async fn invite(
         after: Some(json!({ "role": body.role })),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id, "invitation": invitation })))
 }
@@ -350,14 +299,9 @@ pub async fn revoke_invitation(
 ) -> Result<StatusCode> {
     principal.require(Role::Admin, None, None)?;
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut tx, None, None).await?;
-    let revoked = db::query("delete from invitations where organization = $1 and id = $2")
-        .bind(&principal.organization)
-        .bind(id)
-        .execute(&mut tx)
-        .await?;
-    if revoked == 0 {
+    limits::lock(&mut *tx, &principal.organization, None).await?;
+    principal.still_administrator(&mut *tx, None, None).await?;
+    if !tx.delete_invitation(&principal.organization, id).await? {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
     let entry = AuditEntry {
@@ -367,7 +311,7 @@ pub async fn revoke_invitation(
         target: &id.to_string(),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -387,65 +331,49 @@ pub async fn accept(
     let user = person(&principal)?;
     let mut tx = app.db.begin().await?;
     let hash = sha256(&body.invitation);
-    let place: Option<(String, Option<String>)> =
-        db::query_as("select organization, project from invitations where hash = $1")
-            .bind(&hash)
-            .fetch_optional(&mut tx)
-            .await?;
+    let place = tx.invited_to(&hash).await?;
     let (organization, project) = place.ok_or(Error::NotFound(Message::InvitationInvalid))?;
-    limits::lock(&mut tx, &organization, project.as_deref()).await?;
+    limits::lock(&mut *tx, &organization, project.as_deref()).await?;
     // Deleting makes each invitation usable once. A removed administrator must
     // not be able to return with an invitation of their own.
-    let row: Option<(Uuid, String, String, Option<String>)> = db::query_as(
-        "select id, organization, role, project from invitations
-         where hash = $1 and expires_at > now()
-             and is_administrator(creator, organization, null, null) for update",
-    )
-    .bind(&hash)
-    .fetch_optional(&mut tx)
-    .await?;
-    let (id, organization, role, project) =
-        row.ok_or(Error::NotFound(Message::InvitationInvalid))?;
-    db::query("delete from invitations where id = $1").bind(id).execute(&mut tx).await?;
-    db::query(
-        "insert into organization_roles (organization, user_id, role, project) values ($1, $2, $3, $4)
-         on conflict do nothing",
-    )
-    .bind(&organization)
-    .bind(user)
-    .bind(&role)
-    .bind(&project)
-    .execute(&mut tx)
-    .await?;
-    limits::in_organization(&mut tx, &organization, Limit::Members).await?;
+    let invitation = tx.open_invitation(&hash).await?;
+    let invitation = invitation.ok_or(Error::NotFound(Message::InvitationInvalid))?;
+    if !tx.is_administrator(&invitation.creator, &organization, None, None).await? {
+        return Err(Error::NotFound(Message::InvitationInvalid));
+    }
+    tx.delete_invitation(&organization, invitation.id).await?;
+    let role = NewRole {
+        organization: &organization,
+        user_id: Some(user),
+        group_name: None,
+        role: &invitation.role,
+        project: project.as_deref(),
+        environment: None,
+    };
+    tx.ensure_role(&role).await?;
+    limits::in_organization(&mut *tx, &organization, Limit::Members).await?;
     let entry = AuditEntry {
         organization: Some(&organization),
         actor: &principal.name,
         action: "invitation.accept",
         project: project.as_deref(),
         target: &principal.name,
-        after: Some(json!({ "role": role })),
+        after: Some(json!({ "role": invitation.role })),
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
-    enter(&mut tx, &headers, &organization).await?;
+    audit(&mut *tx, entry).await?;
+    enter(&mut *tx, &headers, &organization).await?;
     tx.commit().await?;
     Ok(Json(json!({ "organization": organization })))
 }
 
 /// Without the projects and flags of others.
-pub async fn all(State(app): State<App>, principal: Principal) -> Result<Json<Value>> {
+pub async fn all(
+    State(app): State<App>,
+    principal: Principal,
+) -> Result<Json<Vec<OrganizationSummary>>> {
     principal.require_operator()?;
-    let rows: Vec<Value> = db::query_as(
-        "select key, name, blocked, created_at,
-             (select username || ' (' || provider || ')' from users where id = o.created_by)
-                 as created_by,
-             (select count(*) from projects where organization = o.key) as projects
-         from organizations o order by o.created_at desc, o.key",
-    )
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(rows.into()))
+    Ok(Json(app.db.all_organizations().await?))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -465,23 +393,13 @@ pub async fn block(
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     // In the order of `limits::lock`.
-    let projects: Vec<String> = db::query_scalar(
-        "select key from projects where organization = $1 order by key for no key update",
-    )
-    .bind(&organization)
-    .fetch_all(&mut tx)
-    .await?;
-    let found = db::query("update organizations set blocked = $2 where key = $1 and key <> $3")
-        .bind(&organization)
-        .bind(body.blocked)
-        .bind(OPERATOR)
-        .execute(&mut tx)
-        .await?;
-    if found == 0 {
+    let projects = tx.lock_projects_of(&organization).await?;
+    // Nobody can block the organization of the operator.
+    if organization == OPERATOR || !tx.set_blocked(&organization, body.blocked).await? {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
     for project in &projects {
-        republish(&mut tx, project).await?;
+        republish(&mut *tx, project).await?;
     }
     let entry = AuditEntry {
         organization: Some(OPERATOR),
@@ -490,7 +408,7 @@ pub async fn block(
         target: &organization,
         ..Default::default()
     };
-    audit(&mut tx, entry).await?;
+    audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

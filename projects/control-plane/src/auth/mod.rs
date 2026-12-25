@@ -7,7 +7,6 @@ pub mod oidc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::db::{self, Db, Tx};
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -24,6 +23,8 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::App;
+use crate::change::{AuditEntry, audit};
+use crate::db::{Access, Accounts, GrantRecord, NewIdentity};
 use crate::error::{Error, Result};
 use crate::limits::Turn;
 use crate::messages::{Message, Part};
@@ -41,6 +42,7 @@ pub const ORGANIZATION_HEADER: &str = "x-biatec-organization";
 pub const OPERATOR: &str = "default";
 const SESSION_HOURS: i32 = 12;
 const MAX_FAILURES: i64 = 10;
+const FAILURE_MINUTES: i32 = 15;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -147,17 +149,11 @@ impl Principal {
     /// must not leave a way back.
     pub async fn still_administrator(
         &self,
-        tx: &mut Tx,
+        tx: &mut dyn Access,
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
-        let still: bool = db::query_scalar("select is_administrator($1, $2, $3, $4)")
-            .bind(&self.id)
-            .bind(&self.organization)
-            .bind(project)
-            .bind(environment)
-            .fetch_one(tx)
-            .await?;
+        let still = tx.is_administrator(&self.id, &self.organization, project, environment).await?;
         let role = Part::from(Message::RoleAdmin);
         still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))
     }
@@ -234,7 +230,7 @@ pub fn require_client(headers: &HeaderMap) -> Result<()> {
 async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
     if let Some(value) = parts.headers.get(header::AUTHORIZATION) {
         let value = value.to_str().map_err(|_| Error::Unauthorized)?;
-        return from_token(&app.db, biatec_proto::auth::strip_scheme(value)).await;
+        return from_token(&*app.db, biatec_proto::auth::strip_scheme(value)).await;
     }
     let session = cookie(&parts.headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?;
     let changes = !matches!(parts.method, Method::GET | Method::HEAD);
@@ -245,7 +241,7 @@ async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
         Some(key) => Some(key.to_str().map_err(|_| Error::NotFound(Message::ItemNotFound))?),
         None => None,
     };
-    let principal = from_session(&app.db, session, wanted).await?;
+    let principal = from_session(&*app.db, session, wanted).await?;
     // Never do in one organization what was meant for another one.
     if wanted.is_some_and(|wanted| wanted != principal.organization) {
         return Err(Error::Conflict(Message::NotInOrganization));
@@ -253,74 +249,41 @@ async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
     Ok(principal)
 }
 
-type GrantRow = (String, Option<String>, Option<String>);
+impl TryFrom<GrantRecord> for Grant {
+    type Error = Error;
 
-fn grant((role, project, environment): GrantRow) -> Result<Grant> {
-    Ok(Grant { role: serde_json::from_value(role.into())?, project, environment })
+    fn try_from(grant: GrantRecord) -> Result<Self> {
+        let GrantRecord { role, project, environment } = grant;
+        Ok(Self { role: serde_json::from_value(role.into())?, project, environment })
+    }
 }
 
-async fn projects_of(db: &Db, organization: &str) -> Result<Vec<String>> {
-    Ok(db::query_scalar("select key from projects where organization = $1")
-        .bind(organization)
-        .fetch_all(db)
-        .await?)
-}
-
-async fn from_token(db: &Db, token: &str) -> Result<Principal> {
-    type Row = (Uuid, String, String, String, Option<String>, Option<String>);
-    let row: Option<Row> = db::query_as(
-        "select id, name, organization, role, project, environment from organization_tokens t
-         where hash = $1 and (expires_at is null or expires_at > now())
-           and not exists (select 1 from organizations where key = t.organization and blocked)",
-    )
-    .bind(sha256(token))
-    .fetch_optional(db)
-    .await?;
-    let (id, name, organization, role, project, environment) = row.ok_or(Error::Unauthorized)?;
+async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
+    let token = accounts.token(&sha256(token)).await?.ok_or(Error::Unauthorized)?;
     Ok(Principal {
-        id: format!("token:{id}"),
-        name: format!("{name} (token)"),
-        grants: vec![grant((role, project, environment))?],
-        projects: projects_of(db, &organization).await?,
+        id: format!("token:{}", token.id),
+        name: format!("{} (token)", token.name),
+        grants: vec![token.grant.try_into()?],
+        projects: accounts.projects_of(&token.organization).await?,
         turn: None,
-        organization,
+        organization: token.organization,
     })
 }
 
-async fn from_session(db: &Db, session: &str, wanted: Option<&str>) -> Result<Principal> {
-    // The chosen organization counts only as long as the person is a member.
-    let row: Option<(Uuid, String, String, Option<String>)> = db::query_as(
-        "select u.id, u.username, u.provider, (
-             select o from organization_of(u.id) o
-             order by o is distinct from coalesce($2, s.organization), o <> 'default', o limit 1)
-         from sessions s join users u on u.id = s.user_id
-         where s.hash = $1 and s.expires_at > now() and not u.disabled",
-    )
-    .bind(sha256(session))
-    .bind(wanted)
-    .fetch_optional(db)
-    .await?;
-    let (id, username, provider, organization) = row.ok_or(Error::Unauthorized)?;
+async fn from_session(
+    accounts: &dyn Accounts,
+    session: &str,
+    wanted: Option<&str>,
+) -> Result<Principal> {
+    let person = accounts.session(&sha256(session), wanted).await?.ok_or(Error::Unauthorized)?;
     // Without any membership there are no grants either.
-    let organization = organization.unwrap_or_else(|| OPERATOR.into());
-    let grants: Vec<GrantRow> = db::query_as(
-        "select b.role, b.project, b.environment from organization_roles b, users u
-         where u.id = $1 and b.organization = $2 and (b.user_id = u.id
-             -- Directory groups never apply to other accounts or organizations.
-             or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
-                 and b.group_name = any(u.groups)))
-         -- `Checked` compares two answers.
-         order by 1, 2, 3",
-    )
-    .bind(id)
-    .bind(&organization)
-    .fetch_all(db)
-    .await?;
+    let organization = person.organization.unwrap_or_else(|| OPERATOR.into());
+    let grants = accounts.grants(person.id, &organization).await?;
     Ok(Principal {
-        id: format!("user:{id}"),
-        name: format!("{username} ({provider})"),
-        grants: grants.into_iter().map(grant).collect::<Result<_>>()?,
-        projects: projects_of(db, &organization).await?,
+        id: format!("user:{}", person.id),
+        name: format!("{} ({})", person.username, person.provider),
+        grants: grants.into_iter().map(Grant::try_from).collect::<Result<_>>()?,
+        projects: accounts.projects_of(&organization).await?,
         turn: None,
         organization,
     })
@@ -380,14 +343,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     if username.is_empty() || password.is_empty() {
         return Err(Error::InvalidCredentials);
     }
-    let failures: i64 = db::query_scalar(
-        "select count(*) from login_failures
-         where username = $1 and at > now() - interval '15 minutes'",
-    )
-    .bind(&username)
-    .fetch_one(&app.db)
-    .await?;
-    if failures >= MAX_FAILURES {
+    if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
         return Err(Error::TooManyAttempts);
     }
     let result = match (method, &app.auth.ldap) {
@@ -399,27 +355,18 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
             )
             .await
             .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
-            register(&app.db, identity).await
+            register(&*app.db, identity).await
         }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     };
     if let Err(Error::InvalidCredentials) = result {
-        db::query("insert into login_failures (username) values ($1)")
-            .bind(&username)
-            .execute(&app.db)
-            .await?;
+        app.db.sign_in_failed(&username).await?;
     }
     result
 }
 
 async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> {
-    let row: Option<(Uuid, Option<String>)> = db::query_as(
-        "select id, password_hash from users
-         where provider = 'local' and external_id = $1 and not disabled",
-    )
-    .bind(username)
-    .fetch_optional(&app.db)
-    .await?;
+    let row = app.db.local_account(username).await?;
     let (id, hash) = row.map_or((None, None), |(id, hash)| (Some(id), hash));
     let password = password.to_owned();
     // Each check needs 19 MiB, and everybody can ask for one.
@@ -439,29 +386,16 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Uuid> 
 }
 
 /// Creates or updates the account of a directory user.
-pub async fn register(db: &Db, identity: Identity) -> Result<Uuid> {
+pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<Uuid> {
     let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
-    db::query(
-        "insert into users (id, provider, external_id, username, display_name, groups)
-         values ($1, $2, $3, $4, $5, $6)
-         on conflict (provider, external_id) do update
-         set username = excluded.username, display_name = excluded.display_name,
-             groups = excluded.groups",
-    )
-    .bind(Uuid::new_v4())
-    .bind(identity.provider)
-    .bind(&identity.external_id)
-    .bind(identity.username)
-    .bind(identity.display_name)
-    .bind(groups)
-    .execute(db)
-    .await?;
-    let (id, disabled): (Uuid, bool) =
-        db::query_as("select id, disabled from users where provider = $1 and external_id = $2")
-            .bind(identity.provider)
-            .bind(&identity.external_id)
-            .fetch_one(db)
-            .await?;
+    let account = NewIdentity {
+        provider: identity.provider,
+        external_id: &identity.external_id,
+        username: &identity.username,
+        display_name: &identity.display_name,
+        groups: &groups,
+    };
+    let (id, disabled) = accounts.save_identity(&account).await?;
     if disabled { Err(Error::InvalidCredentials) } else { Ok(id) }
 }
 
@@ -469,43 +403,15 @@ pub async fn register(db: &Db, identity: Identity) -> Result<Uuid> {
 pub async fn start_session(app: &App, user: Uuid) -> Result<String> {
     let session = secret("");
     let mut tx = app.db.begin().await?;
-    db::query(
-        "insert into sessions (hash, user_id, expires_at, organization)
-         select $1, id, now() + make_interval(hours => $3), last_organization
-         from users where id = $2",
-    )
-    .bind(sha256(&session))
-    .bind(user)
-    .bind(SESSION_HOURS)
-    .execute(&mut tx)
-    .await?;
-    db::query("update users set last_login_at = now() where id = $1")
-        .bind(user)
-        .execute(&mut tx)
-        .await?;
-    let name: String =
-        db::query_scalar("select username || ' (' || provider || ')' from users where id = $1")
-            .bind(user)
-            .fetch_one(&mut tx)
-            .await?;
+    tx.start_session(&sha256(&session), user, SESSION_HOURS).await?;
+    let person = tx.person(user).await?;
+    let name = format!("{} ({})", person.username, person.provider);
     // The log of the operator is kept for good, so it does not hold the people
     // of the public service.
-    let recorded: bool = db::query_scalar(
-        "select provider <> 'github' or $2 in (select organization_of(id))
-             from users where id = $1",
-    )
-    .bind(user)
-    .bind(OPERATOR)
-    .fetch_one(&mut tx)
-    .await?;
-    if recorded {
-        let entry = crate::change::AuditEntry {
-            actor: &name,
-            action: "auth.login",
-            target: &name,
-            ..Default::default()
-        };
-        crate::change::audit(&mut tx, entry).await?;
+    if person.provider != "github" || tx.belongs_to(user, OPERATOR).await? {
+        let entry =
+            AuditEntry { actor: &name, action: "auth.login", target: &name, ..Default::default() };
+        audit(&mut *tx, entry).await?;
     }
     tx.commit().await?;
     Ok(set_cookie(app, SESSION_COOKIE, &session, SESSION_HOURS * 3600, "Strict"))
@@ -550,15 +456,9 @@ impl Flow {
     }
 
     /// Call this after the provider has accepted the code. Each flow works once.
-    pub async fn finish(&self, db: &Db) -> Result<()> {
-        let first = db::query(
-            "insert into oidc_flows (state_hash, verifier, nonce, expires_at)
-             values ($1, '', '', now() + interval '1 day') on conflict do nothing",
-        )
-        .bind(sha256(self.state()))
-        .execute(db)
-        .await?;
-        (first == 1).then_some(()).ok_or(Error::InvalidCredentials)
+    pub async fn finish(&self, accounts: &dyn Accounts) -> Result<()> {
+        let first = accounts.finish_flow(&sha256(self.state())).await?;
+        first.then_some(()).ok_or(Error::InvalidCredentials)
     }
 }
 

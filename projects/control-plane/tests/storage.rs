@@ -1,0 +1,388 @@
+//! What the rest of the control plane relies on, and every database engine has to do.
+//! The tests know only the interfaces, so that a new engine only has to run them.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use biatec_control_plane::auth::OPERATOR;
+use biatec_control_plane::db::{
+    Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewMetric, NewProject, NewSnapshot,
+    NewUsage, NewUser, Outdated, Published, Task, Transaction,
+};
+use biatec_control_plane::model::{Metric, MetricKind, NewExperiment};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+mod database;
+
+/// Long enough for a statement that does not have to wait.
+const SOON: Duration = Duration::from_secs(5);
+/// Long enough to see that one waits.
+const WHILE: Duration = Duration::from_millis(300);
+
+/// A database with two environments and the projects `a` and `b`.
+async fn prepared() -> (Arc<dyn Database>, database::Own) {
+    let (db, _, own) = database::create().await;
+    let mut tx = db.begin().await.unwrap();
+    for (position, key) in ["production", "development"].into_iter().enumerate() {
+        let position = position as i32;
+        let environment = NewEnvironment { key, name: key, protected: position == 0, position };
+        tx.insert_environment(&environment).await.unwrap();
+    }
+    for key in ["a", "b"] {
+        tx.insert_project(&project(key)).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    (db, own)
+}
+
+fn project(key: &str) -> NewProject<'_> {
+    NewProject { key, name: key, description: "", organization: OPERATOR }
+}
+
+/// Whether the project exists, for others.
+async fn exists(db: &dyn Database, key: &str) -> bool {
+    db.project_keys().await.unwrap().iter().any(|project| project == key)
+}
+
+#[tokio::test]
+async fn migrations_can_run_again() {
+    let (db, _own) = prepared().await;
+    db.migrate().await.unwrap();
+    db.ping().await.unwrap();
+    assert!(db.connections().open > 0 && exists(&*db, "a").await);
+}
+
+#[tokio::test]
+async fn only_a_commit_changes_something() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("dropped")).await.unwrap();
+    assert_eq!(tx.project("dropped").await.unwrap().name, "dropped");
+    drop(tx);
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("rolled-back")).await.unwrap();
+    tx.rollback().await.unwrap();
+
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("before")).await.unwrap();
+    for attempt in ["first", "second"] {
+        tx.savepoint().await.unwrap();
+        tx.insert_project(&project(attempt)).await.unwrap();
+        // Also after an error.
+        tx.insert_project(&project("a")).await.unwrap_err();
+        tx.undo().await.unwrap();
+    }
+    tx.insert_project(&project("after")).await.unwrap();
+    assert!(!exists(&*db, "after").await);
+    tx.commit().await.unwrap();
+    assert_eq!(db.project_keys().await.unwrap(), ["a", "after", "b", "before"]);
+}
+
+#[tokio::test]
+async fn errors_tell_what_is_wrong() {
+    let (db, _own) = prepared().await;
+    let begin = async || db.begin().await.unwrap();
+    let twice = begin().await.insert_project(&project("a")).await;
+    assert!(matches!(twice, Err(Error::Unique(_))), "{twice:?}");
+    let nowhere = NewProject { organization: "nobody", ..project("c") };
+    let nowhere = begin().await.insert_project(&nowhere).await;
+    assert!(matches!(nowhere, Err(Error::ForeignKey(_))), "{nowhere:?}");
+    let missing = begin().await.project("c").await;
+    assert!(matches!(missing, Err(Error::NotFound)), "{missing:?}");
+    let unusable = begin().await.insert_project(&project("a\0")).await;
+    assert!(matches!(unusable, Err(Error::Data(_))), "{unusable:?}");
+}
+
+#[tokio::test]
+async fn keys_differ_by_every_character() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    for key in ["A", "a ", "á"] {
+        tx.insert_project(&project(key)).await.unwrap();
+    }
+    for key in ["a", "A", "a ", "á"] {
+        assert_eq!(tx.project(key).await.unwrap().key, key);
+    }
+}
+
+/// Whether the second one has to wait for the first one to end.
+async fn waits(
+    db: &Arc<dyn Database>,
+    first: impl AsyncFnOnce(&mut dyn Transaction),
+    second: impl AsyncFnOnce(&mut dyn Transaction),
+) -> bool {
+    let mut holder = db.begin().await.unwrap();
+    first(&mut *holder).await;
+    let mut other = db.begin().await.unwrap();
+    let mut work = std::pin::pin!(second(&mut *other));
+    if timeout(WHILE, &mut work).await.is_ok() {
+        return false;
+    }
+    holder.commit().await.unwrap();
+    timeout(SOON, work).await.expect("goes on after the first one has ended");
+    true
+}
+
+#[tokio::test]
+async fn locks_keep_out_only_those_that_disturb() {
+    let (db, _own) = prepared().await;
+    let lock = async |tx: &mut dyn Transaction| assert!(tx.lock_project("a").await.unwrap());
+    let other = async |tx: &mut dyn Transaction| assert!(tx.lock_project("b").await.unwrap());
+    let keep = async |tx: &mut dyn Transaction| tx.keep_project("a").await.unwrap();
+    let claim = async |tx: &mut dyn Transaction| assert!(tx.claim_project("a").await.unwrap());
+    let organization =
+        async |tx: &mut dyn Transaction| tx.lock_organization(OPERATOR).await.unwrap();
+    let insert = async |tx: &mut dyn Transaction| tx.insert_project(&project("c")).await.unwrap();
+    let setup = async |tx: &mut dyn Transaction| tx.lock_task(Task::Setup).await.unwrap();
+    let create =
+        async |tx: &mut dyn Transaction| tx.lock_task(Task::CreateOrganization).await.unwrap();
+    assert!(waits(&db, lock, lock).await, "one writer at a time");
+    assert!(waits(&db, organization, organization).await);
+    assert!(waits(&db, setup, setup).await);
+    assert!(waits(&db, keep, claim).await, "a project that is in use cannot be deleted");
+    assert!(!waits(&db, setup, create).await);
+    assert!(!waits(&db, lock, other).await);
+    assert!(!waits(&db, keep, keep).await);
+    assert!(!waits(&db, keep, lock).await);
+    assert!(!waits(&db, insert, organization).await, "whoever adds something does not disturb");
+    let mut tx = db.begin().await.unwrap();
+    assert!(!tx.lock_project("gone").await.unwrap() && !tx.claim_project("gone").await.unwrap());
+    assert_eq!(tx.lock_projects_of(OPERATOR).await.unwrap(), ["a", "b"]);
+    tx.claim_projects_of(OPERATOR).await.unwrap();
+}
+
+#[tokio::test]
+async fn announcements_come_with_the_commit() {
+    let (db, _own) = prepared().await;
+    let mut changes = db.changes().await.unwrap();
+    let started = std::time::Instant::now();
+    assert!(changes.wait(WHILE).await.unwrap() && started.elapsed() >= WHILE, "nothing yet");
+    let mut tx = db.begin().await.unwrap();
+    tx.announce().await.unwrap();
+    let mut heard = tokio::spawn(async move { changes.wait(SOON * 10).await.unwrap() });
+    assert!(timeout(WHILE, &mut heard).await.is_err(), "the change can still be undone");
+    tx.commit().await.unwrap();
+    assert!(timeout(SOON, heard).await.unwrap().unwrap());
+}
+
+/// The id of a running experiment in the project.
+async fn experiment(db: &dyn Database, project: &str) -> Uuid {
+    let metric = |event: &str, kind| Metric {
+        event: event.into(),
+        kind,
+        guardrail: false,
+        lower_is_better: false,
+    };
+    let new = NewExperiment {
+        key: "e".into(),
+        name: "e".into(),
+        hypothesis: String::new(),
+        environment: "production".into(),
+        flag: "f".into(),
+        control_variant: "off".into(),
+        metrics: vec![metric("buy", MetricKind::Conversion), metric("pay", MetricKind::Mean)],
+    };
+    let flag = serde_json::json!({ "key": "f", "type": "boolean",
+                                   "variants": { "on": true, "off": false } });
+    let id = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_flag(project, &serde_json::from_value(flag).unwrap()).await.unwrap();
+    let record = tx.insert_experiment(id, project, &new).await.unwrap();
+    assert_eq!((record.id, record.status.as_str()), (id, "draft"));
+    assert_eq!(tx.running_with(project, "f", None).await.unwrap(), None);
+    tx.start_experiment(id, &[("on".into(), 1), ("off".into(), 1)].into()).await.unwrap();
+    assert_eq!(tx.running_with(project, "f", None).await.unwrap().as_deref(), Some("e"));
+    assert_eq!(tx.running_with(project, "f", Some("development")).await.unwrap(), None);
+    tx.commit().await.unwrap();
+    id
+}
+
+#[tokio::test]
+async fn reports_are_added_to_what_is_stored() {
+    let (db, _own) = prepared().await;
+    let id = experiment(&*db, "a").await;
+    let exposure = |unit: &str, variant: &str, first_at| {
+        let (unit, variant) = (unit.into(), variant.into());
+        NewExposure { experiment: id, unit, variant, multiple: false, first_at }
+    };
+    let metric = |name: &str, unit: &str, value, at| NewMetric {
+        project: "a".into(),
+        name: name.into(),
+        unit: unit.into(),
+        value,
+        at,
+    };
+    let usage = |count| {
+        let (project, flag, variant) = ("a".into(), "f".into(), "on".into());
+        vec![NewUsage { project, flag, variant, count }]
+    };
+
+    let mut report = db.report().await.unwrap();
+    let batch = Uuid::new_v4();
+    assert!(report.is_new(batch).await.unwrap() && !report.is_new(batch).await.unwrap());
+    let projects = report.projects_of_experiments(&[id, Uuid::new_v4()]).await.unwrap();
+    assert_eq!(projects, ["a"]);
+    let owners = report.keep_projects(&["a", "gone"]).await.unwrap();
+    assert_eq!(owners, [("a".into(), OPERATOR.into())].into());
+    let running = report.running_experiments(&["a", "b"], "production").await.unwrap();
+    assert_eq!((running.len(), running[0].id, running[0].events.len()), (1, id, 2));
+    assert!(
+        running[0].variants.contains(&"on".into()) && running[0].events.contains(&"pay".into())
+    );
+    assert!(report.running_experiments(&["a"], "development").await.unwrap().is_empty());
+    assert_eq!(report.stored_today(&["a", "b"]).await.unwrap()["b"], 0);
+    report.count_stored(&[("a".into(), 4)].into()).await.unwrap();
+    assert_eq!(report.stored_today(&["a"]).await.unwrap()["a"], 4);
+    let first = [exposure("changes", "on", 5_000), exposure("stays", "on", 5_000)];
+    report.add_exposures(&first).await.unwrap();
+    report.add_usage("production", &usage(2)).await.unwrap();
+    report.commit().await.unwrap();
+
+    let mut report = db.report().await.unwrap();
+    assert!(!report.is_new(batch).await.unwrap());
+    let known = report.exposed(&[(id, "stays"), (id, "new"), (id, "Stays")]).await.unwrap();
+    assert_eq!(known, [(id, "stays".into())].into());
+    let second = [
+        exposure("changes", "off", 9_000),
+        exposure("new", "off", 1),
+        exposure("stays", "on", 3_000),
+    ];
+    report.add_exposures(&second).await.unwrap();
+    let metrics = [
+        metric("buy", "stays", 1.0, 2_999),
+        metric("buy", "stays", 1.0, 3_000),
+        metric("buy", "stays", 1.0, 3_001),
+        metric("pay", "stays", 2.0, 4_000),
+        metric("pay", "stays", 3.0, 4_000),
+        metric("pay", "stays", 1e200, 4_000),
+    ];
+    report.add_metrics("production", &metrics).await.unwrap();
+    report.add_usage("production", &usage(3)).await.unwrap();
+    report.commit().await.unwrap();
+
+    assert_eq!(db.usage("a", "f").await.unwrap()[0].count, 5);
+    let mut tx = db.begin().await.unwrap();
+    let plan = tx.plan("a", "e").await.unwrap().unwrap();
+    assert_eq!(tx.units(id).await.unwrap(), [("on".into(), 1), ("off".into(), 1)].into());
+    assert_eq!(tx.count_excluded(id).await.unwrap(), 1);
+    for (event, kind, value) in
+        [("buy", MetricKind::Conversion, 1.0), ("pay", MetricKind::Mean, 5.0)]
+    {
+        let totals = tx.totals("a", &plan, event, kind, 1e100).await.unwrap();
+        let on = totals.iter().find(|t| t.variant == "on").unwrap();
+        assert_eq!((on.units, on.sum, on.sum_of_squares), (1, value, value * value), "{event}");
+        let off = totals.iter().find(|t| t.variant == "off").unwrap();
+        assert_eq!((off.units, off.sum), (1, 0.0));
+    }
+}
+
+#[tokio::test]
+async fn events_of_a_deleted_project_are_erased() {
+    let (db, _own) = prepared().await;
+    let id = experiment(&*db, "a").await;
+    let add = async |project: &str| {
+        let (unit, variant) = ("u".into(), "on".into());
+        let exposure = NewExposure { experiment: id, unit, variant, multiple: false, first_at: 1 };
+        let (project, name, unit) = (project.into(), "buy".into(), "u".into());
+        let metric = NewMetric { project, name, unit, value: 1.0, at: 1 };
+        let mut report = db.report().await.unwrap();
+        report.add_exposures(&[exposure]).await.unwrap();
+        report.add_metrics("production", &[metric.clone(), metric]).await.unwrap();
+        report.commit().await.unwrap();
+    };
+    add("a").await;
+    assert_eq!((db.erase_metrics(9).await.unwrap(), db.erase_exposures(9).await.unwrap()), (0, 0));
+    let mut tx = db.begin().await.unwrap();
+    assert!(tx.claim_project("a").await.unwrap());
+    tx.delete_project("a").await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(!exists(&*db, "a").await);
+    for left in [1, 1, 0] {
+        assert_eq!(db.erase_metrics(1).await.unwrap(), left);
+    }
+    assert_eq!(db.erase_exposures(9).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn everything_outdated_can_be_removed() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let id = Uuid::new_v4();
+    let user = NewUser { id, username: "eva", display_name: "Eva", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.start_session(b"ended", id, -1).await.unwrap();
+    tx.start_session(b"current", id, 1).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.session(b"ended", None).await.unwrap().is_none());
+    for outdated in Outdated::ALL {
+        let removed = db.remove(outdated).await.unwrap();
+        assert_eq!(removed, u64::from(outdated == Outdated::Sessions), "{outdated:?}");
+    }
+    assert_eq!(db.session(b"current", None).await.unwrap().unwrap().username, "eva");
+}
+
+#[tokio::test]
+async fn a_statement_ends_in_time() {
+    let (db, _own) = prepared().await;
+    let mut holder = db.begin().await.unwrap();
+    assert!(holder.lock_project("a").await.unwrap());
+    let mut tx = db.begin().await.unwrap();
+    tx.limit_time(WHILE).await.unwrap();
+    let late = timeout(SOON, tx.lock_project("a")).await.unwrap();
+    assert!(matches!(late, Err(Error::Unavailable(_))), "{late:?}");
+    drop(tx);
+    holder.rollback().await.unwrap();
+    // The limit does not stay with the connection.
+    let mut holder = db.begin().await.unwrap();
+    assert!(holder.lock_project("a").await.unwrap());
+    let mut others = vec![];
+    for _ in 0..3 {
+        others.push(db.begin().await.unwrap());
+    }
+    for tx in &mut others {
+        assert!(timeout(WHILE * 2, tx.lock_project("a")).await.is_err(), "still waits");
+    }
+}
+
+#[tokio::test]
+async fn a_snapshot_that_is_gone_is_no_error() {
+    let (db, _own) = prepared().await;
+    let (environment, project) = ("production".into(), "a".into());
+    let gone = Published { environment, project, revision: 1 };
+    assert!(db.snapshot(&gone).await.unwrap().is_none());
+    assert!(db.published().await.unwrap().is_empty() && db.edge_keys().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_edge_can_say_anything() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let snapshot = NewSnapshot {
+        project: "a",
+        environment: "production",
+        revision: 1,
+        schema_version: 1,
+        checksum: b"",
+        content: b"",
+    };
+    tx.insert_snapshot(&snapshot).await.unwrap();
+    tx.commit().await.unwrap();
+    // The second report replaces the first one.
+    for (instance, revision) in [("good", 9), ("good", 1), ("faulty", u64::MAX)] {
+        let status = EdgeStatus {
+            environment: "production".into(),
+            instance: instance.into(),
+            version: "1".into(),
+            revisions: [("a".into(), revision)].into(),
+            last_error: String::new(),
+        };
+        db.save_status(&status).await.unwrap();
+    }
+    let edges = db.edges().await.unwrap();
+    let revisions: Vec<u64> = edges.iter().map(|edge| edge.revisions["a"]).collect();
+    assert_eq!(revisions, [u64::MAX, 1]);
+    let counts = db.edge_counts().await.unwrap();
+    let production = counts.iter().find(|c| c.environment == "production").unwrap();
+    assert_eq!((counts.len(), production.online, production.behind), (2, 2, 1));
+}
