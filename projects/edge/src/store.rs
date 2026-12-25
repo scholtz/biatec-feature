@@ -178,7 +178,8 @@ pub struct Store {
     changes: watch::Sender<u64>,
     dir: Option<PathBuf>,
     trust: Trust,
-    last_error: Mutex<String>,
+    /// By project. An empty name stands for the list of projects.
+    errors: Mutex<BTreeMap<String, String>>,
 }
 
 impl Store {
@@ -194,7 +195,7 @@ impl Store {
             changes: watch::Sender::new(0),
             dir,
             trust,
-            last_error: Mutex::default(),
+            errors: Mutex::default(),
         };
         store.load_from_disk();
         store
@@ -211,7 +212,9 @@ impl Store {
             let loaded = std::fs::read(&path)
                 .context("read")
                 .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
-                .and_then(|snapshot| self.install(snapshot, false));
+                .and_then(|snapshot| Project::load(snapshot, &self.trust))
+                .and_then(|project| self.activate(project, false));
+            // Only a warning, because the upstream or a peer replaces it.
             if let Err(error) = loaded {
                 warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
             }
@@ -245,13 +248,14 @@ impl Store {
 
     /// Validates and activates a snapshot. On error the previous one stays.
     pub fn install(&self, snapshot: Snapshot, persist: bool) -> Result<()> {
-        let (name, revision) = (snapshot.project.clone(), snapshot.revision);
+        let name = snapshot.project.clone();
+        let revision = snapshot.revision;
         let project = match Project::load(snapshot, &self.trust) {
-            Ok(project) => Arc::new(project),
+            Ok(project) => project,
             Err(error) => {
                 let message = format!("snapshot {name}@{revision} rejected: {error:#}");
                 error!("{message}");
-                *lock(&self.last_error) = message;
+                lock(&self.errors).insert(name.clone(), message);
                 self.update(|state| {
                     state.rejected.insert(name);
                     Ok(())
@@ -259,6 +263,14 @@ impl Store {
                 return Err(error);
             }
         };
+        self.activate(project, persist)?;
+        lock(&self.errors).remove(&name);
+        Ok(())
+    }
+
+    fn activate(&self, project: Project, persist: bool) -> Result<()> {
+        let project = Arc::new(project);
+        let (name, revision) = (project.snapshot.project.clone(), project.snapshot.revision);
         self.update(|state| {
             state.rejected.remove(&name);
             if persist {
@@ -267,7 +279,6 @@ impl Store {
             state.projects.insert(name.clone(), project);
             Ok(())
         })?;
-        lock(&self.last_error).clear();
         info!(project = name, revision, "snapshot active");
         Ok(())
     }
@@ -314,7 +325,9 @@ impl Store {
             state.uncertain = !certain;
             state.synced = true;
             Ok(())
-        })
+        })?;
+        lock(&self.errors).retain(|name, _| names.contains(name));
+        Ok(())
     }
 
     fn path(&self, project: &str) -> Option<PathBuf> {
@@ -366,11 +379,13 @@ impl Store {
     }
 
     pub fn last_error(&self) -> String {
-        lock(&self.last_error).clone()
+        // A few are enough to find the reason.
+        let errors: Vec<_> = lock(&self.errors).values().take(5).cloned().collect();
+        errors.join("; ")
     }
 
     pub fn set_error(&self, message: String) {
-        *lock(&self.last_error) = message;
+        lock(&self.errors).insert(String::new(), message);
     }
 
     pub fn projects(&self) -> Vec<Arc<Project>> {
@@ -483,7 +498,11 @@ pub mod tests {
         }
 
         // The disk is checked as well.
-        let from_disk = || trusting(&signer, Some(dir.clone())).projects().len();
+        let from_disk = || {
+            let restarted = trusting(&signer, Some(dir.clone()));
+            assert_eq!(restarted.last_error(), "", "a peer or the upstream replaces it");
+            restarted.projects().len()
+        };
         assert_eq!(from_disk(), 1);
         Store::open(Some(dir.clone())).install(snapshot("shop", 9, FLAGS), true).unwrap();
         assert_eq!(from_disk(), 0);
@@ -507,6 +526,14 @@ pub mod tests {
             assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
             assert!(!store.last_error().is_empty());
         }
+        // An error stays until its own project is repaired or deleted.
+        store.install(snapshot("web", 1, FLAGS), false).unwrap();
+        assert!(store.last_error().contains("shop@5"));
+        store.install(snapshot("web", 2, "{"), false).unwrap_err();
+        store.install(snapshot("shop", 6, FLAGS), false).unwrap();
+        assert!(store.last_error().starts_with("snapshot web@2"));
+        store.retain(&["shop".into()]).unwrap();
+        assert_eq!(store.last_error(), "");
     }
 
     #[test]

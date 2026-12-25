@@ -262,6 +262,7 @@ pub async fn delete_blocked(
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     lock_everything(&mut tx, &organization).await?;
+    principal.still_administrator(&mut tx, None, None).await?;
     sqlx::query_scalar::<_, String>("select key from organizations where key = $1 and blocked")
         .bind(&organization)
         .fetch_one(&mut *tx)
