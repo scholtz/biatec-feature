@@ -518,6 +518,53 @@ async fn work_at_the_same_moment_does_not_fail() {
     assert_eq!(report.stored_today(&["a", "b"]).await.unwrap()["b"], 36);
 }
 
+/// This may take long, and nobody has to wait for the other one.
+#[tokio::test]
+async fn old_events_are_removed_while_somebody_changes_their_project() {
+    let (db, _own) = prepared().await;
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "", false, person).await.unwrap();
+    let hosted = NewProject { organization: "acme", ..project("hosted") };
+    tx.insert_project(&hosted).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut report = db.report().await.unwrap();
+    for key in ["a", "hosted"] {
+        let experiment = experiment(&*db, key).await;
+        let exposure = |unit: &str, first_at| NewExposure {
+            experiment,
+            unit: unit.into(),
+            variant: "on".into(),
+            multiple: false,
+            first_at,
+        };
+        let metric = |at| NewMetric {
+            project: key.into(),
+            name: "buy".into(),
+            unit: "u".into(),
+            value: 1.0,
+            at,
+        };
+        let recent = 4_000_000_000_000;
+        report.add_exposures(&[exposure("old", 1), exposure("new", recent)]).await.unwrap();
+        report.add_metrics("production", &[metric(1), metric(recent)]).await.unwrap();
+    }
+    report.commit().await.unwrap();
+
+    let mut tx = db.begin().await.unwrap();
+    assert!(tx.claim_project("hosted").await.unwrap());
+    tx.experiment("hosted", "e").await.unwrap().unwrap();
+    for outdated in [Outdated::Metrics, Outdated::Exposures] {
+        // Those of the operator stay.
+        let removed = timeout(SOON, db.remove(outdated)).await.expect("does not wait").unwrap();
+        assert_eq!(removed, 1, "{outdated:?}");
+        assert_eq!(db.remove(outdated).await.unwrap(), 0, "{outdated:?}");
+    }
+    tx.commit().await.unwrap();
+}
+
 /// A database sorts them in a memory of limited size.
 #[tokio::test]
 async fn large_rows_can_be_listed() {

@@ -4,6 +4,40 @@ use uuid::Uuid;
 use super::MySql;
 use crate::db::{Housekeeping, Outdated, Result};
 
+/// A delete that joins the projects would lock their rows until it ends, and nobody could
+/// change them meanwhile. So these read first whose events may be removed.
+impl MySql {
+    async fn remove_metrics(&self, days: i32) -> Result<u64> {
+        let projects = "select `key` from projects where organization <> 'default'";
+        let projects: Vec<String> = sqlx::query_scalar(projects).fetch_all(&self.pool).await?;
+        let mut removed = 0;
+        for project in projects {
+            let query = sqlx::query(
+                "delete from metric_events where project = ? and at < now(6) - interval ? day",
+            );
+            let query = query.bind(project).bind(days);
+            removed += query.execute(&self.pool).await?.rows_affected();
+        }
+        Ok(removed)
+    }
+
+    async fn remove_exposures(&self, days: i32) -> Result<u64> {
+        let experiments = "select e.id from experiments e join projects p on p.`key` = e.project
+             where p.organization <> 'default'";
+        let experiments: Vec<Uuid> = sqlx::query_scalar(experiments).fetch_all(&self.pool).await?;
+        let mut removed = 0;
+        for experiment in experiments {
+            let query = sqlx::query(
+                "delete from exposures where experiment = ?
+                     and first_at < now(6) - interval ? day",
+            );
+            let query = query.bind(experiment).bind(days);
+            removed += query.execute(&self.pool).await?.rows_affected();
+        }
+        Ok(removed)
+    }
+}
+
 #[async_trait]
 impl Housekeeping for MySql {
     async fn remove(&self, outdated: Outdated) -> Result<u64> {
@@ -24,17 +58,8 @@ impl Housekeeping for MySql {
             Outdated::EventCounts => {
                 "delete from stored_events where day < current_date - interval ? day"
             }
-            Outdated::Metrics => {
-                "delete m from metric_events m join projects p on p.`key` = m.project
-                 where p.organization <> 'default'
-                   and m.at < now(6) - interval ? day"
-            }
-            Outdated::Exposures => {
-                "delete x from exposures x join experiments e on e.id = x.experiment
-                     join projects p on p.`key` = e.project
-                 where p.organization <> 'default'
-                   and x.first_at < now(6) - interval ? day"
-            }
+            Outdated::Metrics => return self.remove_metrics(outdated.days()).await,
+            Outdated::Exposures => return self.remove_exposures(outdated.days()).await,
             Outdated::People => {
                 "delete from users u where provider = 'github' and not disabled
                    and coalesce(last_login_at, created_at) < now(6) - interval ? day

@@ -19,7 +19,10 @@ fn table<T>(rows: impl IntoIterator<Item = T>, row: impl Fn(T) -> Value) -> Json
 #[async_trait]
 impl Telemetry for MySql {
     async fn report(&self) -> Result<Box<dyn Report>> {
-        Ok(self.session().await?)
+        let mut session = self.session().await?;
+        // The date of a statement could change at midnight in the middle of a report.
+        sqlx::query("set @today = current_date").execute(&mut *session.0).await?;
+        Ok(session)
     }
 
     async fn save_status(&self, status: &EdgeStatus) -> Result<()> {
@@ -74,7 +77,7 @@ impl Report for Session {
         // Also locks the rows that exist.
         sqlx::query(
             "insert into stored_events (project, day, count)
-             select i.x, current_date, 0 from json_table(?, '$[*]' columns (
+             select i.x, cast(@today as date), 0 from json_table(?, '$[*]' columns (
                  x varchar(201) character set utf8mb4 collate utf8mb4_0900_bin path '$')) i
              order by i.x on duplicate key update day = stored_events.day",
         )
@@ -83,7 +86,7 @@ impl Report for Session {
         .await?;
         let rows = sqlx::query_as(
             "select project, count from stored_events
-             where day = current_date and project member of (cast(? as json))",
+             where day = cast(@today as date) and project member of (cast(? as json))",
         );
         let rows: Vec<(String, i64)> = rows.bind(Json(projects)).fetch_all(&mut *self.0).await?;
         Ok(rows.into_iter().collect())
@@ -95,7 +98,7 @@ impl Report for Session {
                      project varchar(201) character set utf8mb4 collate utf8mb4_0900_bin
                          path '$.project',
                      count bigint path '$.count')) i on q.project = i.project
-             set q.count = q.count + i.count where q.day = current_date",
+             set q.count = q.count + i.count where q.day = cast(@today as date)",
         )
         .bind(table(added, |(project, count)| json!({ "project": project, "count": count })))
         .execute(&mut *self.0)
@@ -190,7 +193,8 @@ impl Report for Session {
         sqlx::query(
             "insert into `usage` (project, environment, flag, variant, day, count)
              select * from (
-                 select i.project, ? as environment, i.flag, i.variant, current_date as day, i.count
+                 select i.project, ? as environment, i.flag, i.variant,
+                     cast(@today as date) as day, i.count
                  from json_table(?, '$[*]' columns (
                      project varchar(201) path '$.project', flag varchar(200) path '$.flag',
                      variant varchar(100) path '$.variant', count bigint path '$.count')) i
