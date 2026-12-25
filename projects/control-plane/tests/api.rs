@@ -1282,6 +1282,42 @@ async fn slow_results_do_not_block_the_kill_switch(db: PgPool) {
     }
 }
 
+/// A new environment publishes all projects, but never holds two of them.
+#[sqlx::test]
+async fn a_new_environment_does_not_hold_up_other_organizations(db: PgPool) {
+    let (test, operator) = Test::new(db).await;
+    for name in ["acme", "bob"] {
+        let user = stranger(&test, &operator, name).await;
+        furnish(&test, &user, &format!("{name}.web")).await;
+    }
+    let mut lock = test.db.begin().await.unwrap();
+    let hold = "select 1 from projects where key = 'bob.web' for update";
+    sqlx::query(hold).execute(&mut *lock).await.unwrap();
+    let request = Request::post("/api/v1/environments")
+        .header("x-biatec-client", "test")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, &operator.0)
+        .body(Body::from(json!({"key": "qa", "name": "QA"}).to_string()))
+        .unwrap();
+    let creating = tokio::spawn(test.router.clone().oneshot(request));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!creating.is_finished(), "waits for the project of bob");
+    let published = "select count(*) from snapshots where environment = 'qa' and project = $1";
+    let count = async |project: &str| -> i64 {
+        sqlx::query_scalar(published).bind(project).fetch_one(&test.db).await.unwrap()
+    };
+    assert_eq!(count("acme.web").await, 1);
+    let acme = test.login("acme").await;
+    let path = "/projects/acme.web/flags/secret-flag/environments/development/kill";
+    let kill = test.ok(&acme, "POST", path, json!({}));
+    tokio::time::timeout(Duration::from_secs(5), kill).await.unwrap();
+    // The project disappears while the request waits for it.
+    sqlx::query("delete from projects where key = 'bob.web'").execute(&mut *lock).await.unwrap();
+    lock.commit().await.unwrap();
+    assert_eq!(creating.await.unwrap().unwrap().status(), StatusCode::CREATED);
+    assert_eq!(count("bob.web").await, 0);
+}
+
 /// An account alone, which anybody can get with GitHub, shows nothing.
 #[sqlx::test]
 async fn people_without_a_role_see_nothing(db: PgPool) {

@@ -302,16 +302,6 @@ pub async fn republish_within_limits(tx: &mut PgConnection, project: &str) -> Re
     publish(tx, project, state, limited).await
 }
 
-pub async fn republish_all(tx: &mut PgConnection) -> Result<()> {
-    let projects: Vec<String> =
-        sqlx::query_scalar("select key from projects order by key").fetch_all(&mut *tx).await?;
-    for project in projects {
-        lock_project(tx, &project).await?;
-        republish(tx, &project).await?;
-    }
-    Ok(())
-}
-
 #[derive(Default)]
 pub struct AuditEntry<'a> {
     /// Needed only without an existing project, which knows its organization.

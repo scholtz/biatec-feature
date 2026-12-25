@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use crate::auth::hash_password;
 use crate::change::{Approval, create_flag, lock_project, republish};
 use crate::config::Config;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::model::{FlagConfig, FlagKind, FlagType, NewFlag, Serve};
 
 /// Project with the flags that control Biatec Feature itself.
@@ -204,8 +204,10 @@ pub async fn republish_projects(db: &PgPool) {
             Ok(tx.commit().await?)
         }
         .await;
-        if let Err(error) = result {
-            warn!(%error, project, "project could not be published again");
+        match result {
+            // Deleted since the list was read.
+            Ok(()) | Err(Error::NotFound(_)) => {}
+            Err(error) => warn!(%error, project, "project could not be published again"),
         }
     }
 }

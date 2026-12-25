@@ -14,12 +14,12 @@ use uuid::Uuid;
 use super::{Body, created, raw_json};
 use crate::App;
 use crate::auth::{Principal, Role, hint, secret};
-use crate::change::{AuditEntry, audit, notify, republish_all};
+use crate::change::{AuditEntry, audit, notify};
 use crate::error::{Error, Result};
 use crate::limits;
 use crate::messages::Message;
 use crate::model::valid_key;
-use crate::setup::OWN_PROJECT;
+use crate::setup::{OWN_PROJECT, republish_projects};
 
 /// Everybody uses the same environments, but organizations decide whether the
 /// protected ones need a second person: `needs_approval` tells the result.
@@ -81,8 +81,12 @@ pub async fn create_environment(
         ..Default::default()
     };
     audit(&mut tx, entry).await?;
-    republish_all(&mut tx).await?;
     tx.commit().await?;
+    // One by one, so that no organization waits for the projects of the others. Goes
+    // on when the caller leaves, and what fails is repeated every hour.
+    let db = app.db.clone();
+    let work = tokio::spawn(async move { republish_projects(&db).await });
+    work.await.map_err(|e| Error::Internal(e.to_string()))?;
     Ok(created(row))
 }
 
