@@ -61,7 +61,9 @@ impl MySql {
             .after_release(|connection, _| {
                 Box::pin(async move {
                     sqlx::raw_sql(USUAL_LIMITS).execute(&mut *connection).await?;
-                    let writes = sqlx::query_scalar("select not @@global.read_only");
+                    let writes = sqlx::query_scalar(
+                        "select not (@@global.read_only or @@global.innodb_read_only)",
+                    );
                     writes.fetch_one(connection).await
                 })
             });
