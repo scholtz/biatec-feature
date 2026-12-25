@@ -69,8 +69,11 @@ create table erasures (
     id bigint generated always as identity primary key,
     project text,
     experiment uuid,
-    at timestamptz not null default now()
+    at timestamptz not null default clock_timestamp()
 );
+-- The clock of the database, `at` is the one of the edge.
+alter table metric_events add column stored_at timestamptz not null default now();
+alter table metric_events alter column stored_at set default clock_timestamp();
 alter table metric_events drop constraint metric_events_project_fkey;
 alter table exposures drop constraint exposures_experiment_fkey;
 create function erase_events() returns trigger language plpgsql as $$

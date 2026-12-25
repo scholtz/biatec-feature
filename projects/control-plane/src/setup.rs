@@ -126,7 +126,7 @@ pub async fn erase(db: &PgPool) -> Result<()> {
     const QUERIES: [&str; 2] = [
         "delete from metric_events where ctid = any(array(
              select m.ctid from metric_events m where m.project in (select project from erasures)
-               and (m.at <= (select max(at) from erasures e where e.project = m.project)
+               and (m.stored_at <= (select max(at) from erasures e where e.project = m.project)
                     or not exists (select 1 from projects where key = m.project))
              limit 10000))",
         "delete from exposures where ctid = any(array(

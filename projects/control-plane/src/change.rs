@@ -66,15 +66,26 @@ pub async fn lock_project(tx: &mut PgConnection, project: &str) -> Result<()> {
         .ok_or_else(|| Error::NotFound(Message::ProjectNotFound { project: project.into() }))
 }
 
+/// What is stored already, however large. It must be possible to change it, above
+/// all to turn a flag off.
 async fn load(tx: &mut PgConnection, project: &str) -> Result<Project> {
-    load_from(tx, project, None).await
+    load_from(tx, project, None, usize::MAX).await
 }
 
-/// `None` loads all environments.
+async fn load_within_limits(tx: &mut PgConnection, project: &str) -> Result<Project> {
+    let max_expanded = match limits::is_limited(tx, project).await? {
+        true => limits::EXPANDED_BYTES,
+        false => MAX_EXPANDED_BYTES,
+    };
+    load_from(tx, project, None, max_expanded).await
+}
+
+/// Without `environment`, all of them.
 async fn load_from(
     tx: &mut PgConnection,
     project: &str,
     environment: Option<&str>,
+    max_expanded: usize,
 ) -> Result<Project> {
     type Values = Json<BTreeMap<String, Value>>;
     type FlagRow = (String, String, Values, Values, bool);
@@ -125,10 +136,6 @@ async fn load_from(
     .fetch_all(&mut *tx)
     .await?;
 
-    let max_expanded = match limits::is_limited(tx, project).await? {
-        true => limits::EXPANDED_BYTES,
-        false => MAX_EXPANDED_BYTES,
-    };
     let mut out = Vec::new();
     for (key, protected) in environments {
         let mut compiled = Vec::new();
@@ -276,7 +283,7 @@ pub async fn republish(tx: &mut PgConnection, project: &str) -> Result<()> {
 
 /// Like `republish`, for changes that can make a snapshot much larger.
 pub async fn republish_within_limits(tx: &mut PgConnection, project: &str) -> Result<()> {
-    let state = load(tx, project).await?;
+    let state = load_within_limits(tx, project).await?;
     let limited = limits::is_limited(tx, project).await?;
     publish(tx, project, state, limited).await
 }
@@ -368,12 +375,15 @@ pub async fn execute(
     lock_project(tx, project).await?;
     let before = load(tx, project).await?;
     // Never refused because of the size, although it can add a few bytes.
-    let limited =
-        !turns_off(tx, project, &changes).await? && limits::is_limited(tx, project).await?;
+    let removes = changes.iter().all(|change| match change {
+        Change::Flag { update, .. } => update.archived == Some(true),
+        change => matches!(change, Change::DeleteSegment { .. }),
+    });
+    let within_limits = !removes && !turns_off(tx, project, &changes).await?;
     for change in changes {
         apply(tx, actor, project, change).await?;
     }
-    finish(tx, project, before, approval, limited).await
+    finish(tx, project, before, approval, within_limits).await
 }
 
 async fn finish(
@@ -381,9 +391,13 @@ async fn finish(
     project: &str,
     before: Project,
     approval: Approval,
-    limited: bool,
+    within_limits: bool,
 ) -> Result<()> {
-    let after = load(tx, project).await?;
+    let after = match within_limits {
+        true => load_within_limits(tx, project).await?,
+        false => load(tx, project).await?,
+    };
+    let limited = within_limits && limits::is_limited(tx, project).await?;
     // Comparing results instead of listing sensitive operations also covers
     // indirect effects, such as a segment that is used by a flag.
     let protected_change = before.environments.iter().zip(&after.environments).any(
@@ -694,8 +708,7 @@ pub async fn create_flags(
     for (flag, configs) in flags {
         insert_flag(tx, actor, project, flag, configs).await?;
     }
-    let limited = limits::is_limited(tx, project).await?;
-    finish(tx, project, before, approval, limited).await
+    finish(tx, project, before, approval, true).await
 }
 
 async fn insert_flag(
@@ -752,7 +765,7 @@ async fn insert_flag(
 /// Compiled content of one environment, including changes of this transaction.
 pub async fn compiled(db: &PgPool, project: &str, environment: &str) -> Result<SnapshotContent> {
     let mut tx = db.begin().await?;
-    let mut state = load_from(&mut tx, project, Some(environment)).await?;
+    let mut state = load_from(&mut tx, project, Some(environment), usize::MAX).await?;
     state.environments.pop().map(|(_, content)| content).ok_or_else(|| {
         Error::NotFound(Message::EnvironmentNotFound { environment: environment.into() })
     })

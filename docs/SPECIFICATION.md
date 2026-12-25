@@ -119,7 +119,7 @@ Splits hash `[flagKey, targetingKey]`, or another attribute with *bucket by*. We
 
 The operators *before* and *after* compare points in time. The attribute is ISO 8601 text in UTC, `2027-01-31` or `2027-01-31T12:00:00Z`; the condition does not hold for another offset, or without seconds. Applications send dates as text, in JavaScript with `date.toISOString()`: the OFREP provider converts a `Date`, but the flagd providers do not, and the condition does not hold then. They compile to standard JsonLogic that compares numbers, because the JsonLogic libraries of some languages do not compare text. In-process providers therefore understand them too. Fractions of a second are ignored. *Greater than* and *less than* need a number: in-process providers of some languages report an error for other text.
 
-Limits: 2 MiB per snapshot source, 256 MiB of memory for its rules with all segments and evaluators written out, 64 levels of rule nesting, 5,000 flags per project, and 500,000 steps for one evaluation. A flag that needs more steps answers `GENERAL`, and the application uses its default. All flags of one request have 10,000,000 steps together.
+Limits: 2 MiB per snapshot source, 1 GiB of memory for its rules with all segments and evaluators written out, 64 levels of rule nesting, 5,000 flags per project, and 500,000 steps for one evaluation. A flag that needs more steps answers `GENERAL`, and the application uses its default. All flags of one request have 10,000,000 steps together.
 
 ### 4.3 Keys
 

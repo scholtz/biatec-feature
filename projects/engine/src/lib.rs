@@ -20,7 +20,7 @@ pub const MAX_DEFINITION_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_FLAGS: usize = 5_000;
 /// Most memory for the rules of one document, in which every reference is
 /// replaced by a copy of its target.
-pub const MAX_EXPANDED_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_EXPANDED_BYTES: usize = 1024 * 1024 * 1024;
 
 pub type Context = Map<String, Value>;
 

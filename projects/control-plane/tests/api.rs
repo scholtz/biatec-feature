@@ -1315,7 +1315,7 @@ async fn a_flag_can_be_turned_off_at_every_limit(db: PgPool) {
     }
     // More than allowed, as after a limit was made lower.
     let snapshot = "update flags set variants = variants || jsonb_build_object('on', true, 'x',
-        true), metadata = jsonb_build_object('text', repeat('x', 270000)) where key = 'other'";
+        true), metadata = jsonb_build_object('text', repeat('x', 1200000)) where key = 'other'";
     sqlx::query(snapshot).execute(&test.db).await.unwrap();
     sqlx::query(
         "insert into audit (actor, action, target, organization, quota)
@@ -1441,12 +1441,29 @@ async fn events_of_a_project_have_a_daily_limit(db: PgPool) {
     assert_eq!(report(0..10).await, (10, 10, 20));
     // A repeated exposure adds no row.
     assert_eq!(report(0..10).await, (10, 20, 30));
+    // The clock of an edge can be slow, and a new project can have an old key.
+    sqlx::query("insert into erasures (project) values ('acme.web')")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    setup::erase(&test.db).await.unwrap();
+    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    assert_eq!(report(0..5).await, (10, 5, 35));
+    sqlx::query("update metric_events set at = now() - interval '1 hour'")
+        .execute(&test.db)
+        .await
+        .unwrap();
+    setup::erase(&test.db).await.unwrap();
+    assert_eq!(report(5..10).await, (10, 10, 40), "nothing new was deleted");
     sqlx::query("update stored_events set count = 99990").execute(&test.db).await.unwrap();
-    assert_eq!(report(10..14).await, (14, 24, 99_998));
-    assert_eq!(report(14..20).await, (16, 24, 100_000));
+    assert_eq!(report(10..14).await, (14, 14, 99_998));
+    assert_eq!(report(14..20).await, (16, 14, 100_000));
     // Units that are stored already need no room.
     sqlx::query("update stored_events set count = 99998").execute(&test.db).await.unwrap();
-    assert_eq!(report(0..18).await, (18, 24, 100_000));
+    assert_eq!(report(0..18).await, (18, 14, 100_000));
 }
 
 /// Two edges report the same projects in the opposite order, also while one
