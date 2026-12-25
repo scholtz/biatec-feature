@@ -473,6 +473,10 @@ async fn apply_config(
 ) -> Result<()> {
     let (before, current) = current_config(tx, project, flag, environment).await?;
     check_version(version, current)?;
+    // Nothing to do, and nothing that a limit could refuse.
+    if config == before {
+        return Ok(());
+    }
     let size = serde_json::to_string(&config)?.len();
     // One can always turn a flag off.
     let off = config == FlagConfig { enabled: false, ..before.clone() };

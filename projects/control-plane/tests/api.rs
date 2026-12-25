@@ -1982,6 +1982,8 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
     let path = "/projects/acme.web/flags/f/environments/production";
     test.ok(&acme, "PUT", &format!("{path}?version=0"), on()).await;
+    let other = json!({"key": "g", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", other).await;
     test.ok(&acme, "PATCH", "/organization", json!({"approvals": true})).await;
     let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "approver"})).await;
     let accept = json!({"invitation": invitation["invitation"]});
@@ -2025,7 +2027,16 @@ async fn two_people_can_turn_a_flag_off_at_the_limit_of_a_day(db: PgPool) {
     config["enabled"] = false.into();
     let direct = format!("{path}?version=1");
     test.fails(&acme, "PUT", &direct, config.clone(), "approval_required").await;
-    let request = test.ok(&acme, "POST", requests, propose(&config)).await;
+    // One that is off already does not make it less urgent.
+    let mut both = propose(&config);
+    let other = test.ok(&acme, "GET", "/projects/acme.web/flags/g", json!({})).await;
+    let (config, version) = (
+        &other["environments"]["production"]["config"],
+        &other["environments"]["production"]["version"],
+    );
+    both["changes"].as_array_mut().unwrap().push(json!({"kind": "flag_config", "flag": "g",
+        "environment": "production", "config": config, "version": version}));
+    let request = test.ok(&acme, "POST", requests, both).await;
     let approve = format!("{requests}/{}/approve", request["id"].as_str().unwrap());
     test.ok(&bob, "POST", &approve, json!({})).await;
     let current = test.ok(&acme, "GET", "/projects/acme.web/flags/f", json!({})).await;

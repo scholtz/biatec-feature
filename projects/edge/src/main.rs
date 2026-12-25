@@ -56,7 +56,7 @@ async fn main() -> Result<()> {
         events: events.clone(),
         limit: Arc::new(limit::RateLimit::new(config.rate_limit)),
         refetches: Arc::new(http::refetches(config.rate_limit)),
-        streams: http::streams(config.rate_limit),
+        streams: limit::Streams::new(config.streams),
         context_values: context_values.clone(),
     };
     let serve = |name: &'static str, addr, router: axum::Router, stop: watch::Receiver<bool>| async move {

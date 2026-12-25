@@ -33,9 +33,12 @@ function select(event: Event) {
 }
 
 async function enter(event: Event) {
-  const key = (event.target as HTMLSelectElement).value;
+  const select = event.target as HTMLSelectElement;
+  const key = select.value;
   // A full load clears data of the other organization from memory.
   if (await attempt(() => request('POST', '/auth/organization', { organization: key }))) location.href = '/';
+  // The page still works in the old one, and must not show anything else.
+  else select.value = organization.value?.key ?? '';
 }
 
 async function logout() {

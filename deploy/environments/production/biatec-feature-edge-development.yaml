@@ -7,6 +7,7 @@ resources:
   limits: { memory: 3Gi }
 # For each SDK key and replica, so that one application cannot slow down the others.
 rateLimitPerSecond: 200
+streamsPerProject: 5000
 ingress:
   enabled: true
   className: cilium

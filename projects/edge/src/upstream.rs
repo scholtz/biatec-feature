@@ -261,6 +261,7 @@ pub mod tests {
             flagd_require_key: false,
             cors_origins: vec![],
             rate_limit: 0,
+            streams: 0,
             context_values: Default::default(),
         };
         let store = Arc::new(Store::open(None));

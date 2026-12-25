@@ -46,11 +46,6 @@ pub const BULK_STEPS: u64 = 20 * MAX_STEPS;
 /// Steps that a request may use before it counts as more than one.
 const STEPS_PER_REQUEST: u64 = 5_000;
 
-/// Open streams of a project for each request per second that a key may send.
-pub fn streams(per_second: u32) -> Arc<Streams> {
-    Streams::new(per_second as usize * 25)
-}
-
 pub fn refetches(per_second: u32) -> RateLimit {
     RateLimit::with_burst(
         per_second.saturating_mul(REFETCH_FACTOR_LATER),
@@ -595,7 +590,7 @@ mod tests {
             limit: Arc::new(RateLimit::new(limit)),
             context_values: Arc::new(context.as_object().unwrap().clone()),
             refetches: Arc::new(refetches(limit)),
-            streams: streams(limit),
+            streams: Streams::new(0),
         }
     }
 
@@ -692,7 +687,8 @@ mod tests {
 
     #[tokio::test]
     async fn open_streams_are_limited_per_project() {
-        let app = app(1, json!({}));
+        let mut app = app(1, json!({}));
+        app.streams = Streams::new(25);
         for name in ["shop", "other"] {
             app.store.install(snapshot(name, 1, FLAGS), false).unwrap();
         }
