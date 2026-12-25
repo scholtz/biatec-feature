@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{Postgres, Session};
 use crate::db::{
-    EdgeStatus, NewExposure, NewMetric, NewUsage, Report, Result, RunningMetrics, Telemetry,
+    EdgeStatus, NewExposure, NewMetric, NewUsage, Report, Result, RunningExperiment, Telemetry,
 };
 
 /// One column of the rows that a statement gets as arrays.
@@ -91,10 +91,13 @@ impl Report for Session {
         &mut self,
         projects: &[&str],
         environment: &str,
-    ) -> Result<Vec<RunningMetrics>> {
+    ) -> Result<Vec<RunningExperiment>> {
         let rows = sqlx::query_as(
-            "select id, project, coalesce(allocation, '{}') as allocation, metrics from experiments
-             where project = any($1) and environment = $2 and status = 'running'",
+            "select id, project,
+                 array(select jsonb_object_keys(allocation)) as variants,
+                 array(select m ->> 'event' from jsonb_array_elements(metrics) m
+                       where m ? 'event') as events
+             from experiments where project = any($1) and environment = $2 and status = 'running'",
         );
         Ok(rows.bind(projects).bind(environment).fetch_all(&mut *self.0).await?)
     }

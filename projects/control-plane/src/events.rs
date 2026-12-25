@@ -7,8 +7,12 @@ use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsReq
 use uuid::Uuid;
 
 use crate::auth::OPERATOR;
-use crate::db::{self, NewExposure, NewMetric, NewUsage, Report, RunningMetrics, Telemetry};
+use crate::db::{self, NewExposure, NewMetric, NewUsage, Report, RunningExperiment, Telemetry};
 use crate::limits::EVENTS_PER_DAY;
+
+/// Evaluations that one batch can add to a variant. No real edge has so many, and a faulty
+/// one must not bring the sum of a day to where it cannot grow any more.
+const MAX_COUNT: i64 = u32::MAX as i64;
 
 /// Everything of a batch, or nothing. An edge repeats a batch until it gets an answer,
 /// and each counts once.
@@ -90,15 +94,15 @@ impl Room {
 /// Only of variants that a running experiment has. One for each unit, in order.
 async fn exposures_to_store(
     report: &mut dyn Report,
-    running: &[RunningMetrics],
+    running: &[RunningExperiment],
     events: Vec<Exposure>,
     room: &mut Room,
 ) -> db::Result<Vec<NewExposure>> {
-    let running: BTreeMap<Uuid, &RunningMetrics> = running.iter().map(|e| (e.id, e)).collect();
+    let running: BTreeMap<Uuid, &RunningExperiment> = running.iter().map(|e| (e.id, e)).collect();
     let mut units: BTreeMap<(Uuid, String), NewExposure> = BTreeMap::new();
     for event in events {
         let Ok(experiment) = event.experiment_id.parse::<Uuid>() else { continue };
-        if !running.get(&experiment).is_some_and(|e| e.allocation.contains_key(&event.variant)) {
+        if !running.get(&experiment).is_some_and(|e| e.variants.contains(&event.variant)) {
             continue;
         }
         match units.entry((experiment, event.unit.clone())) {
@@ -135,13 +139,13 @@ async fn exposures_to_store(
 
 /// Only those that a running experiment uses. The oldest first.
 fn metrics_to_store(
-    running: &[RunningMetrics],
+    running: &[RunningExperiment],
     mut events: Vec<MetricEvent>,
     room: &mut Room,
 ) -> Vec<NewMetric> {
     let used: BTreeSet<(&str, &str)> = running
         .iter()
-        .flat_map(|e| e.metrics.iter().map(|metric| (e.project.as_str(), metric.event.as_str())))
+        .flat_map(|e| e.events.iter().map(|event| (e.project.as_str(), event.as_str())))
         .collect();
     events.retain(|m| used.contains(&(m.project.as_str(), m.name.as_str())));
     events.sort_by_key(|m| m.timestamp_ms);
@@ -164,7 +168,7 @@ fn usage_to_store(
     let mut counts: BTreeMap<(String, String, String), i64> = BTreeMap::new();
     for e in evaluations.into_iter().filter(|e| exists(&e.project)) {
         let count = counts.entry((e.project, e.flag_key, e.variant)).or_default();
-        *count = count.saturating_add_unsigned(e.count);
+        *count = count.saturating_add_unsigned(e.count).min(MAX_COUNT);
     }
     let usage = |((project, flag, variant), count)| NewUsage { project, flag, variant, count };
     counts.into_iter().map(usage).collect()
@@ -178,7 +182,6 @@ mod tests {
 
     use super::*;
     use crate::db::{EdgeStatus, Result, UnitOfWork};
-    use crate::model::{Metric, MetricKind};
 
     const EXPERIMENT: Uuid = Uuid::from_u128(1);
 
@@ -271,18 +274,12 @@ mod tests {
             &mut self,
             projects: &[&str],
             _: &str,
-        ) -> Result<Vec<RunningMetrics>> {
-            let metric = Metric {
-                event: "buy".into(),
-                kind: MetricKind::Conversion,
-                guardrail: false,
-                lower_is_better: false,
-            };
-            let experiment = RunningMetrics {
+        ) -> Result<Vec<RunningExperiment>> {
+            let experiment = RunningExperiment {
                 id: EXPERIMENT,
                 project: "acme.web".into(),
-                allocation: [("on".into(), 1), ("off".into(), 1)].into(),
-                metrics: vec![metric],
+                variants: vec!["on".into(), "off".into()],
+                events: vec!["buy".into()],
             };
             Ok(projects.contains(&"acme.web").then_some(experiment).into_iter().collect())
         }
@@ -332,6 +329,9 @@ mod tests {
         let stored = memory.send(1, request).await;
         assert_eq!(stored.usage.len(), 1);
         assert_eq!((stored.usage[0].project.as_str(), stored.usage[0].count), ("shop", 5));
+        let evaluations = vec![evaluation("shop", u64::MAX), evaluation("shop", 1)];
+        let request = ReportEventsRequest { evaluations, ..Default::default() };
+        assert_eq!(memory.send(2, request).await.usage[1].count, MAX_COUNT);
     }
 
     #[tokio::test]

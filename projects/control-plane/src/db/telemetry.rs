@@ -4,7 +4,6 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::{Result, UnitOfWork};
-use crate::model::Metric;
 
 /// What the edges send.
 #[async_trait]
@@ -39,7 +38,7 @@ pub trait Report: UnitOfWork {
         &mut self,
         projects: &[&str],
         environment: &str,
-    ) -> Result<Vec<RunningMetrics>>;
+    ) -> Result<Vec<RunningExperiment>>;
 
     /// Which of these experiments and units have an exposure.
     async fn exposed(&mut self, units: &[(Uuid, &str)]) -> Result<BTreeSet<(Uuid, String)>>;
@@ -64,13 +63,16 @@ pub struct EdgeStatus {
     pub last_error: String,
 }
 
+/// Only the names: the previous version has to store events also when an experiment has
+/// metrics that it does not know yet.
 #[derive(Debug, Clone)]
-pub struct RunningMetrics {
+pub struct RunningExperiment {
     pub id: Uuid,
     pub project: String,
-    /// Weight by variant.
-    pub allocation: BTreeMap<String, u32>,
-    pub metrics: Vec<Metric>,
+    /// Those that get units.
+    pub variants: Vec<String>,
+    /// Names of the events that its metrics use.
+    pub events: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

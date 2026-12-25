@@ -94,7 +94,7 @@ record!(RoleRecord {
     organization,
     created_at
 });
-record!(RunningMetrics { id, project } json { allocation, metrics });
+record!(RunningExperiment { id, project, variants, events });
 record!(RunningRecord { environment, id, key, flag });
 record!(SdkKeyRecord { id, project, environment, kind, name, hint, created_by, created_at });
 record!(SegmentRecord { project, key, name, description, version, updated_at } json { rule });

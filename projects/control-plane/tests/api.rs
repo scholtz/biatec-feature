@@ -544,10 +544,17 @@ async fn experiment_from_start_to_result() {
         request.metadata_mut().insert("authorization", format!("Bearer {key}").parse().unwrap());
         request
     };
+    // During an upgrade, the next version can have metrics that this one does not know.
+    let metrics = "update experiments set metrics = $1";
+    let next = json!([{"event": "purchase", "kind": "median", "window": 7}, {"event": "revenue"}]);
+    let known: Value =
+        sqlx::query_scalar("select metrics from experiments").fetch_one(&test.sql).await.unwrap();
+    sqlx::query(metrics).bind(next).execute(&test.sql).await.unwrap();
     // A repeated delivery must not count twice.
     sync.report_events(request(&batch, &key)).await.unwrap();
     sync.report_events(request(&batch, &key)).await.unwrap();
     assert!(sync.report_events(request(&batch, "bfe_wrong")).await.is_err());
+    sqlx::query(metrics).bind(known).execute(&test.sql).await.unwrap();
     // The edge must not send a batch forever that the database cannot store.
     let mut unusable = batch.clone();
     unusable.batch_id = uuid::Uuid::new_v4().to_string();

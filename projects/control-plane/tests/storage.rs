@@ -226,7 +226,10 @@ async fn reports_are_added_to_what_is_stored() {
     let owners = report.keep_projects(&["a", "gone"]).await.unwrap();
     assert_eq!(owners, [("a".into(), OPERATOR.into())].into());
     let running = report.running_experiments(&["a", "b"], "production").await.unwrap();
-    assert_eq!((running.len(), running[0].id, running[0].allocation["on"]), (1, id, 1));
+    assert_eq!((running.len(), running[0].id, running[0].events.len()), (1, id, 2));
+    assert!(
+        running[0].variants.contains(&"on".into()) && running[0].events.contains(&"pay".into())
+    );
     assert!(report.running_experiments(&["a"], "development").await.unwrap().is_empty());
     assert_eq!(report.stored_today(&["a", "b"]).await.unwrap()["b"], 0);
     report.count_stored(&[("a".into(), 4)].into()).await.unwrap();

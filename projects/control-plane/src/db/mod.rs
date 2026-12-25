@@ -59,7 +59,7 @@ pub use quotas::{AuditLog, Locks, Quotas, Task};
 pub use requests::{ChangeRequests, NewRequest, OpenRequest};
 pub use snapshots::{Changes, Published, Snapshots, StoredSnapshot};
 pub use telemetry::{
-    EdgeStatus, NewExposure, NewMetric, NewUsage, Report, RunningMetrics, Telemetry,
+    EdgeStatus, NewExposure, NewMetric, NewUsage, Report, RunningExperiment, Telemetry,
 };
 pub use timestamp::Timestamp;
 
