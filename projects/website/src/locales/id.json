@@ -60,7 +60,7 @@
   "home.tests.better": "Lebih baik",
   "home.tests.example": "Data contoh",
   "home.kubernetes.title": "Berjalan di Kubernetes Anda",
-  "home.kubernetes.text": "Chart Helm untuk control plane dan edge, minimal dua replika untuk setiap komponen, dan PostgreSQL sebagai satu-satunya dependensi. Layanannya ditulis dalam Rust.",
+  "home.kubernetes.text": "Chart Helm untuk control plane dan edge, minimal dua replika untuk setiap komponen, dan PostgreSQL atau MySQL sebagai satu-satunya dependensi. Layanannya ditulis dalam Rust.",
   "home.kubernetes.install": "Instal",
 
   "outage.noEdge": "Tidak ada edge yang tersisa. Provider OpenFeature menggunakan cache-nya, atau nilai default dalam kode Anda.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "Topik",
   "openfeature.storage.name": "Menyimpan dan mengubah flag",
   "openfeature.storage.standard": "Tidak ditentukan",
-  "openfeature.storage.biatec": "GUI dan REST API, dengan PostgreSQL",
+  "openfeature.storage.biatec": "GUI dan REST API, dengan PostgreSQL atau MySQL",
   "openfeature.rules.name": "Aturan penargetan",
   "openfeature.rules.standard": "Menentukan konteks yang dikirim aplikasi, bukan aturannya",
   "openfeature.rules.biatec": "Kondisi, segmen, pembagian persentase, dan JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Instal Biatec Feature di Kubernetes dengan Helm, hubungkan Active Directory, dan evaluasi flag pertama dengan provider OpenFeature.",
   "docs.start": [
     "# Memulai",
-    "> Anda memerlukan Kubernetes 1.30 atau lebih baru, Helm 3, dan PostgreSQL 15 atau lebih baru. Untuk mencobanya dahulu, Docker saja sudah cukup.",
+    "> Anda memerlukan Kubernetes 1.30 atau lebih baru, Helm 3, dan PostgreSQL 15 atau lebih baru atau MySQL 8.4. Untuk mencobanya dahulu, Docker saja sudah cukup.",
     "## {#try} Coba di komputer Anda",
     "Dengan Docker, perintah ini membangun dan menjalankan dua control plane, basis data, dan GUI.",
     "$local",

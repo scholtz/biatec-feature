@@ -1,0 +1,75 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::Session;
+use crate::db::{NewUser, People, Person, Result};
+
+#[async_trait]
+impl People for Session {
+    async fn count_local_users(&mut self) -> Result<i64> {
+        let count = sqlx::query_scalar("select count(*) from users where provider = 'local'");
+        Ok(count.fetch_one(&mut *self.0).await?)
+    }
+
+    async fn insert_user(&mut self, user: &NewUser<'_>) -> Result<()> {
+        sqlx::query(
+            "insert into users (id, provider, external_id, username, display_name, password_hash)
+             values (?, 'local', ?, ?, ?, ?)",
+        )
+        .bind(user.id)
+        .bind(user.username)
+        .bind(user.username)
+        .bind(user.display_name)
+        .bind(user.password_hash)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn update_user(
+        &mut self,
+        id: Uuid,
+        disabled: Option<bool>,
+        password_hash: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query(
+            "update users set disabled = coalesce(?, disabled),
+                 password_hash = coalesce(?, password_hash)
+             where id = ?",
+        )
+        .bind(disabled)
+        .bind(password_hash)
+        .bind(id)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn person(&mut self, id: Uuid) -> Result<Person> {
+        let row = sqlx::query_as("select username, provider from users where id = ?");
+        Ok(row.bind(id).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn start_session(&mut self, hash: &[u8], person: Uuid, hours: i32) -> Result<()> {
+        // This first: a new session locks the person too, but less. Two sign-ins at the same
+        // time would both have that lock and wait for each other.
+        let seen = sqlx::query("update users set last_login_at = now(6) where id = ?");
+        seen.bind(person).execute(&mut *self.0).await?;
+        sqlx::query(
+            "insert into sessions (hash, user_id, expires_at, organization)
+             select ?, id, now(6) + interval ? hour, last_organization from users where id = ?",
+        )
+        .bind(hash)
+        .bind(hours)
+        .bind(person)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn end_sessions_of(&mut self, person: Uuid) -> Result<()> {
+        let query = sqlx::query("delete from sessions where user_id = ?");
+        query.bind(person).execute(&mut *self.0).await?;
+        Ok(())
+    }
+}

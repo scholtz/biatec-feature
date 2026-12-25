@@ -14,6 +14,15 @@ use crate::limits::EVENTS_PER_DAY;
 /// one must not bring the sum of a day to where it cannot grow any more.
 const MAX_COUNT: i64 = u32::MAX as i64;
 
+/// Bytes of the name of a unit. An index of a database has a limit too, and one long name
+/// must not cost all others in its batch.
+const MAX_UNIT: usize = 700;
+
+/// Whether every database can store it. PostgreSQL knows no NUL.
+fn fits(text: &str, bytes: usize) -> bool {
+    text.len() <= bytes && !text.contains('\0')
+}
+
 /// Everything of a batch, or nothing. An edge repeats a batch until it gets an answer,
 /// and each counts once.
 pub async fn store(
@@ -102,7 +111,9 @@ async fn exposures_to_store(
     let mut units: BTreeMap<(Uuid, String), NewExposure> = BTreeMap::new();
     for event in events {
         let Ok(experiment) = event.experiment_id.parse::<Uuid>() else { continue };
-        if !running.get(&experiment).is_some_and(|e| e.variants.contains(&event.variant)) {
+        if !running.get(&experiment).is_some_and(|e| e.variants.contains(&event.variant))
+            || !fits(&event.unit, MAX_UNIT)
+        {
             continue;
         }
         match units.entry((experiment, event.unit.clone())) {
@@ -148,6 +159,7 @@ fn metrics_to_store(
         .flat_map(|e| e.events.iter().map(|event| (e.project.as_str(), event.as_str())))
         .collect();
     events.retain(|m| used.contains(&(m.project.as_str(), m.name.as_str())));
+    events.retain(|m| fits(&m.unit, MAX_UNIT) && m.value.is_finite());
     events.sort_by_key(|m| m.timestamp_ms);
     events.retain(|m| room.take(&m.project));
     let metric = |m: MetricEvent| NewMetric {
@@ -166,7 +178,9 @@ fn usage_to_store(
     exists: impl Fn(&str) -> bool,
 ) -> Vec<NewUsage> {
     let mut counts: BTreeMap<(String, String, String), i64> = BTreeMap::new();
-    for e in evaluations.into_iter().filter(|e| exists(&e.project)) {
+    // As long as the keys of flags and the names of variants can be.
+    let valid = |e: &EvaluationCount| fits(&e.flag_key, 200) && fits(&e.variant, 100);
+    for e in evaluations.into_iter().filter(|e| exists(&e.project) && valid(e)) {
         let count = counts.entry((e.project, e.flag_key, e.variant)).or_default();
         *count = count.saturating_add_unsigned(e.count).min(MAX_COUNT);
     }
@@ -378,5 +392,30 @@ mod tests {
         assert_eq!(units, ["known", "new"]);
         assert_eq!(stored.metrics.iter().map(|m| m.at).collect::<Vec<_>>(), [2]);
         assert_eq!(stored.today["acme.web"], EVENTS_PER_DAY);
+    }
+    #[tokio::test]
+    async fn what_a_database_cannot_store_is_left_out() {
+        let long = "x".repeat(MAX_UNIT + 1);
+        let with = |unit: &str, value| MetricEvent {
+            unit: unit.into(),
+            value,
+            ..metric("shop", "buy", 1)
+        };
+        let request = ReportEventsRequest {
+            exposures: vec![
+                exposure(&long, "on", 1),
+                exposure("\0", "on", 1),
+                exposure("u", "on", 1),
+            ],
+            metrics: vec![with(&long, 1.0), with("u", f64::NAN), with("\0", 1.0)],
+            evaluations: vec![
+                EvaluationCount { flag_key: long.clone(), ..evaluation("shop", 1) },
+                EvaluationCount { variant: long.clone(), ..evaluation("shop", 1) },
+            ],
+            ..Default::default()
+        };
+        let stored = Memory::default().send(1, request).await;
+        assert_eq!((stored.exposures.len(), stored.exposures[0].unit.as_str()), (1, "u"));
+        assert!(stored.metrics.is_empty() && stored.usage.is_empty());
     }
 }

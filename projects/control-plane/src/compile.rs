@@ -145,7 +145,7 @@ const RESERVED_METADATA: &[&str] = &["flagSetId", "revision", "experiment", "rea
 const MAX_METADATA: usize = 50;
 
 pub fn validate_metadata(metadata: &BTreeMap<String, Value>) -> Result<()> {
-    // PostgreSQL cannot store NUL characters.
+    // A database cannot store NUL characters.
     let long = |text: &str, limit: usize| text.chars().count() > limit || text.contains('\0');
     if metadata.len() > MAX_METADATA
         || metadata.keys().any(|name| name.is_empty() || long(name, 100))

@@ -5,11 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use biatec_control_plane::auth::OPERATOR;
+use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewMetric, NewProject, NewSnapshot,
-    NewUsage, NewUser, Outdated, Published, Task, Transaction,
+    AuditFilter, Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewIdentity, NewMetric,
+    NewProject, NewRequest, NewRole, NewSnapshot, NewUsage, NewUser, Outdated, Published, Task,
+    Transaction,
 };
 use biatec_control_plane::model::{Metric, MetricKind, NewExperiment};
+use futures::StreamExt;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -90,7 +93,10 @@ async fn errors_tell_what_is_wrong() {
     assert!(matches!(nowhere, Err(Error::ForeignKey(_))), "{nowhere:?}");
     let missing = begin().await.project("c").await;
     assert!(matches!(missing, Err(Error::NotFound)), "{missing:?}");
-    let unusable = begin().await.insert_project(&project("a\0")).await;
+    let mut report = db.report().await.unwrap();
+    let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
+    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    let unusable = report.add_metrics("production", &[unusable]).await;
     assert!(matches!(unusable, Err(Error::Data(_))), "{unusable:?}");
 }
 
@@ -385,4 +391,148 @@ async fn an_edge_can_say_anything() {
     let counts = db.edge_counts().await.unwrap();
     let production = counts.iter().find(|c| c.environment == "production").unwrap();
     assert_eq!((counts.len(), production.online, production.behind), (2, 2, 1));
+}
+
+/// A directory group is a member only with exactly the same name.
+#[tokio::test]
+async fn directory_groups_are_compared_exactly() {
+    let (db, _own) = prepared().await;
+    let sign_in = async |provider: &str, name: &str, groups: &[&str]| {
+        let groups: Vec<String> = groups.iter().map(|&group| group.into()).collect();
+        let identity = NewIdentity {
+            provider,
+            external_id: name,
+            username: name,
+            display_name: name,
+            groups: &groups,
+        };
+        db.save_identity(&identity).await.unwrap().0
+    };
+    let eva = sign_in("ldap", "eva", &["others"]).await;
+    assert_eq!(sign_in("ldap", "eva", &["staff", "admins"]).await, eva, "the same account");
+    assert_ne!(sign_in("ldap", "Eva", &[]).await, eva);
+    let similar = [
+        sign_in("ldap", "upper", &["Admins"]).await,
+        sign_in("ldap", "space", &["admins "]).await,
+        sign_in("ldap", "accent", &["\u{e1}dmins"]).await,
+        sign_in("ldap", "part", &["admin", "admins,staff"]).await,
+        sign_in("github", "public", &["admins"]).await,
+    ];
+    let mut tx = db.begin().await.unwrap();
+    let role = NewRole {
+        organization: OPERATOR,
+        user_id: None,
+        group_name: Some("admins"),
+        role: "admin",
+        project: None,
+        environment: None,
+    };
+    tx.insert_role(&role).await.unwrap();
+    // The same once more changes nothing, and does not end the transaction.
+    tx.ensure_role(&role).await.unwrap();
+    assert_eq!(tx.count_administrators(OPERATOR).await.unwrap(), 1);
+    let mut check = async |person: Uuid| {
+        let principal = format!("user:{person}");
+        let belongs = tx.belongs_to(person, OPERATOR).await.unwrap();
+        let administers = tx.is_administrator(&principal, OPERATOR, None, None).await.unwrap();
+        assert_eq!(belongs, administers);
+        belongs
+    };
+    assert!(check(eva).await);
+    for person in similar {
+        assert!(!check(person).await);
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(db.grants(eva, OPERATOR).await.unwrap().len(), 1);
+    assert!(db.grants(similar[0], OPERATOR).await.unwrap().is_empty());
+}
+
+/// Transactions that keep the order of `Locks` never fail because of each other.
+#[tokio::test]
+async fn work_at_the_same_moment_does_not_fail() {
+    let (db, _own) = prepared().await;
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.commit().await.unwrap();
+    let work = async |n: u8| {
+        // Some of the same kind and some of another one at a time.
+        let kind = n / 3 % 5;
+        if kind == 4 {
+            let mut report = db.report().await?;
+            report.keep_projects(&["a", "b"]).await?;
+            report.stored_today(&["a", "b"]).await?;
+            report.count_stored(&[("a".into(), 1), ("b".into(), 1)].into()).await?;
+            return report.commit().await;
+        }
+        let mut tx = db.begin().await?;
+        match kind {
+            0 => {
+                tx.start_session(&[n], person, 1).await?;
+                tx.enter_organization(&[n], OPERATOR).await?;
+            }
+            1 => {
+                tx.lock_organization(OPERATOR).await?;
+                tx.update_organization(OPERATOR, Some(&n.to_string()), None).await?;
+            }
+            2 => {
+                let key = format!("p{n}");
+                tx.keep_project(&key).await?;
+                tx.lock_organization(OPERATOR).await?;
+                tx.insert_project(&project(&key)).await?;
+            }
+            _ => {
+                assert!(tx.lock_project("a").await?);
+                tx.lock_organization(OPERATOR).await?;
+                tx.update_project("b", Some(&n.to_string()), None).await?;
+            }
+        }
+        tx.commit().await
+    };
+    let done = futures::stream::iter(0..180).map(work).buffer_unordered(5).collect::<Vec<_>>();
+    for result in timeout(SOON * 6, done).await.unwrap() {
+        result.unwrap();
+    }
+    let mut report = db.report().await.unwrap();
+    assert_eq!(report.stored_today(&["a", "b"]).await.unwrap()["b"], 36);
+}
+
+/// A database sorts them in a memory of limited size.
+#[tokio::test]
+async fn large_rows_can_be_listed() {
+    let (db, _own) = prepared().await;
+    let text = "x".repeat(400_000);
+    let mut tx = db.begin().await.unwrap();
+    for n in 0..20 {
+        let request = NewRequest {
+            id: Uuid::new_v4(),
+            project: "a",
+            title: &text,
+            changes: &[],
+            author_id: "x",
+            author: "x",
+        };
+        tx.insert_request(&request).await.unwrap();
+        let after = Some(serde_json::json!(text));
+        let entry =
+            AuditEntry { actor: "x", action: "x", target: "x", after, ..Default::default() };
+        tx.append(OPERATOR, entry, None).await.unwrap();
+        let key = format!("p{n}");
+        let project = NewProject { description: &text, ..project(&key) };
+        tx.insert_project(&project).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(db.change_requests("a").await.unwrap().len(), 20);
+    assert_eq!(db.projects(OPERATOR).await.unwrap().len(), 22);
+    let filter = AuditFilter {
+        organization: OPERATOR,
+        project: None,
+        target: None,
+        environment: None,
+        before: None,
+        limit: 100,
+    };
+    // As many as fit into 4 MiB.
+    assert_eq!(db.audit(&filter).await.unwrap().len(), 10);
 }

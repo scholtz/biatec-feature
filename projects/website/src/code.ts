@@ -12,7 +12,7 @@ export const samples: Record<string, string> = {
 await client.getBooleanValue('new-checkout', false, user);`,
   local: `git clone ${repository}.git
 cd biatec-feature
-docker compose up -d --build postgres control-plane-1 control-plane-2 admin-ui`,
+docker compose up -d --build database control-plane-1 control-plane-2 admin-ui`,
   install: `kubectl create namespace feature
 kubectl -n feature create secret generic biatec-feature \\
   --from-literal=DATABASE_URL='postgres://user:password@host/feature?sslmode=verify-full' \\

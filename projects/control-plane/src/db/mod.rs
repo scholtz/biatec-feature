@@ -10,6 +10,7 @@
 mod access;
 mod accounts;
 mod catalog;
+mod driver;
 mod error;
 mod experiments;
 mod flags;
@@ -17,12 +18,14 @@ mod housekeeping;
 mod installation;
 mod keys;
 mod monitoring;
+mod mysql;
 mod organizations;
 mod people;
 mod postgres;
 mod projects;
 mod publishing;
 mod quotas;
+mod records;
 mod requests;
 mod snapshots;
 mod telemetry;
@@ -105,5 +108,12 @@ pub trait Transaction:
 
 /// The only place that knows which engines there are.
 pub async fn connect(url: &str, connections: u32) -> Result<Arc<dyn Database>> {
-    Ok(Arc::new(postgres::Postgres::connect(url, connections).await?))
+    match url.split_once("://").map(|(scheme, _)| scheme) {
+        Some("postgres" | "postgresql") => {
+            Ok(Arc::new(postgres::Postgres::connect(url, connections).await?))
+        }
+        Some("mysql") => Ok(Arc::new(mysql::MySql::connect(url, connections).await?)),
+        // Without the URL, which has a password.
+        _ => Err(Error::Other("the database URL starts with postgres:// or mysql://".into())),
+    }
 }

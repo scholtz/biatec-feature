@@ -12,7 +12,7 @@ x-control-plane: &control-plane
     dockerfile: deploy/rust.Dockerfile
     args: { PACKAGE: biatec-control-plane }
   environment: &control-plane-environment
-    DATABASE_URL: postgres://postgres:local-only@postgres/feature
+    DATABASE_URL: postgres://postgres:local-only@database/feature
     BOOTSTRAP_ADMIN_PASSWORD: local-only-password
     COOKIE_SECURE: "false"
     LDAP_URL: ${LDAP_URL:-}
@@ -32,7 +32,7 @@ x-control-plane: &control-plane
     SIGN_UP: ${SIGN_UP:-false}
     SIGNING_KEY: ${SIGNING_KEY:-}
   volumes: ["./projects/e2e/.tmp:/certificates:ro"]
-  depends_on: { postgres: { condition: service_healthy } }
+  depends_on: { database: { condition: service_healthy } }
   restart: unless-stopped
   networks:
     default: { aliases: [control-plane] }
@@ -56,7 +56,7 @@ x-edge: &edge
     default: { aliases: [edge] }
 
 services:
-  postgres:
+  database:
     image: postgres:17-alpine
     environment: { POSTGRES_PASSWORD: local-only, POSTGRES_DB: feature }
     healthcheck: { test: pg_isready -U postgres, interval: 1s, retries: 60 }

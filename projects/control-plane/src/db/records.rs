@@ -1,0 +1,79 @@
+//! The columns of all records that the interfaces return. Every engine reads the same ones
+//! in its own way.
+
+/// Calls the macro `$record` of an engine for each record. A field is a column with the
+/// same name. Those in `lists` are lists of texts, those in `json` are JSON, and those in
+/// `optional` are JSON or null. `flatten` is a record of its own.
+macro_rules! records {
+    ($record:ident) => {
+        $record! {
+            ActiveConfig { flag, environment } json { config };
+            ActiveFlag { key, flag_type, client_visible } json { variants, metadata };
+            ActiveKey { environment, hash, kind };
+            AuditRecord { id, at, actor, action, project, environment, target,
+                organization }
+                optional { before, after };
+            ChangeRequestRecord { id, project, title, status, author_id, author,
+                reviewer, comment, created_at, resolved_at }
+                json { change };
+            EdgeCount { environment, online, behind };
+            EdgeKeyRecord { id, environment, name, hint, created_by, created_at };
+            EdgeRecord { environment, instance_id, version, seen_at, last_error,
+                online }
+                json { revisions };
+            EnvironmentRecord { key, name, protected, position, created_at };
+            EnvironmentSummary { needs_approval } flatten { environment };
+            ExperimentRecord { id, project, key, name, hypothesis, environment,
+                flag, control_variant, status, created_at, started_at, stopped_at }
+                json { metrics }
+                optional { allocation };
+            ExperimentState { id, environment, flag, control_variant, status };
+            ExperimentSummary { units } flatten { experiment };
+            FlagRecord { project, key, flag_type, kind, description, owner,
+                client_visible, archived, version, created_at, updated_at }
+                lists { tags }
+                json { variants, metadata };
+            FlagState { flag, environment, enabled, version };
+            FlagSummary { last_evaluated } flatten { flag };
+            GrantRecord { role, project, environment };
+            InvitationRecord { id, organization, role, project, created_by,
+                created_at, expires_at };
+            KeyRecord { environment, name };
+            LastSnapshot { revision, checksum, size };
+            MemberRecord { id, provider, username, display_name, disabled };
+            Membership { key, name, approvals };
+            OpenInvitation { id, creator, organization, role, project };
+            OpenRequest { author_id, title } json { changes };
+            OrganizationRecord { key, name, approvals, blocked, created_at };
+            OrganizationSummary { key, name, blocked, created_at, created_by,
+                projects };
+            Person { username, provider };
+            ProjectEnvironment { key, needs_approval };
+            ProjectRecord { key, name, description, organization, created_at };
+            ProjectSummary { flags, open_change_requests, running_experiments }
+                flatten { project };
+            Published { environment, project, revision };
+            RoleBinding { username } flatten { role };
+            RoleRecord { id, user_id, group_name, role, project, environment,
+                organization, created_at };
+            RunningExperiment { id, project } lists { variants, events };
+            RunningRecord { environment, id, key, flag };
+            SdkKeyRecord { id, project, environment, kind, name, hint, created_by,
+                created_at };
+            SegmentRecord { project, key, name, description, version, updated_at } json { rule };
+            SessionHolder { id, username, provider, organization };
+            StoredConfig { version } json { config };
+            StoredSnapshot { schema_version, checksum, content, published_at };
+            TokenHolder { id, name, organization } flatten { grant };
+            TokenRecord { id, name, hint, role, project, environment, organization,
+                created_by, created_at, expires_at };
+            UsageRecord { environment, variant, day, count };
+            UserRecord { id, provider, external_id, username, display_name,
+                disabled, created_at, last_login_at, last_organization }
+                lists { groups };
+            VariantTotals { variant, units, sum, sum_of_squares };
+        }
+    };
+}
+
+pub(super) use records;

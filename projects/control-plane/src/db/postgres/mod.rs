@@ -55,7 +55,7 @@ impl Postgres {
 #[async_trait]
 impl Database for Postgres {
     async fn migrate(&self) -> Result<()> {
-        let mut migrations = sqlx::migrate!();
+        let mut migrations = sqlx::migrate!("migrations/postgres");
         let done = migrations.set_ignore_missing(true).run(&self.pool).await;
         done.map_err(|error| Error::Other(error.to_string()))
     }
@@ -94,25 +94,12 @@ fn name(value: impl Serialize) -> Result<String> {
     Ok(serde_json::to_value(value)?.as_str().unwrap_or_default().to_owned())
 }
 
-impl From<sqlx::Error> for Error {
-    fn from(error: sqlx::Error) -> Self {
-        let text = error.to_string();
-        match &error {
-            sqlx::Error::RowNotFound => Self::NotFound,
-            sqlx::Error::Database(e) if e.is_unique_violation() => Self::Unique(text),
-            sqlx::Error::Database(e) if e.is_foreign_key_violation() => Self::ForeignKey(text),
-            // Deadlock, or a query that took too long.
-            sqlx::Error::Database(e) if matches!(e.code().as_deref(), Some("40P01" | "57014")) => {
-                Self::Unavailable(text)
-            }
-            sqlx::Error::Database(e) if e.code().is_some_and(|code| code.starts_with("22")) => {
-                Self::Data(text)
-            }
-            sqlx::Error::Io(_)
-            | sqlx::Error::Tls(_)
-            | sqlx::Error::PoolTimedOut
-            | sqlx::Error::PoolClosed => Self::Unavailable(text),
-            _ => Self::Other(text),
-        }
+/// Which kind of error a code is.
+pub(super) fn meaning(code: &str) -> fn(String) -> Error {
+    match code {
+        // Deadlock, or a query that took too long.
+        "40P01" | "57014" => Error::Unavailable,
+        code if code.starts_with("22") => Error::Data,
+        _ => Error::Other,
     }
 }

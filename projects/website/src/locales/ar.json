@@ -60,7 +60,7 @@
   "home.tests.better": "أفضل",
   "home.tests.example": "بيانات توضيحية",
   "home.kubernetes.title": "تعمل على Kubernetes لديك",
-  "home.kubernetes.text": "مخططات Helm لمستوى التحكم ولخوادم الحافة، ونسختان متماثلتان على الأقل من كل شيء، مع PostgreSQL بوصفه الاعتمادية الوحيدة. الخدمات مكتوبة بلغة Rust.",
+  "home.kubernetes.text": "مخططات Helm لمستوى التحكم ولخوادم الحافة، ونسختان متماثلتان على الأقل من كل شيء، مع PostgreSQL أو MySQL بوصفه الاعتمادية الوحيدة. الخدمات مكتوبة بلغة Rust.",
   "home.kubernetes.install": "تثبيت المنصة",
 
   "outage.noEdge": "لم يبقَ أي خادم حافة. يستخدم مزوّد OpenFeature ذاكرته المؤقتة، أو القيمة الافتراضية في شيفرتك.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "الموضوع",
   "openfeature.storage.name": "تخزين العلامات وتغييرها",
   "openfeature.storage.standard": "غير محدد",
-  "openfeature.storage.biatec": "واجهة رسومية وREST API، مع PostgreSQL",
+  "openfeature.storage.biatec": "واجهة رسومية وREST API، مع PostgreSQL أو MySQL",
   "openfeature.rules.name": "قواعد الاستهداف",
   "openfeature.rules.standard": "يحدد السياق الذي يرسله التطبيق، لا القواعد",
   "openfeature.rules.biatec": "شروط وشرائح وتوزيعات بالنسب المئوية وJsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "ثبّت Biatec Feature على Kubernetes باستخدام Helm، واربط Active Directory، وقيّم أول علامة بمزوّد OpenFeature.",
   "docs.start": [
     "# البدء",
-    "> تحتاج إلى Kubernetes 1.30 أو أحدث وHelm 3 وPostgreSQL 15 أو أحدث. ولتجربة المنصة أولًا يكفي Docker.",
+    "> تحتاج إلى Kubernetes 1.30 أو أحدث وHelm 3 وPostgreSQL 15 أو أحدث أو MySQL 8.4. ولتجربة المنصة أولًا يكفي Docker.",
     "## {#try} جرّب المنصة على حاسوبك",
     "باستخدام Docker، تبني هذه الأوامر مستويي تحكم وقاعدة بيانات والواجهة الرسومية وتشغّلها.",
     "$local",

@@ -1,36 +1,81 @@
-//! Every test has a database of its own.
+//! Every test has a database of its own, on the server of `DATABASE_URL`. The engine is
+//! chosen here, the tests do not know it.
+#![allow(dead_code)] // Not every test file uses everything.
+
+mod mysql;
+pub mod postgres;
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use biatec_control_plane::db::{self, Database};
-use sqlx::{Connection, Executor, PgConnection, PgPool};
 
 const CONNECTIONS: u32 = 5;
+
+/// What a test does behind the back of the control plane, for what the interfaces of the
+/// storage do not offer on purpose. The statements have to work with every engine.
+#[async_trait]
+pub trait Direct: Send + Sync {
+    /// The number of changed rows.
+    async fn run(&self, statement: &str) -> sqlx::Result<u64>;
+    /// The one integer that a query returns.
+    async fn number(&self, query: &str) -> i64;
+    async fn texts(&self, query: &str) -> Vec<String>;
+    /// Every row of these tables, for comparisons.
+    async fn dump(&self, tables: &[(&str, String)]) -> String;
+    /// Nobody can read the events of experiments until this is freed.
+    async fn block_events(&self) -> Box<dyn Blocked>;
+}
+
+#[async_trait]
+pub trait Blocked: Send {
+    async fn free(self: Box<Self>);
+}
+
+/// The server on which the databases of the tests are.
+#[async_trait]
+trait Server: Send + Sync {
+    async fn create(&self, name: &str);
+    async fn delete(&self, name: &str);
+    fn direct(&self, url: &str) -> Arc<dyn Direct>;
+}
 
 /// Deletes the database at the end of the test. One of a test that has failed stays,
 /// so that one can look at it.
 pub struct Own {
-    server: String,
+    server: Arc<dyn Server>,
     name: String,
 }
 
-/// The storage, and a connection of the test that goes around it.
-pub async fn create() -> (Arc<dyn Database>, PgPool, Own) {
-    let server = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+pub fn is_postgres() -> bool {
+    url().starts_with("postgres")
+}
+
+fn url() -> String {
+    std::env::var("DATABASE_URL").expect("DATABASE_URL")
+}
+
+pub async fn create() -> (Arc<dyn Database>, Arc<dyn Direct>, Own) {
+    let (db, url, own) = create_with_url().await;
+    let direct = own.server.direct(&url);
+    (db, direct, own)
+}
+
+pub async fn create_with_url() -> (Arc<dyn Database>, String, Own) {
+    let server_url = url();
+    let server: Arc<dyn Server> = match is_postgres() {
+        true => Arc::new(postgres::Server(server_url.clone())),
+        false => Arc::new(mysql::Server(server_url.clone())),
+    };
     let name = format!("test_{}", uuid::Uuid::new_v4().simple());
-    let own = Own { name: name.clone(), server: server.clone() };
-    run(&server, format!("create database {name}")).await;
-    let (address, options) = server.split_once('?').unwrap_or((&server, ""));
+    server.create(&name).await;
+    let own = Own { server, name: name.clone() };
+    let (address, options) = server_url.split_once('?').unwrap_or((&server_url, ""));
     let base = &address[..address.rfind('/').expect("a name of a database")];
     let url = format!("{base}/{name}?{options}");
     let db = db::connect(&url, CONNECTIONS).await.unwrap();
     db.migrate().await.unwrap();
-    (db, PgPool::connect_lazy(&url).unwrap(), own)
-}
-
-async fn run(server: &str, statement: String) {
-    let mut connection = PgConnection::connect(server).await.unwrap();
-    connection.execute(sqlx::AssertSqlSafe(statement)).await.unwrap();
+    (db, url, own)
 }
 
 impl Drop for Own {
@@ -39,12 +84,11 @@ impl Drop for Own {
             eprintln!("the database {} is kept", self.name);
             return;
         }
-        let server = std::mem::take(&mut self.server);
-        let statement = format!("drop database {} with (force)", self.name);
+        let (server, name) = (self.server.clone(), std::mem::take(&mut self.name));
         // The runtime of the test cannot wait for this here.
         let done = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-            runtime.unwrap().block_on(run(&server, statement));
+            runtime.unwrap().block_on(server.delete(&name));
         });
         done.join().unwrap();
     }

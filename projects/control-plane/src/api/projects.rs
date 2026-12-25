@@ -62,6 +62,7 @@ pub async fn create(
         description: &body.description,
         organization: &principal.organization,
     };
+    limits::lock(&mut *tx, &principal.organization, Some(&key)).await?;
     tx.insert_project(&project).await?;
     let row = serde_json::to_value(tx.project(&key).await?)?;
     limits::in_organization(&mut *tx, &principal.organization, Limit::Projects).await?;

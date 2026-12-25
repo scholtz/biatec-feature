@@ -45,3 +45,10 @@ strip = "symbols"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# The hash of a password is slow on purpose. Without optimization, tests spend most of
+# their time on it.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
