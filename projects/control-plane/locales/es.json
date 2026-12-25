@@ -13,6 +13,7 @@
   "ItemNotFound": "no se encontró el elemento",
   "AlreadyExists": "ya existe",
   "ReferenceInvalid": "un elemento al que se hace referencia no existe o aún está en uso",
+  "ValueNotStorable": "un valor es demasiado largo, está anidado a demasiada profundidad o tiene caracteres que no se pueden guardar",
   "RoleRequired": "se requiere el rol de {role}",
   "ProjectRoleRequired": "se requiere el rol de {role} en todo el proyecto '{project}'",
   "EnvironmentRoleRequired": "se requiere el rol de {role} en el proyecto '{project}' y el entorno '{environment}'",

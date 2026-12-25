@@ -42,7 +42,7 @@ const save = () => writeFileSync(state, JSON.stringify({ env }));
 save();
 
 step('starting control planes, directory and identity provider');
-compose([...profile, 'up', '-d', '--no-build', 'postgres', 'control-plane-1', 'control-plane-2', 'directory', 'identity', 'github']);
+compose([...profile, 'up', '-d', '--no-build', 'database', 'control-plane-1', 'control-plane-2', 'directory', 'identity', 'github']);
 
 const samba = (...args) => compose([...profile, 'exec', '-T', 'directory', 'samba-tool', ...args]);
 const prepareDirectory = async () => {

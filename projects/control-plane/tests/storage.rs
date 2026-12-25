@@ -1,15 +1,20 @@
 //! What the rest of the control plane relies on, and every database engine has to do.
 //! The tests know only the interfaces, so that a new engine only has to run them.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use biatec_control_plane::auth::OPERATOR;
+use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewMetric, NewProject, NewSnapshot,
-    NewUsage, NewUser, Outdated, Published, Task, Transaction,
+    AuditFilter, Database, EdgeStatus, Error, NewEnvironment, NewExposure, NewIdentity, NewMetric,
+    NewProject, NewRequest, NewRole, NewSnapshot, NewUsage, NewUser, Outdated, Published, Task,
+    Transaction,
 };
-use biatec_control_plane::model::{Metric, MetricKind, NewExperiment};
+use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
+use futures::StreamExt;
+use serde_json::json;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -90,7 +95,10 @@ async fn errors_tell_what_is_wrong() {
     assert!(matches!(nowhere, Err(Error::ForeignKey(_))), "{nowhere:?}");
     let missing = begin().await.project("c").await;
     assert!(matches!(missing, Err(Error::NotFound)), "{missing:?}");
-    let unusable = begin().await.insert_project(&project("a\0")).await;
+    let mut report = db.report().await.unwrap();
+    let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
+    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    let unusable = report.add_metrics("production", &[unusable]).await;
     assert!(matches!(unusable, Err(Error::Data(_))), "{unusable:?}");
 }
 
@@ -253,7 +261,8 @@ async fn reports_are_added_to_what_is_stored() {
         metric("buy", "stays", 1.0, 2_999),
         metric("buy", "stays", 1.0, 3_000),
         metric("buy", "stays", 1.0, 3_001),
-        metric("pay", "stays", 2.0, 4_000),
+        metric("pay", "stays", 1.0907025731743183, 4_000),
+        metric("pay", "stays", 0.9092974268256817, 4_000),
         metric("pay", "stays", 3.0, 4_000),
         metric("pay", "stays", 1e200, 4_000),
     ];
@@ -385,4 +394,285 @@ async fn an_edge_can_say_anything() {
     let counts = db.edge_counts().await.unwrap();
     let production = counts.iter().find(|c| c.environment == "production").unwrap();
     assert_eq!((counts.len(), production.online, production.behind), (2, 2, 1));
+}
+
+/// A directory group is a member only with exactly the same name.
+#[tokio::test]
+async fn directory_groups_are_compared_exactly() {
+    let (db, _own) = prepared().await;
+    let sign_in = async |provider: &str, name: &str, groups: &[&str]| {
+        let groups: Vec<String> = groups.iter().map(|&group| group.into()).collect();
+        let identity = NewIdentity {
+            provider,
+            external_id: name,
+            username: name,
+            display_name: name,
+            groups: &groups,
+        };
+        db.save_identity(&identity).await.unwrap().0
+    };
+    let eva = sign_in("ldap", "eva", &["others"]).await;
+    assert_eq!(sign_in("ldap", "eva", &["staff", "admins"]).await, eva, "the same account");
+    assert_ne!(sign_in("ldap", "Eva", &[]).await, eva);
+    let similar = [
+        sign_in("ldap", "upper", &["Admins"]).await,
+        sign_in("ldap", "space", &["admins "]).await,
+        sign_in("ldap", "accent", &["\u{e1}dmins"]).await,
+        sign_in("ldap", "part", &["admin", "admins,staff"]).await,
+        sign_in("github", "public", &["admins"]).await,
+    ];
+    let mut tx = db.begin().await.unwrap();
+    let role = NewRole {
+        organization: OPERATOR,
+        user_id: None,
+        group_name: Some("admins"),
+        role: "admin",
+        project: None,
+        environment: None,
+    };
+    tx.insert_role(&role).await.unwrap();
+    // The same once more changes nothing, and does not end the transaction.
+    tx.ensure_role(&role).await.unwrap();
+    assert_eq!(tx.count_administrators(OPERATOR).await.unwrap(), 1);
+    let mut check = async |person: Uuid| {
+        let principal = format!("user:{person}");
+        let belongs = tx.belongs_to(person, OPERATOR).await.unwrap();
+        let administers = tx.is_administrator(&principal, OPERATOR, None, None).await.unwrap();
+        assert_eq!(belongs, administers);
+        belongs
+    };
+    assert!(check(eva).await);
+    for person in similar {
+        assert!(!check(person).await);
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(db.grants(eva, OPERATOR).await.unwrap().len(), 1);
+    assert!(db.grants(similar[0], OPERATOR).await.unwrap().is_empty());
+}
+
+/// Transactions that keep the order of `Locks` never fail because of each other.
+#[tokio::test]
+async fn work_at_the_same_moment_does_not_fail() {
+    let (db, _own) = prepared().await;
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.commit().await.unwrap();
+    let work = async |n: u8| {
+        // Some of the same kind and some of another one at a time.
+        let kind = n / 3 % 6;
+        if kind == 4 {
+            let mut report = db.report().await?;
+            report.keep_projects(&["a", "b"]).await?;
+            report.stored_today(&["a", "b"]).await?;
+            report.count_stored(&[("a".into(), 1), ("b".into(), 1)].into()).await?;
+            return report.commit().await;
+        }
+        let mut tx = db.begin().await?;
+        match kind {
+            0 => {
+                // Often in one that is deleted at this moment.
+                tx.start_session(&[n], person, 1).await?;
+            }
+            1 => {
+                tx.lock_organization(OPERATOR).await?;
+                tx.update_organization(OPERATOR, Some(&n.to_string()), None).await?;
+            }
+            2 => {
+                let key = format!("p{n}");
+                tx.keep_project(&key).await?;
+                tx.lock_organization(OPERATOR).await?;
+                tx.insert_project(&project(&key)).await?;
+            }
+            5 => {
+                // Somebody creates an organization, works in it, and deletes it.
+                let key = format!("o{n}");
+                tx.insert_organization(&key, "", false, person).await?;
+                let role = NewRole {
+                    organization: &key,
+                    user_id: Some(person),
+                    group_name: None,
+                    role: "admin",
+                    project: None,
+                    environment: None,
+                };
+                tx.insert_role(&role).await?;
+                tx.enter_organization(&[1], &key).await?;
+                tx.commit().await?;
+                tx = db.begin().await?;
+                tx.claim_projects_of(&key).await?;
+                tx.lock_organization(&key).await?;
+                tx.delete_organization(&key).await?;
+            }
+            _ => {
+                assert!(tx.lock_project("a").await?);
+                tx.lock_organization(OPERATOR).await?;
+                tx.update_project("b", Some(&n.to_string()), None).await?;
+            }
+        }
+        tx.commit().await
+    };
+    let done = futures::stream::iter(0..216).map(work).buffer_unordered(5).collect::<Vec<_>>();
+    for result in timeout(SOON * 6, done).await.unwrap() {
+        result.unwrap();
+    }
+    let mut report = db.report().await.unwrap();
+    assert_eq!(report.stored_today(&["a", "b"]).await.unwrap()["b"], 36);
+}
+
+/// Applications receive exactly the number that somebody has entered.
+#[tokio::test]
+async fn numbers_do_not_change() {
+    let (db, _own) = prepared().await;
+    let numbers = json!({ "on": [0.9092974268256817, 5e-324, f64::MAX, -0.1, u64::MAX, i64::MIN] });
+    let variants: BTreeMap<_, _> = serde_json::from_value(numbers.clone()).unwrap();
+    let flag = json!({ "key": "f", "type": "object", "variants": numbers, "metadata": numbers });
+    let flag = serde_json::from_value(flag).unwrap();
+    let config = json!({ "enabled": true, "fallthrough": { "variant": "on" }, "custom": numbers });
+    let config: FlagConfig = serde_json::from_value(config).unwrap();
+    let change = json!({ "kind": "flag_config", "flag": "f", "environment": "production",
+                         "config": config, "version": 0 });
+    let change = serde_json::from_value(change).unwrap();
+    let id = Uuid::new_v4();
+
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_flag("a", &flag).await.unwrap();
+    tx.save_config("a", "f", "production", &config, "x").await.unwrap();
+    let request =
+        NewRequest { id, project: "a", title: "", changes: &[change], author_id: "x", author: "x" };
+    tx.insert_request(&request).await.unwrap();
+    let (before, after) = (Some(numbers.clone()), Some(numbers.clone()));
+    let entry =
+        AuditEntry { actor: "x", action: "x", target: "x", before, after, ..Default::default() };
+    tx.append(OPERATOR, entry, None).await.unwrap();
+
+    let stored = tx.flag("a", "f").await.unwrap().unwrap();
+    assert_eq!((&stored.variants, &stored.metadata), (&numbers, &numbers));
+    let update = FlagUpdate { variants: Some(variants.clone()), ..Default::default() };
+    tx.update_flag("a", "f", &update).await.unwrap();
+    assert_eq!(tx.variants("a", "f").await.unwrap().unwrap(), variants);
+    let stored = tx.config("a", "f", "production").await.unwrap().unwrap().config;
+    assert_eq!(stored.custom.as_ref(), Some(&numbers));
+    let request = tx.open_request("a", id).await.unwrap().unwrap();
+    assert_eq!(serde_json::to_value(&request.changes).unwrap()[0]["config"]["custom"], numbers);
+    tx.commit().await.unwrap();
+    let filter = AuditFilter {
+        organization: OPERATOR,
+        project: None,
+        target: None,
+        environment: None,
+        before: None,
+        limit: 1,
+    };
+    let entry = serde_json::to_value(&db.audit(&filter).await.unwrap()[0]).unwrap();
+    assert_eq!((&entry["before"], &entry["after"]), (&numbers, &numbers));
+}
+
+/// Also while the tables are small, when an engine may read all of their rows.
+#[tokio::test]
+async fn reports_of_different_projects_do_not_wait() {
+    let (db, _own) = prepared().await;
+    let mut report = db.report().await.unwrap();
+    report.stored_today(&["a", "b"]).await.unwrap();
+    report.commit().await.unwrap();
+    let mut reports = vec![db.report().await.unwrap(), db.report().await.unwrap()];
+    for (report, project) in reports.iter_mut().zip(["a", "b"]) {
+        let projects = [project];
+        let stored = timeout(SOON, report.stored_today(&projects)).await.expect("does not wait");
+        assert_eq!(stored.unwrap()[project], 0);
+    }
+    for (report, project) in reports.iter_mut().zip(["a", "b"]) {
+        let added = [(project.into(), 1)].into();
+        timeout(SOON, report.count_stored(&added)).await.expect("does not wait").unwrap();
+    }
+    for report in reports {
+        report.commit().await.unwrap();
+    }
+}
+
+/// This may take long, and nobody has to wait for the other one.
+#[tokio::test]
+async fn old_events_are_removed_while_somebody_changes_their_project() {
+    let (db, _own) = prepared().await;
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "", false, person).await.unwrap();
+    let hosted = NewProject { organization: "acme", ..project("hosted") };
+    tx.insert_project(&hosted).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut report = db.report().await.unwrap();
+    for key in ["a", "hosted"] {
+        let experiment = experiment(&*db, key).await;
+        let exposure = |unit: &str, first_at| NewExposure {
+            experiment,
+            unit: unit.into(),
+            variant: "on".into(),
+            multiple: false,
+            first_at,
+        };
+        let metric = |at| NewMetric {
+            project: key.into(),
+            name: "buy".into(),
+            unit: "u".into(),
+            value: 1.0,
+            at,
+        };
+        let recent = 4_000_000_000_000;
+        report.add_exposures(&[exposure("old", 1), exposure("new", recent)]).await.unwrap();
+        report.add_metrics("production", &[metric(1), metric(recent)]).await.unwrap();
+    }
+    report.commit().await.unwrap();
+
+    let mut tx = db.begin().await.unwrap();
+    assert!(tx.claim_project("hosted").await.unwrap());
+    tx.experiment("hosted", "e").await.unwrap().unwrap();
+    for outdated in [Outdated::Metrics, Outdated::Exposures] {
+        // Those of the operator stay.
+        let removed = timeout(SOON, db.remove(outdated)).await.expect("does not wait").unwrap();
+        assert_eq!(removed, 1, "{outdated:?}");
+        assert_eq!(db.remove(outdated).await.unwrap(), 0, "{outdated:?}");
+    }
+    tx.commit().await.unwrap();
+}
+
+/// A database sorts them in a memory of limited size.
+#[tokio::test]
+async fn large_rows_can_be_listed() {
+    let (db, _own) = prepared().await;
+    let text = "x".repeat(400_000);
+    let mut tx = db.begin().await.unwrap();
+    for n in 0..20 {
+        let request = NewRequest {
+            id: Uuid::new_v4(),
+            project: "a",
+            title: &text,
+            changes: &[],
+            author_id: "x",
+            author: "x",
+        };
+        tx.insert_request(&request).await.unwrap();
+        let after = Some(serde_json::json!(text));
+        let entry =
+            AuditEntry { actor: "x", action: "x", target: "x", after, ..Default::default() };
+        tx.append(OPERATOR, entry, None).await.unwrap();
+        let key = format!("p{n}");
+        let project = NewProject { description: &text, ..project(&key) };
+        tx.insert_project(&project).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(db.change_requests("a").await.unwrap().len(), 20);
+    assert_eq!(db.projects(OPERATOR).await.unwrap().len(), 22);
+    let filter = AuditFilter {
+        organization: OPERATOR,
+        project: None,
+        target: None,
+        environment: None,
+        before: None,
+        limit: 100,
+    };
+    // As many as fit into 4 MiB.
+    assert_eq!(db.audit(&filter).await.unwrap().len(), 10);
 }

@@ -60,7 +60,7 @@
   "home.tests.better": "Лучше",
   "home.tests.example": "Данные для примера",
   "home.kubernetes.title": "Работает в вашем Kubernetes",
-  "home.kubernetes.text": "Helm-чарты для плоскости управления и edge-серверов, не менее двух реплик каждого компонента и PostgreSQL как единственная зависимость. Сервисы написаны на Rust.",
+  "home.kubernetes.text": "Helm-чарты для плоскости управления и edge-серверов, не менее двух реплик каждого компонента и PostgreSQL или MySQL как единственная зависимость. Сервисы написаны на Rust.",
   "home.kubernetes.install": "Установить",
 
   "outage.noEdge": "Не осталось ни одного edge-сервера. Провайдер OpenFeature использует свой кеш или значение по умолчанию из вашего кода.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "Тема",
   "openfeature.storage.name": "Хранение и изменение флагов",
   "openfeature.storage.standard": "Не определено",
-  "openfeature.storage.biatec": "GUI и REST API с PostgreSQL",
+  "openfeature.storage.biatec": "GUI и REST API с PostgreSQL или MySQL",
   "openfeature.rules.name": "Правила таргетинга",
   "openfeature.rules.standard": "Определяет контекст, который отправляет приложение, но не правила",
   "openfeature.rules.biatec": "Условия, сегменты, процентные распределения и JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Установите Biatec Feature в Kubernetes с помощью Helm, подключите Active Directory и вычислите первый флаг через провайдер OpenFeature.",
   "docs.start": [
     "# Начало работы",
-    "> Нужны Kubernetes 1.30 или новее, Helm 3 и PostgreSQL 15 или новее. Чтобы сначала просто попробовать, достаточно Docker.",
+    "> Нужны Kubernetes 1.30 или новее, Helm 3 и PostgreSQL 15 или новее или MySQL 8.4. Чтобы сначала просто попробовать, достаточно Docker.",
     "## {#try} Попробуйте на своём компьютере",
     "Эти команды собирают и запускают в Docker два экземпляра плоскости управления, базу данных и GUI.",
     "$local",

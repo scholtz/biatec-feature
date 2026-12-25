@@ -60,7 +60,7 @@
   "home.tests.better": "Lepší",
   "home.tests.example": "Ukážkové údaje",
   "home.kubernetes.title": "Beží na vašom Kubernetes",
-  "home.kubernetes.text": "Helm charty pre control plane aj edge servery, aspoň dve repliky každej služby a PostgreSQL ako jediná závislosť. Služby sú napísané v jazyku Rust.",
+  "home.kubernetes.text": "Helm charty pre control plane aj edge servery, aspoň dve repliky každej služby a PostgreSQL alebo MySQL ako jediná závislosť. Služby sú napísané v jazyku Rust.",
   "home.kubernetes.install": "Nainštalovať",
 
   "outage.noEdge": "Nezostal žiadny edge server. OpenFeature provider použije svoju cache alebo predvolenú hodnotu z vášho kódu.",
@@ -92,7 +92,7 @@
   "openfeature.topic": "Oblasť",
   "openfeature.storage.name": "Ukladanie a zmeny flagov",
   "openfeature.storage.standard": "Nedefinuje",
-  "openfeature.storage.biatec": "GUI a REST API s databázou PostgreSQL",
+  "openfeature.storage.biatec": "GUI a REST API s databázou PostgreSQL alebo MySQL",
   "openfeature.rules.name": "Pravidlá cielenia",
   "openfeature.rules.standard": "Definuje kontext, ktorý aplikácia posiela, nie pravidlá",
   "openfeature.rules.biatec": "Podmienky, segmenty, percentuálne rozdelenia a JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Nainštalujte Biatec Feature na Kubernetes pomocou Helmu, pripojte Active Directory a vyhodnoťte prvý flag cez OpenFeature provider.",
   "docs.start": [
     "# Začíname",
-    "> Potrebujete Kubernetes 1.30 alebo novší, Helm 3 a PostgreSQL 15 alebo novší. Na prvé vyskúšanie stačí Docker.",
+    "> Potrebujete Kubernetes 1.30 alebo novší, Helm 3 a PostgreSQL 15 alebo novší alebo MySQL 8.4. Na prvé vyskúšanie stačí Docker.",
     "## {#try} Vyskúšajte na svojom počítači",
     "Takto pomocou Dockeru zostavíte a spustíte dve inštancie control plane, databázu a GUI.",
     "$local",

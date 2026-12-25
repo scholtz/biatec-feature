@@ -1,0 +1,17 @@
+# The same environment with MySQL:
+#   docker compose -f compose.yaml -f compose.mysql.yaml up …
+x-control-plane: &control-plane
+  environment:
+    DATABASE_URL: mysql://root:local-only@database/feature
+
+services:
+  database:
+    image: mysql:8.4
+    environment: !override { MYSQL_ROOT_PASSWORD: local-only, MYSQL_DATABASE: feature }
+    # Not through the socket: the server also starts once before it is ready.
+    healthcheck:
+      test: mysqladmin ping -h 127.0.0.1 -uroot -plocal-only
+      interval: 1s
+      retries: 120
+  control-plane-1: *control-plane
+  control-plane-2: *control-plane

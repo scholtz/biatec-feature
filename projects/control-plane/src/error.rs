@@ -4,7 +4,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::messages::Message;
 
@@ -91,7 +91,12 @@ impl From<db::Error> for Error {
             db::Error::Unique(_) => Self::Conflict(Message::AlreadyExists),
             db::Error::ForeignKey(_) => Self::Conflict(Message::ReferenceInvalid),
             db::Error::Unavailable(details) => Self::Unavailable(details),
-            db::Error::Data(details) | db::Error::Other(details) => Self::Internal(details),
+            // What fits depends on the engine, and only the log says which value it was.
+            db::Error::Data(details) => {
+                warn!(details, "a value cannot be stored");
+                Self::Invalid(Message::ValueNotStorable)
+            }
+            db::Error::Other(details) => Self::Internal(details),
         }
     }
 }

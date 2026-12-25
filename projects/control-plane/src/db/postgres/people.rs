@@ -50,6 +50,10 @@ impl People for Session {
     }
 
     async fn start_session(&mut self, hash: &[u8], person: Uuid, hours: i32) -> Result<()> {
+        // This first, and the organization from a second statement: while somebody deletes that
+        // organization, one statement would still see it.
+        let seen = sqlx::query("update users set last_login_at = now() where id = $1");
+        seen.bind(person).execute(&mut *self.0).await?;
         sqlx::query(
             "insert into sessions (hash, user_id, expires_at, organization)
              select $1, id, now() + make_interval(hours => $3), last_organization
@@ -60,8 +64,6 @@ impl People for Session {
         .bind(hours)
         .execute(&mut *self.0)
         .await?;
-        let seen = sqlx::query("update users set last_login_at = now() where id = $1");
-        seen.bind(person).execute(&mut *self.0).await?;
         Ok(())
     }
 

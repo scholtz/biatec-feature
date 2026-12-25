@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Session, adminPassword, compose, edge, evaluate, unique, until, variant } from './lib.mjs';
 
-const management = ['control-plane-1', 'control-plane-2', 'postgres'];
+const management = ['control-plane-1', 'control-plane-2', 'database'];
 
 after(() => {
   compose(['up', '-d', '--no-build', '--no-deps', ...management]);

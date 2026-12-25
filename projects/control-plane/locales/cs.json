@@ -13,6 +13,7 @@
   "ItemNotFound": "položka nebyla nalezena",
   "AlreadyExists": "taková položka už existuje",
   "ReferenceInvalid": "odkazovaná položka neexistuje nebo se ještě používá",
+  "ValueNotStorable": "některá hodnota je příliš dlouhá, příliš hluboko vnořená nebo obsahuje znaky, které nelze uložit",
   "RoleRequired": "vyžaduje se role {role}",
   "ProjectRoleRequired": "vyžaduje se role {role} v celém projektu '{project}'",
   "EnvironmentRoleRequired": "vyžaduje se role {role} v projektu '{project}' a prostředí '{environment}'",

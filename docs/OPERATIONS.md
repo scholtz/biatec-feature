@@ -1,6 +1,6 @@
 # Operations
 
-You need Kubernetes 1.30 or later, Helm 3 and PostgreSQL 15 or later. Run PostgreSQL itself in a highly available form: the control plane keeps everything there.
+You need Kubernetes 1.30 or later, Helm 3, and either PostgreSQL 15 or later or MySQL 8.4. Run the database itself in a highly available form: the control plane keeps everything there.
 
 ## Install
 
@@ -26,6 +26,22 @@ helm install biatec-feature-edge projects/helm/biatec-feature-edge -n production
 ```
 
 For an edge in another cluster, enable `syncIngress` in the first chart. The ingress controller must support gRPC and long connections. The edge then uses an `https://` address. If many clusters are far away, an edge can use another edge as its upstream; allow it with `networkPolicy.syncFrom`.
+
+### MySQL
+
+The scheme of `DATABASE_URL` decides about the engine: `mysql://user:password@host/feature?ssl-mode=VERIFY_IDENTITY`. Everything works as with PostgreSQL, and the tests of the API run on both. What differs:
+
+- Create the database first (`create database feature`). Its user needs all privileges on it.
+- The server has to offer TLS, as MySQL 8.4 does without any settings. The password is never sent without it, so do not use `ssl-mode=DISABLED`.
+- Two triggers keep the audit log append-only. With binary logging, MySQL lets only administrators create triggers, so set `log_bin_trust_function_creators=1` for the first start. MySQL runs triggers with the rights of the account that created them, so this account has to stay. If the start failed with error 1419, create the empty database again.
+- MySQL cannot notify the replicas about changes. Each one asks twice a second, so a change reaches edges at other replicas up to half a second later.
+- Texts have a limited length, for example 700 characters for a directory group or the identifier of an account, and JSON values at most 100 levels. The API answers longer ones with 422.
+- The limit of 10 MiB of audit entries a day counts the length of the texts. PostgreSQL counts them compressed, so an organization with large flags reaches the limit earlier on MySQL.
+- After the primary server was changed, the first requests may fail with 503. The control plane then drops its connections to the old one and connects again.
+- API tokens expire at the latest at the end of the year 9999.
+- MySQL cannot undo a migration that stops halfway. Restore the backup before you try again.
+
+There is no tool that moves an installation from one engine to the other.
 
 ### Sign-in
 
@@ -65,7 +81,7 @@ Upgrade the control plane first, then the edges. Both charts replace one instanc
 
 ## Backup
 
-Back up PostgreSQL. The disks of the edges are caches and need no backup.
+Back up the database. The disks of the edges are caches and need no backup.
 
 When you restore an older database, all edges take over its state as soon as they connect, so flags return to the values of the backup. Compare the flags with the audit log of the lost period before you restore, if the old database is still readable. An empty database does not delete the flags of the edges.
 

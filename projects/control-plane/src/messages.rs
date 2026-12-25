@@ -93,6 +93,7 @@ messages! {
     ItemNotFound,
     AlreadyExists,
     ReferenceInvalid,
+    ValueNotStorable,
     // Permissions
     RoleRequired { role },
     ProjectRoleRequired { role, project },

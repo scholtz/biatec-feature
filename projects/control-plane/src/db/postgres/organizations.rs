@@ -61,6 +61,10 @@ impl Organizations for Session {
         // A trigger refuses to delete audit entries without this.
         sqlx::query("set local biatec.erase = 'on'").execute(&mut *self.0).await?;
         for query in [
+            // A sign-in locks the person and then their organization. Deleting it first would
+            // do that the other way round.
+            "update users set last_organization = null where last_organization = $1",
+            "update sessions set organization = null where organization = $1",
             "delete from organizations where key = $1",
             "delete from audit where organization = $1",
         ] {

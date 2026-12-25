@@ -13,7 +13,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 ## Try it
 
 ```sh
-docker compose up -d --build postgres control-plane-1 control-plane-2 admin-ui
+docker compose up -d --build database control-plane-1 control-plane-2 admin-ui
 ```
 
 Open <http://localhost:8080> and sign in as `admin` with the password `local-only-password`. To evaluate flags, create an edge key for development under *Environments* and start the edges:
@@ -61,7 +61,7 @@ You need Rust 1.99, Node.js 24 and Docker.
 
 ```sh
 node scripts/fetch-conformance.mjs            # flagd conformance suite
-DATABASE_URL=postgres://… bash scripts/test-rust.sh
+DATABASE_URL=postgres://… MYSQL_URL=mysql://… bash scripts/test-rust.sh
 
 docker compose build
 (cd projects/events-js && npm ci)

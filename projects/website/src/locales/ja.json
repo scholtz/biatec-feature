@@ -60,7 +60,7 @@
   "home.tests.better": "改善",
   "home.tests.example": "サンプルデータ",
   "home.kubernetes.title": "お使いのKubernetesで動作",
-  "home.kubernetes.text": "コントロールプレーン用とエッジ用のHelmチャートを用意しています。すべてのコンポーネントは2つ以上のレプリカで動作し、依存するのはPostgreSQLだけです。サービスはRustで書かれています。",
+  "home.kubernetes.text": "コントロールプレーン用とエッジ用のHelmチャートを用意しています。すべてのコンポーネントは2つ以上のレプリカで動作し、依存するのはPostgreSQLまたはMySQLだけです。サービスはRustで書かれています。",
   "home.kubernetes.install": "インストールする",
 
   "outage.noEdge": "エッジが残っていません。OpenFeatureプロバイダーは、キャッシュまたはコード内の既定値を使用します。",
@@ -92,7 +92,7 @@
   "openfeature.topic": "項目",
   "openfeature.storage.name": "フラグの保存と変更",
   "openfeature.storage.standard": "定義なし",
-  "openfeature.storage.biatec": "GUIとREST API（PostgreSQLを使用）",
+  "openfeature.storage.biatec": "GUIとREST API（PostgreSQLまたはMySQLを使用）",
   "openfeature.rules.name": "ターゲティングルール",
   "openfeature.rules.standard": "アプリケーションが送信するコンテキストを定義。ルールは定義なし",
   "openfeature.rules.biatec": "条件、セグメント、割合による振り分け、JsonLogic",
@@ -319,7 +319,7 @@
   "docs.start.description": "Helmを使ってKubernetesにBiatec Featureをインストールし、Active Directoryに接続して、OpenFeatureプロバイダーで最初のフラグを評価します。",
   "docs.start": [
     "# はじめに",
-    "> Kubernetes 1.30以降、Helm 3、PostgreSQL 15以降が必要です。まず試すだけなら、Dockerがあれば十分です。",
+    "> Kubernetes 1.30以降、Helm 3、PostgreSQL 15以降またはMySQL 8.4が必要です。まず試すだけなら、Dockerがあれば十分です。",
     "## {#try} 手元のコンピューターで試す",
     "Dockerを使って、2つのコントロールプレーン、データベース、GUIをビルドして起動します。",
     "$local",
