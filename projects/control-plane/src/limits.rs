@@ -115,7 +115,10 @@ impl Limit {
             Self::Tokens => {
                 (20, "select count(*) from organization_tokens where organization = $1")
             }
-            Self::Invitations => (25, "select count(*) from invitations where organization = $1"),
+            Self::Invitations => (
+                25,
+                "select count(*) from invitations where organization = $1 and expires_at > now()",
+            ),
             Self::Flags => (200, "select count(*) from flags where project = $1"),
             Self::Segments => (50, "select count(*) from segments where project = $1"),
             Self::SdkKeys => (20, "select count(*) from sdk_keys where project = $1"),

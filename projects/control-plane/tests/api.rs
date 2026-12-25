@@ -1478,7 +1478,31 @@ async fn reports_of_two_edges_do_not_wait_for_each_other(db: PgPool) {
     let invitation = json!({"role": "viewer", "project": "bob.web"});
     let invitation = test.ok(&users[1], "POST", "/invitations", invitation).await;
     let accept = json!({"invitation": invitation["invitation"]});
-    // Everything that others may do at the same moment.
+    // Everything that others may do at the same moment, first while a project is
+    // deleted and an account is changed.
+    test.ok(&users[1], "POST", "/projects", json!({"key": "old", "name": "x"})).await;
+    let me = test.ok(&users[1], "GET", "/auth/me", json!({})).await;
+    let account = format!("/users/{}", me["id"].as_str().unwrap().trim_start_matches("user:"));
+    let scope = json!({"name": "t", "role": "viewer", "project": "bob.old"});
+    let invite = json!({"role": "viewer", "project": "bob.old"});
+    let select = json!({"organization": "bob"});
+    let (own, enabled) = (&users[1], json!({"disabled": false}));
+    let answers = futures_join(
+        [
+            (own, "POST", "/tokens", scope.clone()),
+            (own, "POST", "/invitations", invite),
+            (own, "DELETE", "/projects/bob.old", json!({})),
+            (own, "POST", "/tokens", scope),
+            (own, "POST", "/auth/organization", select.clone()),
+            (&operator, "PATCH", account.as_str(), enabled.clone()),
+            (own, "POST", "/auth/organization", select),
+            (&operator, "PATCH", account.as_str(), enabled),
+        ]
+        .into_iter()
+        .map(|(user, method, path, body)| test.call(user, method, path, body)),
+    )
+    .await;
+    assert!(answers.iter().all(|(status, _)| status.as_u16() < 500), "{answers:?}");
     let token = json!({"name": "ci", "role": "viewer", "project": "bob.web"});
     let old = test.ok(&users[1], "POST", "/tokens", token.clone()).await;
     let approve = "/projects/bob.web/change-requests";

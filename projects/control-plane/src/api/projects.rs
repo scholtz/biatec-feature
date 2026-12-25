@@ -133,7 +133,12 @@ pub async fn delete(
         return Err(Error::Conflict(Message::OwnProject));
     }
     let mut tx = app.db.begin().await?;
-    lock_project(&mut tx, &project).await?;
+    // The strongest lock at once: others can get one that allows `lock_project`,
+    // and then wait for the organization.
+    sqlx::query("select 1 from projects where key = $1 for update")
+        .bind(&project)
+        .execute(&mut *tx)
+        .await?;
     let live: i64 = sqlx::query_scalar(
         "select count(*) from flags f join flag_configs c on c.project = f.project and c.flag = f.key
              join environments e on e.key = c.environment
