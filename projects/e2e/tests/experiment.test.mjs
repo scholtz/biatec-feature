@@ -20,8 +20,11 @@ test('exposures and metrics become a result', async () => {
     metrics: [{ event: 'click', kind: 'conversion' }],
   });
   await admin.call('POST', `/projects/${project}/experiments/button/start`);
-  await until('experiment on the edge', async () =>
-    (await evaluate(edge[0], keys.server, 'button', { targetingKey: 'probe', staff: false })).body?.metadata?.experiment);
+  // Both, as one evaluates and the other one gets the clicks. It would leave them out before.
+  for (const url of [edge[0], edge[1]]) {
+    await until('experiment on the edge', async () =>
+      (await evaluate(url, keys.server, 'button', { targetingKey: 'probe', staff: false })).body?.metadata?.experiment);
+  }
 
   const events = new FeatureEvents({ baseUrl: edge[1], key: keys.client, flushInterval: 200 });
   await OpenFeature.setProviderAndWait('experiment', events.withTracking(new OFREPProvider({
