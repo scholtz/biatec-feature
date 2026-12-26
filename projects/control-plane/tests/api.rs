@@ -1713,6 +1713,9 @@ async fn an_assistant_works_with_the_rights_of_its_token() {
     let audit = test.ok(&admin, "GET", "/audit?target=checkout&environment=development", json!({}));
     assert_eq!(audit.await[0]["actor"], "assistant (token)");
 
+    let mut mistake = configure("development", 1);
+    mistake["config"]["fallthrough"] = json!({"split": [{"variant": "on", "weight": 0.5}]});
+    refused(&editor, "configure_flag", mistake, "invalid").await;
     // What one tool returns fits the arguments of the next one.
     let split = json!({"split": [
         {"variant": "on", "weight": 50_000.0}, {"variant": "off", "weight": 50_000.0}]});

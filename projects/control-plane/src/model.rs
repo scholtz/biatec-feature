@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// Split weights are thousandths of a percent and add up to this.
@@ -64,6 +65,7 @@ pub struct FlagConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Rule {
     #[serde(default)]
     pub name: String,
@@ -74,6 +76,7 @@ pub struct Rule {
 
 /// Conditions of a rule or segment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Matcher {
     #[serde(default, rename = "match")]
     pub mode: MatchMode,
@@ -131,8 +134,9 @@ pub enum Operator {
     NotInSegment,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
+#[schemars(deny_unknown_fields)]
 pub enum Serve {
     Split {
         split: Vec<Weighted>,
@@ -140,10 +144,40 @@ pub enum Serve {
         #[serde(default)]
         bucket_by: Option<String>,
     },
+    #[schemars(extend("required" = ["variant"]))]
     Variant {
         /// `null` lets applications use their own default.
         variant: Option<String>,
     },
+}
+
+/// Not derived: that would read everything else, such as a split with a mistake, as a variant
+/// that is `null`, and applications would silently use their own defaults.
+impl<'de> Deserialize<'de> for Serve {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            #[serde(default, deserialize_with = "present")]
+            variant: Option<Option<String>>,
+            split: Option<Vec<Weighted>>,
+            bucket_by: Option<String>,
+        }
+        fn present<'de, D: Deserializer<'de>>(
+            value: D,
+        ) -> Result<Option<Option<String>>, D::Error> {
+            Deserialize::deserialize(value).map(Some)
+        }
+        match Fields::deserialize(deserializer)? {
+            Fields { variant: None, split: Some(split), bucket_by } => {
+                Ok(Self::Split { split, bucket_by })
+            }
+            Fields { variant: Some(variant), split: None, bucket_by: None } => {
+                Ok(Self::Variant { variant })
+            }
+            _ => Err(D::Error::custom("either `variant` or `split` is needed")),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -287,4 +321,63 @@ pub fn valid_flag_key(key: &str) -> bool {
     (1..=200).contains(&key.len())
         && key.starts_with(|c: char| c.is_ascii_alphanumeric())
         && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_rule_has_no_unknown_fields() {
+        let right = json!({"name": "", "match": "any", "serve": {"variant": "on"},
+            "conditions": [{"attribute": "a", "operator": "exists", "values": []}]});
+        let rule: Rule = serde_json::from_value(right.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&rule).unwrap(), right);
+        let segment = serde_json::to_value(&rule.when).unwrap();
+        assert_eq!(serde_json::from_value::<Matcher>(segment.clone()).unwrap(), rule.when);
+        let mistaken = |mut value: Value| {
+            value["mode"] = json!("any");
+            value
+        };
+        let error = serde_json::from_value::<Rule>(mistaken(right)).unwrap_err().to_string();
+        assert!(error.contains("unknown field `mode`"), "{error}");
+        let error = serde_json::from_value::<Matcher>(mistaken(segment)).unwrap_err().to_string();
+        assert!(error.contains("unknown field `mode`"), "{error}");
+        let schema = schemars::schema_for!(Rule).to_value();
+        assert!(schema["properties"]["conditions"].is_object(), "{schema}");
+    }
+
+    #[test]
+    fn a_mistake_in_a_split_is_not_a_variant() {
+        let split = json!([{"variant": "on", "weight": 100_000}]);
+        for right in [
+            json!({"variant": "on"}),
+            json!({"variant": null}),
+            json!({"split": split, "bucket_by": null}),
+            json!({"split": split, "bucket_by": "company"}),
+        ] {
+            let serve: Serve = serde_json::from_value(right.clone()).unwrap();
+            assert_eq!(serde_json::to_value(serve).unwrap(), right);
+        }
+        for (wrong, problem) in [
+            (json!({}), "either `variant` or `split`"),
+            (json!({"variant": "on", "split": split}), "either `variant` or `split`"),
+            (json!({"variant": "on", "bucket_by": "company"}), "either `variant` or `split`"),
+            (json!({"value": "on"}), "unknown field `value`"),
+            (json!({"split": [{"variant": "on", "weight": 0.5}]}), "expected u32"),
+            (json!({"split": [{"variant": "on"}]}), "missing field `weight`"),
+        ] {
+            let error = serde_json::from_value::<Serve>(wrong.clone()).unwrap_err().to_string();
+            assert!(error.contains(problem), "{wrong}: {error}");
+        }
+        let schema = schemars::schema_for!(Serve).to_value();
+        for (serve, required) in
+            schema["anyOf"].as_array().unwrap().iter().zip(["split", "variant"])
+        {
+            assert_eq!(serve["required"], json!([required]));
+            assert_eq!(serve["additionalProperties"], false, "{schema}");
+        }
+    }
 }
