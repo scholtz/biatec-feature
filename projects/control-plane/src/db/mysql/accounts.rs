@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::{MySql, added};
-use crate::db::{Accounts, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+use super::{MySql, Session, added};
+use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
 
 #[async_trait]
 impl Accounts for MySql {
@@ -76,55 +76,42 @@ impl Accounts for MySql {
     }
 
     async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
+        let mut tx = Session(self.pool.begin().await?);
+        let Some(known) = tx.claim_identity(provider, from).await? else { return Ok(()) };
         // An `update` cannot read the same table in a condition, but in a join.
         let renamed = sqlx::query(
             "update users u left join users other
                  on other.provider = u.provider and other.external_id = ?
-             set u.external_id = ?
-             where u.provider = ? and u.external_id = ? and other.id is null",
-        )
-        .bind(to)
-        .bind(to)
-        .bind(provider)
-        .bind(from)
-        .execute(&self.pool)
-        .await;
+             set u.external_id = ? where u.id = ? and other.id is null",
+        );
+        let renamed = renamed.bind(to).bind(to).bind(known.id).execute(&mut *tx.0).await;
         // The other one can be added at the same moment.
-        added(renamed).map(|_| ())
+        if added(renamed)? {
+            tx.0.commit().await?;
+        }
+        Ok(())
     }
 
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query(
+        if let Some(known) = self.update_identity(identity).await? {
+            return Ok(known);
+        }
+        let id = Uuid::new_v4();
+        let new = sqlx::query(
             "insert into users (id, provider, external_id, username, display_name, `groups`)
-             values (?, ?, ?, ?, ?, ?) as new on duplicate key update `groups` = new.`groups`",
+             values (?, ?, ?, ?, ?, ?)",
         )
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(identity.provider)
         .bind(identity.external_id)
         .bind(identity.username)
         .bind(identity.display_name)
-        .bind(Json(identity.groups))
-        .execute(&mut *tx)
-        .await?;
-        // With the lock on the account, this sees whether it was provisioned meanwhile. It is a
-        // statement of its own, because an `update` would lock what it reads.
-        let row = sqlx::query_as(
-            "select id, disabled, exists (select 1 from provisioned_users where person = u.id)
-             from users u where provider = ? and external_id = ?",
-        );
-        let row = row.bind(identity.provider).bind(identity.external_id);
-        let (id, disabled, provisioned): (Uuid, bool, bool) = row.fetch_one(&mut *tx).await?;
-        if !provisioned {
-            sqlx::query("update users set username = ?, display_name = ? where id = ?")
-                .bind(identity.username)
-                .bind(identity.display_name)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+        .bind(Json(identity.groups));
+        if added(new.execute(&self.pool).await)? {
+            return Ok((id, false));
         }
-        tx.commit().await?;
-        Ok((id, disabled))
+        // Another sign-in of the same person was faster.
+        self.update_identity(identity).await?.ok_or(Error::NotFound)
     }
 
     async fn finish_flow(&self, state_hash: &[u8]) -> Result<bool> {
@@ -133,5 +120,55 @@ impl Accounts for MySql {
              values (?, '', '', now(6) + interval 1 day)",
         );
         added(flow.bind(state_hash).execute(&self.pool).await)
+    }
+}
+
+impl MySql {
+    /// The person, when there is one.
+    async fn update_identity(&self, identity: &NewIdentity<'_>) -> Result<Option<(Uuid, bool)>> {
+        let mut tx = Session(self.pool.begin().await?);
+        let known = tx.claim_identity(identity.provider, identity.external_id).await?;
+        let Some(Known { id, disabled }) = known else { return Ok(None) };
+        sqlx::query("update users set `groups` = ? where id = ?")
+            .bind(Json(identity.groups))
+            .bind(id)
+            .execute(&mut *tx.0)
+            .await?;
+        // With the lock on the account, this sees whether it was provisioned meanwhile. It is a
+        // statement of its own, because an `update` would lock what it reads.
+        let provisioned =
+            sqlx::query_scalar("select exists (select 1 from provisioned_users where person = ?)");
+        let provisioned: bool = provisioned.bind(id).fetch_one(&mut *tx.0).await?;
+        if !provisioned {
+            sqlx::query("update users set username = ?, display_name = ? where id = ?")
+                .bind(identity.username)
+                .bind(identity.display_name)
+                .bind(id)
+                .execute(&mut *tx.0)
+                .await?;
+        }
+        tx.0.commit().await?;
+        Ok(Some((id, disabled)))
+    }
+}
+
+/// An account that is locked.
+struct Known {
+    id: Uuid,
+    disabled: bool,
+}
+
+impl Session {
+    /// Locks the account by its id, like everything else that changes it. By the external id, the
+    /// entry of the index would be locked first, and whoever changes that would wait for it.
+    async fn claim_identity(&mut self, provider: &str, external_id: &str) -> Result<Option<Known>> {
+        let id = sqlx::query_scalar("select id from users where provider = ? and external_id = ?");
+        let id = id.bind(provider).bind(external_id).fetch_optional(&mut *self.0).await?;
+        let Some(id): Option<Uuid> = id else { return Ok(None) };
+        let row = sqlx::query_as("select external_id, disabled from users where id = ? for update");
+        let row: Option<(String, bool)> = row.bind(id).fetch_optional(&mut *self.0).await?;
+        // It can have changed during the wait.
+        let known = row.filter(|(now, _)| now == external_id);
+        Ok(known.map(|(_, disabled)| Known { id, disabled }))
     }
 }

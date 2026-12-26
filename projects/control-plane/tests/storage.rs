@@ -1493,6 +1493,35 @@ async fn a_sign_in_waits_for_the_identity_provider() {
     timeout(SOON, rename).await.unwrap().unwrap();
     db.rename_identity("oidc", "e2", "e1").await.unwrap();
 
+    // Not even when the provider changes the id that the sign-in looks for.
+    let changed = UserToProvision { external_id: "e3", ..user };
+    for rename in [false, true] {
+        let mut tx = db.begin().await.unwrap();
+        tx.provisioned_user(user.id).await.unwrap();
+        let mut arrive = std::pin::pin!(async {
+            match rename {
+                true => db.rename_identity("oidc", "e1", "e2").await.map(|()| None),
+                false => db.save_identity(&identity).await.map(Some),
+            }
+        });
+        assert!(timeout(WHILE, &mut arrive).await.is_err());
+        // With the sign-in still under way.
+        let change = async {
+            tx.update_provisioned(&changed).await?;
+            tx.commit().await
+        };
+        let (change, arrived) = futures::join!(change, timeout(SOON, arrive));
+        change.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        if let Some((other, _)) = arrived.unwrap().unwrap() {
+            assert_ne!(other, user.person, "it is not theirs any more");
+            tx.retire_identity(other, "nobody").await.unwrap();
+        }
+        assert_eq!(tx.identity("e3").await.unwrap(), Some((user.person, true)));
+        tx.update_provisioned(&user).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     // Both at once, many times: neither gives up.
     let change = async {
         for _ in 0..30 {

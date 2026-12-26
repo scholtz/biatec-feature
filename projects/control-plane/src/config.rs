@@ -196,6 +196,14 @@ impl FromStr for IdClaim {
         if changeable {
             bail!("it must be a claim that never changes, such as sub or oid, not '{name}'");
         }
+        // Everybody would get the same account.
+        let shared = [
+            "acr", "amr", "aud", "azp", "groups", "hd", "idp", "iss", "locale", "org_id", "roles",
+            "scope", "scp", "tid", "ver", "wids", "zoneinfo",
+        ];
+        if shared.contains(&lower.as_str()) {
+            bail!("'{name}' does not identify a person, choose a claim such as sub or oid");
+        }
         // It is stored with every id.
         if name.chars().count() > 200 {
             bail!("it is longer than 200 characters");
@@ -294,7 +302,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn people_are_not_known_by_what_they_can_change() {
+    fn a_claim_identifies_one_person_for_good() {
         let sub = IdClaim::default();
         assert_eq!((sub.name(), sub.key("1"), sub.value("1")), ("sub", "1".into(), Some("1")));
         let oid = "oid".parse::<IdClaim>().unwrap();
@@ -304,7 +312,9 @@ mod tests {
             (Some("1"), None, None)
         );
         assert!("x".repeat(201).parse::<IdClaim>().is_err());
-        for name in ["email", "UPN", "name", "cognito:username", "given_name", "phone_number"] {
+        for name in
+            ["email", "UPN", "name", "cognito:username", "given_name", "phone_number", "tid"]
+        {
             assert!(name.parse::<IdClaim>().is_err(), "{name}");
         }
     }
