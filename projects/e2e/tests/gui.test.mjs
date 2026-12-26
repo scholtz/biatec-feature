@@ -1,6 +1,7 @@
 // Uses the GUI in Chrome like a person. SCREENSHOTS=<directory> keeps pictures.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Session, adminPassword, edge, evaluate, inGroups, unique, until } from '../lib.mjs';
@@ -258,6 +259,57 @@ test('users, roles, tokens and edge keys', async () => {
   await page.getByRole('combobox', { name: 'Environment', exact: true }).selectOption('staging');
   await page.getByRole('button', { name: 'Create key' }).click();
   await secret('bfe');
+});
+
+test('a webhook with a test message', async () => {
+  const messages = [];
+  const receiver = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    messages.push(JSON.parse(body));
+    response.writeHead(204).end();
+  });
+  await new Promise((resolve) => receiver.listen(0, '0.0.0.0', resolve));
+  try {
+    const name = unique('tickets');
+    await page.getByRole('link', { name: 'Webhooks' }).click();
+    await page.getByRole('button', { name: 'New webhook' }).click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Address').fill(`http://host.docker.internal:${receiver.address().port}/secret-path`);
+    // The server would take an empty list for all changes.
+    await page.getByLabel('Only these changes').check();
+    const flags = page.getByRole('checkbox', { name: 'Flags', exact: true });
+    assert.ok(await flags.evaluate((input) => input.validity.valueMissing));
+    await flags.check();
+    await page.getByLabel('Only these projects').check();
+    await page.locator(`input[value="${project}"]`).check();
+    await picture('new-webhook');
+    await page.getByRole('button', { name: 'Create webhook' }).click();
+    assert.match(await page.getByRole('textbox', { name: 'Secret' }).inputValue(), /^whsec_/);
+    await page.getByRole('button', { name: 'Close' }).first().click();
+
+    const row = page.getByRole('row').filter({ hasText: name }).first();
+    await row.getByRole('cell', { name: 'Flags', exact: true }).waitFor();
+    assert.equal(await page.getByText('secret-path').count(), 0, 'the path can be a secret');
+    await row.getByRole('button', { name: 'Send test' }).click();
+    await page.getByText('Delivered', { exact: true }).waitFor();
+    assert.deepEqual(messages.map(({ type, data }) => [type, data.target]), [['webhook.test', name]]);
+    await picture('webhooks');
+
+    await row.getByRole('button', { name: 'Edit' }).click();
+    assert.ok(await flags.isChecked());
+    await page.getByLabel('All changes').check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await row.getByRole('cell', { name: 'All changes' }).waitFor();
+    await row.getByRole('switch').click();
+    await page.getByText('Webhook turned off').first().waitFor();
+    await until('the switch', async () => !(await row.getByRole('switch').isChecked()));
+    assert.ok(await row.getByRole('button', { name: 'Send test' }).isDisabled());
+    await row.getByRole('button', { name: 'Delete' }).click();
+    await row.waitFor({ state: 'detached' });
+  } finally {
+    receiver.close();
+  }
 });
 
 test('segments, keys and all other pages', async () => {

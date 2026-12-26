@@ -106,6 +106,12 @@ function pattern(key: MessageKey, count?: number): string {
 
 export const isMessage = (key: string): key is MessageKey => key in en;
 
+/** What happened. Actions of a newer server are shown as they are. */
+export function actionLabel(action: string) {
+  const key = `action.${action}`;
+  return isMessage(key) ? t(key) : action;
+}
+
 /** `count` also selects the plural form. */
 export function t(key: MessageKey, parameters: Parameters = {}): string {
   return pattern(key, parameters.count as number | undefined).replace(/\{(\w+)\}/g, (_, name: string) => {

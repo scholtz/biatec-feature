@@ -218,6 +218,32 @@ export interface Token {
   expires_at: string | null;
 }
 
+export interface Webhook {
+  id: string;
+  name: string;
+  url: string;
+  /** Kinds of changes. Empty for all. */
+  events: string[];
+  /** Empty for all. */
+  projects: string[];
+  enabled: boolean;
+  failing_since: string | null;
+}
+
+/** A message to a webhook. */
+export interface Delivery {
+  id: number;
+  event: string;
+  data: { target: string };
+  created_at: string;
+  /** When it is sent again. */
+  next_at: string | null;
+  attempts: number;
+  delivered: boolean;
+  status: number | null;
+  problem: string | null;
+}
+
 export interface Organization {
   key: string;
   name: string;

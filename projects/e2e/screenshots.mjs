@@ -1,5 +1,6 @@
 // Takes the pictures for the documentation on the website.
 // Needs a fresh environment: npm run up && npm run screenshots
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { Session, adminPassword, edge, evaluate, until } from './lib.mjs';
@@ -127,4 +128,22 @@ await picture('access');
 await open('/projects/shop/audit');
 await page.getByRole('button', { name: 'Details' }).first().click();
 await picture('audit');
+
+const receiver = createServer((request, response) => request.resume().on('end', () => response.writeHead(204).end()));
+await new Promise((resolve) => receiver.listen(0, '0.0.0.0', resolve));
+const url = `http://host.docker.internal:${receiver.address().port}/hooks/feature`;
+const { id } = await admin.call('POST', '/webhooks', { name: 'Ticket system', url, events: ['flag', 'change_request'], projects: ['shop'] });
+await admin.configure('shop', 'max-upload-mb', { enabled: true, fallthrough: { variant: 'normal' } });
+await admin.call('POST', `/webhooks/${id}/test`);
+await until('the messages', async () => (await admin.call('GET', `/webhooks/${id}/deliveries`)).every((message) => message.delivered));
+// The real address is one of this computer.
+await page.route('**/api/v1/webhooks', async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, body: (await response.text()).replace(url, 'https://tickets.example.com/hooks/feature') });
+});
+await open('/webhooks');
+await page.getByRole('button', { name: 'Messages' }).click();
+await page.getByText('Delivered').first().waitFor();
+await picture('webhooks');
+receiver.close();
 await browser.close();

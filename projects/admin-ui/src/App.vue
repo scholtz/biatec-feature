@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Boxes, Braces, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, LogOut, Plug, ScrollText, Server, UsersRound } from '@lucide/vue';
+import { Boxes, Braces, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
@@ -74,6 +74,7 @@ async function logout() {
         <RouterLink v-if="isOperator && state.me?.grants.length" to="/environments"><Server />{{ t('environments.title') }}</RouterLink>
         <template v-if="can('admin')">
           <RouterLink to="/access"><UsersRound />{{ t('access.title') }}</RouterLink>
+          <RouterLink to="/webhooks"><Webhook />{{ t('webhooks.title') }}</RouterLink>
           <RouterLink to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
         </template>
         <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>

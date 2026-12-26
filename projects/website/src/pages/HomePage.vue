@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Bot, FileCheck, FolderTree, Heart, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
+import { ArrowRight, Bot, FileCheck, FolderTree, Heart, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Webhook, Workflow } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
@@ -18,6 +18,7 @@ const included = [
     text: t(`home.included.${id}.text` as TextKey),
   })),
   { icon: Bot, title: t('status.assistants.name'), text: t('status.assistants.note'), to: link('/docs/assistants') },
+  { icon: Webhook, title: t('status.webhooks.name'), text: t('status.webhooks.note'), to: link('/docs/webhooks') },
   { icon: FileCheck, title: t('status.signed.name'), text: t('status.signed.note') },
 ];
 
