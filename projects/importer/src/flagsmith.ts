@@ -92,7 +92,10 @@ function flatten(raw: unknown): Matcher {
       if (list(sub.rules).length > 0) throw new Unmappable('rules are nested deeper than two levels');
       const type = text(sub.type);
       if (type !== 'ALL' && type !== 'ANY') throw new Unmappable(`a rule of type ${type || '(none)'} has no equivalent`);
-      parts.push({ type, conditions: list(sub.conditions).map(condition) });
+      const conditions = list(sub.conditions).map(condition);
+      // An alternative of nothing never holds, and leaving it out would widen the segment.
+      if (type === 'ANY' && conditions.length === 0) throw new Unmappable('it has an empty rule of alternatives, which never holds');
+      parts.push({ type, conditions });
     }
   }
   const nonEmpty = parts.filter((p) => p.conditions.length > 0);

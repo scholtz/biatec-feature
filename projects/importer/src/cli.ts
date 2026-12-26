@@ -39,6 +39,8 @@ async function read(path: string): Promise<unknown> {
 
 /** Text of the export is shown as it is, but without what a terminal would obey. */
 const plain = (text: string): string => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '?');
+/** One line, so that a name from the export cannot make lines of its own or reorder the text. */
+const line = (text: string): string => plain(text).replace(/[\n\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
 const say = (text: string): void => console.log(plain(text));
 const complain = (text: string): void => console.error(plain(text));
 
@@ -48,7 +50,7 @@ function report(plan: Plan): void {
   const marks = { info: 'note   ', warning: 'warning', review: 'REVIEW ', skipped: 'SKIPPED' } as const;
   for (const r of plan.remarks) {
     const where = [r.flag, r.environment].filter(Boolean).join(' / ');
-    say(`  ${marks[r.level]} ${plain(where ? `${where}: ${r.message}` : r.message)}`);
+    say(`  ${marks[r.level]} ${line(where ? `${where}: ${r.message}` : r.message)}`);
   }
   const review = plan.remarks.filter((r) => r.level === 'review').length;
   if (review > 0) say(`\n${review} configurations are switched off until somebody has looked at them.`);
@@ -135,9 +137,9 @@ async function main(): Promise<number> {
   }
   const verb = values.apply ? 'Created' : 'Would create';
   say(`\n${verb}: ${outcome.segments.created.length} segments, ${outcome.flags.created.length} flags.`);
-  for (const key of outcome.flags.existing) say(`  exists already, not changed: ${plain(key)}`);
+  for (const key of outcome.flags.existing) say(`  exists already, not changed: ${line(key)}`);
   for (const key of outcome.segments.existing) say(`  exists already, not changed: segment ${key}`);
-  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) say(`  FAILED ${plain(failure)}`);
+  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) say(`  FAILED ${line(failure)}`);
   for (const c of outcome.configurations) say(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
   if (outcome.configurations.length > 0) say('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Archive it, delete it, and run again.');
   if (!values.apply) say('\nNothing was changed. Add --apply to do it.');

@@ -78,6 +78,7 @@ function constraint(raw: unknown): Condition {
   if (typeof raw.value === 'string' && values.length === 0) values = [raw.value];
   if (values.length === 0) throw new Unmappable(`a constraint on '${name}' has no values`);
   if (NUMERIC.has(unleash)) {
+    if (values.some((v) => String(v).trim() === '')) throw new Unmappable(`a constraint on '${name}' has an empty value`);
     values = values.map(Number);
     if (values.some((v) => !Number.isFinite(v))) throw new Unmappable(`a constraint on '${name}' has a value that is not a number`);
   }
@@ -156,7 +157,10 @@ function strategy(raw: Record<string, unknown>, context: Context): { rule: Rule;
  * the last one. Otherwise users that it leaves out would not reach the next one.
  */
 function configure(enabled: boolean, strategies: Record<string, unknown>[], context: Context): Config {
-  if (!enabled) return disabled('off');
+  if (!enabled) {
+    if (strategies.length > 0) context.remarks.push({ level: 'info', message: `it is off, and its ${strategies.length} strategies are not imported` });
+    return disabled('off');
+  }
   const active = strategies.filter((s) => s.disabled !== true);
   active.sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
   const rules: { rule: Rule; partial: boolean }[] = [];

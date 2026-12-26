@@ -176,7 +176,10 @@ test('launchdarkly: names on and off are for true and false only, and a rollout 
   const rolled = fromLaunchDarkly([{ key: 'g', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: 1,
     rules: [{ clauses: [{ attribute: 'plan', op: 'in', values: ['pro'] }], rollout: { variations: [{ variation: 0, weight: 30000 }, { variation: 1, weight: 70000 }], bucketBy: 'org' } }],
     fallthrough: { variation: 1 } } } }]);
-  assert.deepEqual(rolled.flags[0].environments.production.rules[0].conditions.map((c) => c.operator), ['one_of', 'exists']);
+  const [without, rule] = rolled.flags[0].environments.production.rules;
+  assert.deepEqual(without.conditions.map((c) => c.operator), ['one_of', 'not_exists']);
+  assert.deepEqual(without.serve, { variant: 'on' }, 'without the attribute people are in the first variation');
+  assert.deepEqual(rule.conditions.map((c) => c.operator), ['one_of', 'exists']);
 });
 
 test('unleash: a strategy without conditions is the default of the flag, not a rule', () => {
@@ -248,4 +251,21 @@ test('unleash: fields that Unleash fills in are not attributes here, and an empt
   assert.equal(p.flags[0].environments.production.enabled, false);
   const f = fromFlagsmith([{ name: 'a', enabled: true, type: 'int', value: '', multivariate: [] }], 'p');
   assert.equal(f.flags[0].environments.p.enabled, false);
+});
+
+test('values that would be wrong are refused, not guessed', () => {
+  const unleash = (constraint) => fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [constraint] }],
+  }).flags[0].environments.production.enabled;
+  assert.equal(unleash({ contextName: 'age', operator: 'NUM_GT', value: '' }), false);
+  assert.equal(unleash({ contextName: 'now', operator: 'DATE_AFTER', value: '5' }), false);
+  assert.equal(unleash({ contextName: 'now', operator: 'DATE_AFTER', value: '2027-01-01T10:00:00' }), false);
+  assert.equal(unleash({ contextName: 'now', operator: 'DATE_AFTER', value: '2027-01-01T10:00:00+01:00' }), true);
+  const p = fromFlagsmith({
+    project: { segments: [{ id: 1, name: 's', rules: [{ type: 'ALL', conditions: [], rules: [{ type: 'ALL', conditions: [{ property_: 'c', operator: 'EQUAL', value: 'SK' }] }, { type: 'ANY', conditions: [] }] }], feature_states: [] }] },
+    feature_states: [],
+  }, 'production');
+  assert.equal(p.segments.length, 0);
 });

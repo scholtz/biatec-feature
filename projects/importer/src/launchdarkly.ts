@@ -155,6 +155,7 @@ function usesSegments(config: Config): boolean {
 function configure(raw: Record<string, unknown>, names: string[], context: Context): Config {
   const off = typeof raw.offVariation === 'number' ? names[raw.offVariation] : undefined;
   if (raw.on !== true) {
+    if (list(raw.rules).length > 0 || list(raw.targets).length > 0) context.remarks.push({ level: 'info', message: 'it is off, and its targets and rules are not imported' });
     // Without an off variation applications get their own default.
     return { enabled: false, off_variant: off ?? null, rules: [], fallthrough: { variant: off ?? names[0] ?? null } };
   }
@@ -174,8 +175,19 @@ function configure(raw: Record<string, unknown>, names: string[], context: Conte
     if (!isObject(rule)) throw new Unmappable('a rule is not an object');
     const matched = matcher(list(rule.clauses), context);
     const served = serve(rule, names, context);
-    // A person without the attribute of a rollout is in the first variation in LaunchDarkly, and not so here.
-    if ('bucket_by' in served && served.bucket_by && matched.match === 'all') matched.conditions.push({ attribute: served.bucket_by, operator: 'exists', values: [] });
+    // A person without the attribute of a rollout is in the first variation in LaunchDarkly.
+    if ('bucket_by' in served && served.bucket_by && matched.match === 'all') {
+      const first = served.split.find((p) => p.weight > 0)?.variant;
+      if (first) {
+        rules.push({
+          name: `${text(rule.description) || `rule ${i + 1}`} (without ${served.bucket_by})`,
+          match: 'all',
+          conditions: [...matched.conditions, { attribute: served.bucket_by, operator: 'not_exists', values: [] }],
+          serve: { variant: first },
+        });
+      }
+      matched.conditions.push({ attribute: served.bucket_by, operator: 'exists', values: [] });
+    }
     rules.push({ name: text(rule.description) || `rule ${i + 1}`, ...matched, serve: served });
   }
   const fallthrough = serve(raw.fallthrough, names, context);

@@ -70,6 +70,10 @@ export class Unmappable extends Error {}
 
 /** A time as the control plane wants it. */
 export function isoTime(value: unknown): string {
+  // Only what says its time zone, so that the result does not depend on the computer.
+  if (typeof value !== 'number' && !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2}))?$/.test(String(value))) {
+    throw new Unmappable(`'${String(value)}' is not a date, or a time with its time zone`);
+  }
   const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
   if (Number.isNaN(date.getTime())) throw new Unmappable(`'${String(value)}' is not a time`);
   return date.toISOString();
