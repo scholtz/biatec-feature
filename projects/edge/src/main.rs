@@ -3,12 +3,15 @@
 //! Runs inside an environment, keeps a copy of all flags of that environment
 //! and evaluates them without the control plane.
 
+mod cache;
 mod config;
 mod events;
 mod flagd;
+mod grpc;
 mod http;
 mod limit;
 mod relay;
+mod source;
 mod store;
 mod upstream;
 
@@ -27,7 +30,10 @@ use tonic::codec::CompressionEncoding;
 use tonic::transport::Server;
 use tracing::info;
 
+use cache::Files;
 use config::Config;
+use grpc::{Grpc, Replicas};
+use source::Source;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -39,19 +45,28 @@ async fn main() -> Result<()> {
         .init();
     let config = Config::from_env()?;
     info!(signatures = !config.trusted_keys.is_empty(), "starting");
-    let store = Arc::new(store::Store::with_trust(
-        config.data_dir.clone(),
+    let cache = config.data_dir.clone().map(|dir| Box::new(Files::new(dir)) as _);
+    let store = Arc::new(store::Store::new(
+        cache,
         store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },
     ));
     let events = Arc::new(events::Events::default());
-    let upstream = Arc::new(upstream::Upstream::new(&config, store.clone(), events.clone())?);
+    let source: Arc<dyn Source> =
+        Arc::new(Grpc::new(&config.upstream_url, config.upstream_ca.as_deref(), &config.edge_key)?);
+    let upstream = Arc::new(upstream::Upstream::new(
+        source.clone(),
+        config.instance_id.clone(),
+        store.clone(),
+        events.clone(),
+    ));
     let stop = shutdown_signal();
 
     let mut background = tokio::task::JoinSet::new();
     background.spawn(upstream.clone().follow());
     background.spawn(upstream.clone().report());
     if let Some(peers) = config.peers.clone() {
-        background.spawn(upstream.clone().bootstrap_from_peers(peers, config.edge_key.clone()));
+        let replicas = Replicas::new(peers, config.edge_key.clone());
+        background.spawn(upstream.clone().bootstrap_from(Arc::new(replicas)));
     }
 
     let context_values = Arc::new(config.context_values.clone());
@@ -82,11 +97,8 @@ async fn main() -> Result<()> {
         stop.clone(),
     );
 
-    let relay = relay::Relay {
-        store: store.clone(),
-        upstream: upstream.client.clone(),
-        key_hash: sha256(&config.edge_key),
-    };
+    let relay =
+        relay::Relay { store: store.clone(), upstream: source, key_hash: sha256(&config.edge_key) };
     let sync = Server::builder()
         .http2_keepalive_interval(Some(Duration::from_secs(20)))
         .add_service(

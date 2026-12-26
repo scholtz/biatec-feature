@@ -463,7 +463,7 @@ mod tests {
             "targeting":{"cat":["nope"]}}}}"#;
 
     fn flagd(projects: &[&str], require_key: bool) -> Flagd {
-        let store = Arc::new(Store::open(None));
+        let store = Arc::new(Store::empty());
         for project in projects {
             store.install(snapshot(project, 1, FLAGS), false).unwrap();
         }
