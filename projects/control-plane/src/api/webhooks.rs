@@ -261,7 +261,8 @@ pub async fn test(
         target: &webhook.name,
         ..Default::default()
     };
-    webhooks::send(&mut *tx, id, organization, &entry).await?;
+    let message = webhooks::send(&mut *tx, id, organization, &entry).await?;
+    tx.send_first(id, message).await?;
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::ACCEPTED)

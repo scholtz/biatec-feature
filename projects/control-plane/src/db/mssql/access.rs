@@ -3,7 +3,9 @@ use uuid::Uuid;
 
 use super::statement::Text;
 use super::{Session, added, sql};
-use crate::db::{Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord};
+use crate::db::{
+    Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord, StoredToken,
+};
 
 impl Session {
     async fn add_role(&mut self, id: Uuid, role: &NewRole<'_>) -> Result<u64> {
@@ -131,9 +133,11 @@ impl Access for Session {
         Ok(())
     }
 
-    async fn token_name(&mut self, organization: &str, id: Uuid) -> Result<String> {
-        let row = sql("select name from organization_tokens with (updlock, rowlock)
-             where organization = @P1 and id = @P2");
+    async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken> {
+        let row = sql(
+            "select name, project, environment from organization_tokens with (updlock, rowlock)
+             where organization = @P1 and id = @P2",
+        );
         row.bind(organization).bind(id).one(&mut self.db).await
     }
 
@@ -173,8 +177,15 @@ impl Access for Session {
         row.bind(hash).optional(&mut self.db).await
     }
 
-    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<bool> {
-        let gone = sql("delete from invitations where organization = @P1 and id = @P2");
-        Ok(gone.bind(organization).bind(id).run(&mut self.db).await? == 1)
+    async fn invitation_project(&mut self, organization: &str, id: Uuid) -> Result<Option<String>> {
+        let row = sql("select project from invitations with (updlock, rowlock)
+             where organization = @P1 and id = @P2");
+        row.bind(organization).bind(id).one(&mut self.db).await
+    }
+
+    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<()> {
+        let query = sql("delete from invitations where organization = @P1 and id = @P2");
+        query.bind(organization).bind(id).run(&mut self.db).await?;
+        Ok(())
     }
 }

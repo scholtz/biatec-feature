@@ -35,7 +35,9 @@ mod webhooks;
 
 use std::sync::Arc;
 
-pub use access::{Access, NewInvitation, NewRole, NewToken, OpenInvitation, RoleRecord};
+pub use access::{
+    Access, NewInvitation, NewRole, NewToken, OpenInvitation, RoleRecord, StoredToken,
+};
 pub use accounts::{Accounts, GrantRecord, NewIdentity, SessionHolder, TokenHolder};
 use async_trait::async_trait;
 pub use catalog::{

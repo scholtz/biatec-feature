@@ -101,17 +101,18 @@ fn wants(subscription: &Subscription, entry: &AuditEntry<'_>) -> bool {
         && (projects.is_empty() || projects.iter().any(|p| Some(p.as_str()) == entry.project))
 }
 
-/// Stores a message for one webhook.
+/// Stores a message for one webhook, and returns its id.
 pub async fn send(
     tx: &mut dyn AuditLog,
     webhook: Uuid,
     organization: &str,
     entry: &AuditEntry<'_>,
-) -> Result<()> {
+) -> Result<Uuid> {
     let data = data(organization, entry);
     let message = Uuid::new_v4();
     let delivery = NewDelivery { webhook, message, event: entry.action, data: &data };
-    Ok(tx.insert_delivery(&delivery).await?)
+    tx.insert_delivery(&delivery).await?;
+    Ok(message)
 }
 
 /// Stores the messages about a change. It must never refuse the change.

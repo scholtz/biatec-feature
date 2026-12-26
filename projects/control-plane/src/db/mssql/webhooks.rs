@@ -104,6 +104,16 @@ impl Webhooks for Session {
         Ok(())
     }
 
+    async fn send_first(&mut self, webhook: Uuid, message: Uuid) -> Result<()> {
+        let query =
+            sql("update webhooks set free_at = sysutcdatetime() where id = @P1 and lease is null");
+        query.bind(webhook).run(&mut self.db).await?;
+        let query = sql("update webhook_deliveries set next_at = dateadd(day, -1, created_at)
+             where webhook = @P1 and message = @P2");
+        query.bind(webhook).bind(message).run(&mut self.db).await?;
+        Ok(())
+    }
+
     async fn settle(&mut self, claim: &Claim, attempt: &Attempt) -> Result<bool> {
         let settled = sql("update webhooks set lease = null,
                  free_at = dateadd(second, @P3, sysutcdatetime()),
@@ -142,28 +152,20 @@ impl Webhooks for Session {
 #[async_trait]
 impl Outbox for SqlServer {
     async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>> {
-        let waiting = sql("select top (1) id from webhooks w
+        let waiting = sql("select top (1) id from webhooks w with (updlock, rowlock, readpast)
              where enabled = 1 and free_at <= sysutcdatetime()
                  and exists (select 1 from webhook_deliveries
                              where webhook = w.id and next_at <= sysutcdatetime())
                  and not exists (select 1 from organizations
                                  where [key] = w.organization and blocked = 1)
              order by free_at");
-        let waiting = waiting.optional::<Uuid>(&mut self.connection().await?).await?;
-        let Some(webhook) = waiting else { return Ok(None) };
         let mut tx = self.session().await?;
-        // Another replica may have been faster.
-        let claimed = sql("update webhooks set lease = @P2,
-                 free_at = dateadd(second, @P3, sysutcdatetime())
-             where id = @P1 and enabled = 1 and free_at <= sysutcdatetime()")
-        .bind(webhook)
-        .bind(Uuid::new_v4())
-        .bind(lease.as_secs() as i32)
-        .run(&mut tx.db)
-        .await?;
-        if claimed == 0 {
-            return Ok(None);
-        }
+        let waiting = waiting.optional::<Uuid>(&mut tx.db).await?;
+        let Some(webhook) = waiting else { return Ok(None) };
+        let query = sql("update webhooks set lease = @P2,
+                 free_at = dateadd(second, @P3, sysutcdatetime()) where id = @P1");
+        let query = query.bind(webhook).bind(Uuid::new_v4()).bind(lease.as_secs() as i32);
+        query.run(&mut tx.db).await?;
         let next = sql("select top (1) id from webhook_deliveries
              where webhook = @P1 and next_at <= sysutcdatetime() order by next_at, id");
         let next = next.bind(webhook).optional::<i64>(&mut tx.db).await?;

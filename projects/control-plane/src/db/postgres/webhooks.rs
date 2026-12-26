@@ -110,6 +110,17 @@ impl Webhooks for Session {
         Ok(())
     }
 
+    async fn send_first(&mut self, webhook: Uuid, message: Uuid) -> Result<()> {
+        let query = "update webhooks set free_at = now() where id = $1 and lease is null";
+        sqlx::query(query).bind(webhook).execute(&mut *self.0).await?;
+        let query = sqlx::query(
+            "update webhook_deliveries set next_at = created_at - interval '1 day'
+             where webhook = $1 and message = $2",
+        );
+        query.bind(webhook).bind(message).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
     async fn settle(&mut self, claim: &Claim, attempt: &Attempt) -> Result<bool> {
         let settled = sqlx::query(
             "update webhooks set lease = null, free_at = now() + make_interval(secs => $3),
@@ -159,25 +170,20 @@ impl Outbox for Postgres {
                  and exists (select 1 from webhook_deliveries
                              where webhook = w.id and next_at <= now())
                  and not exists (select 1 from organizations where key = w.organization and blocked)
-             order by free_at limit 1",
+             order by free_at limit 1 for update of w skip locked",
         )
         .fetch_optional(&mut *tx)
         .await?;
         let Some(webhook) = waiting else { return Ok(None) };
-        // Another replica may have been faster.
-        let number = Uuid::new_v4();
-        let claimed = sqlx::query(
+        sqlx::query(
             "update webhooks set lease = $2, free_at = now() + make_interval(secs => $3)
-             where id = $1 and enabled and free_at <= now()",
+             where id = $1",
         )
         .bind(webhook)
-        .bind(number)
+        .bind(Uuid::new_v4())
         .bind(lease.as_secs_f64())
         .execute(&mut *tx)
         .await?;
-        if claimed.rows_affected() == 0 {
-            return Ok(None);
-        }
         let next: Option<i64> = sqlx::query_scalar(
             "select id from webhook_deliveries where webhook = $1 and next_at <= now()
              order by next_at, id limit 1",

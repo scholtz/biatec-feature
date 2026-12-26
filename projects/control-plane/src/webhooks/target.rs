@@ -42,14 +42,16 @@ impl Targets {
 pub struct Public;
 
 #[derive(Debug, thiserror::Error)]
-#[error("the name has no public address")]
+#[error("the name is unknown, or has no public address")]
 pub struct NotPublic;
 
 impl Resolve for Public {
     fn resolve(&self, name: Name) -> Resolving {
         Box::pin(async move {
-            let found: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            Ok(only_public(found)?)
+            // The same error for a name that does not exist: the difference would tell which
+            // names there are in the network of the control plane.
+            let found = tokio::net::lookup_host((name.as_str(), 0)).await;
+            Ok(only_public(found.map_err(|_| NotPublic)?.collect())?)
         })
     }
 }

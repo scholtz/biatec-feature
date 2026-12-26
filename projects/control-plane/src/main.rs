@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tonic::codec::CompressionEncoding;
 use tonic::transport::Server;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -57,8 +57,14 @@ async fn main() -> Result<()> {
     background.spawn(hub.clone().run());
     background.spawn(setup::housekeeping(db.clone()));
     let clock = Arc::new(SystemClock);
-    let sender = Arc::new(Http::new(config.webhook_targets).context("webhooks")?);
-    background.spawn(Arc::new(Post { db: db.clone(), sender, clock: clock.clone() }).run());
+    match Http::new(config.webhook_targets) {
+        Ok(sender) => {
+            let (sender, clock) = (Arc::new(sender), clock.clone());
+            background.spawn(Arc::new(Post { db: db.clone(), sender, clock }).run());
+        }
+        // Everything else works without them.
+        Err(error) => error!(%error, "no messages are sent to webhooks"),
+    }
 
     let app = App {
         db: db.clone(),

@@ -30,6 +30,8 @@ pub trait Webhooks: Subscribers {
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()>;
     /// Does not send what is waiting. A change that has not ended yet can still add more.
     async fn drop_deliveries(&mut self, webhook: Uuid) -> Result<()>;
+    /// Before all others, and without a pause after failures. What is being sent now ends first.
+    async fn send_first(&mut self, webhook: Uuid, message: Uuid) -> Result<()>;
     /// Locks the webhook. False when the claim is not valid any more, and nothing changes.
     /// Failures are forgotten after a success, and when no message is waiting any more.
     async fn settle(&mut self, claim: &Claim, attempt: &Attempt) -> Result<bool>;
@@ -39,7 +41,8 @@ pub trait Webhooks: Subscribers {
 #[async_trait]
 pub trait Outbox: Send + Sync {
     /// The next message that is due, of the webhook that has waited longest. For the time of
-    /// `lease`, nobody else gets a message for the same webhook.
+    /// `lease`, nobody else gets a message for the same webhook. Does not wait for one that
+    /// somebody is changing.
     async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>>;
 }
 

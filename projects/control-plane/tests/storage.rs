@@ -540,7 +540,7 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
     let mut revoking = db.begin().await.unwrap();
     revoking.edge_key(key).await.unwrap();
     revoking.role(OPERATOR, role).await.unwrap();
-    revoking.token_name(OPERATOR, token).await.unwrap();
+    revoking.token(OPERATOR, token).await.unwrap();
     let revoke = async {
         tokio::time::sleep(WHILE).await;
         revoking.delete_edge_key(key).await?;
@@ -1224,6 +1224,42 @@ async fn a_changed_webhook_forgets_what_is_being_sent() {
     tx.disable_webhook(id).await.unwrap();
     tx.drop_deliveries(id).await.unwrap();
     assert!(tx.subscriptions(OPERATOR).await.unwrap().is_empty());
+    tx.commit().await.unwrap();
+    assert!(db.claim(LEASE, 3).await.unwrap().is_none());
+}
+
+/// Deleting a large organization can take long, and locks its webhooks first.
+#[tokio::test]
+async fn a_locked_webhook_holds_up_no_other() {
+    let (db, _own) = prepared().await;
+    let first = webhook(&*db, "a", 1).await;
+    webhook(&*db, "b", 1).await;
+    let mut long = db.begin().await.unwrap();
+    long.webhook(OPERATOR, first).await.unwrap();
+    let claim = timeout(SOON, db.claim(LEASE, 3)).await.unwrap().unwrap().unwrap();
+    assert_eq!(claim.name, "b");
+    assert!(timeout(SOON, db.claim(LEASE, 3)).await.unwrap().unwrap().is_none());
+    drop(long);
+}
+
+#[tokio::test]
+async fn one_message_can_go_first() {
+    let (db, _own) = prepared().await;
+    let id = webhook(&*db, "a", 2).await;
+    let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let pause = Attempt { pause: LEASE, ..attempt(false, Some(LEASE)) };
+    assert!(settle(&*db, &claim, pause).await);
+    assert!(db.claim(LEASE, 3).await.unwrap().is_none(), "a pause");
+    let mut tx = db.begin().await.unwrap();
+    let data = json!({});
+    let urgent = message(id, &data);
+    tx.insert_delivery(&urgent).await.unwrap();
+    tx.send_first(id, urgent.message).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(db.claim(LEASE, 3).await.unwrap().unwrap().message, urgent.message);
+    // Still only one at a time.
+    let mut tx = db.begin().await.unwrap();
+    tx.send_first(id, urgent.message).await.unwrap();
     tx.commit().await.unwrap();
     assert!(db.claim(LEASE, 3).await.unwrap().is_none());
 }

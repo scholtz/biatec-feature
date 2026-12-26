@@ -33,7 +33,7 @@ pub enum Answer {
 /// network of the control plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
-    /// Messages may not go there.
+    /// Messages may not go there, or nobody knows the name.
     Address,
     Connection,
     Timeout,
@@ -186,6 +186,7 @@ mod tests {
         assert_eq!(sender(false).send(&message("https://127.0.0.1/")).await, private);
         // The name is fine, but not where it leads.
         assert_eq!(sender(false).send(&message("https://localhost/")).await, private);
+        assert_eq!(sender(false).send(&message("https://nobody.invalid/")).await, private);
         let stranger = Message { organization: "acme".into(), ..message("https://localhost/") };
         assert_eq!(sender(true).send(&stranger).await, private);
         let closed = Answer::Failed(Problem::Connection);

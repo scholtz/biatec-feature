@@ -32,7 +32,7 @@ pub trait Access: Send {
 
     async fn insert_token(&mut self, token: &NewToken<'_>) -> Result<()>;
     /// Locks it. `Error::NotFound` when it does not exist.
-    async fn token_name(&mut self, organization: &str, id: Uuid) -> Result<String>;
+    async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken>;
     async fn delete_token(&mut self, id: Uuid) -> Result<()>;
 
     async fn insert_invitation(&mut self, invitation: &NewInvitation<'_>) -> Result<()>;
@@ -41,8 +41,9 @@ pub trait Access: Send {
     /// The organization and the project of an invitation. Without a lock, as those of its
     /// organization come first.
     async fn invited_to(&mut self, hash: &[u8]) -> Result<Option<(String, Option<String>)>>;
-    /// False when it does not exist.
-    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<bool>;
+    /// The project that it is limited to. Locks it. `Error::NotFound` when it does not exist.
+    async fn invitation_project(&mut self, organization: &str, id: Uuid) -> Result<Option<String>>;
+    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<()>;
 }
 
 /// For either a person or a directory group.
@@ -82,6 +83,13 @@ pub struct NewToken<'a> {
     pub owner: Option<&'a str>,
     /// `None` for one that does not expire.
     pub expires_in_days: Option<i32>,
+}
+
+#[derive(Debug)]
+pub struct StoredToken {
+    pub name: String,
+    pub project: Option<String>,
+    pub environment: Option<String>,
 }
 
 pub struct NewInvitation<'a> {

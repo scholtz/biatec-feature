@@ -69,6 +69,7 @@ macro_rules! records {
             SegmentRecord { project, key, name, description, version, updated_at } json { rule };
             SessionHolder { id, username, provider, organization };
             StoredConfig { version } json { config };
+            StoredToken { name, project, environment };
             StoredSnapshot { schema_version, checksum, content, published_at };
             Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } flatten { grant };

@@ -2601,6 +2601,38 @@ async fn webhooks_hear_about_the_changes_that_they_want() {
     assert!(test.heard().await.is_empty(), "only once");
 }
 
+/// Whoever hears that somebody got access also hears when it ends.
+#[tokio::test]
+async fn webhooks_of_a_project_hear_about_revoked_access() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let id = |made: Value| made["id"].as_str().unwrap().to_owned();
+    let hook = json!({"name": "x", "url": "https://example.com", "projects": ["acme.web"]});
+    test.webhook(&acme, hook).await;
+    let token = json!({"name": "ci", "role": "viewer", "project": "acme.web"});
+    let token = id(test.ok(&acme, "POST", "/tokens", token).await);
+    let invitation = json!({"role": "viewer", "project": "acme.web"});
+    let invitation = id(test.ok(&acme, "POST", "/invitations", invitation).await);
+    let person = test.ok(&acme, "GET", "/auth/me", json!({})).await["id"].clone();
+    let person = person.as_str().unwrap().trim_start_matches("user:");
+    let role = json!({"user_id": person, "role": "viewer", "project": "acme.web"});
+    let role = id(test.ok(&acme, "POST", "/role-bindings", role).await);
+    for (list, id) in [("tokens", &token), ("invitations", &invitation), ("role-bindings", &role)] {
+        test.ok(&acme, "DELETE", &format!("/{list}/{id}"), json!({})).await;
+    }
+    let heard = test.heard().await.into_iter().map(|(_, what)| what);
+    let kinds: Vec<_> = heard.map(|what| what.split(' ').next().unwrap().to_owned()).collect();
+    let expected = [
+        "token.create",
+        "invitation.create",
+        "role_binding.create",
+        "token.revoke",
+        "invitation.revoke",
+        "role_binding.delete",
+    ];
+    assert_eq!(kinds, expected);
+}
+
 #[tokio::test]
 async fn a_message_is_sent_until_it_arrives() {
     let (test, operator) = Test::new().await;

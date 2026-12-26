@@ -215,8 +215,10 @@ pub async fn delete_binding(
         organization: Some(&principal.organization),
         actor: &principal.name,
         action: "role_binding.delete",
+        project: before.project.as_deref(),
+        environment: before.environment.as_deref(),
         target: &id.to_string(),
-        before: Some(serde_json::to_value(before)?),
+        before: Some(serde_json::to_value(&before)?),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -297,13 +299,15 @@ pub async fn delete_token(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
     principal.still_administrator(&mut *tx, None, None).await?;
-    let token = tx.token_name(&principal.organization, id).await?;
+    let token = tx.token(&principal.organization, id).await?;
     tx.delete_token(id).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
         action: "token.revoke",
-        target: &token,
+        project: token.project.as_deref(),
+        environment: token.environment.as_deref(),
+        target: &token.name,
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
