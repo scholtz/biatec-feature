@@ -106,6 +106,10 @@ impl Connection for Bound {
     }
 
     async fn accepts(&mut self, entry: &Entry, password: &str) -> Result<bool> {
+        // LDAP treats this as an anonymous bind and lets it succeed.
+        if password.is_empty() {
+            return Ok(false);
+        }
         let bind = self.ldap.simple_bind(&entry.id, password).await.map_err(unavailable)?;
         match bind.rc {
             0 => Ok(true),

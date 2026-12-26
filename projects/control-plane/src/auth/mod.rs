@@ -363,7 +363,6 @@ pub struct Identity {
 }
 
 /// Somebody whose identity is confirmed, but who has no session yet.
-#[derive(Debug)]
 pub struct SignedIn {
     person: Uuid,
     /// Of a local account, the one that the password was compared with.
@@ -417,8 +416,7 @@ impl Guess<'_> {
 /// Checks a password against the directory or the local accounts.
 pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
     let username = username.trim().to_lowercase();
-    // LDAP treats a bind without password as anonymous and lets it succeed.
-    // And a name that is too long to store its failures is nobody's.
+    // A name that is too long to store its failures is nobody's.
     let nobody = username.is_empty() || username.chars().count() > LONGEST_NAME;
     if nobody || password.is_empty() {
         return Err(Error::InvalidCredentials);
