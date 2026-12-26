@@ -43,8 +43,9 @@ const INSTRUCTIONS: &str = "Feature flags of Biatec Feature. A project has flags
     its own configuration in every environment, such as development or production. Read a flag \
     before you change it, and send the version that you read. Changes take effect at once, also \
     in production, unless list_environments shows needs_approval for the environment. Then \
-    direct changes are refused with the code approval_required: use propose_change, and a \
-    person approves it. Try out rules with evaluate_flag.";
+    changes of flags and segments that applications there could notice are refused with the \
+    code approval_required: use propose_change, and a person approves it. Starting and stopping \
+    experiments, and turn_off_flag, never need approval. Try out rules with evaluate_flag.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Effect {
@@ -119,8 +120,8 @@ const TOOLS: &[Definition] = tools! {
     who_am_i Reads get "/auth/me",
         "The identity, organization and roles of the API token in use";
     list_environments Reads get "/environments",
-        "List the environments. Changes need the approval of a second person where needs_approval \
-         is true. Everywhere else they take effect at once, even if the environment is protected";
+        "List the environments. Changes of flags and segments need the approval of a second \
+         person where needs_approval is true. Everywhere else they take effect at once, even if the environment is protected";
     get_audit_log Reads get "/audit" ? AUDIT,
         "Who changed what and when, the newest first";
 
@@ -169,9 +170,12 @@ const TOOLS: &[Definition] = tools! {
     create_experiment Adds post "/projects/{project}/experiments" + experiment,
         "Plan an experiment that compares the variants of a flag. It does not start yet";
     start_experiment Changes post "/projects/{project}/experiments/{experiment}/start",
-        "Start an experiment. Its flag cannot be changed in this environment while it runs";
+        "Start an experiment at once, without approval in any environment. While it runs, the \
+         split of its flag is locked in this environment, and the variants and archiving \
+         everywhere. The flag can still be switched off";
     stop_experiment Changes post "/projects/{project}/experiments/{experiment}/stop",
-        "Stop an experiment for good. The flag stays as it is";
+        "Stop an experiment at once and for good, without approval in any environment. The flag \
+         stays as it is, and can be switched off without stopping the experiment";
     get_experiment_results Reads get "/projects/{project}/experiments/{experiment}/results",
         "Read the results of an experiment, with confidence intervals and a verdict";
 };
