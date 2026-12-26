@@ -196,8 +196,8 @@ impl Catalog for MySql {
 
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>> {
         let rows = sqlx::query_as(
-            "select id, project, title, `change`, status, author_id, author, reviewer, comment,
-                 created_at, resolved_at
+            "select id, project, title, `change`, status, author_id, person, author, reviewer,
+                 comment, created_at, resolved_at
              from (select r.*, sum(length(`change`))
                           over (order by status = 'open' desc, created_at desc, id) as bytes
                    from (select * from change_requests where project = ?

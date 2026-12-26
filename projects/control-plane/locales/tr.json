@@ -55,6 +55,7 @@
   "ProposalIncomplete": "bir başlık ve en az bir değişiklik gerekli",
   "RequestNotOpen": "bu değişiklik isteği açık değil",
   "SecondPersonRequired": "bunu ikinci bir kişinin onaylaması gerekiyor",
+  "PersonUnknown": "önceki bir sürüm bu token'ı kimin oluşturduğunu kaydetmedi. Token'ı ve önerilerini yeniden oluşturun",
   "ExperimentsOff": "deneyler kapalı",
   "MetricRequired": "koruma metriği olmayan en az bir metrik gerekli",
   "MetricEventLength": "metrik olayları 1 ile 100 karakter arasında olmalıdır",

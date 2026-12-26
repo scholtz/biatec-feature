@@ -148,7 +148,15 @@ impl Test {
         let mut tx = self.app.db.begin().await.unwrap();
         for id in &ids {
             let (title, author_id, author) = ("x", "x", "x");
-            let request = NewRequest { id: *id, project, title, changes: &[], author_id, author };
+            let request = NewRequest {
+                id: *id,
+                project,
+                title,
+                changes: &[],
+                author_id,
+                person: None,
+                author,
+            };
             tx.insert_request(&request).await.unwrap();
         }
         tx.commit().await.unwrap();
@@ -342,8 +350,22 @@ async fn nobody_approves_their_own_change_with_a_token() {
         (&json!("cancelled"), &json!("second (token)"))
     );
 
+    // Another token of the author needs the role for that.
+    let viewer = test.token(&admin, "viewer", json!({})).await;
+    assert_eq!(send(&viewer, &decide(&own, "reject"), &json!({})).await.0, StatusCode::FORBIDDEN);
+
+    // Nobody knows who created a token of the previous version.
     let token = test.token(&bob, "approver", json!({})).await;
-    assert_eq!(send(&token, &decide(&own, "approve"), &json!({})).await.0, StatusCode::NO_CONTENT);
+    let forget = "update organization_tokens set owner = null where role = 'approver'";
+    test.direct.run(forget).await.unwrap();
+    let approve = decide(&own, "approve");
+    assert_eq!(send(&token, &approve, &json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&token, requests, &proposal).await.0, StatusCode::FORBIDDEN);
+    let token = test.token(&bob, "approver", json!({})).await;
+    // It had stored the author, which is enough for a person.
+    test.direct.run("update change_requests set person = null").await.unwrap();
+    assert_eq!(send(&first, &approve, &json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&token, &approve, &json!({})).await.0, StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]
@@ -2416,7 +2438,7 @@ async fn lists_are_complete() {
     let author = requests[0]["author_id"].clone();
     let request = |title: &str, change: &Value| {
         json!({"id": "id", "project": "acme.web", "title": title, "change": change["changes"],
-            "status": "open", "author_id": author, "author": "acme (local)", "reviewer": null,
+            "status": "open", "author_id": author, "person": author, "author": "acme (local)", "reviewer": null,
             "comment": "", "created_at": "time", "resolved_at": null})
     };
     // Parts that were not sent are stored as null.

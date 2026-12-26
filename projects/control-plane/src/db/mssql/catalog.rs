@@ -179,8 +179,8 @@ impl Catalog for SqlServer {
 
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>> {
         let rows =
-            sql("select id, project, title, change, status, author_id, author, reviewer, comment,
-                 created_at, resolved_at
+            sql("select id, project, title, change, status, author_id, person, author, reviewer,
+                 comment, created_at, resolved_at
              from (select r.*, sum(datalength(change) / 2) over (
                            order by iif(status = 'open', 0, 1), created_at desc, id
                            rows unbounded preceding) as bytes

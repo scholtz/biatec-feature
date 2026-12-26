@@ -13,7 +13,7 @@ macro_rules! records {
             AuditRecord { id, at, actor, action, project, environment, target,
                 organization }
                 optional { before, after };
-            ChangeRequestRecord { id, project, title, status, author_id, author,
+            ChangeRequestRecord { id, project, title, status, author_id, person, author,
                 reviewer, comment, created_at, resolved_at }
                 json { change };
             EdgeCount { environment, online, behind };
@@ -43,7 +43,7 @@ macro_rules! records {
             MemberRecord { id, provider, username, display_name, disabled };
             Membership { key, name, approvals };
             OpenInvitation { id, creator, organization, role, project };
-            OpenRequest { author_id, title } json { changes };
+            OpenRequest { author_id, person, title } json { changes };
             OrganizationRecord { key, name, approvals, blocked, created_at };
             OrganizationSummary { key, name, blocked, created_at, created_by,
                 projects };

@@ -55,6 +55,7 @@
   "ProposalIncomplete": "diperlukan judul dan minimal satu perubahan",
   "RequestNotOpen": "permintaan perubahan ini tidak terbuka",
   "SecondPersonRequired": "orang kedua harus menyetujui ini",
+  "PersonUnknown": "versi sebelumnya tidak menyimpan siapa yang membuat token ini. Buat ulang token dan usulannya",
   "ExperimentsOff": "fitur eksperimen dimatikan",
   "MetricRequired": "diperlukan minimal satu metrik yang bukan guardrail",
   "MetricEventLength": "peristiwa metrik harus memiliki 1 hingga 100 karakter",

@@ -55,6 +55,7 @@
   "ProposalIncomplete": "sono necessari un titolo e almeno una modifica",
   "RequestNotOpen": "questa richiesta di modifica non è aperta",
   "SecondPersonRequired": "l'approvazione spetta a una seconda persona",
+  "PersonUnknown": "una versione precedente non ha salvato chi ha creato questo token. Crea di nuovo il token e le sue proposte",
   "ExperimentsOff": "gli esperimenti sono disattivati",
   "MetricRequired": "è necessaria almeno una metrica che non sia di guardrail",
   "MetricEventLength": "gli eventi delle metriche devono avere da 1 a 100 caratteri",

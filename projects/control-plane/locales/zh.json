@@ -55,6 +55,7 @@
   "ProposalIncomplete": "必须提供标题和至少一项变更",
   "RequestNotOpen": "此变更请求不是待处理状态",
   "SecondPersonRequired": "须由第二个人批准",
+  "PersonUnknown": "早期版本没有保存此令牌的创建者。请重新创建该令牌及其提议",
   "ExperimentsOff": "实验功能已关闭",
   "MetricRequired": "至少需要一个非护栏指标",
   "MetricEventLength": "指标事件的长度必须为 1 到 100 个字符",

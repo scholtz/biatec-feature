@@ -99,6 +99,8 @@ export interface ChangeRequest {
   change: Change[];
   status: 'open' | 'applied' | 'rejected' | 'cancelled';
   author_id: string;
+  /** The person behind the author, when it is a token. */
+  person: string | null;
   author: string;
   reviewer: string | null;
   comment: string;

@@ -449,6 +449,9 @@ pub async fn propose(
     for change in &body.changes {
         principal.require(Role::Editor, Some(&project), scope(change))?;
     }
+    if principal.person.is_none() {
+        return Err(Error::Forbidden(Message::PersonUnknown));
+    }
     // A trial run reports mistakes to the author instead of the reviewer.
     let mut trial = app.db.begin().await?;
     execute(&mut *trial, &principal.name, &project, body.changes.clone(), Approval::Given).await?;
@@ -464,7 +467,8 @@ pub async fn propose(
         project: &project,
         title: body.title.trim(),
         changes: &body.changes,
-        author_id: &principal.person,
+        author_id: &principal.id,
+        person: principal.person.as_deref(),
         author: &principal.name,
     };
     tx.insert_request(&request).await?;
@@ -496,6 +500,12 @@ async fn find_request(tx: &mut dyn Transaction, project: &str, id: Uuid) -> Resu
     request.ok_or(Error::Conflict(Message::RequestNotOpen))
 }
 
+/// The person who made a proposal, with whatever.
+fn proposer(request: &OpenRequest) -> Option<&str> {
+    let signed_in = || Some(&*request.author_id).filter(|id| id.starts_with("user:"));
+    request.person.as_deref().or_else(signed_in)
+}
+
 pub async fn approve(
     State(app): State<App>,
     principal: Principal,
@@ -506,8 +516,10 @@ pub async fn approve(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
-    if request.author_id == principal.person {
-        return Err(Error::Forbidden(Message::SecondPersonRequired));
+    match (proposer(&request), &principal.person) {
+        (Some(proposer), Some(person)) if proposer != person => {}
+        (Some(_), Some(_)) => return Err(Error::Forbidden(Message::SecondPersonRequired)),
+        _ => return Err(Error::Forbidden(Message::PersonUnknown)),
     }
     for change in &request.changes {
         principal.require(Role::Approver, Some(&project), scope(change))?;
@@ -536,7 +548,9 @@ pub async fn reject(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
-    let status = if request.author_id == principal.person {
+    // Other tokens of the same person need the role, as they may have a smaller one.
+    let own = request.author_id == principal.id || proposer(&request) == Some(&principal.id);
+    let status = if own {
         "cancelled"
     } else {
         for change in &request.changes {

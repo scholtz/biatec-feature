@@ -55,6 +55,7 @@
   "ProposalIncomplete": "タイトルと1つ以上の変更が必要です",
   "RequestNotOpen": "この変更リクエストは未処理の状態ではありません",
   "SecondPersonRequired": "別の担当者による承認が必要です",
+  "PersonUnknown": "以前のバージョンでは、このトークンの作成者が保存されていません。トークンとその提案を作り直してください",
   "ExperimentsOff": "実験機能はオフになっています",
   "MetricRequired": "ガードレールではない指標が1つ以上必要です",
   "MetricEventLength": "指標のイベント名は1～100文字にしてください",

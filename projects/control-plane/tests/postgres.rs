@@ -40,7 +40,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator() {
         project: None,
         environment: None,
         created_by: "acme",
-        owner: "user:acme",
+        owner: Some("user:acme"),
         expires_in_days: None,
     };
     tx.insert_token(&token).await.unwrap();

@@ -1,0 +1,3 @@
+-- The person behind it, as `user:` and the id. Null when nobody knows: the previous version
+-- does not write it, so this must stay possible.
+alter table change_requests add column person varchar(100);

@@ -55,6 +55,7 @@
   "ProposalIncomplete": "se requieren un título y al menos un cambio",
   "RequestNotOpen": "esta solicitud de cambio no está abierta",
   "SecondPersonRequired": "una segunda persona debe aprobar esto",
+  "PersonUnknown": "una versión anterior no guardó quién creó este token. Cree de nuevo el token y sus propuestas",
   "ExperimentsOff": "los experimentos están desactivados",
   "MetricRequired": "se requiere al menos una métrica que no sea guardrail",
   "MetricEventLength": "los eventos de las métricas deben tener entre 1 y 100 caracteres",

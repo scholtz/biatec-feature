@@ -55,6 +55,7 @@
   "ProposalIncomplete": "un titre et au moins une modification sont requis",
   "RequestNotOpen": "cette demande de modification n’est pas ouverte",
   "SecondPersonRequired": "une deuxième personne doit approuver cette demande",
+  "PersonUnknown": "une version antérieure n'a pas enregistré qui a créé ce jeton. Créez de nouveau le jeton et ses propositions",
   "ExperimentsOff": "les expériences sont désactivées",
   "MetricRequired": "il faut au moins une métrique qui ne soit pas un garde-fou",
   "MetricEventLength": "les événements de métrique doivent contenir de 1 à 100 caractères",
