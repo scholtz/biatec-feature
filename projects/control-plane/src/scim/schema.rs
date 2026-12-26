@@ -1,5 +1,7 @@
 //! The attributes that this product keeps, and how their values are read.
 
+use std::collections::HashSet;
+
 use serde_json::{Map, Value, json};
 
 use super::{Kind, Problem, Result};
@@ -204,9 +206,9 @@ impl Attribute {
             Value::Array(values) => values.as_slice(),
             one => std::slice::from_ref(one),
         };
-        let mut read: Vec<Value> = vec![];
+        let (mut read, mut known) = (vec![], HashSet::new());
         for value in given {
-            read.extend(self.read_one(value)?.filter(|value| !read.contains(value)));
+            read.extend(self.read_one(value)?.filter(|value| known.insert(value.clone())));
         }
         Ok((!read.is_empty()).then(|| read.into()))
     }

@@ -2845,6 +2845,13 @@ impl Test {
         Some(User(cookie.split(';').next().unwrap().to_owned()))
     }
 
+    /// The account of a session. `None` when it has ended.
+    async fn person(&self, user: &User) -> Option<String> {
+        let (status, me) = self.call(user, "GET", "/auth/me", json!({})).await;
+        let id = || me["id"].as_str().unwrap().trim_start_matches("user:").to_owned();
+        (status == StatusCode::OK).then(id)
+    }
+
     async fn provider(&self, admin: &User) -> User {
         User(self.token(admin, "admin", json!({})).await)
     }
@@ -2871,9 +2878,9 @@ async fn an_identity_provider_manages_accounts() {
 
     // The same person signs in, and the token does not rename the account.
     let session = test.arrives("e1", "other name", &["staff"]).await.unwrap();
-    assert_eq!(test.call(&session, "GET", "/auth/me", json!({})).await.0, StatusCode::OK);
+    let person = test.person(&session).await.unwrap();
     let users = test.ok(&admin, "GET", "/users", json!({})).await;
-    let account = users.as_array().unwrap().iter().find(|user| user["id"] == *id).unwrap();
+    let account = users.as_array().unwrap().iter().find(|user| user["id"] == person).unwrap();
     assert_eq!(account["username"], "Eva@example.com");
     assert_eq!(
         (&account["display_name"], &account["groups"]),
@@ -2935,9 +2942,9 @@ async fn an_identity_provider_manages_accounts() {
         assert_eq!(test.scim(&entra, method, &path, Value::Null).await.0, 404);
     }
     assert!(test.arrives("e1", "eva", &[]).await.is_none());
-    let (status, again) = test.scim(&entra, "POST", "/Users", eva).await;
-    assert_eq!((status, again["id"].as_str().unwrap()), (201, id.as_str()), "the same account");
-    assert!(test.arrives("e1", "eva", &[]).await.is_some());
+    assert_eq!(test.scim(&entra, "POST", "/Users", eva).await.0, 201);
+    let again = test.arrives("e1", "eva", &[]).await.unwrap();
+    assert_eq!(test.person(&again).await.unwrap(), person, "the same account");
 }
 
 /// Local accounts and those of other providers are nothing that SCIM can see or take over.
@@ -2960,13 +2967,12 @@ async fn an_identity_provider_reaches_only_its_own_accounts() {
     // another claim.
     let old = test.arrives("former x", "xena", &[]).await.unwrap();
     let me = test.arrives("x", "xena", &[]).await.unwrap();
-    let id = |me: Value| me["id"].as_str().unwrap().trim_start_matches("user:").to_owned();
-    let person = id(test.ok(&me, "GET", "/auth/me", json!({})).await);
-    assert_eq!(id(test.ok(&old, "GET", "/auth/me", json!({})).await), person);
+    let person = test.person(&me).await;
+    assert!(person.is_some() && test.person(&old).await == person);
     let xena = json!({"userName": "xena@example.com", "externalId": "x", "active": false});
-    let (status, xena) = test.scim(&okta, "POST", "/Users", xena).await;
-    assert_eq!((status, xena["id"].as_str().unwrap()), (201, person.as_str()));
-    assert_eq!(test.call(&me, "GET", "/auth/me", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(test.scim(&okta, "POST", "/Users", xena).await.0, 201);
+    assert_eq!(test.person(&me).await, None);
+    assert!(test.arrives("x", "xena", &[]).await.is_none());
 
     // The id of an account that others cannot have.
     let two = json!({"userName": "two", "externalId": "x"});
@@ -2996,6 +3002,45 @@ async fn an_identity_provider_reaches_only_its_own_accounts() {
     test.router = api::router(test.app.clone());
     let (status, problem) = test.scim(&okta, "GET", "/Users", Value::Null).await;
     assert!(status == 404 && problem["detail"].as_str().unwrap().contains("OpenID"));
+}
+
+/// The operator notices later that `externalId` was mapped to the wrong attribute.
+#[tokio::test]
+async fn a_wrong_external_id_can_be_corrected() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let rename = |id: &str| patch_op(json!([{"op": "replace", "path": "externalId", "value": id}]));
+    let mut paths = vec![];
+    for name in ["eva", "bob"] {
+        let user = json!({"userName": name, "externalId": name});
+        let id = test.scim(&entra, "POST", "/Users", user).await.1["id"].clone();
+        paths.push(format!("/Users/{}", id.as_str().unwrap()));
+    }
+    // Eva already works with an account of her own. Somebody else got hers.
+    let eva = test.arrives("oid-eva", "eva", &[]).await.unwrap();
+    let person = test.person(&eva).await;
+    let stranger = test.arrives("eva", "x", &[]).await.unwrap();
+    let (status, corrected) = test.scim(&entra, "PATCH", &paths[0], rename("oid-eva")).await;
+    assert_eq!((status, &corrected["externalId"]), (200, &json!("oid-eva")), "{corrected}");
+    assert_eq!(format!("/Users/{}", corrected["id"].as_str().unwrap()), paths[0]);
+    assert_eq!(test.person(&stranger).await, None);
+    assert_eq!(test.person(&eva).await, person, "she keeps her session");
+    // What the stranger gets now is another account, not the one that was Eva's.
+    let again = test.arrives("eva", "x", &[]).await.unwrap();
+    assert!(test.person(&again).await.is_some_and(|again| Some(&again) != person.as_ref()));
+    let off = patch_op(json!([{"op": "replace", "path": "active", "value": false}]));
+    assert_eq!(test.scim(&entra, "PATCH", &paths[0], off).await.0, 200);
+    assert_eq!(test.person(&eva).await, None);
+    assert!(test.arrives("oid-eva", "eva", &[]).await.is_none());
+
+    // Bob has not signed in with the right id yet, so that his account only gets another one.
+    let stranger = test.arrives("bob", "x", &[]).await.unwrap();
+    let account = test.person(&stranger).await;
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-eva")).await.0, 409);
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-bob")).await.0, 200);
+    assert_eq!(test.person(&stranger).await, None);
+    let bob = test.arrives("oid-bob", "bob", &[]).await.unwrap();
+    assert_eq!(test.person(&bob).await, account);
 }
 
 #[tokio::test]

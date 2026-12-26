@@ -40,7 +40,11 @@ pub trait Provisioning: Send {
     /// that existed before.
     async fn insert_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()>;
 
+    /// Also when `person` is another account than before.
     async fn update_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()>;
+
+    /// Nobody can sign in to the account any more, and it has another id.
+    async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()>;
 
     /// The account stays, for the audit log and its roles.
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()>;
@@ -48,6 +52,8 @@ pub trait Provisioning: Send {
 
 pub struct UserToProvision<'a> {
     pub id: Uuid,
+    /// The id of the account.
+    pub person: Uuid,
     pub external_id: &'a str,
     pub user_name: &'a str,
     /// The name in lower case, which only one of them can have.
@@ -61,6 +67,8 @@ pub struct UserToProvision<'a> {
 #[derive(Debug, Clone, Serialize)]
 pub struct ProvisionedUser {
     pub id: Uuid,
+    /// The id of the account.
+    pub person: Uuid,
     pub external_id: String,
     pub disabled: bool,
     pub attributes: Value,

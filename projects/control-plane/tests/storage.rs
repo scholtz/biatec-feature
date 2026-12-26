@@ -1333,8 +1333,10 @@ async fn provisioned_accounts() {
         db.save_identity(&identity).await.unwrap()
     };
     let attributes = json!({"userName": "Eva", "name": {"givenName": "Eva \u{1f600}"}});
-    let account = |id, external_id, key| UserToProvision {
-        id,
+    // Provisioned with the same id as the account, except for one.
+    let account = |person, external_id, key| UserToProvision {
+        id: person,
+        person,
         external_id,
         user_name: "Eva",
         key,
@@ -1397,9 +1399,19 @@ async fn provisioned_accounts() {
     let names: Vec<_> = db.users().await.unwrap().into_iter().map(|user| user.username).collect();
     assert_eq!(names, ["Eva", "Eva"], "not renamed at sign-in");
 
+    // It moves to another account, and the old one is nobody's.
+    let other = sign_in("e3", "eva").await.0;
+    let mut tx = db.begin().await.unwrap();
+    tx.retire_identity(eva, "retired").await.unwrap();
+    let moved = UserToProvision { person: other, ..account(eva, "e3", "eva") };
+    tx.update_provisioned(&moved).await.unwrap();
+    tx.commit().await.unwrap();
+    let found = find(UserKey::ExternalId("e3")).await.unwrap();
+    assert_eq!((found.id, found.person), (eva, other));
+    assert_eq!(sign_in("retired", "x").await, (eva, true));
     let mut tx = db.begin().await.unwrap();
     tx.delete_provisioned(eva).await.unwrap();
     tx.commit().await.unwrap();
     assert!(find(UserKey::Id(eva)).await.is_none());
-    assert_eq!(sign_in("e1", "someone").await, (eva, false), "the account is still there");
+    assert_eq!(sign_in("e3", "someone").await, (other, false), "the account is still there");
 }

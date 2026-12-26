@@ -439,12 +439,13 @@ impl Wanted {
 
     fn account<'a>(
         &'a self,
-        id: Uuid,
+        (id, person): (Uuid, Uuid),
         external_id: &'a str,
         disabled: bool,
     ) -> UserToProvision<'a> {
         UserToProvision {
             id,
+            person,
             external_id,
             user_name: &self.name,
             key: &self.key,
@@ -481,6 +482,22 @@ async fn log(
     Ok(audit(tx, entry).await?)
 }
 
+/// An id at sign-in that no provider has.
+fn nobody(person: Uuid) -> String {
+    format!("scim:{person}")
+}
+
+/// The account that signs in with this id, if there is one. It is an error when it is
+/// provisioned as somebody else.
+async fn unmanaged(tx: &mut dyn Transaction, external_id: &str) -> Result<Option<Uuid>> {
+    match tx.identity(external_id).await? {
+        Some((_, true)) => {
+            Err(Problem::new(Kind::Uniqueness, "another user has this externalId").into())
+        }
+        account => Ok(account.map(|(person, _)| person)),
+    }
+}
+
 async fn create(
     State(app): State<App>,
     caller: Caller,
@@ -489,33 +506,27 @@ async fn create(
 ) -> Result<Response> {
     let wanted = Wanted::new(USER.read(&message)?)?;
     let mut tx = begin(&app, &caller).await?;
+    // Somebody who has signed in before, or was provisioned before.
     let known = match &wanted.external_id {
-        Some(id) => tx.identity(id).await?,
+        Some(id) => unmanaged(&mut *tx, id).await?,
         None => None,
     };
-    let (id, exists) = match known {
-        Some((_, true)) => {
-            return Err(Problem::new(Kind::Uniqueness, "another user has this externalId").into());
-        }
-        // Somebody who has signed in before, or was provisioned before.
-        Some((id, false)) => (id, true),
-        None => (Uuid::new_v4(), false),
-    };
+    let (id, person) = (Uuid::new_v4(), known.unwrap_or_else(Uuid::new_v4));
     let disabled = wanted.active == Some(false);
-    // Nobody can sign in before the provider says who it is.
-    let nobody = format!("scim:{id}");
-    let account = wanted.account(id, wanted.external_id.as_deref().unwrap_or(&nobody), disabled);
-    if !exists {
+    let nobody = nobody(person);
+    let external_id = wanted.external_id.as_deref().unwrap_or(&nobody);
+    let account = wanted.account((id, person), external_id, disabled);
+    if known.is_none() {
         tx.insert_identity(&account).await?;
     }
     tx.insert_provisioned(&account).await?;
-    if exists {
+    if known.is_some() {
         tx.update_provisioned(&account).await?;
         if disabled {
-            tx.end_sessions_of(id).await?;
+            tx.end_sessions_of(person).await?;
         }
     }
-    let action = if exists { "user.update" } else { "user.create" };
+    let action = if known.is_some() { "user.update" } else { "user.create" };
     let after = json!({ "provisioned": true, "disabled": disabled });
     log(&mut *tx, &caller, action, &wanted.name, after).await?;
     let user = tx.provisioned_user(id).await?;
@@ -548,10 +559,25 @@ async fn update(
     if same {
         return Ok(before);
     }
-    tx.update_provisioned(&wanted.account(id, external_id, disabled)).await?;
-    if disabled {
-        tx.end_sessions_of(id).await?;
+    let renamed = external_id != before.external_id;
+    let existing = match renamed {
+        true => unmanaged(&mut *tx, external_id).await?,
+        false => None,
+    };
+    // Whoever was signed in may not be the person that the account belongs to now.
+    if disabled || renamed {
+        tx.end_sessions_of(before.person).await?;
     }
+    // The person has signed in with the right id before the provider knew it, and works with
+    // that account.
+    if let Some(person) = existing {
+        tx.retire_identity(before.person, &nobody(before.person)).await?;
+        if disabled {
+            tx.end_sessions_of(person).await?;
+        }
+    }
+    let person = existing.unwrap_or(before.person);
+    tx.update_provisioned(&wanted.account((id, person), external_id, disabled)).await?;
     let names = USER.attributes.iter().map(|a| a.name).chain(["externalId"]);
     let changed = names.filter(|name| wanted.attributes.get(name) != before.attributes.get(name));
     let after = json!({ "disabled": disabled, "changed": changed.collect::<Vec<_>>() });
@@ -610,11 +636,11 @@ async fn remove(
 ) -> Result<StatusCode> {
     let id = id_of(&id)?;
     let mut tx = begin(&app, &caller).await?;
-    found(tx.provisioned_user(id).await)?;
-    tx.update_user(id, Some(true), None).await?;
-    tx.end_sessions_of(id).await?;
+    let person = found(tx.provisioned_user(id).await)?.person;
+    tx.update_user(person, Some(true), None).await?;
+    tx.end_sessions_of(person).await?;
     tx.delete_provisioned(id).await?;
-    let name = tx.person(id).await?.username;
+    let name = tx.person(person).await?.username;
     let after = json!({ "provisioned": false, "disabled": true });
     log(&mut *tx, &caller, "user.update", &name, after).await?;
     tx.commit().await?;

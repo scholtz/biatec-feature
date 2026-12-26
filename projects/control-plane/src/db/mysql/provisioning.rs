@@ -9,7 +9,7 @@ use crate::db::{Provisioned, ProvisionedUser, Provisioning, Result, UserKey, Use
 macro_rules! users {
     ($rest:literal) => {
         concat!(
-            "select u.id, u.external_id, u.disabled, p.attributes, p.created_at, p.updated_at
+            "select p.id, p.person, u.external_id, u.disabled, p.attributes, p.created_at, p.updated_at
              from provisioned_users p join users u on u.id = p.person ",
             $rest
         )
@@ -24,13 +24,13 @@ impl Provisioned for MySql {
     }
 
     async fn provisioned_users(&self, skip: i64, limit: i64) -> Result<Vec<ProvisionedUser>> {
-        let rows = sqlx::query_as(users!("order by p.created_at, p.person limit ?, ?"));
+        let rows = sqlx::query_as(users!("order by p.created_at, p.id limit ?, ?"));
         Ok(rows.bind(skip).bind(limit).fetch_all(&self.pool).await?)
     }
 
     async fn find_provisioned_user(&self, key: UserKey<'_>) -> Result<Option<ProvisionedUser>> {
         let row = match key {
-            UserKey::Id(id) => sqlx::query_as(users!("where p.person = ?")).bind(id),
+            UserKey::Id(id) => sqlx::query_as(users!("where p.id = ?")).bind(id),
             UserKey::Name(name) => sqlx::query_as(users!("where p.`key` = ?")).bind(name),
             UserKey::ExternalId(id) => {
                 sqlx::query_as(users!("where u.provider = 'oidc' and u.external_id = ?")).bind(id)
@@ -44,7 +44,7 @@ impl Provisioned for MySql {
 impl Provisioning for Session {
     async fn provisioned_user(&mut self, id: Uuid) -> Result<ProvisionedUser> {
         let row = sqlx::query_as(users!(
-            "where p.person = ?
+            "where p.id = ?
              for update"
         ));
         Ok(row.bind(id).fetch_one(&mut *self.0).await?)
@@ -63,7 +63,7 @@ impl Provisioning for Session {
             "insert into users (id, provider, external_id, username, display_name, disabled)
              values (?, 'oidc', ?, ?, ?, ?)",
         )
-        .bind(user.id)
+        .bind(user.person)
         .bind(user.external_id)
         .bind(user.user_name)
         .bind(user.display_name)
@@ -74,12 +74,17 @@ impl Provisioning for Session {
     }
 
     async fn insert_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()> {
-        sqlx::query("insert into provisioned_users (person, `key`, attributes) values (?, ?, ?)")
-            .bind(user.id)
-            .bind(user.key)
-            .bind(Json(user.attributes))
-            .execute(&mut *self.0)
-            .await?;
+        // The new row locks the account too, but less than what follows.
+        self.claim_person(user.person).await?;
+        sqlx::query(
+            "insert into provisioned_users (id, person, `key`, attributes) values (?, ?, ?, ?)",
+        )
+        .bind(user.id)
+        .bind(user.person)
+        .bind(user.key)
+        .bind(Json(user.attributes))
+        .execute(&mut *self.0)
+        .await?;
         Ok(())
     }
 
@@ -92,13 +97,14 @@ impl Provisioning for Session {
         .bind(user.user_name)
         .bind(user.display_name)
         .bind(user.disabled)
-        .bind(user.id)
+        .bind(user.person)
         .execute(&mut *self.0)
         .await?;
         sqlx::query(
-            "update provisioned_users set `key` = ?, attributes = ?, updated_at = now(6)
-             where person = ?",
+            "update provisioned_users set person = ?, `key` = ?, attributes = ?, updated_at = now(6)
+             where id = ?",
         )
+        .bind(user.person)
         .bind(user.key)
         .bind(Json(user.attributes))
         .bind(user.id)
@@ -107,8 +113,14 @@ impl Provisioning for Session {
         Ok(())
     }
 
+    async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()> {
+        let query = sqlx::query("update users set external_id = ?, disabled = true where id = ?");
+        query.bind(external_id).bind(person).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()> {
-        let query = sqlx::query("delete from provisioned_users where person = ?");
+        let query = sqlx::query("delete from provisioned_users where id = ?");
         query.bind(id).execute(&mut *self.0).await?;
         Ok(())
     }

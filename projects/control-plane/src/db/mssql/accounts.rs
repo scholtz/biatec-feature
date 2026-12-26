@@ -115,13 +115,13 @@ async fn update_identity(
     db: &mut Connection,
     identity: &NewIdentity<'_>,
 ) -> Result<Option<(Uuid, bool)>> {
-    sql("update users set
-             username = iif(p.person is null, @P3, username),
-             display_name = iif(p.person is null, @P4, display_name), groups = @P5
+    sql("update u set
+             username = iif(p.id is null, @P3, u.username),
+             display_name = iif(p.id is null, @P4, u.display_name), groups = @P5
          output inserted.id, inserted.disabled
-         from users left join provisioned_users p on p.person = id
-         where provider = @P1 and external_id = @P2
-             and external_bytes = cast(@P2 as varbinary(1400))")
+         from users u left join provisioned_users p on p.person = u.id
+         where u.provider = @P1 and u.external_id = @P2
+             and u.external_bytes = cast(@P2 as varbinary(1400))")
     .bind(identity.provider)
     .bind(Text(identity.external_id))
     .bind(Text(identity.username))

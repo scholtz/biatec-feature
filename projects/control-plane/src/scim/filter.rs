@@ -11,6 +11,8 @@ use super::{Kind, Problem, Result};
 
 /// Brackets and negations in each other. Every level needs some of the stack.
 const DEEPEST: usize = 20;
+/// Conditions in one filter, which also need some of the stack.
+const MOST: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
@@ -70,9 +72,14 @@ struct Parser<'a> {
     text: &'a str,
     at: usize,
     kind: Kind,
+    conditions: usize,
 }
 
 impl<'a> Parser<'a> {
+    fn new(text: &'a str, kind: Kind) -> Self {
+        Self { text, at: 0, kind, conditions: 0 }
+    }
+
     fn wrong(&self, expected: &str) -> Problem {
         let position = self.text[..self.at].chars().count() + 1;
         Problem::new(self.kind, format!("expected {expected} at character {position}"))
@@ -122,14 +129,17 @@ impl<'a> Parser<'a> {
 
     fn value(&mut self) -> Result<Value> {
         self.skip_spaces();
-        let mut values = serde_json::Deserializer::from_str(self.rest()).into_iter::<Value>();
-        match values.next() {
-            Some(Ok(value)) if !value.is_object() && !value.is_array() => {
-                self.at += values.byte_offset();
-                Ok(value)
-            }
-            _ => Err(self.wrong("a value")),
+        // A text ends with its quote, everything else before a space or a bracket.
+        if self.rest().starts_with('"') {
+            let mut texts = serde_json::Deserializer::from_str(self.rest()).into_iter::<String>();
+            let text = texts.next().and_then(Result::ok).ok_or_else(|| self.wrong("a value"))?;
+            self.at += texts.byte_offset();
+            return Ok(text.into());
         }
+        let word = self.word();
+        let value = serde_json::from_str(word).map_err(|_| self.wrong("a value"))?;
+        self.at += word.len();
+        Ok(value)
     }
 
     fn any(&mut self, scope: Scope<'_>, depth: usize) -> Result<Filter> {
@@ -149,8 +159,9 @@ impl<'a> Parser<'a> {
     }
 
     fn one(&mut self, scope: Scope<'_>, depth: usize) -> Result<Filter> {
-        if depth == DEEPEST {
-            return Err(self.wrong("fewer brackets"));
+        self.conditions += 1;
+        if depth == DEEPEST || self.conditions > MOST {
+            return Err(self.wrong("the end, as the filter is too long"));
         }
         let negated = self.keyword("not");
         if negated || self.rest().trim_start().starts_with('(') {
@@ -206,7 +217,7 @@ impl<'a> Parser<'a> {
 
 impl Filter {
     pub fn parse(schema: &Schema, text: &str) -> Result<Self> {
-        let mut parser = Parser { text, at: 0, kind: Kind::InvalidFilter };
+        let mut parser = Parser::new(text, Kind::InvalidFilter);
         let filter = parser.any(Scope::Resource(schema), 0)?;
         parser.end()?;
         Ok(filter)
@@ -324,7 +335,7 @@ fn compare(attribute: &Attribute, operator: Operator, found: &Value, wanted: &Va
 impl Path {
     /// `None` for an attribute of the standard that this product does not have.
     pub fn parse(schema: &Schema, text: &str) -> Result<Option<Self>> {
-        let mut parser = Parser { text, at: 0, kind: Kind::InvalidPath };
+        let mut parser = Parser::new(text, Kind::InvalidPath);
         let name = parser.name()?;
         let unknown = || Problem::new(Kind::InvalidPath, format!("there is no attribute '{name}'"));
         let place = schema.place(name);
@@ -392,6 +403,8 @@ mod tests {
             (r#"title pr or phoneNumbers[type eq "work"]"#, false),
             (r#"title pr or userName pr and active eq true"#, true),
             (r#"(title pr or userName pr) and active eq false"#, false),
+            ("(active eq true) and not (active eq false)", true),
+            (r#"emails[primary eq true] or displayName eq null"#, true),
             (r#"meta.created gt "2026-12-26T09:00:00Z""#, true),
             (r#"meta.created lt "2026-12-26T10:30:00+01:00""#, false),
             (r#"meta.created ge "yesterday""#, false),
@@ -407,6 +420,7 @@ mod tests {
     #[test]
     fn filters_with_mistakes() {
         let deep = format!("{}active eq true{}", "(".repeat(50), ")".repeat(50));
+        let long = format!("active eq true{}", " or active pr".repeat(100_000));
         for filter in [
             "",
             "userName",
@@ -426,10 +440,13 @@ mod tests {
             "userName eq {}",
             "é eq 1",
             &deep,
+            &long,
         ] {
             let problem = Filter::parse(&USER, filter).expect_err(filter);
             assert_eq!(problem.kind, Kind::InvalidFilter, "{filter}");
         }
+        let most = format!("active eq true{}", " and active pr".repeat(MOST - 1));
+        assert!(Filter::parse(&USER, &most).unwrap().matches(&eva()));
         let problem = Filter::parse(&USER, "name.familyName co \"á\" x").unwrap_err();
         assert_eq!(problem.detail, "expected the end at character 24");
     }
