@@ -591,6 +591,12 @@ async fn collect(
         }
     }
     app.charge(&caller, started - left);
+    if left == 0 {
+        // Exposures are counted once per unit, so sending them again does no
+        // harm. Metrics are not recorded yet.
+        let message = "checking who takes part used all the capacity of this request";
+        return Err((StatusCode::TOO_MANY_REQUESTS, message).into_response());
+    }
     // The control plane stores only what a running experiment uses.
     let metrics = match caller.project.has_experiments() {
         true => batch.metrics,

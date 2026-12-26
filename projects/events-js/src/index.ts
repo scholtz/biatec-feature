@@ -34,13 +34,37 @@ const MAX_BATCH = 1000;
 const MAX_QUEUE = 10_000;
 const MAX_VALUE = 1e15;
 const MAX_CONTEXT = 8_192;
+// The edge refuses 256 KiB, and a browser sends at most 64 KiB with keepalive.
+const MAX_REQUEST = 200_000;
+const MAX_KEEPALIVE = 60_000;
 const utf8 = new TextEncoder();
+
+/** Takes events from the front of a queue, as many as one request may have. */
+function take<T>(queue: T[], room: { events: number; bytes: number }): T[] {
+  let count = 0;
+  while (count < queue.length && count < room.events) {
+    const size = utf8.encode(JSON.stringify(queue[count])).length + 1;
+    // One event always fits, whatever its size.
+    if (room.bytes < size && count > 0) break;
+    room.bytes -= size;
+    count++;
+  }
+  room.events -= count;
+  return queue.splice(0, count);
+}
+
+/** Short, to keep many contexts in memory. */
+function fingerprint(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
 
 /** A copy that the edge can read, or nothing if it would be too large. */
 function readable(context: Readonly<Record<string, unknown>>): Record<string, unknown> | undefined {
   try {
     const text = JSON.stringify(context);
-    return text.length <= MAX_CONTEXT ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+    return utf8.encode(text).length <= MAX_CONTEXT ? (JSON.parse(text) as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
@@ -73,14 +97,15 @@ export class FeatureEvents {
       // context that it gets here.
       const decided = Boolean(details.flagMetadata?.experiment);
       if (!decided && details.flagMetadata?.biatecExposure !== true) return;
-      const id = JSON.stringify([details.flagKey, details.variant, targetingKey]);
-      if (this.seen.has(id)) return;
       const exposure: Exposure = { flag: details.flagKey, variant: details.variant, targetingKey };
       if (!decided) {
         const attributes = readable(context.context);
         if (!attributes) return;
         exposure.context = attributes;
       }
+      // The edge decides on the context, so another context is another try.
+      const id = JSON.stringify([details.flagKey, details.variant, targetingKey, exposure.context && fingerprint(JSON.stringify(exposure.context))]);
+      if (this.seen.has(id)) return;
       if (this.seen.size >= MAX_QUEUE) this.seen.clear();
       this.seen.add(id);
       this.push(this.exposures, exposure);
@@ -113,9 +138,11 @@ export class FeatureEvents {
   }
 
   async flush(): Promise<void> {
-    const exposures = this.exposures.splice(0, MAX_BATCH);
-    const metrics = this.metrics.splice(0, MAX_BATCH - exposures.length);
+    const room = { events: MAX_BATCH, bytes: MAX_REQUEST };
+    const exposures = take(this.exposures, room);
+    const metrics = take(this.metrics, room);
     if (exposures.length + metrics.length === 0) return;
+    const body = JSON.stringify({ exposures, metrics });
     try {
       const response = await fetch(`${this.options.baseUrl.replace(/\/$/, '')}/v1/events`, {
         method: 'POST',
@@ -123,8 +150,8 @@ export class FeatureEvents {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.options.key}`,
         },
-        body: JSON.stringify({ exposures, metrics }),
-        keepalive: exposures.length + metrics.length < 100,
+        body,
+        keepalive: exposures.length + metrics.length < 100 && utf8.encode(body).length < MAX_KEEPALIVE,
       });
       if (response.status < 500 && response.status !== 429) {
         if (this.exposures.length + this.metrics.length > 0) await this.flush();

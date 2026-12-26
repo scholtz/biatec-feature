@@ -140,3 +140,19 @@ test('an in-process provider sends its context, so that the edge can decide who 
     { flag: 'f', variant: 'on', targetingKey: 'u2' },
   ]);
 });
+
+test('a request stays small enough for the edge, and another context is another try', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  const context = (targetingKey, plan) => ({ context: { targetingKey, plan, text: 'é'.repeat(3000) } });
+  for (let i = 0; i < 100; i++) events.hook.after(context(`u${i}`, 'pro'), { flagKey: 'f', variant: 'on', ...marked });
+  // Too large in bytes, though not in characters.
+  events.hook.after({ context: { targetingKey: 'big', text: 'é'.repeat(5000) } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after(context('u0', 'free'), { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after(context('u0', 'free'), { flagKey: 'f', variant: 'on', ...marked });
+  await events.close();
+  assert.ok(requests.length > 1);
+  assert.deepEqual(requests.flatMap((r) => r.exposures.map((e) => e.targetingKey)).filter((k) => k === 'big'), []);
+  assert.equal(requests.flatMap((r) => r.exposures).length, 101);
+  for (const r of requests) assert.ok(JSON.stringify(r).length < 200_000);
+});
