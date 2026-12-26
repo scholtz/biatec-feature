@@ -548,9 +548,13 @@ pub async fn reject(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
-    // Other tokens of the same person need the role, as they may have a smaller one.
-    let own = request.author_id == principal.id || proposer(&request) == Some(&principal.id);
-    let status = if own {
+    let status = if request.author_id == principal.id {
+        "cancelled"
+    } else if proposer(&request) == Some(&principal.id) {
+        // It was their token, and they may have a smaller role by now.
+        for change in &request.changes {
+            principal.require(Role::Editor, Some(&project), scope(change))?;
+        }
         "cancelled"
     } else {
         for change in &request.changes {

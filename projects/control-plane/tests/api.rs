@@ -350,18 +350,35 @@ async fn nobody_approves_their_own_change_with_a_token() {
         (&json!("cancelled"), &json!("second (token)"))
     );
 
+    let pipeline = test.token(&bob, "editor", json!({})).await;
+    let proposed = send(&pipeline, requests, &proposal).await.1["id"].clone();
+    let roles = test.ok(&admin, "GET", "/role-bindings", json!({})).await;
+    let me = test.ok(&bob, "GET", "/auth/me", json!({})).await;
+    let mine =
+        |role: &&Value| me["id"] == format!("user:{}", role["user_id"].as_str().unwrap_or(""));
+    let role = roles.as_array().unwrap().iter().find(mine).unwrap();
+    let role = format!("/role-bindings/{}", role["id"].as_str().unwrap());
+    let viewer = json!({"user_id": me["id"].as_str().unwrap()[5..], "role": "viewer"});
+    test.ok(&admin, "POST", "/role-bindings", viewer).await;
+    test.ok(&admin, "DELETE", &role, json!({})).await;
+    test.fails(&bob, "POST", &decide(&proposed, "reject"), json!({}), "forbidden").await;
+    let approver = test.user(&admin, "eve", "admin", json!({})).await;
+
     // Another token of the author needs the role for that.
     let viewer = test.token(&admin, "viewer", json!({})).await;
     assert_eq!(send(&viewer, &decide(&own, "reject"), &json!({})).await.0, StatusCode::FORBIDDEN);
 
     // Nobody knows who created a token of the previous version.
-    let token = test.token(&bob, "approver", json!({})).await;
+    let token = test.token(&approver, "approver", json!({})).await;
     let forget = "update organization_tokens set owner = null where role = 'approver'";
     test.direct.run(forget).await.unwrap();
     let approve = decide(&own, "approve");
     assert_eq!(send(&token, &approve, &json!({})).await.0, StatusCode::FORBIDDEN);
     assert_eq!(send(&token, requests, &proposal).await.0, StatusCode::FORBIDDEN);
-    let token = test.token(&bob, "approver", json!({})).await;
+    test.direct.run("update organization_tokens set owner = null").await.unwrap();
+    assert_eq!(send(&first, "/tokens", &body).await.0, StatusCode::FORBIDDEN);
+    let first = test.token(&admin, "admin", json!({})).await;
+    let token = test.token(&approver, "approver", json!({})).await;
     // It had stored the author, which is enough for a person.
     test.direct.run("update change_requests set person = null").await.unwrap();
     assert_eq!(send(&first, &approve, &json!({})).await.0, StatusCode::FORBIDDEN);

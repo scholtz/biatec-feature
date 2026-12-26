@@ -251,6 +251,8 @@ pub async fn create_token(
     Body(body): Body<NewToken>,
 ) -> Result<Response> {
     principal.require(Role::Admin, None, None)?;
+    // The new one would not have a known person either.
+    let owner = principal.person.as_deref().ok_or(Error::Forbidden(Message::PersonUnknown))?;
     let token = secret("bft_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
@@ -266,7 +268,7 @@ pub async fn create_token(
         project: body.project.as_deref(),
         environment: body.environment.as_deref(),
         created_by: &principal.name,
-        owner: principal.person.as_deref(),
+        owner: Some(owner),
         expires_in_days: body.expires_in_days,
     };
     tx.insert_token(&row).await?;
