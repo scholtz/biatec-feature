@@ -8,10 +8,11 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, KnownIdentity, NewDelivery,
-    NewEdgeKey, NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest,
-    NewRole, NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
-    Published, Task, Terms, Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
+    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, GroupKey, GroupToProvision,
+    KnownIdentity, NewDelivery, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity, NewMetric,
+    NewProject, NewRequest, NewRole, NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage,
+    NewUser, NewWebhook, Outdated, Published, Task, Terms, Timestamp, Transaction, UserKey,
+    UserToProvision, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};
@@ -1436,7 +1437,7 @@ async fn provisioned_accounts() {
     // It moves to another account, and the old one is nobody's.
     let other = sign_in("e3", "eva").await.0;
     let mut tx = db.begin().await.unwrap();
-    tx.retire_identity(eva, "retired").await.unwrap();
+    tx.retire_identity(eva, "retired", other).await.unwrap();
     let moved = UserToProvision { person: other, ..account(eva, "e3", "eva") };
     tx.update_provisioned(&moved).await.unwrap();
     tx.commit().await.unwrap();
@@ -1448,6 +1449,124 @@ async fn provisioned_accounts() {
     tx.commit().await.unwrap();
     assert!(find(UserKey::Id(eva)).await.is_none());
     assert_eq!(sign_in("e3", "someone").await, (other, false), "the account is still there");
+}
+
+/// More members than one statement changes, and names with every kind of character.
+#[tokio::test]
+async fn provisioned_groups() {
+    let (db, _own) = prepared().await;
+    let attributes = json!({});
+    let mut tx = db.begin().await.unwrap();
+    let mut people = vec![];
+    for n in 0..1100 {
+        let (id, name) = (Uuid::new_v4(), format!("u{n}"));
+        let user = UserToProvision {
+            id,
+            person: Uuid::new_v4(),
+            external_id: &name,
+            user_name: &name,
+            key: &name,
+            display_name: &name,
+            disabled: false,
+            attributes: &attributes,
+        };
+        tx.insert_identity(&user).await.unwrap();
+        tx.insert_provisioned(&user).await.unwrap();
+        people.push(id);
+    }
+    let odd = "a \"\\/\n\u{1f600} \u{e1}";
+    let group = |name, external_id| GroupToProvision {
+        id: Uuid::new_v4(),
+        display_name: name,
+        key: name,
+        external_id,
+        external_key: external_id,
+    };
+    let (all, few) = (group(odd, Some("Id")), group("few", None));
+    let last = people.len() - 1;
+    for (group, members) in [(&all, &people[..last]), (&few, &people[..2])] {
+        tx.insert_group(group).await.unwrap();
+        tx.add_members(group.id, members).await.unwrap();
+        tx.apply_groups(&people).await.unwrap();
+        assert_eq!(tx.members_of(group.id).await.unwrap().len(), members.len());
+    }
+    let nobody = Uuid::new_v4();
+    let known = tx.known_users(&[people[0], nobody]).await.unwrap();
+    assert_eq!((known.len(), known[0].id, known[0].name.as_str()), (1, people[0], "u0"));
+    assert!(matches!(tx.provisioned_group(nobody).await, Err(Error::NotFound)));
+    tx.commit().await.unwrap();
+
+    let groups_of = async |n: usize| {
+        let name = format!("u{n}");
+        let user = db.users().await.unwrap().into_iter().find(|user| user.username == name);
+        std::collections::BTreeSet::from_iter(user.unwrap().groups)
+    };
+    let set = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+    assert_eq!(groups_of(0).await, set(&[odd, "Id", "few"]));
+    assert_eq!(groups_of(last - 1).await, set(&[odd, "Id"]));
+    let sign_in = async |n: usize| {
+        let name = format!("u{n}");
+        let identity = NewIdentity {
+            provider: "oidc",
+            external_id: &name,
+            username: &name,
+            display_name: &name,
+            groups: &["token".to_owned()],
+        };
+        db.save_identity(&identity).await.unwrap();
+        groups_of(n).await
+    };
+    assert_eq!(sign_in(0).await, set(&[odd, "Id", "few"]));
+    assert_eq!(sign_in(last).await, set(&["token"]), "never in a group");
+
+    assert_eq!(db.count_provisioned_groups().await.unwrap(), 2);
+    let list = db.provisioned_groups(0, 9).await.unwrap();
+    let counts: Vec<_> = list.iter().map(|group| (group.id, group.members)).collect();
+    // Those of one transaction have the same time in PostgreSQL.
+    assert_eq!(counts.len(), 2);
+    assert!(counts.contains(&(all.id, last as i64)) && counts.contains(&(few.id, 2)));
+    assert_eq!(db.provisioned_groups(1, 9).await.unwrap()[0].id, list[1].id);
+    let first = db.provisioned_groups_after(Uuid::nil(), 1).await.unwrap()[0].id;
+    let second = db.provisioned_groups_after(first, 9).await.unwrap();
+    assert!(second.len() == 1 && second[0].id != first);
+    let find = async |key: GroupKey<'_>| db.find_provisioned_group(key).await.unwrap();
+    let found = find(GroupKey::Name(odd)).await.unwrap();
+    assert_eq!((found.id, found.display_name.as_str()), (all.id, odd));
+    assert_eq!(found.external_id.as_deref(), Some("Id"));
+    assert_eq!(find(GroupKey::Id(few.id)).await.unwrap().external_id, None);
+    assert_eq!(find(GroupKey::ExternalId("Id")).await.unwrap().id, all.id);
+    assert!(find(GroupKey::ExternalId("id")).await.is_none());
+    assert_eq!(db.provisioned_groups_of(people[0]).await.unwrap().len(), 2);
+    let members = db.provisioned_members(few.id).await.unwrap();
+    let names: Vec<_> = members.iter().map(|member| member.name.as_str()).collect();
+    assert!(members.len() == 2 && names.contains(&"u0") && names.contains(&"u1"));
+
+    let mut tx = db.begin().await.unwrap();
+    assert!(tx.is_named(&["x", "Id"], few.id).await.unwrap());
+    assert!(tx.is_named(&[odd], few.id).await.unwrap());
+    assert!(!tx.is_named(&[odd, "Id"], all.id).await.unwrap());
+    assert_eq!(tx.named_members(few.id).await.unwrap().len(), 2);
+    for wrong in [group("few", None), group("new", Some("Id"))] {
+        tx.savepoint().await.unwrap();
+        assert!(matches!(tx.insert_group(&wrong).await, Err(Error::Unique(_))));
+        tx.undo().await.unwrap();
+    }
+    // Without an id, there can be several.
+    tx.insert_group(&group("new", None)).await.unwrap();
+    tx.remove_members(all.id, &people[1..last]).await.unwrap();
+    tx.delete_provisioned(people[0]).await.unwrap();
+    assert!(tx.members_of(all.id).await.unwrap().is_empty());
+    let renamed = GroupToProvision { key: "renamed", external_id: None, external_key: None, ..few };
+    tx.update_group(&renamed).await.unwrap();
+    tx.apply_groups(&people).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((groups_of(1).await, groups_of(2).await), (set(&["renamed"]), set(&[])));
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_group(few.id).await.unwrap();
+    tx.apply_groups(&people[..2]).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((groups_of(0).await, groups_of(1).await), (set(&[]), set(&[])));
+    assert_eq!(groups_of(last).await, set(&["token"]));
 }
 
 /// Whoever signs in while their account is provisioned does not get the old name back.
@@ -1520,13 +1639,37 @@ async fn a_sign_in_waits_for_the_identity_provider() {
         let mut tx = db.begin().await.unwrap();
         if let Some((other, _)) = arrived.unwrap().unwrap() {
             assert_ne!(other, user.person, "it is not theirs any more");
-            tx.retire_identity(other, "nobody").await.unwrap();
+            tx.retire_identity(other, "nobody", user.person).await.unwrap();
         }
         let known = tx.identity("e3").await.unwrap().unwrap();
         assert!(known.person == user.person && known.provisioned == Some(user.id));
         tx.update_provisioned(&user).await.unwrap();
         tx.commit().await.unwrap();
     }
+
+    // Whoever is taken out of a group at the same moment does not get it back.
+    let token = ["token".to_owned()];
+    let identity = NewIdentity { groups: &token, ..identity };
+    let group = GroupToProvision {
+        id: Uuid::new_v4(),
+        display_name: "g",
+        key: "g",
+        external_id: None,
+        external_key: None,
+    };
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_group(&group).await.unwrap();
+    tx.add_members(group.id, &[user.id]).await.unwrap();
+    tx.apply_groups(&[user.id]).await.unwrap();
+    let mut arrive = db.save_identity(&identity);
+    assert!(timeout(WHILE, &mut arrive).await.is_err());
+    tx.remove_members(group.id, &[user.id]).await.unwrap();
+    tx.apply_groups(&[user.id]).await.unwrap();
+    tx.commit().await.unwrap();
+    timeout(SOON, arrive).await.unwrap().unwrap();
+    let users = db.users().await.unwrap();
+    let account = users.iter().find(|account| account.id == user.person).unwrap();
+    assert!(account.groups.is_empty(), "{:?}", account.groups);
 
     // Both at once, many times: neither gives up.
     let change = async {

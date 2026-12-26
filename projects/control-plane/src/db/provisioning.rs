@@ -49,10 +49,16 @@ pub trait Provisioning: Send {
     /// Also when `person` is another account than before.
     async fn update_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()>;
 
-    /// Nobody can sign in to the account any more, and it has another id.
-    async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()>;
+    /// Nobody can sign in to the account any more, and it has another id, and no groups.
+    /// When only the groups of SCIM count for it, this is so for the successor too.
+    async fn retire_identity(
+        &mut self,
+        person: Uuid,
+        external_id: &str,
+        successor: Uuid,
+    ) -> Result<()>;
 
-    /// The account stays, for the audit log and its roles.
+    /// The account stays, for the audit log and its roles, but it is in no group any more.
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()>;
 }
 

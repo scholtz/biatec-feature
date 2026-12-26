@@ -1,8 +1,9 @@
 //! Changes of a part of a resource, section 3.5.2 of RFC 7644.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::filter::Path;
 use super::schema::{Attribute, Document, Schema, is_empty};
@@ -20,6 +21,105 @@ enum Operation {
     Remove,
 }
 
+/// The resource after the changes, and what happens to values that are kept apart from it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Patched {
+    pub document: Document,
+    pub apart: Members,
+}
+
+/// Changes of the members of a group.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Members {
+    /// First remove all that there are.
+    pub replace: bool,
+    pub add: BTreeSet<String>,
+    pub remove: BTreeSet<String>,
+}
+
+impl Members {
+    pub fn exactly(members: BTreeSet<String>) -> Self {
+        Self { replace: true, add: members, remove: BTreeSet::new() }
+    }
+
+    fn change(&mut self, operation: Operation, path: &Path, value: Option<&Value>) -> Result<()> {
+        let value = value.filter(|value| !value.is_null());
+        let given = value.map(|value| ids(path, value)).transpose();
+        let named = match &path.filter {
+            None => None,
+            Some(filter) => {
+                let named = filter.named().ok_or_else(|| {
+                    let detail = "only values can be compared here, with 'eq' and 'or'";
+                    Problem::new(Kind::InvalidPath, detail)
+                })?;
+                Some(named.into_iter().map(same_id).collect())
+            }
+        };
+        match (operation, named) {
+            (Operation::Remove, Some(named)) => {
+                self.remove_all(named);
+            }
+            (Operation::Remove, None) => match given? {
+                Some(listed) => self.remove_all(listed),
+                None => *self = Self::exactly(BTreeSet::new()),
+            },
+            (_, Some(_)) => {
+                let detail = "a member can be added or removed, and nothing else";
+                return Err(Problem::new(Kind::NoTarget, detail));
+            }
+            (Operation::Replace, None) => *self = Self::exactly(given?.unwrap_or_default()),
+            (Operation::Add, None) => {
+                for id in given?.unwrap_or_default() {
+                    self.remove.remove(&id);
+                    self.add.insert(id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_all(&mut self, ids: BTreeSet<String>) {
+        for id in ids {
+            self.add.remove(&id);
+            self.remove.insert(id);
+        }
+    }
+}
+
+/// Ids can be written in several ways, and are compared as texts here.
+fn same_id(id: &str) -> String {
+    id.parse::<Uuid>().map_or_else(|_| id.to_owned(), |id| id.to_string())
+}
+
+/// Those in a value of the attribute, or of its part `value`. A member without an id is an error:
+/// if it was left out, the others would seem to be all.
+fn ids(path: &Path, value: &Value) -> Result<BTreeSet<String>> {
+    let given = match value {
+        Value::Array(values) => values.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let id = |given: &Value| {
+        let read = match path.sub {
+            Some(sub) => sub.read_one(given)?,
+            None => path.attribute.read_one(given)?.and_then(|read| read.get("value").cloned()),
+        };
+        let id = read.as_ref().and_then(Value::as_str).filter(|id| !id.is_empty());
+        id.map(same_id).ok_or_else(|| {
+            let detail = format!("each of the '{}' needs a 'value'", path.attribute.name);
+            Problem::new(Kind::InvalidValue, detail)
+        })
+    };
+    given.iter().map(id).collect()
+}
+
+/// The members in a whole group. `None` when it says nothing about them.
+pub fn members(schema: &Schema, group: &Value) -> Result<Option<BTreeSet<String>>> {
+    let Some(attribute) = schema.attributes.iter().find(|a| a.apart) else { return Ok(None) };
+    let given = group.as_object().and_then(|group| field(group, attribute.name));
+    let path = Path { attribute, filter: None, sub: None };
+    given.filter(|given| !given.is_null()).map(|given| ids(&path, given)).transpose()
+}
+
 fn field<'a>(object: &'a Document, name: &str) -> Option<&'a Value> {
     object.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value)
 }
@@ -29,7 +129,7 @@ fn syntax(detail: &str) -> Problem {
 }
 
 /// Returns the resource with all of the changes. One that is wrong refuses them all.
-pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Document> {
+pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Patched> {
     let message = message.as_object().ok_or_else(|| syntax("the body has to be an object"))?;
     let schemas = field(message, "schemas").and_then(Value::as_array);
     let named = |id: &Value| id.as_str().is_some_and(|id| id.eq_ignore_ascii_case(MESSAGE));
@@ -42,7 +142,7 @@ pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Docu
         let detail = format!("a request can have {MOST_OPERATIONS} operations");
         return Err(Problem::new(Kind::InvalidValue, detail));
     }
-    let mut after = before.clone();
+    let mut after = Patched { document: before.clone(), apart: Members::default() };
     for change in operations.ok_or_else(|| syntax("'Operations' has to be a list"))? {
         let change = change.as_object().ok_or_else(|| syntax("an operation is an object"))?;
         // Entra ID sends "Add".
@@ -76,7 +176,10 @@ pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Docu
                 // nobody knows and those that cannot be changed are ignored.
                 for (name, value) in values {
                     match Path::parse(schema, name) {
-                        Ok(Some(path)) if !path.attribute.read_only => {
+                        Ok(Some(path))
+                            if !path.attribute.read_only
+                                && !path.sub.is_some_and(|sub| sub.read_only) =>
+                        {
                             change_at(&mut after, operation, &path, Some(value))?;
                         }
                         _ => {}
@@ -85,7 +188,7 @@ pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Docu
             }
         }
     }
-    schema.check(&after)?;
+    schema.check(&after.document)?;
     Ok(after)
 }
 
@@ -94,7 +197,7 @@ fn no_value(attribute: &Attribute) -> Problem {
 }
 
 fn change_at(
-    resource: &mut Document,
+    resource: &mut Patched,
     operation: Operation,
     path: &Path,
     value: Option<&Value>,
@@ -103,6 +206,10 @@ fn change_at(
     if operation != Operation::Remove && value.is_none() {
         return Err(no_value(attribute));
     }
+    if attribute.apart {
+        return resource.apart.change(operation, path, value);
+    }
+    let resource = &mut resource.document;
     // Without a value there is nothing left, as with `remove`.
     let removes = operation == Operation::Remove || value.is_some_and(is_empty);
     if removes && operation == Operation::Add {
@@ -272,7 +379,7 @@ fn set_values(
 mod tests {
     use serde_json::json;
 
-    use super::super::schema::USER;
+    use super::super::schema::{GROUP, USER};
     use super::*;
 
     fn eva() -> Document {
@@ -285,7 +392,7 @@ mod tests {
 
     fn patch(operations: Value) -> Result<Value> {
         apply(&USER, &eva(), &json!({ "schemas": [MESSAGE], "Operations": operations }))
-            .map(Value::from)
+            .map(|patched| patched.document.into())
     }
 
     #[test]
@@ -400,7 +507,90 @@ mod tests {
         let user = json!({"userName": "eva"}).as_object().unwrap().clone();
         let change = json!({"op": "replace", "path": "emails.value", "value": "a"});
         let after = apply(&USER, &user, &json!({ "Operations": [change] })).unwrap();
-        assert_eq!(after["emails"], json!([{"value": "a"}]));
+        assert_eq!(after.document["emails"], json!([{"value": "a"}]));
+    }
+
+    /// As Entra ID and Okta send them.
+    #[test]
+    fn members_of_a_group() {
+        let group = json!({"displayName": "Staff"}).as_object().unwrap().clone();
+        let patch = |operations: Value| {
+            apply(&GROUP, &group, &json!({ "Operations": operations })).map(|patched| {
+                assert!(!patched.document.contains_key("members"));
+                let Members { replace, add, remove } = patched.apart;
+                (replace, Vec::from_iter(add).concat(), Vec::from_iter(remove).concat())
+            })
+        };
+        let some = |ids: &str| -> Value {
+            ids.chars().map(|id| json!({"value": id.to_string(), "display": "x"})).collect()
+        };
+        let (add, remove) = (
+            |ids| json!({"op": "Add", "path": "members", "value": some(ids)}),
+            |ids| json!({"op": "Remove", "path": "members", "value": some(ids)}),
+        );
+        for (operations, expected) in [
+            (json!([add("ab"), add("c")]), (false, "abc", "")),
+            (json!([add("ab"), remove("b")]), (false, "a", "b")),
+            (json!([remove("ab"), add("b")]), (false, "b", "a")),
+            (json!([remove("")]), (false, "", "")),
+            (json!([add("")]), (false, "", "")),
+            (json!([{"op": "remove", "path": "members"}, add("c")]), (true, "c", "")),
+            (json!([{"op": "remove", "path": "members", "value": null}]), (true, "", "")),
+            (json!([{"op": "remove", "path": "members[value eq \"a\"]"}]), (false, "", "a")),
+            (
+                json!([{"op": "remove", "path": "members[value eq \"a\" or value eq \"b\"]"}]),
+                (false, "", "ab"),
+            ),
+            (json!([{"op": "remove", "path": "members.value", "value": "a"}]), (false, "", "a")),
+            (json!([{"op": "add", "path": "members.value", "value": "a"}]), (false, "a", "")),
+            (json!([{"op": "add", "path": "members", "value": some("a")[0]}]), (false, "a", "")),
+            (
+                json!([add("a"), {"op": "replace", "path": "members", "value": some("b")}]),
+                (true, "b", ""),
+            ),
+            (
+                json!([{"op": "replace", "value": {"members": some("b"), "displayName": "S"}}]),
+                (true, "b", ""),
+            ),
+            (json!([{"op": "replace", "value": {"displayName": "S"}}]), (false, "", "")),
+            (json!([{"op": "replace", "path": "members", "value": []}]), (true, "", "")),
+            (
+                json!([{"op": "replace", "value": {"members.type": "User", "members.display": null}}]),
+                (false, "", ""),
+            ),
+        ] {
+            let (replace, add, remove) = expected;
+            let expected = (replace, add.to_owned(), remove.to_owned());
+            assert_eq!(patch(operations.clone()), Ok(expected), "{operations}");
+        }
+        for (operation, kind) in [
+            (json!({"op": "remove", "path": "members[value ne \"a\"]"}), Kind::InvalidPath),
+            (json!({"op": "remove", "path": "members[display eq \"a\"]"}), Kind::InvalidPath),
+            (
+                json!({"op": "replace", "path": "members[value eq \"a\"]", "value": some("b")}),
+                Kind::NoTarget,
+            ),
+            (json!({"op": "add", "path": "members", "value": "a"}), Kind::InvalidValue),
+            (json!({"op": "add", "path": "members", "value": [{"$ref": "a"}]}), Kind::InvalidValue),
+            (json!({"op": "replace", "path": "members", "value": [{}]}), Kind::InvalidValue),
+            (json!({"op": "remove", "path": "members", "value": 5}), Kind::InvalidValue),
+            (json!({"op": "add", "path": "members"}), Kind::InvalidValue),
+            (json!({"op": "remove", "path": "displayName"}), Kind::Mutability),
+        ] {
+            let result = patch(json!([operation]));
+            assert_eq!(result.unwrap_err().kind, kind, "{operation}");
+        }
+        // The last operation counts, however the id is written.
+        let id = "a1b2c3d4-0000-4000-8000-00000000000a";
+        let one = |op, id: String| json!({"op": op, "path": "members", "value": [{"value": id}]});
+        let twice = json!([one("remove", id.to_uppercase()), one("add", id.into())]);
+        assert_eq!(patch(twice), Ok((false, id.into(), String::new())));
+        let whole = |group| members(&GROUP, &group).map(|ids| ids.map(|ids| ids.len()));
+        assert_eq!(whole(json!({"displayName": "x"})), Ok(None));
+        assert_eq!(whole(json!({"members": null})), Ok(None));
+        assert_eq!(whole(json!({"Members": []})), Ok(Some(0)));
+        assert_eq!(whole(json!({"members": some("ab")})), Ok(Some(2)));
+        assert!(whole(json!({"members": [{"$ref": "x"}]})).is_err());
     }
 
     #[test]

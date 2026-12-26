@@ -275,6 +275,65 @@ impl Filter {
         }
     }
 
+    /// The value that the list with this name has to contain. It is an error when the filter says
+    /// anything else about the list, which the resource does not show.
+    pub fn contains(&self, name: &str) -> Result<Option<&str>> {
+        let wanted = self.contained(name);
+        match self.mentions(name) == usize::from(wanted.is_some()) {
+            true => Ok(wanted),
+            false => {
+                let detail = format!("'{name}' can only be compared once, with 'eq' and an id");
+                Err(Problem::new(Kind::InvalidFilter, detail))
+            }
+        }
+    }
+
+    fn mentions(&self, name: &str) -> usize {
+        match self {
+            Self::And(a, b) | Self::Or(a, b) => a.mentions(name) + b.mentions(name),
+            Self::Not(inner) => inner.mentions(name),
+            Self::Present(field) | Self::Compare(field, ..) => {
+                field.is_some_and(|(attribute, _)| attribute.name == name).into()
+            }
+            Self::Within(attribute, _) => attribute.is_some_and(|a| a.name == name).into(),
+        }
+    }
+
+    fn contained(&self, name: &str) -> Option<&str> {
+        let is_value = |part: &Attribute| part.name == "value";
+        match self {
+            Self::And(a, b) => a.contained(name).or_else(|| b.contained(name)),
+            Self::Compare(Some((attribute, part)), Operator::Equal, Value::String(id))
+                if attribute.name == name && part.is_none_or(is_value) =>
+            {
+                Some(id)
+            }
+            Self::Within(Some(attribute), inner) if attribute.name == name => match &**inner {
+                Self::Compare(Some((part, None)), Operator::Equal, Value::String(id))
+                    if is_value(part) =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The values that this names one by one, when it does nothing else: for removing
+    /// `members[value eq "a" or value eq "b"]`.
+    pub fn named(&self) -> Option<Vec<&str>> {
+        match self {
+            Self::Or(a, b) => Some([a.named()?, b.named()?].concat()),
+            Self::Compare(Some((part, None)), Operator::Equal, Value::String(id))
+                if part.name == "value" =>
+            {
+                Some(vec![id])
+            }
+            _ => None,
+        }
+    }
+
     /// The parts that a value needs, so that this matches it: for adding `emails[type eq "work"]`.
     pub fn example(&self, value: &mut serde_json::Map<String, Value>) -> bool {
         match self {
@@ -386,7 +445,7 @@ impl Path {
 mod tests {
     use serde_json::json;
 
-    use super::super::schema::USER;
+    use super::super::schema::{GROUP, USER};
     use super::*;
 
     fn eva() -> Value {
@@ -436,6 +495,28 @@ mod tests {
         ] {
             let parsed = Filter::parse(&USER, filter).unwrap_or_else(|e| panic!("{filter}: {e:?}"));
             assert_eq!(parsed.matches(&eva()), expected, "{filter}");
+        }
+    }
+
+    #[test]
+    fn members_in_a_filter() {
+        let contains = |filter: &str| {
+            let filter = Filter::parse(&GROUP, filter).unwrap();
+            filter.contains("members").map(|id| id.map(str::to_owned)).map_err(|e| e.kind)
+        };
+        for (filter, expected) in [
+            (r#"displayName eq "x""#, Ok(None)),
+            (r#"members eq "a""#, Ok(Some("a"))),
+            (r#"id eq "g" and members.value eq "a""#, Ok(Some("a"))),
+            (r#"members[value eq "a"]"#, Ok(Some("a"))),
+            ("members pr", Err(Kind::InvalidFilter)),
+            (r#"members ne "a""#, Err(Kind::InvalidFilter)),
+            (r#"not (members eq "a")"#, Err(Kind::InvalidFilter)),
+            (r#"members eq "a" or displayName pr"#, Err(Kind::InvalidFilter)),
+            (r#"members eq "a" and members eq "b""#, Err(Kind::InvalidFilter)),
+            (r#"members[display eq "a"]"#, Err(Kind::InvalidFilter)),
+        ] {
+            assert_eq!(contains(filter), expected.map(|id| id.map(str::to_owned)), "{filter}");
         }
     }
 

@@ -69,6 +69,8 @@ pub enum Category {
     Environment,
     Experiment,
     Flag,
+    /// Of the identity provider.
+    Group,
     Invitation,
     Organization,
     Project,

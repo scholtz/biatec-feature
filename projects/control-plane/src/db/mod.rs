@@ -14,6 +14,7 @@ mod driver;
 mod error;
 mod experiments;
 mod flags;
+mod groups;
 mod housekeeping;
 mod installation;
 mod keys;
@@ -53,6 +54,10 @@ pub use experiments::{
     ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Results, VariantTotals,
 };
 pub use flags::{FlagRecord, Flags, SegmentRecord, StoredConfig};
+pub use groups::{
+    GroupKey, GroupProvisioning, GroupToProvision, ProvisionedGroup, ProvisionedGroups,
+    ProvisionedMember,
+};
 pub use housekeeping::{Housekeeping, Outdated};
 pub use installation::{EnvironmentRecord, Environments, NewEnvironment};
 pub use keys::{KeyRecord, Keys, NewEdgeKey, NewSdkKey};
@@ -83,7 +88,15 @@ pub use webhooks::{
 /// Methods that are called here directly are transactions of their own.
 #[async_trait]
 pub trait Database:
-    Accounts + Catalog + Housekeeping + Monitoring + Outbox + Provisioned + Snapshots + Telemetry
+    Accounts
+    + Catalog
+    + Housekeeping
+    + Monitoring
+    + Outbox
+    + Provisioned
+    + ProvisionedGroups
+    + Snapshots
+    + Telemetry
 {
     /// Brings the schema to the state that this version needs. It only adds things, so
     /// that the previous version still works and a rollback is possible.
@@ -109,6 +122,7 @@ pub trait Transaction:
     + Environments
     + Experiments
     + Flags
+    + GroupProvisioning
     + Keys
     + Organizations
     + People

@@ -129,15 +129,35 @@ impl Provisioning for Session {
         Ok(())
     }
 
-    async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()> {
-        let query = sqlx::query("update users set external_id = ?, disabled = true where id = ?");
+    async fn retire_identity(
+        &mut self,
+        person: Uuid,
+        external_id: &str,
+        successor: Uuid,
+    ) -> Result<()> {
+        sqlx::query(
+            "update users u join users old on old.id = ? and old.grouped set u.grouped = true
+             where u.id = ?",
+        )
+        .bind(person)
+        .bind(successor)
+        .execute(&mut *self.0)
+        .await?;
+        let query = sqlx::query(
+            "update users set external_id = ?, disabled = true, `groups` = json_array() where id = ?",
+        );
         query.bind(external_id).bind(person).execute(&mut *self.0).await?;
         Ok(())
     }
 
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()> {
-        let query = sqlx::query("delete from provisioned_users where id = ?");
-        query.bind(id).execute(&mut *self.0).await?;
+        for query in [
+            "update users set `groups` = json_array()
+             where id = (select person from provisioned_users where id = ?)",
+            "delete from provisioned_users where id = ?",
+        ] {
+            sqlx::query(query).bind(id).execute(&mut *self.0).await?;
+        }
         Ok(())
     }
 }

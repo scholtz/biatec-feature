@@ -42,6 +42,28 @@ test('somebody signs in with a provisioned account, until they leave', async () 
   assert.equal((await scim('GET', `/Users/${dana.id}`)).status, 404);
 });
 
+test('a group gives roles at once, and a sign-in does not bring them back', async () => {
+  const subject = unique('gina');
+  const name = unique('Staff');
+  const { body: gina } = await scim('POST', '/Users', { userName: subject, externalId: subject });
+  await admin.call('POST', '/role-bindings', { group_name: name.toLowerCase(), role: 'admin' });
+  const { status, body: group } = await scim('POST', '/Groups', { displayName: name, members: [{ value: gina.id }] });
+  assert.equal(status, 201);
+  const arrive = async () => {
+    const { callback, cookie } = await openIdFlow(subject, { groups: [name] });
+    const done = await fetch(callback, { redirect: 'manual', headers: { Cookie: cookie } });
+    return Session.fromCookie(done.headers.get('set-cookie')?.split(';')[0]);
+  };
+  const session = await arrive();
+  await session.call('GET', '/tokens');
+  const Operations = [{ op: 'Remove', path: `members[value eq "${gina.id}"]` }];
+  assert.equal((await scim('PATCH', `/Groups/${group.id}`, { Operations })).status, 200);
+  await assert.rejects(session.call('GET', '/tokens'), /403/);
+  await assert.rejects((await arrive()).call('GET', '/tokens'), /403/);
+  assert.equal((await scim('DELETE', `/Groups/${group.id}`)).status, 204);
+  assert.equal((await scim('DELETE', `/Users/${gina.id}`)).status, 204);
+});
+
 test('scim2-tester finds what the standard asks for', { timeout: 180_000 }, () => {
   const headers = { SCIM_CLI_HEADERS: `Authorization: Bearer ${token}` };
   const output = compose(['--profile', 'scim', 'run', '--rm', '--no-deps', '-T', '-e', 'SCIM_CLI_HEADERS', 'scim-tester'], headers);

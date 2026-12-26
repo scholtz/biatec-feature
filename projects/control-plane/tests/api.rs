@@ -13,7 +13,7 @@ use biatec_control_plane::auth::{Flow, Identity, Provider};
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
-    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
+    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published, UserToProvision,
 };
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
@@ -3143,6 +3143,266 @@ async fn a_wrong_external_id_can_be_corrected() {
     assert_eq!(test.person(&bob).await, account);
 }
 
+/// Groups decide about roles at once, and a sign-in does not bring back what they have taken.
+#[tokio::test]
+async fn an_identity_provider_manages_groups() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    for (group, role) in [("staff", "editor"), ("0f-aa", "admin")] {
+        let binding = json!({"group_name": group, "role": role});
+        test.ok(&admin, "POST", "/role-bindings", binding).await;
+    }
+    let mut ids = vec![];
+    for name in ["eva", "bob"] {
+        let user = json!({"userName": name, "externalId": name});
+        ids.push(test.scim(&entra, "POST", "/Users", user).await.1["id"].clone());
+    }
+    let (eva_id, bob_id) = (&ids[0], &ids[1]);
+    let eva = test.arrives("eva", "eva", &["Staff", "other"]).await.unwrap();
+    let bob = test.arrives("bob", "bob", &["Staff"]).await.unwrap();
+    let groups_of = async |name: &str| {
+        let users = test.ok(&admin, "GET", "/users", json!({})).await;
+        let user = users.as_array().unwrap().iter().find(|user| user["username"] == name);
+        // In any order.
+        let mut groups = user.unwrap()["groups"].as_array().unwrap().clone();
+        groups.sort_by_key(|group| group.to_string());
+        Value::from(groups)
+    };
+    // The list contains only what somebody has a role for.
+    test.ok(&admin, "POST", "/projects", json!({"key": "web", "name": "Web"})).await;
+    let may = async |user: &User| {
+        let projects = test.ok(user, "GET", "/projects", json!({})).await;
+        !projects.as_array().unwrap().is_empty()
+    };
+    let stranger = test.arrives("stranger", "stranger", &["other"]).await.unwrap();
+    assert!(!may(&stranger).await);
+
+    // The groups of the token count until the provider says something about the person.
+    let empty = json!({"displayName": "Empty"});
+    assert_eq!(test.scim(&entra, "POST", "/Groups", empty).await.0, 201);
+    assert!(may(&eva).await && may(&bob).await);
+    let members = json!([{"value": eva_id, "display": "ignored"}]);
+    let boss = json!({"displayName": "Boss", "externalId": "0F-aa", "members": members});
+    let (status, boss) = test.scim(&entra, "POST", "/Groups", boss).await;
+    assert_eq!((status, &boss["displayName"]), (201, &json!("Boss")), "{boss}");
+    let address = format!("{SCIM}/Users/{}", eva_id.as_str().unwrap());
+    let member = json!([{"value": eva_id, "$ref": address, "display": "eva", "type": "User"}]);
+    assert_eq!(boss["members"], member);
+    let path = format!("/Groups/{}", boss["id"].as_str().unwrap());
+    assert_eq!(groups_of("eva").await, json!(["0f-aa", "boss"]));
+    assert_eq!(groups_of("bob").await, json!(["staff"]));
+    test.ok(&eva, "GET", "/tokens", json!({})).await;
+
+    // Out of it, and a new sign-in with the old token groups changes nothing.
+    let remove = json!([{"op": "Remove", "path": "members", "value": [{"value": eva_id}]}]);
+    let (status, after) = test.scim(&entra, "PATCH", &path, patch_op(remove.clone())).await;
+    assert_eq!((status, after.get("members")), (200, None));
+    assert_eq!(groups_of("eva").await, json!([]));
+    assert_eq!(test.call(&eva, "GET", "/tokens", json!({})).await.0, 403);
+    let eva = test.arrives("eva", "eva", &["0F-AA", "Staff"]).await.unwrap();
+    assert_eq!(groups_of("eva").await, json!([]));
+    assert_eq!(test.call(&eva, "GET", "/tokens", json!({})).await.0, 403);
+    let log = test.ok(&admin, "GET", "/audit?target=Boss", json!({})).await;
+    let removed = json!({"added": 0, "removed": 1, "namesOfAdded": [], "namesOfRemoved": ["eva"]});
+    let last = &log[0];
+    assert_eq!((&last["action"], &last["after"]["members"]), (&json!("group.update"), &removed));
+    // The same again is no change.
+    assert_eq!(test.scim(&entra, "PATCH", &path, patch_op(remove)).await.0, 200);
+    let again = test.ok(&admin, "GET", "/audit?target=Boss", json!({})).await;
+    assert_eq!(again[0]["id"], last["id"]);
+
+    // Both, and then the group gets another name.
+    let add = json!([{"op": "Add", "path": "members", "value": [{"value": eva_id}]},
+        {"op": "Add", "path": "members", "value": [{"value": bob_id}]}]);
+    let (_, both) = test.scim(&entra, "PATCH", &path, patch_op(add)).await;
+    assert_eq!(both["members"].as_array().unwrap().len(), 2);
+    let whole = json!({"displayName": "STAFF"});
+    let (status, renamed) = test.scim(&entra, "PUT", &path, whole).await;
+    assert_eq!(status, 200);
+    assert_eq!((&renamed["externalId"], &renamed["members"]), (&Value::Null, &both["members"]));
+    for name in ["eva", "bob"] {
+        assert_eq!(groups_of(name).await, json!(["staff"]));
+    }
+    let without = format!("{path}?excludedAttributes=members");
+    assert_eq!(test.scim(&entra, "GET", &without, Value::Null).await.1.get("members"), None);
+
+    // The provider finds out that Eva works with another account, which follows her groups.
+    let other = test.arrives("oid-eva", "eva2", &["x"]).await.unwrap();
+    let rename = json!([{"op": "replace", "path": "externalId", "value": "oid-eva"}]);
+    let user = format!("/Users/{}", eva_id.as_str().unwrap());
+    assert_eq!(test.scim(&entra, "PATCH", &user, patch_op(rename)).await.0, 200);
+    assert!(may(&other).await);
+    let users = test.ok(&admin, "GET", "/users", json!({})).await;
+    let users = users.as_array().unwrap().iter();
+    let evas = users.filter(|user| user["username"].as_str().unwrap().starts_with("eva"));
+    let evas: Vec<_> = evas.map(|user| (&user["disabled"], &user["groups"])).collect();
+    assert!(evas.contains(&(&json!(true), &json!([]))), "{evas:?}");
+    assert!(evas.contains(&(&json!(false), &json!(["staff"]))), "{evas:?}");
+
+    // Also when it takes her out of all groups before it finds that out.
+    let members =
+        |op: &str| patch_op(json!([{"op": op, "path": "members", "value": [{"value": eva_id}]}]));
+    assert_eq!(test.scim(&entra, "PATCH", &path, members("remove")).await.0, 200);
+    let third = test.arrives("third-eva", "eva3", &["Staff"]).await.unwrap();
+    assert!(may(&third).await);
+    let rename = json!([{"op": "replace", "path": "externalId", "value": "third-eva"}]);
+    assert_eq!(test.scim(&entra, "PATCH", &user, patch_op(rename)).await.0, 200);
+    let third = test.arrives("third-eva", "eva3", &["Staff"]).await.unwrap();
+    assert!(!may(&third).await);
+
+    // Somebody leaves, comes back, and is still only in the groups of the provider.
+    assert_eq!(test.scim(&entra, "DELETE", &user, Value::Null).await.0, 204);
+    let back = json!({"userName": "eva", "externalId": "third-eva", "active": true});
+    let (status, back) = test.scim(&entra, "POST", "/Users", back).await;
+    assert_eq!(status, 201);
+    let third = test.arrives("third-eva", "eva3", &["Staff"]).await.unwrap();
+    assert!(!may(&third).await);
+    let user = format!("/Users/{}", back["id"].as_str().unwrap());
+    assert_eq!(test.scim(&entra, "DELETE", &user, Value::Null).await.0, 204);
+
+    // Then the group goes.
+    let (_, group) = test.scim(&entra, "GET", &path, Value::Null).await;
+    assert_eq!(group["members"][0]["value"], *bob_id, "{group}");
+    assert_eq!(group["members"].as_array().unwrap().len(), 1);
+    assert_eq!(test.scim(&entra, "DELETE", &path, Value::Null).await.0, 204);
+    assert_eq!(groups_of("bob").await, json!([]));
+    for method in ["GET", "DELETE"] {
+        assert_eq!(test.scim(&entra, method, &path, Value::Null).await.0, 404);
+    }
+}
+
+#[tokio::test]
+async fn groups_are_found_and_wrong_ones_refused() {
+    let (test, admin) = Test::new().await;
+    let okta = test.provider(&admin).await;
+    let user = test.scim(&okta, "POST", "/Users", json!({"userName": "u"})).await.1["id"].clone();
+    let user = user.as_str().unwrap();
+    let mut ids = vec![];
+    for (name, members) in [("A", json!([])), ("B", json!([{"value": user}]))] {
+        let group =
+            json!({"displayName": name, "externalId": format!("X{name}"), "members": members});
+        let (status, group) = test.scim(&okta, "POST", "/Groups", group).await;
+        assert_eq!(status, 201, "{group}");
+        ids.push(group["id"].as_str().unwrap().to_owned());
+    }
+    let names = async |query: &str| {
+        let (status, list) = test.scim(&okta, "GET", &format!("/Groups{query}"), Value::Null).await;
+        assert_eq!(status, 200, "{query}: {list}");
+        let found = list["Resources"].as_array().unwrap();
+        let names: Vec<_> = found.iter().map(|g| g["displayName"].as_str().unwrap()).collect();
+        (names.concat(), list["totalResults"].as_i64().unwrap())
+    };
+    let nobody = uuid::Uuid::new_v4();
+    for (query, expected) in [
+        ("".to_owned(), ("AB", 2)),
+        ("?startIndex=2&count=1".into(), ("B", 2)),
+        ("?count=0".into(), ("", 2)),
+        ("?filter=displayName eq \"a\"".into(), ("A", 1)),
+        ("?filter=externalId eq \"XB\"".into(), ("B", 1)),
+        ("?filter=externalId eq \"xb\"".into(), ("", 0)),
+        ("?filter=displayName co \"b\"".into(), ("B", 1)),
+        ("?filter=id eq \"x\"".into(), ("", 0)),
+        (format!("?filter=members eq \"{user}\""), ("B", 1)),
+        (format!("?filter=members[value eq \"{user}\"]"), ("B", 1)),
+        (format!("?filter=members eq \"{nobody}\""), ("", 0)),
+        ("?filter=members eq \"x\"".into(), ("", 0)),
+        (format!("?filter=id eq \"{}\" and members eq \"{user}\"", ids[0]), ("", 0)),
+        (format!("?filter=id eq \"{}\" and members eq \"{user}\"", ids[1]), ("B", 1)),
+    ] {
+        assert_eq!(names(&query).await, (expected.0.to_owned(), expected.1), "{query}");
+    }
+
+    let path = format!("/Groups/{}", ids[0]);
+    let other = &ids[1];
+    let add =
+        |id: &str| patch_op(json!([{"op": "add", "path": "members", "value": [{"value": id}]}]));
+    for (method, path, body, status, kind) in [
+        ("POST", "/Groups", json!({"displayName": "b"}), 409, json!("uniqueness")),
+        (
+            "POST",
+            "/Groups",
+            json!({"displayName": "c", "externalId": "XB"}),
+            409,
+            json!("uniqueness"),
+        ),
+        // Roles are given to both, so a name cannot be the external id of another group.
+        ("POST", "/Groups", json!({"displayName": "xb"}), 409, json!("uniqueness")),
+        (
+            "POST",
+            "/Groups",
+            json!({"displayName": "c", "externalId": "xb"}),
+            409,
+            json!("uniqueness"),
+        ),
+        (
+            "POST",
+            "/Groups",
+            json!({"displayName": "c", "externalId": "B"}),
+            409,
+            json!("uniqueness"),
+        ),
+        ("PUT", &path, json!({"displayName": "XB"}), 409, json!("uniqueness")),
+        ("POST", "/Groups", json!({"displayName": " "}), 400, json!("invalidValue")),
+        ("POST", "/Groups", json!({"displayName": "x".repeat(401)}), 400, json!("invalidValue")),
+        // Nobody knows them, or they are groups.
+        ("PATCH", &path, add("x"), 400, json!("invalidValue")),
+        ("PATCH", &path, add(&nobody.to_string()), 400, json!("invalidValue")),
+        ("PATCH", &path, add(other), 400, json!("invalidValue")),
+        ("GET", "/Groups?filter=members pr", Value::Null, 400, json!("invalidFilter")),
+        ("GET", "/Groups/x", Value::Null, 404, Value::Null),
+        ("POST", "/Groups/.search", json!({}), 501, Value::Null),
+    ] {
+        let (found, problem) = test.scim(&okta, method, path, body).await;
+        assert_eq!((found, &problem["scimType"]), (status, &kind), "{method} {path}: {problem}");
+    }
+    let names = format!("/Groups/{other}?attributes=members.display");
+    let (_, names) = test.scim(&okta, "GET", &names, Value::Null).await;
+    assert_eq!(names["members"], json!([{"display": "u"}]));
+    // Removing somebody who is not there is no problem.
+    let remove = json!([{"op": "remove", "path": "members", "value": [{"value": "x"}]}]);
+    assert_eq!(test.scim(&okta, "PATCH", &path, patch_op(remove)).await.0, 200);
+    let editor = User(test.token(&admin, "editor", json!({})).await);
+    assert_eq!(test.scim(&editor, "GET", "/Groups", Value::Null).await.0, 403);
+    assert_eq!(test.scim(&editor, "PATCH", &path, add(user)).await.0, 403);
+}
+
+/// Only `PATCH` may answer without the group.
+#[tokio::test]
+async fn a_change_of_a_large_group_has_a_short_answer() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let mut tx = test.app.db.begin().await.unwrap();
+    let mut members = vec![];
+    for n in 0..1001 {
+        let (id, name) = (uuid::Uuid::new_v4(), format!("u{n}"));
+        let user = UserToProvision {
+            id,
+            person: id,
+            external_id: &name,
+            user_name: &name,
+            key: &name,
+            display_name: &name,
+            disabled: false,
+            attributes: &json!({"userName": name}),
+        };
+        tx.insert_identity(&user).await.unwrap();
+        tx.insert_provisioned(&user).await.unwrap();
+        members.push(json!({"value": id}));
+    }
+    tx.commit().await.unwrap();
+    let group = json!({"displayName": "All", "members": members});
+    let (status, all) = test.scim(&entra, "POST", "/Groups", group.clone()).await;
+    assert_eq!((status, all["members"].as_array().unwrap().len()), (201, 1001));
+    let path = format!("/Groups/{}", all["id"].as_str().unwrap());
+    let (status, all) = test.scim(&entra, "PUT", &path, group).await;
+    assert_eq!((status, all["members"].as_array().unwrap().len()), (200, 1001));
+    let name = || patch_op(json!([{"op": "replace", "path": "displayName", "value": "Staff"}]));
+    assert_eq!(test.scim(&entra, "PATCH", &path, name()).await, (204, Value::Null));
+    let asked = format!("{path}?attributes=displayName");
+    let (status, staff) = test.scim(&entra, "PATCH", &asked, name()).await;
+    assert_eq!((status, &staff["displayName"]), (200, &json!("Staff")));
+}
+
 #[tokio::test]
 async fn scim_lists_and_describes_itself() {
     let (test, admin) = Test::new().await;
@@ -3208,7 +3468,7 @@ async fn scim_lists_and_describes_itself() {
         ("DELETE", "/Users", Value::Null, 405, Value::Null),
         ("POST", "/Schemas", json!({}), 405, Value::Null),
         ("GET", "/Schemas?filter=x", Value::Null, 403, Value::Null),
-        ("GET", "/ResourceTypes/Group", Value::Null, 404, Value::Null),
+        ("GET", "/ResourceTypes/Device", Value::Null, 404, Value::Null),
         ("GET", "/Schemas/x", Value::Null, 404, Value::Null),
         ("POST", "/Bulk", json!({}), 501, Value::Null),
     ] {
@@ -3229,6 +3489,6 @@ async fn scim_lists_and_describes_itself() {
         assert_eq!((status, &about["meta"]["location"]), (200, &json!(format!("{SCIM}{address}"))));
     }
     for address in ["/ResourceTypes", "/Schemas"] {
-        assert_eq!(test.scim(&okta, "GET", address, Value::Null).await.1["totalResults"], 1);
+        assert_eq!(test.scim(&okta, "GET", address, Value::Null).await.1["totalResults"], 2);
     }
 }

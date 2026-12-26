@@ -96,7 +96,7 @@ impl Accounts for Postgres {
         let row = sqlx::query_as(
             "insert into users (id, provider, external_id, username, display_name, groups)
              values ($1, $2, $3, $4, $5, $6)
-             on conflict (provider, external_id) do update set groups = excluded.groups
+             on conflict (provider, external_id) do update set groups = users.groups
              returning id, disabled",
         )
         .bind(Uuid::new_v4())
@@ -116,6 +116,8 @@ impl Accounts for Postgres {
         .bind(identity.display_name)
         .execute(&mut *tx)
         .await?;
+        let groups = sqlx::query("update users set groups = $2 where id = $1 and not grouped");
+        groups.bind(id).bind(identity.groups).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok((id, disabled))
     }

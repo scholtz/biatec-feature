@@ -8,6 +8,7 @@ const ALL: &[&str] = &[
     include_str!("../../../migrations/mssql/0002_token_owner.sql"),
     include_str!("../../../migrations/mssql/0003_webhooks.sql"),
     include_str!("../../../migrations/mssql/0004_provisioned_users.sql"),
+    include_str!("../../../migrations/mssql/0005_provisioned_groups.sql"),
 ];
 
 pub async fn run(mut db: Connection) -> Result<()> {

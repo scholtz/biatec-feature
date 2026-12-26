@@ -16,6 +16,8 @@ pub enum Type {
     Text,
     Boolean,
     Time,
+    /// The address of a resource with this name.
+    Reference(&'static str),
     Complex(&'static [Attribute]),
 }
 
@@ -33,6 +35,9 @@ pub struct Attribute {
     pub unique: bool,
     /// Also when the caller did not ask for it.
     pub always: bool,
+    /// So many values that they are stored on their own, and changed without reading them all.
+    /// Each has a `value` that identifies it.
+    pub apart: bool,
 }
 
 const fn attribute(name: &'static str, kind: Type, description: &'static str) -> Attribute {
@@ -46,6 +51,7 @@ const fn attribute(name: &'static str, kind: Type, description: &'static str) ->
         read_only: false,
         unique: false,
         always: false,
+        apart: false,
     }
 }
 
@@ -140,6 +146,49 @@ pub static USER: Schema = Schema {
     ],
 };
 
+pub static GROUP: Schema = Schema {
+    id: "urn:ietf:params:scim:schemas:core:2.0:Group",
+    name: "Group",
+    endpoint: "/Groups",
+    description: "People who get roles together",
+    attributes: &[
+        Attribute {
+            required: true,
+            unique: true,
+            ..attribute("displayName", Type::Text, "Name that roles are given to")
+        },
+        Attribute {
+            many: true,
+            apart: true,
+            ..attribute(
+                "members",
+                Type::Complex(&[
+                    Attribute {
+                        exact: true,
+                        ..attribute("value", Type::Text, "The id of a user. Groups have no groups")
+                    },
+                    Attribute {
+                        exact: true,
+                        read_only: true,
+                        ..attribute("$ref", Type::Reference("User"), "The address of the user")
+                    },
+                    Attribute {
+                        read_only: true,
+                        ..attribute("display", Type::Text, "The name of the user")
+                    },
+                    Attribute {
+                        exact: true,
+                        read_only: true,
+                        ..attribute("type", Type::Text, "Always 'User'")
+                    },
+                ]),
+                "Users in the group",
+            )
+        },
+    ],
+    foreign: &[],
+};
+
 /// The attribute that a name stands for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Place {
@@ -181,7 +230,8 @@ impl Attribute {
             (Type::Text, Value::String(text)) if text.contains('\0') => {
                 return Err(self.wrong("a text without NUL characters"));
             }
-            (Type::Text, Value::String(_)) | (Type::Boolean, Value::Bool(_)) => Some(value.clone()),
+            (Type::Text | Type::Reference(_), Value::String(_))
+            | (Type::Boolean, Value::Bool(_)) => Some(value.clone()),
             // Entra ID sends "False".
             (Type::Boolean, Value::String(text)) if text.eq_ignore_ascii_case("true") => {
                 Some(true.into())
@@ -193,7 +243,7 @@ impl Attribute {
                 let read = read_fields(parts, fields)?;
                 (!read.is_empty()).then(|| read.into())
             }
-            (Type::Text, _) => return Err(self.wrong("a text")),
+            (Type::Text | Type::Reference(_), _) => return Err(self.wrong("a text")),
             (Type::Boolean, _) => return Err(self.wrong("true or false")),
             (Type::Time, _) => return Err(self.wrong("a time")),
             (Type::Complex(_), _) => return Err(self.wrong("an object")),
@@ -218,7 +268,7 @@ impl Attribute {
     }
 
     pub fn limit(&self, values: &[Value]) -> Result<()> {
-        match values.len() > MOST_VALUES {
+        match values.len() > MOST_VALUES && !self.apart {
             true => Err(self.wrong(&format!("at most {MOST_VALUES} values"))),
             false => Ok(()),
         }
@@ -231,6 +281,7 @@ impl Attribute {
                 Type::Text => "string",
                 Type::Boolean => "boolean",
                 Type::Time => "dateTime",
+                Type::Reference(_) => "reference",
                 Type::Complex(_) => "complex",
             },
             "multiValued": self.many,
@@ -243,6 +294,11 @@ impl Attribute {
             Type::Text => {
                 description["caseExact"] = self.exact.into();
                 description["uniqueness"] = if self.unique { "server" } else { "none" }.into();
+            }
+            Type::Reference(name) => {
+                description["referenceTypes"] = json!([name]);
+                description["caseExact"] = true.into();
+                description["uniqueness"] = "none".into();
             }
             Type::Complex(parts) => {
                 description["subAttributes"] = parts.iter().map(Self::describe).collect();
