@@ -2,13 +2,14 @@
 
 use std::time::Duration;
 
+use async_trait::async_trait;
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{Flow, Identity};
+use super::{Flow, Identity, Provider};
 use crate::config::OidcConfig;
 use crate::error::{Error, Result};
 
@@ -62,51 +63,66 @@ fn redirect_uri(config: &OidcConfig) -> String {
     format!("{}/api/v1/auth/oidc/callback", config.public_url)
 }
 
-/// Address for the browser.
-pub async fn start(config: &OidcConfig, flow: &Flow) -> Result<String> {
-    let provider = discover(&client()?, config).await?;
-    let url = Url::parse_with_params(
-        &provider.authorization_endpoint,
-        [
-            ("response_type", "code"),
-            ("client_id", &config.client_id),
-            ("redirect_uri", &redirect_uri(config)),
-            ("scope", &config.scopes),
-            ("state", &flow.state()),
-            ("nonce", &flow.nonce()),
-            ("code_challenge", &flow.challenge()),
-            ("code_challenge_method", "S256"),
-        ],
-    )
-    .map_err(failed)?;
-    Ok(url.into())
+/// The provider that `OIDC_ISSUER` names.
+pub struct Oidc {
+    config: OidcConfig,
 }
 
-pub async fn finish(config: &OidcConfig, flow: &Flow, code: &str) -> Result<Identity> {
-    let client = client()?;
-    let provider = discover(&client, config).await?;
-    let response = client
-        .post(&provider.token_endpoint)
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", &redirect_uri(config)),
-            ("client_id", &config.client_id),
-            ("client_secret", &config.client_secret),
-            ("code_verifier", &flow.verifier()),
-        ])
-        .send()
-        .await
-        .map_err(failed)?;
-    if response.status().is_client_error() {
-        return Err(Error::InvalidCredentials);
+impl Oidc {
+    pub fn new(config: OidcConfig) -> Self {
+        Self { config }
     }
-    let tokens: Tokens =
-        response.error_for_status().map_err(failed)?.json().await.map_err(failed)?;
-    let keys: JwkSet = get(&client, &provider.jwks_uri).await?;
-    let claims =
-        verify(&tokens.id_token, &keys, &provider.issuer, &config.client_id, &flow.nonce())?;
-    identity(claims, &config.groups_claim)
+}
+
+#[async_trait]
+impl Provider for Oidc {
+    async fn start(&self, flow: &Flow) -> Result<String> {
+        let config = &self.config;
+        let provider = discover(&client()?, config).await?;
+        let url = Url::parse_with_params(
+            &provider.authorization_endpoint,
+            [
+                ("response_type", "code"),
+                ("client_id", &config.client_id),
+                ("redirect_uri", &redirect_uri(config)),
+                ("scope", &config.scopes),
+                ("state", &flow.state()),
+                ("nonce", &flow.nonce()),
+                ("code_challenge", &flow.challenge()),
+                ("code_challenge_method", "S256"),
+            ],
+        )
+        .map_err(failed)?;
+        Ok(url.into())
+    }
+
+    async fn finish(&self, flow: &Flow, code: &str) -> Result<Identity> {
+        let config = &self.config;
+        let client = client()?;
+        let provider = discover(&client, config).await?;
+        let response = client
+            .post(&provider.token_endpoint)
+            .form(&[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", &redirect_uri(config)),
+                ("client_id", &config.client_id),
+                ("client_secret", &config.client_secret),
+                ("code_verifier", &flow.verifier()),
+            ])
+            .send()
+            .await
+            .map_err(failed)?;
+        if response.status().is_client_error() {
+            return Err(Error::InvalidCredentials);
+        }
+        let tokens: Tokens =
+            response.error_for_status().map_err(failed)?.json().await.map_err(failed)?;
+        let keys: JwkSet = get(&client, &provider.jwks_uri).await?;
+        let claims =
+            verify(&tokens.id_token, &keys, &provider.issuer, &config.client_id, &flow.nonce())?;
+        identity(claims, &config.groups_claim)
+    }
 }
 
 fn verify(

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::Body;
 use crate::App;
-use crate::auth::{self, Flow, Identity, Principal, SESSION_COOKIE, github, oidc};
+use crate::auth::{self, Flow, Principal, Provider, SESSION_COOKIE};
 use crate::error::{Error, Result};
 use crate::messages::Message;
 
@@ -20,9 +20,9 @@ const FLOW_COOKIE: &str = "biatec_sign_in";
 pub async fn methods(State(app): State<App>) -> Json<Value> {
     Json(json!({
         "local": true,
-        "ldap": app.auth.ldap.is_some(),
-        "oidc": app.auth.oidc.is_some(),
-        "github": app.auth.github.is_some(),
+        "ldap": app.providers.directory.is_some(),
+        "oidc": app.providers.oidc.is_some(),
+        "github": app.providers.github.is_some(),
         "sign_up": app.auth.sign_up,
         "links": app.auth.links,
     }))
@@ -61,17 +61,18 @@ pub async fn me(principal: Principal) -> Json<Principal> {
 }
 
 pub async fn oidc_start(State(app): State<App>) -> Result<Response> {
-    let config = app.auth.oidc.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
-    let flow = Flow::new("oidc");
-    let url = oidc::start(config, &flow).await?;
-    Ok(redirect(&app, &url, &flow))
+    start(&app, "oidc", app.providers.oidc.as_deref()).await
 }
 
 pub async fn github_start(State(app): State<App>) -> Result<Response> {
-    let config = app.auth.github.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
-    let flow = Flow::new("github");
-    let url = github::start(config, &flow)?;
-    Ok(redirect(&app, &url, &flow))
+    start(&app, "github", app.providers.github.as_deref()).await
+}
+
+async fn start(app: &App, name: &'static str, provider: Option<&dyn Provider>) -> Result<Response> {
+    let provider = provider.ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
+    let flow = Flow::new(name);
+    let url = provider.start(&flow).await?;
+    Ok(redirect(app, &url, &flow))
 }
 
 fn redirect(app: &App, url: &str, flow: &Flow) -> Response {
@@ -80,45 +81,40 @@ fn redirect(app: &App, url: &str, flow: &Flow) -> Response {
     ([(header::SET_COOKIE, cookie)], Redirect::to(url)).into_response()
 }
 
+type Answer = Query<HashMap<String, String>>;
+
 pub async fn oidc_callback(
     State(app): State<App>,
-    Query(query): Query<HashMap<String, String>>,
+    Query(query): Answer,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let config = app.auth.oidc.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
-    returned(&app, &query, &headers, "oidc", async |flow, code| {
-        oidc::finish(config, flow, code).await
-    })
-    .await
+    returned(&app, &query, &headers, "oidc", app.providers.oidc.as_deref()).await
 }
 
 pub async fn github_callback(
     State(app): State<App>,
-    Query(query): Query<HashMap<String, String>>,
+    Query(query): Answer,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let config = app.auth.github.as_ref().ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
-    returned(&app, &query, &headers, "github", async |flow, code| {
-        github::finish(config, flow, code).await
-    })
-    .await
+    returned(&app, &query, &headers, "github", app.providers.github.as_deref()).await
 }
 
 async fn returned(
     app: &App,
     query: &HashMap<String, String>,
     headers: &HeaderMap,
-    provider: &'static str,
-    finish: impl AsyncFnOnce(&Flow, &str) -> Result<Identity>,
+    name: &'static str,
+    provider: Option<&dyn Provider>,
 ) -> Result<Response> {
+    let provider = provider.ok_or(Error::NotFound(Message::SignInMethodNotFound))?;
     let sign_in = async {
         let (Some(state), Some(code)) = (query.get("state"), query.get("code")) else {
             return Err(Error::InvalidCredentials);
         };
         // Binds the answer to the browser that started the flow.
         let secret = auth::cookie(headers, FLOW_COOKIE).ok_or(Error::InvalidCredentials)?;
-        let flow = Flow::resume(provider, secret, state)?;
-        let identity = finish(&flow, code).await?;
+        let flow = Flow::resume(name, secret, state)?;
+        let identity = provider.finish(&flow, code).await?;
         flow.finish(&*app.db).await?;
         auth::start_session(app, auth::register(&*app.db, identity).await?).await
     };

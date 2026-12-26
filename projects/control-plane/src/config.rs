@@ -23,14 +23,20 @@ pub struct Config {
     /// `SIGNING_KEY`: signs the snapshots, 32 random bytes in Base64.
     pub signer: Option<Signer>,
     pub auth: AuthConfig,
+    pub providers: ProviderConfig,
+}
+
+/// The providers that people sign in with, besides the local accounts.
+#[derive(Default)]
+pub struct ProviderConfig {
+    pub ldap: Option<LdapConfig>,
+    pub oidc: Option<OidcConfig>,
+    pub github: Option<GithubConfig>,
 }
 
 pub struct AuthConfig {
     /// `COOKIE_SECURE`: set to `false` only for local use without TLS.
     pub cookie_secure: bool,
-    pub ldap: Option<LdapConfig>,
-    pub oidc: Option<OidcConfig>,
-    pub github: Option<GithubConfig>,
     /// `SIGN_UP`: whether everybody who can sign in may create an organization.
     pub sign_up: bool,
     /// `MAX_ORGANIZATIONS`: sign-up closes at this number. Every edge has the
@@ -182,9 +188,6 @@ impl Config {
             signer: signer_from_env()?,
             auth: AuthConfig {
                 cookie_secure: flag("COOKIE_SECURE", true)?,
-                ldap,
-                oidc,
-                github,
                 sign_up: flag("SIGN_UP", false)?,
                 max_organizations: match var("MAX_ORGANIZATIONS") {
                     None => 200,
@@ -196,6 +199,7 @@ impl Config {
                     privacy_url: var("PRIVACY_URL"),
                 },
             },
+            providers: ProviderConfig { ldap, oidc, github },
         })
     }
 }

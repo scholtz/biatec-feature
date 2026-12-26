@@ -44,6 +44,7 @@ uuid.workspace = true
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 futures.workspace = true
+ring = "0.17"
 tower = { version = "0.5", features = ["util"] }
 
 [lints]

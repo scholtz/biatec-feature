@@ -4,14 +4,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use biatec_control_plane::auth::{Flow, Identity, Provider};
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config};
 use biatec_control_plane::db::{
     EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
 };
+use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::{App, api, internal, setup};
@@ -60,13 +63,11 @@ impl Test {
             signer: None,
             auth: AuthConfig {
                 cookie_secure: true,
-                ldap: None,
-                oidc: None,
-                github: None,
                 sign_up: true,
                 max_organizations: 200,
                 links: Default::default(),
             },
+            providers: Default::default(),
         };
         // Twice, as with two replicas.
         setup::prepare(&*db, &config).await.unwrap();
@@ -75,6 +76,7 @@ impl Test {
             db: db.clone(),
             hub: Arc::new(Hub::new(db.clone(), config.signer)),
             auth: Arc::new(config.auth),
+            providers: Default::default(),
             self_environment: config.self_environment.into(),
             turns: Default::default(),
         };
@@ -1163,9 +1165,6 @@ async fn organizations_work_alone() {
 fn closed() -> AuthConfig {
     AuthConfig {
         cookie_secure: true,
-        ldap: None,
-        oidc: None,
-        github: None,
         sign_up: false,
         max_organizations: 200,
         links: Default::default(),
@@ -1507,48 +1506,42 @@ async fn people_without_a_role_see_nothing() {
     }
 }
 
+/// Knows one person, who calls themselves like the administrator.
+struct Stranger;
+
+#[async_trait]
+impl Provider for Stranger {
+    async fn start(&self, flow: &Flow) -> Result<String, Error> {
+        Ok(format!("https://provider.example/?state={}", flow.state()))
+    }
+
+    async fn finish(&self, _: &Flow, code: &str) -> Result<Identity, Error> {
+        let identity = Identity {
+            provider: "github",
+            external_id: "7".into(),
+            username: "admin".into(),
+            display_name: "admin".into(),
+            groups: vec![],
+        };
+        (code == "good").then_some(identity).ok_or(Error::InvalidCredentials)
+    }
+}
+
 /// GitHub signs people in, and never by the name that they can choose.
 #[tokio::test]
 async fn sign_in_with_github() {
-    let _ = biatec_control_plane::tls_provider().install_default();
-    use axum::routing::{get, post};
-    let github = Router::new()
-        .route(
-            "/login/oauth/access_token",
-            post(|body: String| async move {
-                match body.contains("code=good") && body.contains("code_verifier=") {
-                    true => axum::Json(json!({"access_token": "t"})),
-                    false => axum::Json(json!({"error": "bad_verification_code"})),
-                }
-            }),
-        )
-        .route(
-            "/user",
-            get(|| async { axum::Json(json!({"id": 7, "login": "admin", "name": null})) }),
-        );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, github).await });
-
     let (mut test, _) = Test::new().await;
-    test.app.auth = Arc::new(AuthConfig {
-        cookie_secure: true,
-        ldap: None,
-        oidc: None,
-        github: Some(biatec_control_plane::config::GithubConfig {
-            client_id: "id".into(),
-            client_secret: "secret".into(),
-            public_url: "https://app.example".into(),
-            url: url.clone(),
-            api_url: url,
-        }),
-        sign_up: true,
-        max_organizations: 200,
-        links: Default::default(),
-    });
+    let start = "/api/v1/auth/github/start";
+    let request = Request::get(start).body(Body::empty()).unwrap();
+    assert_eq!(test.send(request).await.0, StatusCode::NOT_FOUND);
+
+    test.app.providers.github = Some(Arc::new(Stranger));
     test.router = api::router(test.app.clone());
+    let request = Request::get("/api/v1/auth/methods").body(Body::empty()).unwrap();
+    let methods = test.send(request).await.1;
+    assert_eq!((&methods["github"], &methods["oidc"]), (&json!(true), &json!(false)));
     for (code, accepted) in [("good", true), ("bad", false)] {
-        let start = Request::get("/api/v1/auth/github/start").body(Body::empty()).unwrap();
+        let start = Request::get(start).body(Body::empty()).unwrap();
         let start = test.router.clone().oneshot(start).await.unwrap();
         assert_eq!(start.status(), StatusCode::SEE_OTHER);
         let value = |name| start.headers().get(name).unwrap().to_str().unwrap();

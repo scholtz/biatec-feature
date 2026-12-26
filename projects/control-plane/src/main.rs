@@ -3,10 +3,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::Router;
+use biatec_control_plane::auth::{Providers, github::Github, ldap::Ldap, oidc::Oidc};
 use biatec_control_plane::db::{self, Database};
 use biatec_control_plane::{
     App, api,
-    config::{Config, signer_from_env},
+    config::{Config, ProviderConfig, signer_from_env},
     grpc::SyncApi,
     hub::Hub,
     internal, logging, setup,
@@ -60,6 +61,7 @@ async fn main() -> Result<()> {
         db: db.clone(),
         hub: hub.clone(),
         auth: Arc::new(config.auth),
+        providers: providers(config.providers),
         self_environment: config.self_environment.into(),
         turns: Default::default(),
     };
@@ -95,6 +97,14 @@ async fn main() -> Result<()> {
     }
     info!("stopped");
     Ok(())
+}
+
+fn providers(config: ProviderConfig) -> Providers {
+    Providers {
+        directory: config.ldap.map(|config| Arc::new(Ldap::new(config)) as _),
+        oidc: config.oidc.map(|config| Arc::new(Oidc::new(config)) as _),
+        github: config.github.map(|config| Arc::new(Github::new(config)) as _),
+    }
 }
 
 const CONNECTIONS: u32 = 20;
