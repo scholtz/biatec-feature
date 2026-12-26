@@ -155,6 +155,14 @@ fn set_part(
             .read(value)?
             .map(|value| Value::from(Document::from_iter([(sub.name.to_owned(), value)]))),
     };
+    // A part without a value is removed.
+    if let (Value::Object(fields), None, Value::Object(given)) = (&mut *target, sub, value) {
+        for name in given.iter().filter(|(_, value)| value.is_null()).map(|(name, _)| name) {
+            if let Some(part) = attribute.part(name) {
+                fields.remove(part.name);
+            }
+        }
+    }
     match (target, new) {
         (Value::Object(fields), Some(Value::Object(new))) => fields.extend(new),
         (target, Some(new)) => *target = new,
@@ -222,7 +230,7 @@ fn set_values(
             // Entra ID adds `emails[type eq "work"].value` like this.
             let mut new = Document::new();
             let known = path.filter.as_ref().is_none_or(|filter| filter.example(&mut new));
-            if operation == Operation::Replace || !known {
+            if !known || (operation == Operation::Replace && path.filter.is_some()) {
                 let detail = format!("no value of '{}' matches the path", attribute.name);
                 return Err(Problem::new(Kind::NoTarget, detail));
             }
@@ -279,6 +287,11 @@ mod tests {
                 "name",
                 json!({"givenName": "X", "familyName": "N"}),
             ),
+            (
+                json!({"op": "replace", "path": "name", "value": {"FamilyName": null}}),
+                "name",
+                json!({"givenName": "Eva"}),
+            ),
             (json!({"op": "remove", "path": "name"}), "name", json!(null)),
             (json!({"op": "remove", "path": "name.givenName"}), "name", json!({"familyName": "N"})),
             (
@@ -330,6 +343,15 @@ mod tests {
             let after = patch(json!([operation])).unwrap_or_else(|e| panic!("{operation}: {e:?}"));
             assert_eq!(after[name], expected, "{operation}");
         }
+    }
+
+    /// To replace what is not there is to add it.
+    #[test]
+    fn the_first_value_of_a_list() {
+        let user = json!({"userName": "eva"}).as_object().unwrap().clone();
+        let change = json!({"op": "replace", "path": "emails.value", "value": "a"});
+        let after = apply(&USER, &user, &json!({ "Operations": [change] })).unwrap();
+        assert_eq!(after["emails"], json!([{"value": "a"}]));
     }
 
     #[test]

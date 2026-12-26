@@ -689,7 +689,8 @@ async fn everything_outdated_can_be_removed() {
     let user = NewUser { id, username: "eva", display_name: "Eva", password_hash: "x" };
     tx.insert_user(&user).await.unwrap();
     for (hash, hours) in [(&b"ended"[..], -1), (b"current", 1)] {
-        let session = NewSession { hash, person: id, password_hash: None, hours };
+        let session =
+            NewSession { hash, person: id, password_hash: None, external_id: None, hours };
         assert!(tx.start_session(&session).await.unwrap());
     }
     tx.commit().await.unwrap();
@@ -712,7 +713,7 @@ async fn a_changed_account_starts_no_session() {
     tx.commit().await.unwrap();
     let start = async |hash: &[u8], password_hash: Option<&str>| {
         let mut tx = db.begin().await.unwrap();
-        let session = NewSession { hash, person, password_hash, hours: 1 };
+        let session = NewSession { hash, person, password_hash, external_id: None, hours: 1 };
         let started = tx.start_session(&session).await.unwrap();
         tx.commit().await.unwrap();
         started
@@ -881,7 +882,13 @@ async fn work_at_the_same_moment_does_not_fail() {
         match kind {
             0 => {
                 // Often in one that is deleted at this moment.
-                let session = NewSession { hash: &[n], person, password_hash: None, hours: 1 };
+                let session = NewSession {
+                    hash: &[n],
+                    person,
+                    password_hash: None,
+                    external_id: None,
+                    hours: 1,
+                };
                 assert!(tx.start_session(&session).await?);
             }
             1 => {
@@ -1360,9 +1367,8 @@ async fn provisioned_accounts() {
     let adam = sign_in("a0", "adam").await.0;
     db.rename_identity("oidc", "a0", "a1").await.unwrap();
     assert_eq!(sign_in("a1", "Adam").await.0, adam);
-    // Not over another one, and not one that is managed.
+    // Not over another one.
     db.rename_identity("oidc", "a1", "e1").await.unwrap();
-    db.rename_identity("oidc", "e1", "e2").await.unwrap();
     db.rename_identity("ldap", "a1", "a2").await.unwrap();
     assert_eq!((sign_in("a1", "Adam").await.0, sign_in("e1", "x").await.0), (adam, eva));
 
@@ -1399,6 +1405,16 @@ async fn provisioned_accounts() {
     let names: Vec<_> = db.users().await.unwrap().into_iter().map(|user| user.username).collect();
     assert_eq!(names, ["Eva", "Eva"], "not renamed at sign-in");
 
+    // A session starts only for the person who was confirmed.
+    for (n, external_id, starts) in [(1, "e1", true), (2, "e2", false), (3, "E1", false)] {
+        let mut tx = db.begin().await.unwrap();
+        let external_id = Some(external_id);
+        let session =
+            NewSession { hash: &[n], person: eva, password_hash: None, external_id, hours: 1 };
+        assert_eq!(tx.start_session(&session).await.unwrap(), starts);
+        tx.commit().await.unwrap();
+    }
+
     // It moves to another account, and the old one is nobody's.
     let other = sign_in("e3", "eva").await.0;
     let mut tx = db.begin().await.unwrap();
@@ -1414,4 +1430,67 @@ async fn provisioned_accounts() {
     tx.commit().await.unwrap();
     assert!(find(UserKey::Id(eva)).await.is_none());
     assert_eq!(sign_in("e3", "someone").await, (other, false), "the account is still there");
+}
+
+/// Whoever signs in while their account is provisioned does not get the old name back.
+#[tokio::test]
+async fn a_sign_in_waits_for_the_identity_provider() {
+    let (db, _own) = prepared().await;
+    let attributes = json!({"userName": "Eva"});
+    let user = UserToProvision {
+        id: Uuid::new_v4(),
+        person: Uuid::new_v4(),
+        external_id: "e1",
+        user_name: "Eva",
+        key: "eva",
+        display_name: "Eva",
+        disabled: false,
+        attributes: &attributes,
+    };
+    let identity = NewIdentity {
+        provider: "oidc",
+        external_id: "e1",
+        username: "token",
+        display_name: "token",
+        groups: &[],
+    };
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_identity(&user).await.unwrap();
+    tx.insert_provisioned(&user).await.unwrap();
+    let mut sign_in = db.save_identity(&identity);
+    assert!(timeout(WHILE, &mut sign_in).await.is_err());
+    tx.commit().await.unwrap();
+    assert_eq!(timeout(SOON, sign_in).await.unwrap().unwrap(), (user.person, false));
+    assert_eq!(db.users().await.unwrap()[0].username, "Eva");
+
+    // Both at once, many times: neither gives up.
+    let change = async {
+        for _ in 0..30 {
+            let mut tx = db.begin().await?;
+            tx.provisioned_user(user.id).await?;
+            tx.update_provisioned(&user).await?;
+            tx.end_sessions_of(user.person).await?;
+            tx.commit().await?;
+        }
+        Ok::<_, Error>(())
+    };
+    let arrive = async {
+        for n in 0..30 {
+            db.save_identity(&identity).await?;
+            let mut tx = db.begin().await?;
+            let session = NewSession {
+                hash: &[n],
+                person: user.person,
+                password_hash: None,
+                external_id: Some("e1"),
+                hours: 1,
+            };
+            assert!(tx.start_session(&session).await?);
+            tx.commit().await?;
+        }
+        Ok::<_, Error>(())
+    };
+    let (changed, arrived) = futures::join!(change, arrive);
+    changed.unwrap();
+    arrived.unwrap();
 }

@@ -29,7 +29,7 @@ pub trait Accounts: Send + Sync {
     async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>>;
 
     /// The account has another id at the same provider from now on, unless one with the new id
-    /// exists, or the identity provider manages it.
+    /// exists.
     async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()>;
 
     /// Creates or updates the account. Returns its id, and whether it is disabled. The names of

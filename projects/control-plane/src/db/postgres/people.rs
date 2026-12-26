@@ -54,9 +54,10 @@ impl People for Session {
         // organization, one statement would still see it.
         let seen = sqlx::query(
             "update users set last_login_at = now()
-             where id = $1 and not disabled and ($2::text is null or password_hash = $2)",
+             where id = $1 and not disabled and ($2::text is null or password_hash = $2)
+                 and ($3::text is null or external_id = $3)",
         );
-        let seen = seen.bind(session.person).bind(session.password_hash);
+        let seen = seen.bind(session.person).bind(session.password_hash).bind(session.external_id);
         if seen.execute(&mut *self.0).await?.rows_affected() == 0 {
             return Ok(false);
         }

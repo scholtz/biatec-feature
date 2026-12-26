@@ -80,10 +80,8 @@ impl Accounts for MySql {
         sqlx::query(
             "update users u left join users other
                  on other.provider = u.provider and other.external_id = ?
-             left join provisioned_users p on p.person = u.id
              set u.external_id = ?
-             where u.provider = ? and u.external_id = ? and other.id is null
-                 and p.person is null",
+             where u.provider = ? and u.external_id = ? and other.id is null",
         )
         .bind(to)
         .bind(to)
@@ -95,15 +93,10 @@ impl Accounts for MySql {
     }
 
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "insert into users (id, provider, external_id, username, display_name, `groups`)
-             values (?, ?, ?, ?, ?, ?) as new on duplicate key update
-                 username = if(exists (select 1 from provisioned_users where person = users.id),
-                     users.username, new.username),
-                 display_name = if(
-                     exists (select 1 from provisioned_users where person = users.id),
-                     users.display_name, new.display_name),
-                 `groups` = new.`groups`",
+             values (?, ?, ?, ?, ?, ?) as new on duplicate key update `groups` = new.`groups`",
         )
         .bind(Uuid::new_v4())
         .bind(identity.provider)
@@ -111,12 +104,26 @@ impl Accounts for MySql {
         .bind(identity.username)
         .bind(identity.display_name)
         .bind(Json(identity.groups))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        let row =
-            sqlx::query_as("select id, disabled from users where provider = ? and external_id = ?");
+        // With the lock on the account, this sees whether it was provisioned meanwhile. It is a
+        // statement of its own, because an `update` would lock what it reads.
+        let row = sqlx::query_as(
+            "select id, disabled, exists (select 1 from provisioned_users where person = u.id)
+             from users u where provider = ? and external_id = ?",
+        );
         let row = row.bind(identity.provider).bind(identity.external_id);
-        Ok(row.fetch_one(&self.pool).await?)
+        let (id, disabled, provisioned): (Uuid, bool, bool) = row.fetch_one(&mut *tx).await?;
+        if !provisioned {
+            sqlx::query("update users set username = ?, display_name = ? where id = ?")
+                .bind(identity.username)
+                .bind(identity.display_name)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok((id, disabled))
     }
 
     async fn finish_flow(&self, state_hash: &[u8]) -> Result<bool> {

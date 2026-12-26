@@ -45,8 +45,11 @@ impl People for Session {
         // This first: a new session locks the person too, but less. Two sign-ins at the same
         // time would both have that lock and wait for each other.
         let seen = sql("update users set last_login_at = sysutcdatetime()
-             where id = @P1 and disabled = 0 and (@P2 is null or password_hash = @P2)");
+             where id = @P1 and disabled = 0 and (@P2 is null or password_hash = @P2)
+                 and (@P3 is null or external_id = @P3
+                     and external_bytes = cast(@P3 as varbinary(1400)))");
         let seen = seen.bind(session.person).bind(session.password_hash.map(Text));
+        let seen = seen.bind(session.external_id.map(Text));
         if seen.run(&mut self.db).await? == 0 {
             return Ok(false);
         }

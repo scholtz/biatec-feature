@@ -313,6 +313,8 @@ fn compare(attribute: &Attribute, operator: Operator, found: &Value, wanted: &Va
             _ => return false,
         },
         _ if attribute.exact => found.cmp(wanted),
+        // Unique names are the same without the spaces around them.
+        _ if attribute.unique => found.trim().to_lowercase().cmp(&wanted.trim().to_lowercase()),
         _ => found.to_lowercase().cmp(&wanted.to_lowercase()),
     };
     let text = |test: fn(&str, &str) -> bool| match attribute.exact {
@@ -386,6 +388,7 @@ mod tests {
         for (filter, expected) in [
             (r#"userName eq "eva@EXAMPLE.com""#, true),
             (r#"urn:ietf:params:scim:schemas:core:2.0:User:userName EQ "eva@example.com""#, true),
+            (r#"userName eq " eva@example.com ""#, true),
             (r#"id eq "a1""#, false),
             (r#"externalId eq "Ex" and active eq true"#, true),
             (r#"active eq "True""#, true),

@@ -274,6 +274,10 @@ fn location(base: &str, id: Uuid) -> String {
 /// What the caller can set, with the state of the account.
 fn settable(user: &ProvisionedUser) -> Document {
     let mut document = user.attributes.as_object().cloned().unwrap_or_default();
+    // It can have changed at a sign-in, after the operator chose another claim.
+    if let Some(id) = document.get_mut("externalId") {
+        *id = user.external_id.as_str().into();
+    }
     document.insert("active".into(), (!user.disabled).into());
     document
 }
@@ -411,6 +415,8 @@ impl Wanted {
             document.remove("externalId");
         }
         let name = text(document.get("userName")).unwrap_or_default();
+        // Without the spaces around it, as others are compared with it.
+        document.insert("userName".into(), name.as_str().into());
         for (attribute, value) in [("userName", Some(&name)), ("externalId", external_id.as_ref())]
         {
             if value.is_some_and(|value| value.chars().count() > LONGEST_NAME) {
@@ -554,7 +560,8 @@ async fn update(
     let external_id = wanted.external_id.as_deref().unwrap_or(&before.external_id);
     let same = external_id == before.external_id
         && disabled == before.disabled
-        && wanted.attributes == before.attributes;
+        && wanted.attributes == before.attributes
+        && settable(&before).get("externalId") == before.attributes.get("externalId");
     // Providers send everything again from time to time.
     if same {
         return Ok(before);
@@ -564,20 +571,21 @@ async fn update(
         true => unmanaged(&mut *tx, external_id).await?,
         false => None,
     };
-    // Whoever was signed in may not be the person that the account belongs to now.
-    if disabled || renamed {
-        tx.end_sessions_of(before.person).await?;
-    }
     // The person has signed in with the right id before the provider knew it, and works with
     // that account.
-    if let Some(person) = existing {
+    if existing.is_some() {
         tx.retire_identity(before.person, &nobody(before.person)).await?;
-        if disabled {
-            tx.end_sessions_of(person).await?;
-        }
     }
     let person = existing.unwrap_or(before.person);
     tx.update_provisioned(&wanted.account((id, person), external_id, disabled)).await?;
+    // After the changes, which keep out new ones. Whoever was signed in may not be the person
+    // that the account belongs to now.
+    if disabled || renamed {
+        tx.end_sessions_of(before.person).await?;
+    }
+    if disabled && person != before.person {
+        tx.end_sessions_of(person).await?;
+    }
     let names = USER.attributes.iter().map(|a| a.name).chain(["externalId"]);
     let changed = names.filter(|name| wanted.attributes.get(name) != before.attributes.get(name));
     let after = json!({ "disabled": disabled, "changed": changed.collect::<Vec<_>>() });

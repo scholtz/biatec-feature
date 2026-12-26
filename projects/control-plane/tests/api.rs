@@ -2957,7 +2957,7 @@ async fn an_identity_provider_reaches_only_its_own_accounts() {
     let off = patch_op(json!([{"op": "replace", "value": {"active": false}}]));
     assert_eq!(test.scim(&okta, "PATCH", &local, off.clone()).await.0, 404);
     assert_eq!(test.scim(&okta, "DELETE", &local, Value::Null).await.0, 404);
-    let same_name = json!({"userName": "admin", "externalId": "admin"});
+    let same_name = json!({"userName": " admin ", "externalId": "admin"});
     let (status, other) = test.scim(&okta, "POST", "/Users", same_name).await;
     assert_eq!(status, 201);
     assert_ne!(format!("/Users/{}", other["id"].as_str().unwrap()), local);
@@ -3033,10 +3033,27 @@ async fn a_wrong_external_id_can_be_corrected() {
     assert_eq!(test.person(&eva).await, None);
     assert!(test.arrives("oid-eva", "eva", &[]).await.is_none());
 
+    // The operator chooses another claim. She stays disabled, and the provider still finds her.
+    let identity = |id: &str, former: &str| Identity {
+        provider: "oidc",
+        external_id: id.into(),
+        former_id: Some(former.into()),
+        username: "eva".into(),
+        display_name: "eva".into(),
+        groups: vec![],
+    };
+    let refused = auth::register(&*test.app.db, identity("new-eva", "oid-eva")).await;
+    assert!(matches!(refused, Err(Error::InvalidCredentials)));
+    let filter = "/Users?filter=externalId eq \"new-eva\"";
+    let list = test.scim(&entra, "GET", filter, Value::Null).await.1;
+    assert_eq!(list["Resources"][0]["externalId"], "new-eva", "{list}");
+    let (status, same) = test.scim(&entra, "PATCH", &paths[0], rename("new-eva")).await;
+    assert_eq!((status, &same["active"]), (200, &json!(false)));
+
     // Bob has not signed in with the right id yet, so that his account only gets another one.
     let stranger = test.arrives("bob", "x", &[]).await.unwrap();
     let account = test.person(&stranger).await;
-    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-eva")).await.0, 409);
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("new-eva")).await.0, 409);
     assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-bob")).await.0, 200);
     assert_eq!(test.person(&stranger).await, None);
     let bob = test.arrives("oid-bob", "bob", &[]).await.unwrap();

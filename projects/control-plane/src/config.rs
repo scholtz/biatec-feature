@@ -144,7 +144,20 @@ fn address(name: &str, default: &str) -> Result<SocketAddr> {
 /// Whoever can change such a claim would get the account of somebody else.
 fn id_claim(name: Option<String>) -> Result<String> {
     let name = name.unwrap_or_else(|| "sub".into());
-    let changeable = ["email", "name", "nickname", "preferred_username", "unique_name", "upn"];
+    let changeable = [
+        "email",
+        "family_name",
+        "given_name",
+        "middle_name",
+        "name",
+        "nickname",
+        "phone_number",
+        "preferred_username",
+        "profile",
+        "unique_name",
+        "upn",
+        "website",
+    ];
     if changeable.contains(&name.to_lowercase().as_str()) {
         bail!("OIDC_ID_CLAIM must be a claim that never changes, such as sub or oid, not '{name}'");
     }
