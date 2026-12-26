@@ -144,6 +144,9 @@ impl Quotas for Session {
             Limit::ChangeRequests | Limit::UrgentChangeRequests => {
                 "select count(*) from change_requests where project = @P1 and status = 'open'"
             }
+            Limit::Schedules => {
+                "select count(*) from scheduled_changes where project = @P1 and status = 'waiting'"
+            }
         };
         sql(query).bind(owner).one(&mut self.db).await
     }

@@ -22,6 +22,7 @@ export const router = createRouter({
         { path: 'segments', props: true, component: () => import('./views/SegmentsView.vue') },
         { path: 'experiments', props: true, component: () => import('./views/ExperimentsView.vue') },
         { path: 'experiments/:experiment', props: true, component: () => import('./views/ExperimentView.vue') },
+        { path: 'schedules', props: true, component: () => import('./views/SchedulesView.vue') },
         { path: 'change-requests', props: true, component: () => import('./views/ChangeRequestsView.vue') },
         { path: 'connect', props: true, component: () => import('./views/ConnectView.vue') },
         { path: 'audit', props: true, component: () => import('./views/AuditView.vue') },

@@ -30,6 +30,7 @@ mod publishing;
 mod quotas;
 mod records;
 mod requests;
+mod schedules;
 mod snapshots;
 mod telemetry;
 mod timestamp;
@@ -74,6 +75,7 @@ pub use publishing::{
 };
 pub use quotas::{AuditLog, Locks, Quotas, Task};
 pub use requests::{ChangeRequests, NewRequest, OpenRequest};
+pub use schedules::{DueSchedule, NewSchedule, ScheduleRecord, Schedules, Waiting};
 pub use snapshots::{Changes, Published, Snapshots, StoredSnapshot};
 pub use telemetry::{
     EdgeStatus, NewExposure, NewMetric, NewUsage, Report, RunningExperiment, Telemetry,
@@ -130,6 +132,7 @@ pub trait Transaction:
     + Provisioning
     + Publishing
     + Results
+    + Schedules
     + Webhooks
 {
     /// `undo` returns to this point. A later call replaces it.

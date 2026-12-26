@@ -31,6 +31,7 @@ const labels = computed((): Record<string, string> => ({
   role_binding: t('access.roles'),
   user: t('access.users'),
   group: t('access.groups'),
+  schedule: t('schedules.title'),
   invitation: t('invitation.title'),
   token: t('access.tokens'),
   auth: t('webhooks.signIns'),

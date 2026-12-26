@@ -214,7 +214,7 @@ One installation can serve many organizations. A self-hosted installation has on
 - **Accounts** belong to a person, not to an organization. Membership is a role binding. Directory groups give roles only in `default`.
 - **Sign-up** (`SIGN_UP=true`): sign-in with GitHub, then the person creates an organization or follows an invitation. The server asks GitHub only for the public profile. Invitations are links with a secret, valid once, for seven days, and only as long as their author is an administrator. No mail is sent.
 - **Approval by a second person** is a setting of each organization, off for a new one: a person alone could otherwise never change production.
-- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens, 5 webhooks and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment, or 1 MiB of memory with all segments written out, disabled flags included; 128 KiB per request, 120 KiB for the configuration of a flag in one environment, 4 requests at a time in each replica (others wait), and besides them the results of one experiment, which may take 20 seconds, 1,000 changes and 10 MiB of audit entries in 24 hours, 20 metrics per experiment, and 20,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit, and proposals to do so have 200 changes and 10 MiB of their own, and up to 200 requests can be open with them. One person can create 3 organizations, and an installation closes the sign-up at 200 (`MAX_ORGANIZATIONS`). Edges limit requests per key, and share their buffer for events fairly between projects.
+- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens, 5 webhooks and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments, 50 open change requests and 200 waiting schedules; 256 KiB of compiled flags per project and environment, or 1 MiB of memory with all segments written out, disabled flags included; 128 KiB per request, 120 KiB for the configuration of a flag in one environment, 4 requests at a time in each replica (others wait), and besides them the results of one experiment, which may take 20 seconds, 1,000 changes and 10 MiB of audit entries in 24 hours, 20 metrics per experiment, and 20,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit, and proposals to do so have 200 changes and 10 MiB of their own, and up to 200 requests can be open with them. One person can create 3 organizations, and an installation closes the sign-up at 200 (`MAX_ORGANIZATIONS`). Edges limit requests per key, and share their buffer for events fairly between projects.
 - **Blocking**: the operator can block an organization with `PATCH /all-organizations/{organization}`. Nobody can work in it then, its tokens and SDK keys do not work, and its administrators cannot create another one.
 - **Leaving**: an administrator can delete the organization with everything in it, including its audit entries. Events of experiments are deleted in the background right after that.
 
@@ -239,6 +239,20 @@ An administrator of an organization can have its changes sent to an address, wit
 - **Secret**: the server creates it and shows it once. It signs with HMAC-SHA256, so it is stored readable. To replace it, create a second webhook and delete the first one.
 - **Addresses**: only `https://` and only public addresses, checked again for each connection, unless the operator allows private ones for their own organization (`WEBHOOK_PRIVATE_NETWORK`). Only administrators see the address, because it can contain a secret. The audit log has its host, and says whether the address was changed.
 - The newest 50 messages of the last seven days can be read with their results, and a test message can be sent at any time.
+
+### 4.12 Scheduled changes and rollouts
+
+A change can wait for its time. A rollout raises the share of a variant in steps. Both are applied by the same code as a change by hand (4.5): the version check, the audit log, webhooks, publication and limits are the same, and the audit log shows the actor as `<name> (scheduled)`.
+
+- **Scheduling**: an editor gives changes and a time, `POST /projects/{project}/schedules`. The change is tried once when it is scheduled, so mistakes show at once. The time is within a year, and the database decides when it is due, so replicas with different clocks agree.
+- **Protected environments**: nothing is skipped. A change request has an optional `apply_at`. When a second person approves it, it is put in the queue instead of being applied, and it is applied as approved. Scheduling directly in an environment that needs approval is refused. If an environment becomes protected after an editor has scheduled a change, the change fails at its time.
+- **Conflicts**: a change carries the version that it is based on. If the flag was changed after the schedule was made, the change fails with the usual conflict, and nothing is overwritten. The same happens when the daily limit of changes is reached, or an experiment has locked the split. A schedule that failed stays in the list with the reason in English.
+- **Rollout**: `POST /projects/{project}/rollouts` gives a flag, an environment, the variant to roll out and 1 to 20 steps, each with a time and a share of more than 0 and at most 100 percent with up to three decimals. The flag has to serve one variant in the environment, without a split. Each step serves the new variant to its share and the old one to the rest, with the new variant first, so units that have it keep it when the share grows. A step runs only if the flag is as the step before left it. If somebody changed it by hand, or an experiment locks the split, the step fails and the later steps are cancelled. A rollout stops on time only: it does not look at metrics.
+- **Approval of a rollout**: in an environment that needs approval, each step is a change request, and approving or rejecting one decides all of them.
+- **Cancelling**: an editor cancels a step that waits, and the rest of its rollout goes with it. Nothing else changes a schedule.
+- **Actor**: a schedule uses the authority of the approval or, where none is needed, of the environment as it is at its time. A person who loses their role or is disabled before the time does not stop what they scheduled: cancel it.
+- **Limits**: 200 waiting schedules per project. A rollout of 20 steps needs 20 change requests where approval is needed.
+- The tools `list_scheduled_changes`, `schedule_change` and `plan_rollout` are available to AI assistants. They cannot cancel.
 
 ## 5. Non-functional requirements
 
@@ -283,8 +297,8 @@ This table is the source of truth for claims on the website.
 | Webhooks | ✔ | |
 | Accounts and groups through SCIM 2.0 | ✔ | |
 | Terraform and OpenTofu provider, built from the source, not yet in a registry | ✔ | |
+| Scheduled changes, rollouts in steps by time | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
-| Scheduled changes, automatic progressive rollout | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |
 

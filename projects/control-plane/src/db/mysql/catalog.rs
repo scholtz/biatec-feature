@@ -216,12 +216,23 @@ impl Catalog for MySql {
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>> {
         let rows = sqlx::query_as(
             "select id, project, title, `change`, status, author_id, person, author, reviewer,
-                 comment, created_at, resolved_at
+                 comment, created_at, resolved_at, apply_at, series
              from (select r.*, sum(length(`change`))
                           over (order by status = 'open' desc, created_at desc, id) as bytes
                    from (select * from change_requests where project = ?
                          order by status = 'open' desc, created_at desc limit 200) r) t
              where bytes <= 8388608 or status = 'open' order by created_at desc",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
+    async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
+        let rows = sqlx::query_as(
+            "select id, project, title, changes, due_at, series, approved, author, status, outcome,
+                 created_at, resolved_at
+             from scheduled_changes where project = ?
+             order by status = 'waiting' desc, if(status = 'waiting', due_at, null),
+                 resolved_at desc limit 200",
         );
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }

@@ -19,8 +19,8 @@ use crate::change::{
 };
 use crate::compile::validate_metadata;
 use crate::db::{
-    ChangeRequestRecord, FlagRecord, FlagSummary, NewRequest, OpenRequest, SegmentRecord,
-    Transaction, UsageRecord,
+    ChangeRequestRecord, FlagRecord, FlagSummary, NewRequest, NewSchedule, OpenRequest,
+    SegmentRecord, Transaction, UsageRecord,
 };
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
@@ -132,9 +132,11 @@ pub async fn configure(
 }
 
 /// Environment that a change is limited to, `None` if it affects all.
-fn scope(change: &Change) -> Option<&str> {
+pub(super) fn scope(change: &Change) -> Option<&str> {
     match change {
-        Change::FlagConfig { environment, .. } => Some(environment),
+        Change::FlagConfig { environment, .. } | Change::Rollout { environment, .. } => {
+            Some(environment)
+        }
         _ => None,
     }
 }
@@ -435,6 +437,9 @@ pub struct Proposal {
     title: String,
     /// Applied together, or not at all.
     changes: Vec<Change>,
+    /// When to apply them after the approval, as in RFC 3339. Without it, at once.
+    #[serde(default)]
+    apply_at: Option<String>,
 }
 
 pub async fn propose(
@@ -452,6 +457,10 @@ pub async fn propose(
     if principal.person.is_none() {
         return Err(Error::Forbidden(Message::PersonUnknown));
     }
+    let apply_in_seconds = match &body.apply_at {
+        Some(at) => Some(super::schedules::seconds_until(&app, at)?),
+        None => None,
+    };
     // A trial run reports mistakes to the author instead of the reviewer.
     let mut trial = app.db.begin().await?;
     execute(&mut *trial, &principal.name, &project, body.changes.clone(), Approval::Given).await?;
@@ -470,6 +479,8 @@ pub async fn propose(
         author_id: &principal.id,
         person: principal.person.as_deref(),
         author: &principal.name,
+        apply_in_seconds,
+        series: None,
     };
     tx.insert_request(&request).await?;
     let limit = if urgent { Limit::UrgentChangeRequests } else { Limit::ChangeRequests };
@@ -516,26 +527,65 @@ pub async fn approve(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
+    // The steps of a rollout are approved together.
+    let mut requests = vec![(id, request)];
+    if let Some(series) = requests[0].1.series {
+        for other in tx.open_in_series(&project, series, id).await? {
+            requests.push((other, find_request(&mut *tx, &project, other).await?));
+        }
+    }
+    for (id, request) in requests {
+        approve_one(&mut *tx, &principal, &project, id, request, &review).await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn approve_one(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+    request: OpenRequest,
+    review: &Review,
+) -> Result<()> {
     match (proposer(&request), &principal.person) {
         (Some(proposer), Some(person)) if proposer != person => {}
         (Some(_), Some(_)) => return Err(Error::Forbidden(Message::SecondPersonRequired)),
         _ => return Err(Error::Forbidden(Message::PersonUnknown)),
     }
     for change in &request.changes {
-        principal.require(Role::Approver, Some(&project), scope(change))?;
+        principal.require(Role::Approver, Some(project), scope(change))?;
     }
     tx.resolve_request(id, "applied", &principal.name, &review.comment).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.approve",
-        project: Some(&project),
+        project: Some(project),
         target: &request.title,
         ..Default::default()
     };
-    audit(&mut *tx, entry).await?;
-    execute(&mut *tx, &principal.name, &project, request.changes, Approval::Given).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    audit(tx, entry).await?;
+    match request.apply_in_seconds {
+        // It waits for its time, and is applied as approved by then.
+        Some(seconds) => {
+            let new = NewSchedule {
+                id,
+                project,
+                title: &request.title,
+                changes: &request.changes,
+                due_in_seconds: seconds.max(0),
+                series: request.series,
+                approved: true,
+                author_id: &request.author_id,
+                person: request.person.as_deref(),
+                author: &request.author,
+            };
+            tx.insert_schedule(&new).await?;
+            limits::in_project(tx, project, Limit::Schedules).await
+        }
+        None => execute(tx, &principal.name, project, request.changes, Approval::Given).await,
+    }
 }
 
 pub async fn reject(
@@ -548,17 +598,39 @@ pub async fn reject(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
+    // A rollout is decided as a whole.
+    let mut requests = vec![(id, request)];
+    if let Some(series) = requests[0].1.series {
+        for other in tx.open_in_series(&project, series, id).await? {
+            requests.push((other, find_request(&mut *tx, &project, other).await?));
+        }
+    }
+    for (id, request) in requests {
+        reject_one(&mut *tx, &principal, &project, id, request, &review).await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reject_one(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+    request: OpenRequest,
+    review: &Review,
+) -> Result<()> {
     let status = if request.author_id == principal.id {
         "cancelled"
     } else if proposer(&request) == Some(&principal.id) {
         // It was their token, and they may have a smaller role by now.
         for change in &request.changes {
-            principal.require(Role::Editor, Some(&project), scope(change))?;
+            principal.require(Role::Editor, Some(project), scope(change))?;
         }
         "cancelled"
     } else {
         for change in &request.changes {
-            principal.require(Role::Approver, Some(&project), scope(change))?;
+            principal.require(Role::Approver, Some(project), scope(change))?;
         }
         "rejected"
     };
@@ -566,11 +638,9 @@ pub async fn reject(
     let entry = AuditEntry {
         actor: &principal.name,
         action: "change_request.reject",
-        project: Some(&project),
+        project: Some(project),
         target: &request.title,
         ..Default::default()
     };
-    audit(&mut *tx, entry).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    audit(tx, entry).await
 }

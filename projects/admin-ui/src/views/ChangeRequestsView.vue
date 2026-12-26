@@ -35,7 +35,7 @@ async function load() {
 }
 onMounted(() => attempt(load));
 
-const environment = (c: Change) => (c.kind === 'flag_config' ? c.environment : undefined);
+const environment = (c: Change) => (c.kind === 'flag_config' || c.kind === 'rollout' ? c.environment : undefined);
 const isOwn = (r: ChangeRequest) => (r.person ?? r.author_id) === state.me?.id;
 const mayApprove = (r: ChangeRequest) => !isOwn(r) && r.change.every((c) => can('approver', props.project, environment(c)));
 
@@ -57,6 +57,8 @@ function subject(c: Change) {
       return t('requests.segment', { segment: c.segment.name });
     case 'delete_segment':
       return t('proposal.deleteSegment', { segment: c.segment });
+    case 'rollout':
+      return t('requests.rollout', { flag: c.flag, environment: c.environment, percent: c.percent / 1000, to: c.to });
   }
 }
 const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'flag' ? c.update : c.kind === 'segment' ? c.segment : null);
@@ -65,7 +67,7 @@ const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'f
 <template>
   <div><h1>{{ t('requests.title') }}</h1><p class="muted">{{ t('requests.subtitle') }}</p></div>
   <article v-for="r in open" :key="r.id" class="panel pad stack">
-    <div class="head"><PersonBadge :name="r.author" /><div><h2>{{ r.title }}</h2><p class="hint">{{ r.author }}, {{ time(r.created_at) }}</p></div></div>
+    <div class="head"><PersonBadge :name="r.author" /><div><h2>{{ r.title }}</h2><p class="hint">{{ r.author }}, {{ time(r.created_at) }}<template v-if="r.apply_at"> · {{ t('requests.applyAt', { time: time(r.apply_at) }) }}</template></p></div></div>
     <div v-for="(c, i) in r.change" :key="i" class="stack tight"><h3>{{ subject(c) }}</h3><ChangeDiff :before="current[id(c)]" :after="next(c)" /></div>
     <div v-if="mayApprove(r)" class="row">
       <input v-model="comments[r.id]" class="comment" :placeholder="t('requests.commentOptional')" :aria-label="t('requests.comment')" />

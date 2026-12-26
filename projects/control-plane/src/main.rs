@@ -10,7 +10,9 @@ use biatec_control_plane::{
     config::{Config, ProviderConfig, signer_from_env},
     grpc::SyncApi,
     hub::Hub,
-    internal, logging, setup,
+    internal, logging,
+    schedule::Scheduler,
+    setup,
     webhooks::{Http, Post},
 };
 use biatec_proto::MAX_MESSAGE_BYTES;
@@ -56,6 +58,7 @@ async fn main() -> Result<()> {
     let mut background = tokio::task::JoinSet::new();
     background.spawn(hub.clone().run());
     background.spawn(setup::housekeeping(db.clone()));
+    background.spawn(Arc::new(Scheduler { db: db.clone() }).run());
     let clock = Arc::new(SystemClock);
     match Http::new(config.webhook_targets) {
         Ok(sender) => {

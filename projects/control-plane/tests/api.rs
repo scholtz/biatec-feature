@@ -18,6 +18,7 @@ use biatec_control_plane::db::{
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
+use biatec_control_plane::schedule::Scheduler;
 use biatec_control_plane::webhooks::{
     Answer, Category, Message as Delivery, Post, Problem, Sender,
 };
@@ -176,6 +177,8 @@ impl Test {
                 author_id,
                 person: None,
                 author,
+                apply_in_seconds: None,
+                series: None,
             };
             tx.insert_request(&request).await.unwrap();
         }
@@ -1116,6 +1119,12 @@ fn body_of(method: &str, path: &str) -> Value {
                 {"attribute": "a", "operator": "one_of", "values": ["c"]}]}}),
         ("post", "/projects/{project}/change-requests") => json!({"title": "x", "changes": [{
             "kind": "flag", "flag": "secret-flag", "update": {"owner": "x"}, "version": 1}]}),
+        ("post", "/projects/{project}/schedules") => {
+            json!({"title": "x", "at": "2999-01-01T00:00:00Z",
+            "changes": [{"kind": "flag", "flag": "secret-flag", "update": {"owner": "x"}, "version": 1}]})
+        }
+        ("post", "/projects/{project}/rollouts") => json!({"title": "x", "flag": "secret-flag",
+            "environment": "development", "to": "on", "steps": []}),
         ("post", "/projects/{project}/experiments") => json!({"key": "x", "name": "x",
             "environment": "development", "flag": "secret-flag", "control_variant": "off",
             "metrics": [{"event": "buy", "kind": "conversion"}]}),
@@ -2486,7 +2495,7 @@ async fn lists_are_complete() {
     let request = |title: &str, change: &Value| {
         json!({"id": "id", "project": "acme.web", "title": title, "change": change["changes"],
             "status": "open", "author_id": author, "person": author, "author": "acme (local)", "reviewer": null,
-            "comment": "", "created_at": "time", "resolved_at": null})
+            "comment": "", "created_at": "time", "resolved_at": null, "apply_at": null, "series": null})
     };
     // Parts that were not sent are stored as null.
     for request in requests.as_array().unwrap() {
@@ -3497,4 +3506,265 @@ async fn scim_lists_and_describes_itself() {
     for address in ["/ResourceTypes", "/Schemas"] {
         assert_eq!(test.scim(&okta, "GET", address, Value::Null).await.1["totalResults"], 2);
     }
+}
+
+impl Test {
+    fn scheduler(&self) -> Scheduler {
+        Scheduler { db: self.app.db.clone() }
+    }
+
+    /// RFC 3339 time, `hours` from now.
+    fn in_hours(&self, hours: i64) -> String {
+        let at = time::OffsetDateTime::from_unix_timestamp(self.app.clock.unix() + hours * 3600);
+        at.unwrap().format(&time::format_description::well_known::Rfc3339).unwrap()
+    }
+
+    /// The time of what waits comes, in the order of the ids.
+    async fn make_due(&self, ids: &[&str]) {
+        for (number, id) in ids.iter().enumerate() {
+            let id = match database::engine() {
+                database::Engine::MySql => format!("uuid_to_bin('{id}')"),
+                _ => format!("'{id}'"),
+            };
+            let update = format!(
+                "update scheduled_changes set due_at = '2000-01-01 00:00:0{number}' where id = {id}"
+            );
+            assert_eq!(self.direct.run(&update).await.unwrap(), 1);
+        }
+    }
+
+    /// The configuration of the flag `checkout` in an environment, with its version.
+    async fn environment(&self, user: &User, environment: &str) -> Value {
+        let flag = self.ok(user, "GET", "/projects/shop/flags/checkout", json!({})).await;
+        flag["environments"][environment].clone()
+    }
+
+    async fn schedules(&self, user: &User) -> Vec<Value> {
+        let list = self.ok(user, "GET", "/projects/shop/schedules", json!({})).await;
+        list.as_array().unwrap().clone()
+    }
+}
+
+#[tokio::test]
+async fn a_change_waits_for_its_time() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                        "config": on(), "version": 0});
+    let at = |hours| json!({"title": "Open", "at": test.in_hours(hours), "changes": [change]});
+    // In the past, too far, and not a time.
+    for (when, code) in [(-1, "invalid"), (24 * 400, "invalid")] {
+        test.fails(&admin, "POST", "/projects/shop/schedules", at(when), code).await;
+    }
+    let mut bad = at(1);
+    bad["at"] = json!("tomorrow");
+    test.fails(&admin, "POST", "/projects/shop/schedules", bad, "invalid").await;
+
+    let id = test.ok(&admin, "POST", "/projects/shop/schedules", at(1)).await["id"].clone();
+    let id = id.as_str().unwrap();
+    // Nothing happens before its time.
+    assert!(!scheduler.apply_one().await.unwrap());
+    assert_eq!(test.served("development", json!({})).await.1, None);
+    let waiting = test.schedules(&admin).await;
+    assert_eq!(
+        (waiting[0]["status"].as_str(), waiting[0]["approved"].as_bool()),
+        (Some("waiting"), Some(false))
+    );
+
+    test.make_due(&[id]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert!(!scheduler.apply_one().await.unwrap());
+    assert_eq!(test.served("development", json!({})).await.1.as_deref(), Some("on"));
+    assert_eq!(test.schedules(&admin).await[0]["status"], "applied");
+    let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
+    let actions: Vec<_> =
+        log.as_array().unwrap().iter().map(|e| e["action"].as_str().unwrap()).collect();
+    assert!(actions.contains(&"schedule.apply") && actions.contains(&"flag.enable"), "{actions:?}");
+
+    // What changed meanwhile is not overwritten: the version no longer fits. A version that
+    // does not fit now is refused at once.
+    let stale = json!({"title": "Stale", "at": test.in_hours(2), "changes": [change]});
+    test.fails(&admin, "POST", "/projects/shop/schedules", stale, "conflict").await;
+    let next = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                      "config": {"enabled": false, "fallthrough": {"variant": "on"}}, "version": 1});
+    let second = json!({"title": "Close", "at": test.in_hours(2), "changes": [next]});
+    let second = test.ok(&admin, "POST", "/projects/shop/schedules", second).await["id"].clone();
+    let by_hand = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=1"), by_hand).await;
+    test.make_due(&[second.as_str().unwrap()]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let failed = &test.schedules(&admin).await[0];
+    assert_eq!(failed["status"], "failed");
+    assert!(failed["outcome"].as_str().unwrap().contains("version"), "{failed}");
+
+    // A change that waits can be cancelled by an editor, and only while it waits.
+    let later = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                       "config": on(), "version": 2});
+    let third = json!({"title": "Again", "at": test.in_hours(3), "changes": [later]});
+    let third = test.ok(&admin, "POST", "/projects/shop/schedules", third).await["id"].clone();
+    let path = format!("/projects/shop/schedules/{}", third.as_str().unwrap());
+    test.ok(&admin, "DELETE", &path, json!({})).await;
+    test.fails(&admin, "DELETE", &path, json!({}), "conflict").await;
+    let viewer = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
+    test.fails(&viewer, "POST", "/projects/shop/schedules", at(1), "forbidden").await;
+    // Webhooks can choose what happens to schedules.
+    for action in test.direct.texts("select distinct action from audit").await {
+        let category = action.split('.').next().unwrap();
+        serde_json::from_value::<Category>(category.into()).expect(&action);
+    }
+}
+
+#[tokio::test]
+async fn a_schedule_does_not_skip_the_approval_of_a_protected_environment() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let editor = test.user(&admin, "eva", "editor", json!({"project": "shop"})).await;
+    let approver = test.user(&admin, "adam", "approver", json!({"project": "shop"})).await;
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "production",
+                        "config": on(), "version": 0});
+    let schedule = json!({"title": "Launch", "at": test.in_hours(1), "changes": [change]});
+    test.fails(&editor, "POST", "/projects/shop/schedules", schedule, "approval_required").await;
+
+    let proposal = json!({"title": "Launch", "apply_at": test.in_hours(1), "changes": [change]});
+    let requests = "/projects/shop/change-requests";
+    let id = test.ok(&editor, "POST", requests, proposal).await["id"].clone();
+    // Approved, and not applied: it waits for its time.
+    let approve = format!("{requests}/{}/approve", id.as_str().unwrap());
+    test.fails(&editor, "POST", &approve, json!({}), "forbidden").await;
+    test.ok(&approver, "POST", &approve, json!({})).await;
+    assert_eq!(test.served("production", json!({})).await.1, None);
+    let waiting = test.schedules(&admin).await;
+    assert_eq!(
+        (waiting[0]["status"].as_str(), waiting[0]["approved"].as_bool()),
+        (Some("waiting"), Some(true))
+    );
+
+    test.make_due(&[id.as_str().unwrap()]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(test.served("production", json!({})).await.1.as_deref(), Some("on"));
+}
+
+#[tokio::test]
+async fn a_rollout_raises_the_share_step_by_step_and_stops_when_somebody_interferes() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=0"), off).await;
+    let steps = |percents: &[f64]| -> Vec<Value> {
+        let hours = 1..;
+        percents
+            .iter()
+            .zip(hours)
+            .map(|(p, h)| json!({"at": test.in_hours(h), "percent": p}))
+            .collect()
+    };
+    let plan = |percents: &[f64]| {
+        json!({"title": "Checkout", "flag": "checkout",
+        "environment": "development", "to": "on", "steps": steps(percents)})
+    };
+    // Steps have to grow, and the share is at most 100 with three decimals.
+    for percents in [&[50.0, 10.0][..], &[0.0], &[101.0], &[0.0001], &[]] {
+        test.fails(&admin, "POST", "/projects/shop/rollouts", plan(percents), "invalid").await;
+    }
+    let mut unknown = plan(&[10.0]);
+    unknown["to"] = json!("beta");
+    test.fails(&admin, "POST", "/projects/shop/rollouts", unknown, "invalid").await;
+
+    let made = test.ok(&admin, "POST", "/projects/shop/rollouts", plan(&[10.0, 50.0, 100.0])).await;
+    assert_eq!((made["mode"].as_str(), made["steps"].as_u64()), (Some("scheduled"), Some(3)));
+    let all = test.schedules(&admin).await;
+    assert_eq!(all.len(), 3);
+    let ids: Vec<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    let share = |config: &Value| config["fallthrough"].clone();
+    let splits = |value: Value| value["split"].clone();
+    let current = || async { share(&test.environment(&admin, "development").await["config"]) };
+
+    test.make_due(&ids[..1]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(
+        splits(current().await),
+        json!([{"variant": "on", "weight": 10000}, {"variant": "off", "weight": 90000}])
+    );
+    // The first units that got the variant keep it when the share grows.
+    let before = test.served("development", json!({"targetingKey": "u1"})).await.1;
+    test.make_due(&ids[1..2]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(
+        splits(current().await),
+        json!([{"variant": "on", "weight": 50000}, {"variant": "off", "weight": 50000}])
+    );
+    if before.as_deref() == Some("on") {
+        assert_eq!(
+            test.served("development", json!({"targetingKey": "u1"})).await.1.as_deref(),
+            Some("on")
+        );
+    }
+
+    // Somebody changes the flag by hand: the last step does not run.
+    let version = test.environment(&admin, "development").await["version"].clone();
+    let by_hand = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version={version}"), by_hand).await;
+    test.make_due(&ids[2..]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(current().await, json!({"variant": "off"}));
+    let last = test.schedules(&admin).await.into_iter().find(|s| s["id"] == ids[2]).unwrap();
+    assert_eq!(last["status"], "failed");
+    assert!(last["outcome"].as_str().unwrap().contains("rollout"), "{last}");
+}
+
+#[tokio::test]
+async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let editor = test.user(&admin, "eva", "editor", json!({"project": "shop"})).await;
+    let approver = test.user(&admin, "adam", "approver", json!({"project": "shop"})).await;
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    // Not through the API: it needs the approval that this test is about.
+    let kill = test
+        .ok(
+            &admin,
+            "POST",
+            "/projects/shop/change-requests",
+            json!({"title": "Start",
+        "changes": [{"kind": "flag_config", "flag": "checkout", "environment": "production",
+                     "config": off, "version": 0}]}),
+        )
+        .await["id"]
+        .clone();
+    let path = format!("/projects/shop/change-requests/{}/approve", kill.as_str().unwrap());
+    test.ok(&approver, "POST", &path, json!({})).await;
+
+    let plan = json!({"title": "Checkout", "flag": "checkout", "environment": "production",
+        "to": "on", "steps": [{"at": test.in_hours(1), "percent": 25.0},
+                              {"at": test.in_hours(2), "percent": 100.0}]});
+    let made = test.ok(&editor, "POST", "/projects/shop/rollouts", plan).await;
+    assert_eq!(made["mode"], "proposed");
+    let list = test.ok(&editor, "GET", "/projects/shop/change-requests", json!({})).await;
+    let open: Vec<&Value> =
+        list.as_array().unwrap().iter().filter(|r| r["status"] == "open").collect();
+    assert_eq!(open.len(), 2);
+    // Approving one approves them all.
+    let first = open[0]["id"].as_str().unwrap();
+    test.ok(
+        &approver,
+        "POST",
+        &format!("/projects/shop/change-requests/{first}/approve"),
+        json!({}),
+    )
+    .await;
+    let all = test.schedules(&admin).await;
+    assert_eq!(all.len(), 2);
+    assert!(all.iter().all(|s| s["approved"] == true && s["status"] == "waiting"));
+    let ids: Vec<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    test.make_due(&ids).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(
+        test.served("production", json!({"targetingKey": "u"})).await.1.as_deref(),
+        Some("on")
+    );
 }

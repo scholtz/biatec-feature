@@ -10,9 +10,9 @@ use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
     Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, GroupKey, GroupToProvision,
     KnownIdentity, NewDelivery, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity, NewMetric,
-    NewProject, NewRequest, NewRole, NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage,
-    NewUser, NewWebhook, Outdated, Published, Task, Terms, Timestamp, Transaction, UserKey,
-    UserToProvision, WebhookSettings,
+    NewProject, NewRequest, NewRole, NewSchedule, NewSdkKey, NewSession, NewSnapshot, NewToken,
+    NewUsage, NewUser, NewWebhook, Outdated, Published, Task, Terms, Timestamp, Transaction,
+    UserKey, UserToProvision, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};
@@ -964,6 +964,8 @@ async fn numbers_do_not_change() {
         author_id: "x",
         person: None,
         author: "x",
+        apply_in_seconds: None,
+        series: None,
     };
     tx.insert_request(&request).await.unwrap();
     let (before, after) = (Some(numbers.clone()), Some(numbers.clone()));
@@ -1077,6 +1079,8 @@ async fn large_rows_can_be_listed() {
             author_id: "x",
             person: None,
             author: "x",
+            apply_in_seconds: None,
+            series: None,
         };
         tx.insert_request(&request).await.unwrap();
         let after = Some(serde_json::json!(text));
@@ -1701,4 +1705,50 @@ async fn a_sign_in_waits_for_the_identity_provider() {
     let (changed, arrived) = futures::join!(change, arrive);
     changed.unwrap();
     arrived.unwrap();
+}
+
+/// Two replicas do not apply the same change, and a change that was done is not done again.
+#[tokio::test]
+async fn replicas_take_different_schedules() {
+    let (db, _own) = prepared().await;
+    let (first, second, later) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut tx = db.begin().await.unwrap();
+    for (id, seconds) in [(first, 0), (second, 0), (later, 3600)] {
+        let schedule = NewSchedule {
+            id,
+            project: "a",
+            title: "x",
+            changes: &[],
+            due_in_seconds: seconds,
+            series: Some(first),
+            approved: false,
+            author_id: "x",
+            person: None,
+            author: "x",
+        };
+        tx.insert_schedule(&schedule).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let mut one = db.begin().await.unwrap();
+    assert_eq!(one.due_project().await.unwrap().as_deref(), Some("a"));
+    let taken = one.due_schedule("a").await.unwrap().unwrap().id;
+    let mut two = db.begin().await.unwrap();
+    // Not the one that the other replica has, and not the one that is not due.
+    let other = two.due_schedule("a").await.unwrap().unwrap().id;
+    assert_ne!(taken, other);
+    assert!([first, second].contains(&taken) && [first, second].contains(&other));
+    let mut three = db.begin().await.unwrap();
+    assert!(three.due_schedule("a").await.unwrap().is_none());
+    three.rollback().await.unwrap();
+    two.rollback().await.unwrap();
+
+    assert!(one.settle_schedule(taken, "applied", None).await.unwrap());
+    // Only what waits is settled.
+    assert!(!one.settle_schedule(taken, "failed", Some("x")).await.unwrap());
+    assert_eq!(one.stop_series(first, taken, "stopped").await.unwrap(), 2);
+    one.commit().await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    assert!(tx.due_project().await.unwrap().is_none());
+    tx.rollback().await.unwrap();
 }

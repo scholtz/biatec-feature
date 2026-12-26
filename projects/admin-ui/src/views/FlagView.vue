@@ -6,6 +6,7 @@ import type { AuditEntry, Flag, FlagConfig, Rule, Segment } from '../api';
 import { clone, describeServe } from '../format';
 import { own } from '../own-flags';
 import { attempt, can, state, submit } from '../state';
+import ScheduleDialog from '../components/ScheduleDialog.vue';
 import ConditionsEditor from '../components/ConditionsEditor.vue';
 import FlagProperties from '../components/FlagProperties.vue';
 import FlagTrial from '../components/FlagTrial.vue';
@@ -73,6 +74,12 @@ watch(tab, (value) => {
 
 function change(to: string) {
   if (!dirty.value || confirm(t('flag.confirmDiscard'))) tab.value = to;
+}
+
+const scheduling = ref(false);
+async function scheduled(done: boolean) {
+  scheduling.value = false;
+  if (done) await load();
 }
 
 async function save(config: FlagConfig, title: string) {
@@ -192,11 +199,12 @@ function restore(entry: AuditEntry) {
 
         <div v-if="dirty || !result" class="save panel">
           <span>{{ t('flag.unsaved') }}</span>
-          <div class="row"><button type="button" @click="reset">{{ t('common.discard') }}</button><button class="primary" :disabled="saving || !result">{{ environment.needs_approval ? t('flag.requestApproval') : t('flag.publish') }}</button></div>
+          <div class="row"><button type="button" @click="reset">{{ t('common.discard') }}</button><button v-if="result && editable" type="button" @click="scheduling = true">{{ t('schedules.later') }}</button><button class="primary" :disabled="saving || !result">{{ environment.needs_approval ? t('flag.requestApproval') : t('flag.publish') }}</button></div>
         </div>
       </form>
 
       <aside class="stack">
+        <ScheduleDialog v-if="scheduling && result" :project="project" :title="t('proposal.change', { flag, environment: environment!.name })" :changes="[{ kind: 'flag_config', flag, environment: tab, config: result, version: saved!.version }]" @close="scheduled" />
         <FlagTrial :project="project" :flag="flag" :environment="tab" :dirty="dirty" />
         <FlagUsage :path="path" :environment="tab" />
         <section class="panel pad stack">

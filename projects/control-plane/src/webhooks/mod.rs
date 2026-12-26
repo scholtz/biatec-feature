@@ -75,6 +75,8 @@ pub enum Category {
     Organization,
     Project,
     RoleBinding,
+    /// Changes that wait for their time, and rollouts.
+    Schedule,
     SdkKey,
     Segment,
     Token,

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     DeliveryRecord, EnvironmentRecord, ExperimentRecord, FlagRecord, ProjectRecord, Result,
-    RoleRecord, SegmentRecord, Timestamp, WebhookRecord,
+    RoleRecord, ScheduleRecord, SegmentRecord, Timestamp, WebhookRecord,
 };
 
 /// Lists for the management API. Secrets are in none of them.
@@ -47,6 +47,8 @@ pub trait Catalog: Send + Sync {
     async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>>;
     /// All that are open, and as many others as fit into an answer.
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>>;
+    /// What waits, and the last ones that were done.
+    async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>>;
     async fn experiments(&self, project: &str) -> Result<Vec<ExperimentSummary>>;
 }
 
@@ -242,6 +244,9 @@ pub struct ChangeRequestRecord {
     pub comment: String,
     pub created_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
+    /// When it is to be applied after the approval.
+    pub apply_at: Option<Timestamp>,
+    pub series: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize)]

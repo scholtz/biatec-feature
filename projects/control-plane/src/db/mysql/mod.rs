@@ -18,6 +18,7 @@ mod publishing;
 mod quotas;
 mod requests;
 mod row;
+mod schedules;
 mod snapshots;
 mod telemetry;
 mod webhooks;

@@ -139,6 +139,17 @@ messages! {
     ChangedMeanwhile { current, expected },
     ExperimentLocksSplit { experiment },
     ExperimentLocksFlag,
+    RolloutChanged { flag },
+    // Schedules
+    ScheduleTimeInvalid,
+    ScheduleInPast,
+    ScheduleTooFar,
+    ScheduleNotWaiting,
+    RolloutSteps { max },
+    RolloutBase { flag },
+    RolloutVariant { variant },
+    RolloutPercent,
+    RolloutOrder,
     // Change requests
     ProposalIncomplete,
     RequestNotOpen,
