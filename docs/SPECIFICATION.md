@@ -224,7 +224,7 @@ Every route of the management API is tested with a member of another organizatio
 
 - A tool is a name for a route of the REST API and runs through it with the caller's API token. Permissions, approvals, limits and audit log are therefore those of the API.
 - Only API tokens are accepted, never the cookie of a browser, and requests with an `Origin` header are refused.
-- No tool shows or creates a key or token, manages members, approves a change or deletes something.
+- No tool shows or creates a key or token, manages members, approves a change or deletes something. An assistant can propose to delete a segment, and a person decides.
 
 ## 5. Non-functional requirements
 

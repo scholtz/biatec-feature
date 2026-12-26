@@ -115,7 +115,7 @@ macro_rules! tools {
 }
 
 /// Nothing here shows or creates a secret, gives access, approves a change or deletes
-/// something. Those are for people.
+/// something. Those are for people, who also decide about a proposal to delete a segment.
 const TOOLS: &[Definition] = tools! {
     who_am_i Reads get "/auth/me",
         "The identity, organization and roles of the API token in use";
@@ -190,6 +190,21 @@ impl Definition {
         self.route.1.split('/').filter_map(|part| part.strip_prefix('{')?.strip_suffix('}'))
     }
 
+    /// What the route expects as its body.
+    fn schema(&self) -> Option<Value> {
+        // Not every client follows references.
+        let settings = SchemaSettings::draft2020_12().with(|s| s.inline_subschemas = true);
+        let schema = self.route()?.schema?;
+        Some(schema(&mut settings.into_generator()).to_value())
+    }
+
+    /// The body for the route.
+    fn content(&self, sent: &Value) -> Option<Value> {
+        let mut content = sent.clone();
+        use_integers(&self.schema()?, &mut content);
+        Some(content)
+    }
+
     fn arguments(&self) -> JsonObject {
         let mut properties = JsonObject::new();
         let mut required = vec![];
@@ -212,10 +227,8 @@ impl Definition {
                 required.push(name);
             }
         }
-        if let (Some(name), Some(schema)) = (self.body, self.route().and_then(|r| r.schema)) {
-            // Not every client follows references.
-            let settings = SchemaSettings::draft2020_12().with(|s| s.inline_subschemas = true);
-            properties.insert(name.into(), schema(&mut settings.into_generator()).to_value());
+        if let (Some(name), Some(schema)) = (self.body, self.schema()) {
+            properties.insert(name.into(), schema);
             required.push(name);
         }
         let mut schema = JsonObject::new();
@@ -269,7 +282,8 @@ impl Definition {
         }
         let body = match self.body {
             Some(name) => {
-                with_integers(arguments.get(name).ok_or_else(|| missing(name))?).to_string()
+                let sent = arguments.get(name).ok_or_else(|| missing(name))?;
+                self.content(sent).map_or_else(String::new, |content| content.to_string())
             }
             None => String::new(),
         };
@@ -290,15 +304,31 @@ fn whole(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| float().map(|v| v as i64))
 }
 
-/// The same value, with whole numbers as the API reads them.
-fn with_integers(value: &Value) -> Value {
-    match value {
-        Value::Number(_) => whole(value).map_or_else(|| value.clone(), Value::from),
-        Value::Array(items) => items.iter().map(with_integers).collect(),
-        Value::Object(fields) => {
-            fields.iter().map(|(name, value)| (name.clone(), with_integers(value))).collect()
+/// Writes the numbers without a fraction where the schema wants integers. Others stay as they
+/// were sent: in a rule, `2.0` can be the beginning of a version.
+fn use_integers(schema: &Value, value: &mut Value) {
+    for keyword in ["anyOf", "oneOf", "allOf"] {
+        for part in schema[keyword].as_array().into_iter().flatten() {
+            use_integers(part, value);
         }
-        other => other.clone(),
+    }
+    match value {
+        Value::Number(_) => {
+            let kind = &schema["type"];
+            let integer = |kind: &Value| kind == "integer";
+            if integer(kind) || kind.as_array().is_some_and(|kinds| kinds.iter().any(integer)) {
+                *value = whole(value).map_or_else(|| value.take(), Value::from);
+            }
+        }
+        Value::Array(items) => {
+            items.iter_mut().for_each(|item| use_integers(&schema["items"], item));
+        }
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                use_integers(&schema["properties"][name.as_str()], field);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -516,10 +546,27 @@ mod tests {
     }
 
     #[test]
-    fn numbers_keep_their_value() {
-        let sent = json!({"a": [1.0, 0.5, -3, 1e300, u64::MAX], "b": {"c": 50_000.0, "d": "1.0"}});
-        let read = json!({"a": [1, 0.5, -3, 1e300, u64::MAX], "b": {"c": 50_000, "d": "1.0"}});
-        assert_eq!(with_integers(&sent), read);
+    fn only_integers_lose_their_fraction() {
+        let body = |tool: &str, sent: Value| {
+            let tool = TOOLS.iter().find(|definition| definition.name == tool).unwrap();
+            tool.content(&sent).unwrap()
+        };
+        let config = |weight: Value| {
+            json!({"enabled": true, "fallthrough": {"split": [{"variant": "a", "weight": weight}]},
+                "rules": [{"conditions": [{"attribute": "version", "operator": "starts_with",
+                    "values": [2.0]}], "serve": {"split": [{"variant": "a", "weight": weight}]}}]})
+        };
+        let read = config(json!(100_000));
+        assert_eq!(body("configure_flag", config(json!(100_000.0))).to_string(), read.to_string());
+        let wrong = config(json!(0.5));
+        assert_eq!(body("configure_flag", wrong.clone()).to_string(), wrong.to_string());
+        let proposal = |version: Value, weight: Value| {
+            json!({"title": "x", "changes": [{"kind": "flag_config", "flag": "f",
+                "environment": "e", "version": version, "config": config(weight)}]})
+        };
+        let sent = proposal(json!(3.0), json!(1.0));
+        let read = proposal(json!(3), json!(1));
+        assert_eq!(body("propose_change", sent).to_string(), read.to_string());
     }
 
     #[test]
