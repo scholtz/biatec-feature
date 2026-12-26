@@ -522,6 +522,7 @@
     "$mcp",
     "Viele andere Assistenten lesen eine Datei wie diese:",
     "$mcpfile",
+    "Diese Datei enthält das Token. Checken Sie sie nicht in ein Repository ein.",
     "## {#abilities} Was er kann",
     "- Projekte, Flags, Segmente, Experimente mit Ergebnissen und das Audit-Log lesen",
     "- Ausprobieren, welche Variante ein Benutzer bekäme",
@@ -529,7 +530,7 @@
     "- Änderungen für geschützte Umgebungen vorschlagen, die ein Mensch genehmigen muss",
     "Er kann keine Schlüssel und Tokens sehen oder erstellen, keinen Zugriff geben, keine Änderungen genehmigen und nichts löschen.",
     "## {#control} Die Kontrolle behalten",
-    "Ein Assistent kann Fehler machen, und Texte, die er liest, können ihn in die Irre führen. Schützen Sie wichtige Umgebungen und geben Sie ihm nicht die Rolle **Genehmiger**, denn diese Rolle kann **Notabschaltung** verwenden. Das Audit-Log zeigt bei jeder Änderung den Namen seines Tokens.",
+    "Ein Assistent kann Fehler machen, und Texte, die er liest, können ihn in die Irre führen. Schützen Sie wichtige Umgebungen und geben Sie ihm nicht die Rolle **Genehmiger** oder **Administrator**, denn diese Rollen können **Notabschaltung** verwenden. Das Audit-Log zeigt bei jeder Änderung den Namen seines Tokens.",
     "Eine geschützte Umgebung braucht nur dann eine zweite Person, wenn unter **Organisation** die Einstellung **Änderungen in geschützten Umgebungen brauchen die Freigabe einer zweiten Person** eingeschaltet ist. In einer neuen Organisation ist sie aus."
   ],
   "docs.benchmarks.title": "Benchmarks",

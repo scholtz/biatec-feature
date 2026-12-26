@@ -522,6 +522,7 @@
     "$mcp",
     "Mnoho dalších asistentů čte soubor, jako je tento:",
     "$mcpfile",
+    "Tento soubor obsahuje token. Neukládejte ho do repozitáře.",
     "## {#abilities} Co dokáže",
     "- Číst projekty, flagy, segmenty, experimenty s výsledky a auditní log",
     "- Vyzkoušet, kterou variantu by uživatel dostal",
@@ -529,7 +530,7 @@
     "- Navrhovat změny pro chráněná prostředí, které musí schválit člověk",
     "Nemůže vidět ani vytvářet klíče a tokeny, přidělovat přístup, schvalovat změny ani nic mazat.",
     "## {#control} Mějte to pod kontrolou",
-    "Asistent se může mýlit a texty, které čte, ho mohou zmást. Chraňte důležitá prostředí a nedávejte mu roli **Schvalovatel**, protože tato role může použít **Nouzové vypnutí**. Auditní log ukazuje u každé změny název jeho tokenu.",
+    "Asistent se může mýlit a texty, které čte, ho mohou zmást. Chraňte důležitá prostředí a nedávejte mu roli **Schvalovatel** ani **Administrátor**, protože tyto role mohou použít **Nouzové vypnutí**. Auditní log ukazuje u každé změny název jeho tokenu.",
     "Chráněné prostředí vyžaduje druhou osobu, jen když je v části **Organizace** zapnuto **Změny v chráněných prostředích vyžadují schválení druhou osobou**. V nové organizaci je to vypnuto."
   ],
   "docs.benchmarks.title": "Benchmarky",

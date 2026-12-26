@@ -507,6 +507,7 @@
     "$mcp",
     "Many other assistants read a file like this one:",
     "$mcpfile",
+    "This file contains the token. Do not commit it to a repository.",
     "## {#abilities} What it can do",
     "- Read projects, flags, segments, experiments with their results, and the audit log",
     "- Try out which variant a user would get",
@@ -514,7 +515,7 @@
     "- Propose changes for protected environments, which a person has to approve",
     "It cannot see or create keys and tokens, give access, approve changes or delete anything.",
     "## {#control} Keep control",
-    "An assistant can make mistakes, and texts that it reads can mislead it. Protect important environments, and do not give it the role **Approver**, because that role can use **Emergency off**. The audit log shows the name of its token for every change.",
+    "An assistant can make mistakes, and texts that it reads can mislead it. Protect important environments, and do not give it the role **Approver** or **Admin**, because these roles can use **Emergency off**. The audit log shows the name of its token for every change.",
     "A protected environment only needs a second person while **Changes in protected environments need the approval of a second person** is switched on under **Organization**. In a new organization it is off."
   ],
   "docs.benchmarks.title": "Benchmarks",

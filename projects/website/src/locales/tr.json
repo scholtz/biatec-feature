@@ -522,6 +522,7 @@
     "$mcp",
     "Diğer birçok asistan şuna benzer bir dosya okur:",
     "$mcpfile",
+    "Bu dosya token'ı içerir. Bir depoya eklemeyin.",
     "## {#abilities} Neler yapabilir",
     "- Projeleri, bayrakları, segmentleri, sonuçlarıyla birlikte deneyleri ve denetim günlüğünü okumak",
     "- Bir kullanıcının hangi varyantı alacağını denemek",
@@ -529,7 +530,7 @@
     "- Korumalı ortamlar için bir insanın onaylaması gereken değişiklikler önermek",
     "Anahtarları ve token'ları göremez veya oluşturamaz, erişim veremez, değişiklikleri onaylayamaz ve hiçbir şeyi silemez.",
     "## {#control} Kontrolü elinizde tutun",
-    "Bir asistan hata yapabilir ve okuduğu metinler onu yanıltabilir. Önemli ortamları koruyun ve ona **Onaylayıcı** rolünü vermeyin, çünkü bu rol **Acil kapatma** işlevini kullanabilir. Denetim günlüğü her değişiklikte token'ının adını gösterir.",
+    "Bir asistan hata yapabilir ve okuduğu metinler onu yanıltabilir. Önemli ortamları koruyun ve ona **Onaylayıcı** veya **Yönetici** rolünü vermeyin, çünkü bu roller **Acil kapatma** işlevini kullanabilir. Denetim günlüğü her değişiklikte token'ının adını gösterir.",
     "Korumalı bir ortam, yalnızca **Kuruluş** altında **Korumalı ortamlardaki değişiklikler ikinci bir kişinin onayını gerektirir** seçeneği açıkken ikinci bir kişi gerektirir. Yeni bir kuruluşta bu seçenek kapalıdır."
   ],
   "docs.benchmarks.title": "Performans testleri",

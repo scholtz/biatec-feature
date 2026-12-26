@@ -522,6 +522,7 @@
     "$mcp",
     "Banyak asisten lain membaca berkas seperti ini:",
     "$mcpfile",
+    "File ini berisi token. Jangan simpan di repositori.",
     "## {#abilities} Yang dapat dilakukannya",
     "- Membaca proyek, flag, segmen, eksperimen beserta hasilnya, dan log audit",
     "- Mencoba varian mana yang akan diterima seorang pengguna",
@@ -529,7 +530,7 @@
     "- Mengusulkan perubahan untuk lingkungan terlindungi, yang harus disetujui manusia",
     "Asisten tidak dapat melihat atau membuat kunci dan token, memberi akses, menyetujui perubahan, atau menghapus apa pun.",
     "## {#control} Tetap pegang kendali",
-    "Asisten dapat membuat kesalahan, dan teks yang dibacanya dapat menyesatkannya. Lindungi lingkungan yang penting dan jangan beri asisten peran **Pemberi persetujuan**, karena peran itu dapat memakai **Matikan darurat**. Log audit menampilkan nama tokennya pada setiap perubahan.",
+    "Asisten dapat membuat kesalahan, dan teks yang dibacanya dapat menyesatkannya. Lindungi lingkungan yang penting dan jangan beri asisten peran **Pemberi persetujuan** atau **Admin**, karena kedua peran itu dapat memakai **Matikan darurat**. Log audit menampilkan nama tokennya pada setiap perubahan.",
     "Lingkungan terlindungi hanya memerlukan orang kedua jika **Perubahan di lingkungan terlindungi memerlukan persetujuan orang kedua** diaktifkan di **Organisasi**. Dalam organisasi baru, opsi ini nonaktif."
   ],
   "docs.benchmarks.title": "Benchmark",

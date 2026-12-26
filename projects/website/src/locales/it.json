@@ -522,6 +522,7 @@
     "$mcp",
     "Molti altri assistenti leggono un file come questo:",
     "$mcpfile",
+    "Questo file contiene il token. Non aggiungerlo a un repository.",
     "## {#abilities} Che cosa può fare",
     "- Leggere progetti, flag, segmenti, esperimenti con i risultati e il registro di audit",
     "- Provare quale variante riceverebbe un utente",
@@ -529,7 +530,7 @@
     "- Proporre per gli ambienti protetti modifiche che una persona deve approvare",
     "Non può vedere o creare chiavi e token, dare accesso, approvare modifiche o eliminare qualcosa.",
     "## {#control} Mantenere il controllo",
-    "Un assistente può sbagliare, e i testi che legge possono trarlo in inganno. Proteggi gli ambienti importanti e non dargli il ruolo **Approvatore**, perché quel ruolo può usare **Disattivazione di emergenza**. Il registro di audit mostra il nome del suo token per ogni modifica.",
+    "Un assistente può sbagliare, e i testi che legge possono trarlo in inganno. Proteggi gli ambienti importanti e non dargli il ruolo **Approvatore** né **Amministratore**, perché questi ruoli possono usare **Disattivazione di emergenza**. Il registro di audit mostra il nome del suo token per ogni modifica.",
     "Un ambiente protetto richiede una seconda persona solo se in **Organizzazione** è attiva l’opzione **Le modifiche negli ambienti protetti richiedono l’approvazione di una seconda persona**. In una nuova organizzazione è disattivata."
   ],
   "docs.benchmarks.title": "Benchmark",

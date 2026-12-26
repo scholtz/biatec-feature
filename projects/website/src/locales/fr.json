@@ -522,6 +522,7 @@
     "$mcp",
     "Beaucoup d’autres assistants lisent un fichier comme celui-ci :",
     "$mcpfile",
+    "Ce fichier contient le jeton. Ne le versez pas dans un dépôt.",
     "## {#abilities} Ce qu’il peut faire",
     "- Lire les projets, les flags, les segments, les expériences avec leurs résultats et le journal d’audit",
     "- Essayer quelle variante un utilisateur recevrait",
@@ -529,7 +530,7 @@
     "- Proposer pour les environnements protégés des modifications qu’une personne doit approuver",
     "Il ne peut ni voir ni créer de clés ou de jetons, ni donner un accès, ni approuver des modifications, ni supprimer quoi que ce soit.",
     "## {#control} Garder le contrôle",
-    "Un assistant peut se tromper, et les textes qu’il lit peuvent l’induire en erreur. Protégez les environnements importants et ne lui donnez pas le rôle **Approbateur**, car ce rôle peut utiliser **Arrêt d’urgence**. Le journal d’audit indique le nom de son jeton pour chaque modification.",
+    "Un assistant peut se tromper, et les textes qu’il lit peuvent l’induire en erreur. Protégez les environnements importants et ne lui donnez pas le rôle **Approbateur** ni **Administrateur**, car ces rôles peuvent utiliser **Arrêt d’urgence**. Le journal d’audit indique le nom de son jeton pour chaque modification.",
     "Un environnement protégé n’exige une deuxième personne que si l’option **Les modifications des environnements protégés nécessitent l’approbation d’une deuxième personne** est activée sous **Organisation**. Dans une nouvelle organisation, elle est désactivée."
   ],
   "docs.benchmarks.title": "Benchmarks",

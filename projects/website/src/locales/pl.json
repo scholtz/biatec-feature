@@ -522,6 +522,7 @@
     "$mcp",
     "Wielu innych asystentów czyta plik taki jak ten:",
     "$mcpfile",
+    "Ten plik zawiera token. Nie umieszczaj go w repozytorium.",
     "## {#abilities} Co potrafi",
     "- Odczytywać projekty, flagi, segmenty, eksperymenty z wynikami i dziennik audytu",
     "- Sprawdzić, który wariant otrzymałby użytkownik",
@@ -529,7 +530,7 @@
     "- Proponować zmiany w chronionych środowiskach, które musi zatwierdzić człowiek",
     "Nie może widzieć ani tworzyć kluczy i tokenów, nadawać dostępu, zatwierdzać zmian ani niczego usuwać.",
     "## {#control} Zachowaj kontrolę",
-    "Asystent może się mylić, a teksty, które czyta, mogą go wprowadzić w błąd. Chroń ważne środowiska i nie nadawaj mu roli **Zatwierdzający**, ponieważ ta rola może użyć **Wyłącz awaryjnie**. Dziennik audytu pokazuje przy każdej zmianie nazwę jego tokenu.",
+    "Asystent może się mylić, a teksty, które czyta, mogą go wprowadzić w błąd. Chroń ważne środowiska i nie nadawaj mu roli **Zatwierdzający** ani **Administrator**, ponieważ te role mogą użyć **Wyłącz awaryjnie**. Dziennik audytu pokazuje przy każdej zmianie nazwę jego tokenu.",
     "Chronione środowisko wymaga drugiej osoby tylko wtedy, gdy w sekcji **Organizacja** włączono opcję **Zmiany w chronionych środowiskach wymagają zatwierdzenia przez drugą osobę**. W nowej organizacji jest ona wyłączona."
   ],
   "docs.benchmarks.title": "Benchmarki",
