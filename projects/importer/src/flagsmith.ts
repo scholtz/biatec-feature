@@ -10,6 +10,7 @@ import {
   type Rule,
   Unmappable,
   disabled,
+  guarded,
   flagKey,
   isObject,
   list,
@@ -46,7 +47,19 @@ function condition(raw: unknown): Condition {
   if (!name) throw new Unmappable('a condition has no property');
   if (operator === 'EQUAL') return { attribute: name, operator: 'one_of', values: numeric(value) };
   if (operator === 'IN') {
-    const parts = value.startsWith('[') ? (JSON.parse(value) as unknown[]).map(String) : value.split(',').map((v) => v.trim());
+    let parts: string[];
+    if (value.startsWith('[')) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        throw new Unmappable(`the list '${value}' of a condition is not readable`);
+      }
+      if (!Array.isArray(parsed)) throw new Unmappable(`the list '${value}' of a condition is not a list`);
+      parts = parsed.map(String);
+    } else {
+      parts = value.split(',').map((v) => v.trim());
+    }
     return { attribute: name, operator: 'one_of', values: parts.flatMap((p) => numeric(p)) };
   }
   const mapped = SIMPLE[operator];
@@ -82,10 +95,10 @@ function flatten(raw: unknown): Matcher {
   const nonEmpty = parts.filter((p) => p.conditions.length > 0);
   if (nonEmpty.length === 0) throw new Unmappable('it has no conditions');
   if (nonEmpty.every((p) => p.type === 'ALL' || p.conditions.length === 1)) {
-    return { match: 'all', conditions: nonEmpty.flatMap((p) => p.conditions) };
+    return guarded('all', nonEmpty.flatMap((p) => p.conditions));
   }
   const [only, ...more] = nonEmpty;
-  if (only && more.length === 0 && only.type === 'ANY') return { match: 'any', conditions: only.conditions };
+  if (only && more.length === 0 && only.type === 'ANY') return guarded('any', only.conditions);
   throw new Unmappable('it combines alternatives with other conditions');
 }
 
@@ -98,6 +111,11 @@ interface Value {
 function valueType(values: unknown[]): FlagType {
   const types = new Set(values.map((v) => (typeof v === 'boolean' ? 'boolean' : typeof v === 'number' ? 'number' : 'string')));
   return types.size === 1 && types.has('number') ? 'number' : 'string';
+}
+
+/** The values as text where the flag is text, because all variants have to be of the type of the flag. */
+function typed(values: Record<string, unknown>, type: FlagType): Record<string, unknown> {
+  return type === 'string' ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === 'string' ? v : String(v)])) : values;
 }
 
 /** A feature of one environment as a flag with one value, or on and off. */
@@ -141,13 +159,15 @@ function build(key: string, states: { default: Value; overrides: { segment: stri
   };
   const rules: Rule[] = [];
   for (const o of states.overrides) {
-    if (!o.state.enabled) throw new Unmappable(`it is switched off for the segment '${o.segment}', which here is a different value`);
+    if (o.state.enabled !== states.default.enabled) {
+      throw new Unmappable(`it is ${o.state.enabled ? 'on' : 'off'} for the segment '${o.segment}' and ${states.default.enabled ? 'on' : 'off'} otherwise, which here is a different value`);
+    }
     rules.push({ name: `segment ${o.segment}`, match: 'all', conditions: [{ attribute: '', operator: 'in_segment', values: [o.segment] }], serve: serveOf(o.state) });
   }
   const fallthrough = serveOf(states.default);
   const type = valueType(Object.values(variants));
   remarks.push({ level: 'warning', flag: key, environment, message: 'Enabled and value are separate in Flagsmith. Here the value is served while the flag is on.' });
-  return { flag: { ...base, type, variants }, config: { enabled: states.default.enabled, off_variant: null, rules, fallthrough } };
+  return { flag: { ...base, type, variants: typed(variants, type) }, config: { enabled: states.default.enabled, off_variant: null, rules, fallthrough } };
 }
 
 function stateOf(raw: Record<string, unknown>): Value {

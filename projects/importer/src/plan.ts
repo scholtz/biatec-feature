@@ -68,6 +68,23 @@ export interface Plan {
 /** Raised by a converter for something that cannot be mapped without widening or changing the audience. */
 export class Unmappable extends Error {}
 
+const NEGATING = new Set(['not_one_of', 'not_contains', 'not_starts_with', 'not_ends_with']);
+
+/**
+ * In the other products a condition on an attribute that the user does not have never holds, also
+ * a negated one. Here a negated one does, so the attribute has to exist as well. Among alternatives
+ * that cannot be said, and only a single condition is like all of them.
+ */
+export function guarded(match: 'all' | 'any', conditions: Condition[]): Matcher {
+  const negating = conditions.filter((c) => NEGATING.has(c.operator));
+  if (negating.length === 0) return { match, conditions };
+  if (match === 'any' && conditions.length > 1) {
+    throw new Unmappable('it has alternatives with a negated condition, which also holds for people without that attribute');
+  }
+  const names = [...new Set(negating.map((c) => c.attribute))];
+  return { match: 'all', conditions: [...conditions, ...names.map((attribute) => ({ attribute, operator: 'exists', values: [] }))] };
+}
+
 export const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 
 const SEGMENT_KEY = /^[a-z0-9][a-z0-9-]{0,99}$/;

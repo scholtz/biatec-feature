@@ -76,7 +76,11 @@ test('flags of LaunchDarkly and Flagsmith are imported with their segments', asy
   });
   const flagsmith = fromFlagsmith([{ name: 'limit', enabled: true, type: 'int', value: '10', multivariate: [] }], 'production');
   const environments = { production: 'development' };
-  assert.deepEqual((await apply(launchdarkly, target, { environments })).configurations, []);
+  const first = await apply(launchdarkly, target, { environments });
+  assert.deepEqual([first.configurations, first.segments.failed], [[], []]);
+  // A second run finds the segment as it was made, and leaves everything.
+  const again = await apply(launchdarkly, target, { environments });
+  assert.deepEqual([again.segments.failed, again.flags.failed, again.flags.created, again.flags.existing], [[], [], [], ['new-nav']]);
   assert.deepEqual((await apply(flagsmith, target, { environments })).configurations, []);
   for (const [flag, context, expected] of [
     ['new-nav', { targetingKey: 'vip' }, true],

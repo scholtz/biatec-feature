@@ -34,6 +34,11 @@ class Refused extends Error {
 }
 
 function client(target: Target, send: typeof fetch) {
+  const url = new URL(target.baseUrl);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+    throw new Error('The address has to start with https://. The token would be sent as it is.');
+  }
   const base = `${target.baseUrl.replace(/\/$/, '')}/api/v1/projects/${encodeURIComponent(target.project)}`;
   return async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const response = await send(base + path, {
@@ -69,6 +74,29 @@ function created(flag: PlannedFlag) {
   };
 }
 
+/** The same with the keys in order, so that the order in which the server writes them does not matter. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** Keys of the segments that a flag refers to. */
+function usedSegments(flag: PlannedFlag): string[] {
+  const keys: string[] = [];
+  for (const config of Object.values(flag.environments ?? {})) {
+    for (const rule of config.rules ?? []) {
+      for (const condition of rule.conditions) {
+        if (condition.operator === 'in_segment' || condition.operator === 'not_in_segment') keys.push(...condition.values.map(String));
+      }
+    }
+  }
+  return keys;
+}
+
 /** Creates what is not there yet. Nothing that exists is changed. */
 export async function apply(plan: Plan, target: Target, options: Options = {}): Promise<Outcome> {
   const call = client(target, options.fetch ?? fetch);
@@ -78,22 +106,48 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     configurations: [],
   };
   const dry = options.dryRun === true;
+  // What is there already, so that a plan shows what would happen, and a segment of another meaning is seen.
+  const there = new Map<string, string>();
+  for (const s of (await call('GET', '/segments')) as { key: string; rule?: unknown }[]) there.set(s.key, canonical(s.rule));
+  const flagsThere = new Set(((await call('GET', '/flags')) as { key: string }[]).map((f) => f.key));
+  // Segments that the flags cannot use, with the reason.
+  const unusable = new Map<string, string>();
+  const seen = new Set<string>();
   for (const segment of plan.segments) {
+    if (seen.has(segment.key)) {
+      unusable.set(segment.key, 'two segments of the export have this key');
+      outcome.segments.failed.push(`${segment.key}: two segments of the export have this key`);
+      continue;
+    }
+    seen.add(segment.key);
+    if (there.has(segment.key)) {
+      outcome.segments.existing.push(segment.key);
+      if (there.get(segment.key) !== canonical(segment.rule)) {
+        unusable.set(segment.key, 'a segment with this key exists with other rules');
+        outcome.segments.failed.push(`${segment.key}: a segment with this key exists with other rules, rename it or delete it`);
+      }
+      continue;
+    }
     try {
       if (!dry) await call('PUT', `/segments/${encodeURIComponent(segment.key)}?version=0`, segment);
       outcome.segments.created.push(segment.key);
     } catch (error) {
       if (error instanceof Refused && error.status === 409) outcome.segments.existing.push(segment.key);
       else {
+        unusable.set(segment.key, 'it could not be created');
         outcome.segments.failed.push(`${segment.key}: ${(error as Error).message}`);
       }
     }
   }
-  const failedSegments = outcome.segments.failed.length > 0;
   for (const flag of plan.flags) {
-    // A configuration that points to a segment that is not there would be refused.
-    if (failedSegments && flag.environments && Object.values(flag.environments).some((c) => JSON.stringify(c).includes('in_segment'))) {
-      outcome.flags.failed.push(`${flag.key}: a segment could not be created`);
+    // A flag that points to a segment that is not there, or means something else, would be wrong.
+    const blocked = usedSegments(flag).find((key) => unusable.has(key));
+    if (blocked !== undefined) {
+      outcome.flags.failed.push(`${flag.key}: the segment '${blocked}': ${unusable.get(blocked)}`);
+      continue;
+    }
+    if (flagsThere.has(flag.key)) {
+      outcome.flags.existing.push(flag.key);
       continue;
     }
     try {

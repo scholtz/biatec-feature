@@ -117,7 +117,7 @@ test('launchdarkly: targets, rules, rollouts and the off variation', () => {
   assert.equal(nav.variants, undefined, 'a boolean flag has on and off');
   const production = nav.environments.production;
   assert.deepEqual(production.rules[0], { name: 'individual targets', match: 'all', conditions: [{ attribute: 'targetingKey', operator: 'one_of', values: ['u1', 'u2'] }], serve: { variant: 'on' } });
-  assert.deepEqual(production.rules[2].conditions, [{ attribute: 'country', operator: 'not_one_of', values: ['SK'] }, { attribute: 'targetingKey', operator: 'one_of', values: ['x'] }]);
+  assert.deepEqual(production.rules[2].conditions, [{ attribute: 'country', operator: 'not_one_of', values: ['SK'] }, { attribute: 'targetingKey', operator: 'one_of', values: ['x'] }, { attribute: 'country', operator: 'exists', values: [] }]);
   assert.deepEqual(production.rules[2].serve, { split: [{ variant: 'on', weight: 30_000 }, { variant: 'off', weight: 70_000 }], bucket_by: 'org' });
   assert.deepEqual(production.fallthrough, { variant: 'off' });
   assert.deepEqual(nav.environments.staging, { enabled: false, off_variant: 'off', rules: [], fallthrough: { variant: 'off' } });

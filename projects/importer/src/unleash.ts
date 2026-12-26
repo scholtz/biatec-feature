@@ -166,6 +166,10 @@ function configure(enabled: boolean, strategies: Record<string, unknown>[], cont
   if (rules.filter((r) => r.partial).length > 1) {
     throw new Unmappable('it has several strategies that take only a share of the users, and one of them would shadow the others');
   }
+  if (strategies.length > 0 && active.length === 0) {
+    context.remarks.push({ level: 'warning', message: 'all its strategies are switched off, and so it is off for everybody here' });
+    return disabled('off');
+  }
   if (active.length === 0) {
     context.remarks.push({ level: 'info', message: 'it has no strategies, and Unleash then turns it on for everybody; so does the import' });
     return { enabled: true, off_variant: 'off', rules: [], fallthrough: { variant: 'on' } };

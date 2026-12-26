@@ -71,8 +71,12 @@ async function main(): Promise<number> {
       break;
     case 'launchdarkly': {
       const segments = values.segments ? await read(values.segments) : [];
-      const flags = Array.isArray(input) ? input : ((input as { items?: unknown[] })?.items ?? input);
-      plan = fromLaunchDarkly(values.segments ? { flags, segments: Array.isArray(segments) ? segments : ((segments as { items?: unknown[] })?.items ?? []) } : input);
+      const part = (value: unknown, name: string): unknown[] => {
+        if (Array.isArray(value)) return value;
+        const found = (value as Record<string, unknown> | null)?.[name] ?? (value as { items?: unknown } | null)?.items;
+        return Array.isArray(found) ? found : [value];
+      };
+      plan = fromLaunchDarkly(values.segments ? { flags: part(input, 'flags'), segments: part(segments, 'segments') } : input);
       break;
     }
     case 'flagsmith':
@@ -82,8 +86,9 @@ async function main(): Promise<number> {
       console.error(`Unknown source '${source}'.\n\n${USAGE}`);
       return 2;
   }
-  if (values.json) console.log(JSON.stringify(plan, null, 2));
-  else report(plan);
+  const talking = !values.json;
+  if (values.json && !(values.url && values.project)) console.log(JSON.stringify({ plan }, null, 2));
+  else if (talking) report(plan);
   if (!values.url || !values.project) {
     if (values.apply) {
       console.error('\n--apply needs --url and --project.');
@@ -98,14 +103,19 @@ async function main(): Promise<number> {
   }
   const environments = Object.fromEntries((values.map ?? []).map((m) => m.split('=', 2) as [string, string]));
   const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments, dryRun: !values.apply });
+  const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
+  if (values.json) {
+    console.log(JSON.stringify({ plan, outcome }, null, 2));
+    return failed > 0 ? 1 : 0;
+  }
   const verb = values.apply ? 'Created' : 'Would create';
   console.log(`\n${verb}: ${outcome.segments.created.length} segments, ${outcome.flags.created.length} flags.`);
   for (const key of outcome.flags.existing) console.log(`  exists already, not changed: ${key}`);
   for (const key of outcome.segments.existing) console.log(`  exists already, not changed: segment ${key}`);
   for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) console.log(`  FAILED ${failure}`);
   for (const c of outcome.configurations) console.log(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
+  if (outcome.configurations.length > 0) console.log('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Delete it and run again.');
   if (!values.apply) console.log('\nNothing was changed. Add --apply to do it.');
-  const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
   return failed > 0 ? 1 : 0;
 }
 

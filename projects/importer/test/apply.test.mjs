@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { apply, fromFlagsmith, fromLaunchDarkly, fromUnleash } from '../dist/index.js';
+
+const target = { baseUrl: 'https://feature.example.com', token: 'secret', project: 'p' };
+
+/** A control plane that remembers what it is given. */
+function server({ segments = [], flags = [] } = {}) {
+  const calls = [];
+  const send = async (url, init) => {
+    const path = new URL(url).pathname.replace('/api/v1/projects/p', '');
+    calls.push(`${init.method} ${path}`);
+    const answer = (status, body) => new Response(body === undefined ? '' : JSON.stringify(body), { status });
+    if (init.method === 'GET' && path === '/segments') return answer(200, segments);
+    if (init.method === 'GET' && path === '/flags') return answer(200, flags);
+    if (init.method === 'GET') return answer(200, { environments: { production: { version: 1 } } });
+    return answer(200, {});
+  };
+  return { send, calls };
+}
+
+const plan = () =>
+  fromLaunchDarkly({
+    flags: [{ key: 'nav', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: 1, rules: [{ clauses: [{ attribute: '', op: 'segmentMatch', values: ['staff'] }], variation: 0 }], fallthrough: { variation: 1 } } } }],
+    segments: [{ key: 'staff', rules: [{ clauses: [{ attribute: 'email', op: 'endsWith', values: ['@x.com'] }] }] }],
+  });
+
+test('a dry run asks only, and says what exists', async () => {
+  const { send, calls } = server({ flags: [{ key: 'nav' }] });
+  const outcome = await apply(plan(), target, { fetch: send, dryRun: true });
+  assert.deepEqual(outcome.flags.existing, ['nav']);
+  assert.deepEqual(outcome.segments.created, ['staff']);
+  assert.ok(calls.every((c) => c.startsWith('GET')), calls.join());
+});
+
+test('a segment that exists with other rules is not used by flags', async () => {
+  const { send, calls } = server({ segments: [{ key: 'staff', rule: { match: 'all', conditions: [{ attribute: 'x', operator: 'exists', values: [] }] } }] });
+  const outcome = await apply(plan(), target, { fetch: send });
+  assert.equal(outcome.segments.failed.length, 1);
+  assert.match(outcome.flags.failed[0], /other rules/);
+  assert.ok(!calls.some((c) => c.startsWith('POST')));
+});
+
+test('the same segment is accepted, whatever the order of keys', async () => {
+  const p = plan();
+  const rule = p.segments[0].rule;
+  const shuffled = { conditions: rule.conditions.map((c) => ({ values: c.values, operator: c.operator, attribute: c.attribute })), match: rule.match };
+  const { send } = server({ segments: [{ key: 'staff', rule: shuffled }] });
+  const outcome = await apply(p, target, { fetch: send });
+  assert.deepEqual(outcome.segments.failed, []);
+  assert.deepEqual(outcome.flags.created, ['nav']);
+});
+
+test('the token is not sent to an address without TLS', async () => {
+  const { send } = server();
+  await assert.rejects(apply(plan(), { ...target, baseUrl: 'http://feature.example.com' }, { fetch: send }), /https/);
+  await apply(plan(), { ...target, baseUrl: 'http://127.0.0.1:1' }, { fetch: send });
+});
+
+test('negated clauses also need the attribute, as in the source products', () => {
+  const p = fromLaunchDarkly({
+    flags: [{ key: 'f', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: 1, rules: [{ clauses: [{ attribute: 'email', op: 'in', values: ['a@x.com'], negate: true }], variation: 0 }], fallthrough: { variation: 1 } } } }],
+  });
+  const rule = p.flags[0].environments.production.rules[0];
+  assert.deepEqual(rule.conditions.map((c) => c.operator), ['not_one_of', 'exists']);
+});
+
+test('flagsmith: a list that is not JSON is a remark, not a crash', () => {
+  const p = fromFlagsmith({
+    project: { segments: [{ id: 1, name: 'eu', rules: [{ type: 'ALL', conditions: [], rules: [{ type: 'ANY', conditions: [{ property_: 'country', operator: 'IN', value: '[SK, CZ' }] }] }], feature_states: [] }] },
+    feature_states: [{ feature: { name: 'f', type: 'STANDARD' }, enabled: true, feature_state_value: null, multivariate_feature_state_values: [] }],
+  }, 'production');
+  assert.equal(p.segments.length, 0);
+  assert.ok(p.remarks.some((r) => r.level === 'skipped'));
+});
+
+test('unleash: strategies that are all switched off give a flag that is off', () => {
+  const p = fromUnleash({
+    features: [{ name: 'paused' }],
+    featureEnvironments: [{ featureName: 'paused', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'paused', environment: 'production', name: 'flexibleRollout', disabled: true, parameters: { rollout: '10' } }],
+  });
+  const config = p.flags[0].environments.production;
+  assert.equal(config.enabled, false);
+});

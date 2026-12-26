@@ -10,6 +10,7 @@ import {
   type Serve,
   Unmappable,
   disabled,
+  guarded,
   flagKey,
   isObject,
   list,
@@ -92,16 +93,13 @@ function clause(raw: unknown, context: Context): Condition {
     const negated = NEGATED[operator];
     if (!negated) throw new Unmappable(`a negated '${op}' has no equivalent`);
     operator = negated;
-    if (operator !== 'not_in_segment') {
-      context.remarks.push({ level: 'warning', message: `The negated clause on '${name}' also holds when the attribute is missing; in LaunchDarkly it does not.` });
-    }
   }
   return { attribute: name, operator, values };
 }
 
 function matcher(clauses: unknown[], context: Context): Matcher {
   if (clauses.length === 0) throw new Unmappable('a rule has no clauses');
-  return { match: 'all', conditions: clauses.map((c) => clause(c, context)) };
+  return guarded('all', clauses.map((c) => clause(c, context)));
 }
 
 function serve(raw: unknown, names: string[], context: Context): Serve {
@@ -214,10 +212,10 @@ function segments(input: unknown[], plan: Plan, keys: Map<string, string>): void
         for (const r of rules) {
           const clauses = list(r.clauses);
           if (clauses.length !== 1) throw new Unmappable('it combines members and rules with several clauses');
-          conditions.push(...matcher(clauses, context).conditions);
+          conditions.push(clause(clauses[0], context));
         }
         if (conditions.length === 0) throw new Unmappable('it has no members and no rules');
-        rule = { match: 'any', conditions };
+        rule = guarded('any', conditions);
       }
       plan.segments.push({ key: own, name, description: text(raw.description), rule });
       keys.set(key, own);
