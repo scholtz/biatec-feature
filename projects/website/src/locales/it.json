@@ -213,7 +213,7 @@
   "status.webhooks.name": "Webhook",
   "status.webhooks.note": "Altri sistemi vengono informati di ogni modifica con messaggi firmati.",
   "status.warehouse.name": "Analisi in un data warehouse e CUPED",
-  "status.warehouse.note": "Vengono analizzati solo gli eventi inviati all'edge.",
+  "status.warehouse.note": "Si usa CUPED. Un data warehouse può leggere le esposizioni e aggiungere eventi tramite l'API, ma l'analisi gira in Biatec Feature.",
 
   "compare.title": "Biatec Feature a confronto con altri prodotti OpenFeature",
   "compare.description": "Le stesse verifiche OpenFeature su otto prodotti di feature flag che puoi ospitare sui tuoi server, e che cosa vogliamo migliorare in base ai risultati.",
@@ -283,7 +283,7 @@
   "compare.improve.provider.title": "Un provider nostro.",
   "compare.improve.provider.text": "Oggi usi i provider per OFREP o flagd e aggiungi la nostra libreria per il tracking. Un solo pacchetto sarebbe più semplice, come con Unleash o FeatBit.",
   "compare.improve.warehouse.title": "Esperimenti sui tuoi dati.",
-  "compare.improve.warehouse.text": "GrowthBook analizza gli esperimenti nel tuo data warehouse. Biatec Feature conosce solo gli eventi che gli vengono inviati.",
+  "compare.improve.warehouse.text": "GrowthBook analizza gli esperimenti nel tuo data warehouse. Biatec Feature li analizza da sé e un warehouse può solo leggere le esposizioni e aggiungere eventi tramite l'API.",
   "compare.improve.git.title": "Flag in Git.",
   "compare.improve.git.text": "Flipt e GO Feature Flag possono leggere i flag da un repository Git. Biatec Feature può solo importare file di flag di flagd.",
   "compare.improve.size.title": "Un'installazione più piccola.",
@@ -307,7 +307,7 @@
   "compare.launchdarkly.text": "se non vuoi gestire server. È un servizio in hosting.",
   "compare.notHosted": "Biatec Feature non ha una versione in hosting.",
   "compare.growthbook.title": "Scegli GrowthBook",
-  "compare.growthbook.text": "se gli esperimenti devono essere analizzati nel tuo data warehouse. Biatec Feature analizza solo gli eventi che gli vengono inviati.",
+  "compare.growthbook.text": "se i tuoi esperimenti devono essere analizzati nel tuo data warehouse. Biatec Feature li analizza da sé e un warehouse può solo leggere le esposizioni e aggiungere eventi.",
   "compare.flipt.title": "Scegli Flipt",
   "compare.flipt.text": "se i tuoi flag devono stare in un repository Git e vuoi comunque una GUI.",
   "compare.flagd.title": "Scegli solo flagd",
@@ -489,6 +489,10 @@
     "Il pacchetto non è ancora su npm. La sua [descrizione](repo:projects/events-js/README.md) spiega come installarlo dal repository.",
     "## {#result} Leggi il risultato",
     "**Conclusione** usa un test sequenziale, quindi puoi controllare ogni giorno e fermarti quando il risultato è chiaro. Se i gruppi non hanno la dimensione prevista, compare un avviso. In quel caso non fidarti del risultato.",
+    "## {#history} Cosa hanno fatto prima le unità",
+    "Se un'unità ha eventi della metrica nei 14 giorni prima della prima esposizione, il risultato viene corretto con CUPED: la differenza resta la stessa in media e l'intervallo è più stretto. Le metriche vengono raccolte dalla creazione della bozza, quindi crea l'esperimento alcuni giorni prima dell'avvio.",
+    "## {#warehouse} Il tuo data warehouse",
+    "L'analisi gira in Biatec Feature e un data warehouse può partecipare tramite l'API. `…/experiments/…/exposures` elenca le unità con la loro variante e `…/experiments/…/metrics` aggiunge eventi con `targeting_key` o `unit`, anche da prima dell'avvio. Un'unità sono i primi 16 byte dello SHA-256 del nome del progetto, un carattere NUL e la targeting key, come testo esadecimale. Una richiesta ha fino a 1.000 eventi e vale il limite giornaliero di eventi.",
     "!experiment| Un esperimento con un risultato chiaro"
   ],
 

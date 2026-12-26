@@ -213,7 +213,7 @@
   "status.webhooks.name": "Webhooks",
   "status.webhooks.note": "Andere Systeme erfahren durch signierte Nachrichten von jeder Änderung.",
   "status.warehouse.name": "Analyse in einem Data Warehouse und CUPED",
-  "status.warehouse.note": "Analysiert werden nur Ereignisse, die an die Edge gesendet werden.",
+  "status.warehouse.note": "CUPED wird verwendet. Ein Data Warehouse kann über die API Auslieferungen lesen und Ereignisse hinzufügen, die Analyse selbst läuft aber in Biatec Feature.",
 
   "compare.title": "Biatec Feature im Vergleich mit anderen OpenFeature-Produkten",
   "compare.description": "Dieselben OpenFeature-Prüfungen mit acht Feature-Flag-Produkten, die Sie selbst hosten können, und was wir aufgrund der Ergebnisse verbessern möchten.",
@@ -283,7 +283,7 @@
   "compare.improve.provider.title": "Ein eigener Provider.",
   "compare.improve.provider.text": "Heute verwenden Sie die Provider für OFREP oder flagd und ergänzen für das Tracking unsere Bibliothek. Ein einziges Paket wäre einfacher, wie bei Unleash oder FeatBit.",
   "compare.improve.warehouse.title": "Experimente mit Ihren eigenen Daten.",
-  "compare.improve.warehouse.text": "GrowthBook analysiert Experimente in Ihrem Data Warehouse. Biatec Feature kennt nur Ereignisse, die an Biatec Feature gesendet werden.",
+  "compare.improve.warehouse.text": "GrowthBook analysiert Experimente in Ihrem Data Warehouse. Biatec Feature analysiert selbst, und ein Warehouse kann über die API nur Auslieferungen lesen und Ereignisse hinzufügen.",
   "compare.improve.git.title": "Flags in Git.",
   "compare.improve.git.text": "Flipt und GO Feature Flag können Flags aus einem Git-Repository lesen. Biatec Feature kann nur Flag-Dateien von flagd importieren.",
   "compare.improve.size.title": "Eine kleinere Installation.",
@@ -307,7 +307,7 @@
   "compare.launchdarkly.text": "wenn Sie keine Server betreiben möchten. LaunchDarkly ist ein gehosteter Dienst.",
   "compare.notHosted": "Von Biatec Feature gibt es keine gehostete Version.",
   "compare.growthbook.title": "Wählen Sie GrowthBook,",
-  "compare.growthbook.text": "wenn Ihre Experimente in Ihrem Data Warehouse analysiert werden sollen. Biatec Feature analysiert nur Ereignisse, die an Biatec Feature gesendet werden.",
+  "compare.growthbook.text": "wenn Ihre Experimente in Ihrem Data Warehouse analysiert werden sollen. Biatec Feature analysiert selbst, und ein Warehouse kann nur Auslieferungen lesen und Ereignisse hinzufügen.",
   "compare.flipt.title": "Wählen Sie Flipt,",
   "compare.flipt.text": "wenn Ihre Flags in einem Git-Repository liegen sollen und Sie trotzdem eine GUI möchten.",
   "compare.flagd.title": "Wählen Sie flagd allein,",
@@ -489,6 +489,10 @@
     "Das Paket ist noch nicht auf npm. Die [Beschreibung](repo:projects/events-js/README.md) erklärt, wie Sie es aus dem Repository installieren.",
     "## {#result} Ergebnis lesen",
     "**Fazit** beruht auf einem sequenziellen Test. Sie dürfen also jeden Tag nachsehen und aufhören, sobald das Ergebnis klar ist. Eine Warnung erscheint, wenn die Gruppen nicht die erwartete Größe haben. Verlassen Sie sich in diesem Fall nicht auf das Ergebnis.",
+    "## {#history} Was die Einheiten vorher taten",
+    "Hat eine Einheit Ereignisse der Metrik aus den 14 Tagen vor ihrer ersten Auslieferung, wird das Ergebnis mit CUPED angepasst: Der Unterschied bleibt im Mittel gleich, das Intervall ist schmaler. Metriken werden ab dem Anlegen des Entwurfs gesammelt, legen Sie das Experiment also einige Tage vor dem Start an.",
+    "## {#warehouse} Ihr Data Warehouse",
+    "Die Analyse läuft in Biatec Feature, und ein Data Warehouse kann über die API mitwirken. `…/experiments/…/exposures` listet die Einheiten mit ihrer Variante, und `…/experiments/…/metrics` fügt Ereignisse mit `targeting_key` oder `unit` hinzu, auch aus der Zeit vor dem Start. Eine Einheit sind die ersten 16 Bytes des SHA-256 aus Projektname, NUL-Zeichen und Targeting-Key als Hexadezimaltext. Eine Anfrage hat bis zu 1.000 Ereignisse, und das Tageslimit für Ereignisse gilt.",
     "!experiment| Ein Experiment mit klarem Ergebnis"
   ],
 

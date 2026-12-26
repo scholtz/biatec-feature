@@ -189,6 +189,7 @@
   "error.offline": "The server cannot be reached. Edges keep serving flags.",
   "error.status": "The server answered with status {status}.",
   "experiment.conclusion": "Conclusion",
+  "experiment.cuped": "{variant}: adjusted with CUPED for what the units did in the 14 days before their first exposure (weight {theta}, correlation {correlation}). The difference stays the same on average, and the interval is narrower.",
   "experiment.confirmDelete": "Delete this experiment and its data?",
   "experiment.confirmStop": "Stop collecting data? An experiment cannot be started again.",
   "experiment.control": "Control",

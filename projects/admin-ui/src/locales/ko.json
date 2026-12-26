@@ -189,6 +189,7 @@
   "error.offline": "서버에 연결할 수 없습니다. 엣지는 플래그를 계속 제공합니다.",
   "error.status": "서버가 상태 코드 {status}번으로 응답했습니다.",
   "experiment.conclusion": "결론",
+  "experiment.cuped": "{variant}: 첫 노출 전 14일 동안 각 단위가 한 일을 기준으로 CUPED로 보정했습니다(가중치 {theta}, 상관관계 {correlation}). 차이는 평균적으로 그대로이고 구간은 더 좁아집니다.",
   "experiment.confirmDelete": "이 실험과 데이터를 삭제할까요?",
   "experiment.confirmStop": "데이터 수집을 중지할까요? 중지한 실험은 다시 시작할 수 없습니다.",
   "experiment.control": "대조군",

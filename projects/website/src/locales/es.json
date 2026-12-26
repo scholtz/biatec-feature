@@ -213,7 +213,7 @@
   "status.webhooks.name": "Webhooks",
   "status.webhooks.note": "Otros sistemas se enteran de cada cambio mediante mensajes firmados.",
   "status.warehouse.name": "Análisis en un almacén de datos y CUPED",
-  "status.warehouse.note": "Solo se analizan los eventos que se envían al edge.",
+  "status.warehouse.note": "Se usa CUPED. Un almacén de datos puede leer las exposiciones y añadir eventos mediante la API, pero el análisis se ejecuta en Biatec Feature.",
 
   "compare.title": "Biatec Feature comparado con otros productos para OpenFeature",
   "compare.description": "Las mismas comprobaciones de OpenFeature en ocho productos de feature flags que puede alojar usted mismo, y lo que queremos mejorar a partir de los resultados.",
@@ -283,7 +283,7 @@
   "compare.improve.provider.title": "Un proveedor propio.",
   "compare.improve.provider.text": "Hoy se usan los proveedores para OFREP o flagd y se añade nuestra biblioteca para el seguimiento. Un solo paquete sería más sencillo, como con Unleash o FeatBit.",
   "compare.improve.warehouse.title": "Experimentos con sus propios datos.",
-  "compare.improve.warehouse.text": "GrowthBook analiza los experimentos en su almacén de datos. Biatec Feature solo conoce los eventos que recibe.",
+  "compare.improve.warehouse.text": "GrowthBook analiza los experimentos en su almacén de datos. Biatec Feature los analiza por sí mismo y un almacén solo puede leer las exposiciones y añadir eventos mediante la API.",
   "compare.improve.git.title": "Flags en Git.",
   "compare.improve.git.text": "Flipt y GO Feature Flag pueden leer flags de un repositorio Git. Biatec Feature solo puede importar archivos de flags de flagd.",
   "compare.improve.size.title": "Una instalación más pequeña.",
@@ -307,7 +307,7 @@
   "compare.launchdarkly.text": "si no quiere operar servidores. Es un servicio alojado.",
   "compare.notHosted": "Biatec Feature no tiene versión alojada.",
   "compare.growthbook.title": "Elija GrowthBook",
-  "compare.growthbook.text": "si sus experimentos deben analizarse en su almacén de datos. Biatec Feature solo analiza los eventos que recibe.",
+  "compare.growthbook.text": "si sus experimentos deben analizarse en su almacén de datos. Biatec Feature los analiza por sí mismo y un almacén solo puede leer las exposiciones y añadir eventos.",
   "compare.flipt.title": "Elija Flipt",
   "compare.flipt.text": "si sus flags deben estar en un repositorio Git y aun así quiere una GUI.",
   "compare.flagd.title": "Elija flagd por sí solo",
@@ -489,6 +489,10 @@
     "El paquete aún no está en npm. Su [descripción](repo:projects/events-js/README.md) explica cómo instalarlo desde el repositorio.",
     "## {#result} Lea el resultado",
     "**Conclusión** usa una prueba secuencial, así que puede mirar todos los días y detener el experimento cuando el resultado sea claro. Aparece una advertencia cuando los grupos no tienen el tamaño esperado. En ese caso, no confíe en el resultado.",
+    "## {#history} Lo que hicieron las unidades antes",
+    "Si una unidad tiene eventos de la métrica de los 14 días anteriores a su primera exposición, el resultado se ajusta con CUPED: la diferencia se mantiene en promedio y el intervalo es más estrecho. Las métricas se recogen desde la creación del borrador, así que cree el experimento algunos días antes del inicio.",
+    "## {#warehouse} Su almacén de datos",
+    "El análisis se ejecuta en Biatec Feature y un almacén de datos puede participar mediante la API. `…/experiments/…/exposures` enumera las unidades con su variante y `…/experiments/…/metrics` añade eventos con `targeting_key` o `unit`, también de antes del inicio. Una unidad son los primeros 16 bytes del SHA-256 del nombre del proyecto, un carácter NUL y la targeting key, como texto hexadecimal. Una solicitud tiene hasta 1.000 eventos y rige el límite diario de eventos.",
     "!experiment| Un experimento con un resultado claro"
   ],
 

@@ -61,6 +61,14 @@ test('exposures and metrics become a result', async () => {
   assert.equal(results.sample_ratio.mismatch, false);
   const on = results.metrics[0].variants.find((v) => v.variant === 'on');
   assert.equal(on.verdict, 'better');
+  // A data warehouse reads the units, and adds what it knows.
+  const page = await admin.call('GET', `/projects/${project}/experiments/button/exposures?limit=5`);
+  assert.equal(page.units.length, 5);
+  assert.match(page.units[0].unit, /^[0-9a-f]{32}$/);
+  assert.ok(page.next);
+  await admin.call('POST', `/projects/${project}/experiments/button/metrics`, {
+    events: [{ event: 'click', targeting_key: 'warehouse-person', at: new Date(Date.now() - 86_400_000).toISOString() }],
+  });
   const usage = await until('usage', async () => {
     const rows = await admin.call('GET', `/projects/${project}/flags/button/usage`);
     return rows.reduce((sum, r) => sum + r.count, 0) >= 400 && rows;

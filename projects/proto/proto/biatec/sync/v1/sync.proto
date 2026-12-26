@@ -69,6 +69,8 @@ message SnapshotContent {
   repeated string client_visible_flags = 2;
   repeated SdkKey sdk_keys = 3;
   repeated Experiment experiments = 4;
+  // Metrics are needed also if no experiment runs yet, for the time before it.
+  bool collect_metrics = 5;
 }
 
 message SdkKey {

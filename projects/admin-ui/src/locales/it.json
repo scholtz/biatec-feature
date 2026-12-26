@@ -189,6 +189,7 @@
   "error.offline": "Impossibile raggiungere il server. Gli edge continuano a fornire i flag.",
   "error.status": "Il server ha risposto con lo stato {status}.",
   "experiment.conclusion": "Conclusione",
+  "experiment.cuped": "{variant}: corretto con CUPED in base a ciò che le unità hanno fatto nei 14 giorni prima della prima esposizione (peso {theta}, correlazione {correlation}). La differenza resta la stessa in media e l'intervallo è più stretto.",
   "experiment.confirmDelete": "Eliminare questo esperimento e i suoi dati?",
   "experiment.confirmStop": "Interrompere la raccolta dei dati? Un esperimento non può essere riavviato.",
   "experiment.control": "Controllo",

@@ -39,10 +39,10 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
-    async fn running_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
+    async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
         let rows = sqlx::query_as(
-            "select environment, id, key, flag from experiments
-             where project = $1 and status = 'running' order by key",
+            "select environment, id, key, flag, status from experiments
+             where project = $1 and status in ('running', 'draft') order by key",
         );
         Ok(rows.bind(project).fetch_all(&mut *self.0).await?)
     }

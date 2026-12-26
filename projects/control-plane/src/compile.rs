@@ -32,6 +32,8 @@ pub struct Source {
     pub flags: Vec<Flag>,
     pub segments: BTreeMap<String, Matcher>,
     pub experiments: Vec<RunningExperiment>,
+    /// Experiments that still wait for their start need the metrics as well.
+    pub collect_metrics: bool,
     pub sdk_keys: Vec<biatec_proto::sync::SdkKey>,
     /// Memory for the rules after every reference was replaced by a copy.
     pub max_expanded: usize,
@@ -106,6 +108,7 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
             .collect(),
         sdk_keys: source.sdk_keys.clone(),
         experiments,
+        collect_metrics: source.collect_metrics,
     };
     Ok((content, size))
 }
@@ -580,6 +583,7 @@ mod tests {
                 key: "e".into(),
                 flag: "f".into(),
             }],
+            collect_metrics: false,
             sdk_keys: vec![],
         }
     }

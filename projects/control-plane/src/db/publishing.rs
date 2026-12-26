@@ -20,7 +20,7 @@ pub trait Publishing: Send {
     ) -> Result<Vec<ActiveConfig>>;
     async fn segment_rules(&mut self, project: &str) -> Result<BTreeMap<String, Matcher>>;
     /// By key.
-    async fn running_in(&mut self, project: &str) -> Result<Vec<RunningRecord>>;
+    async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>>;
     /// By hash. None when the organization is blocked.
     async fn active_keys(&mut self, project: &str) -> Result<Vec<ActiveKey>>;
     /// In the order in which people see them.
@@ -69,6 +69,8 @@ pub struct RunningRecord {
     pub id: Uuid,
     pub key: String,
     pub flag: String,
+    /// `running`, or `draft`, which only collects metrics for later.
+    pub status: String,
 }
 
 #[derive(Debug, Clone)]

@@ -116,7 +116,7 @@ impl Report for Session {
              from json_table(?, '$[*]' columns (
                  x varchar(201) character set utf8mb4 collate utf8mb4_0900_bin path '$')) i
              straight_join experiments e on e.project = i.x
-             where e.environment = ? and e.status = 'running'",
+             where e.environment = ? and e.status in ('running', 'draft')",
         );
         Ok(rows.bind(Json(projects)).bind(environment).fetch_all(&mut *self.0).await?)
     }

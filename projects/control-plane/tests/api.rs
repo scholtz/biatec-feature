@@ -808,7 +808,49 @@ async fn experiment_from_start_to_result() {
     assert_eq!(usage[0]["count"], 5);
     let unrelated = "select count(*) from metric_events where name = 'unrelated'";
     assert_eq!(test.direct.number(unrelated).await, 0);
+
+    // A data warehouse reads the units in pages, and adds what it knows about them.
+    let units = format!("{experiments}/cta/exposures");
+    let first = test.ok(&admin, "GET", &format!("{units}?limit=3"), json!({})).await;
+    assert_eq!(first["units"].as_array().unwrap().len(), 3);
+    // "flicker" sorts first, and it has seen both variants.
+    assert_eq!(first["units"][0]["multiple"], true);
+    assert_eq!(first["units"][1]["multiple"], false);
+    let cursor = first["next"].as_str().unwrap().to_owned();
+    let next = test.ok(&admin, "GET", &format!("{units}?limit=3&after={cursor}"), json!({})).await;
+    assert!(next["units"][0]["unit"].as_str().unwrap() > cursor.as_str());
+    let all = test.ok(&admin, "GET", &format!("{units}?limit=5000"), json!({})).await;
+    assert_eq!((all["units"].as_array().unwrap().len(), &all["next"]), (2_001, &Value::Null));
+    let import = format!("{experiments}/cta/metrics");
+    let at = "2020-01-01T00:00:00Z";
+    let event = |extra: Value| {
+        let mut event = json!({"event": "purchase", "at": at});
+        event.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({"events": [event]})
+    };
+    let hashed = biatec_proto::unit("shop", "person-1");
+    test.ok(&admin, "POST", &import, event(json!({"targeting_key": "person-1"}))).await;
+    test.ok(&admin, "POST", &import, event(json!({"unit": hashed, "value": 2.5}))).await;
+    let stored = format!("select count(*) from metric_events where unit = '{hashed}'");
+    assert_eq!(test.direct.number(&stored).await, 2);
+    for bad in [
+        event(json!({})),
+        event(json!({"targeting_key": "a", "unit": hashed})),
+        event(json!({"unit": "ABC"})),
+        event(json!({"targeting_key": "a", "event": "unrelated"})),
+        event(json!({"targeting_key": "a", "value": 1e300})),
+        event(json!({"targeting_key": "a", "at": "yesterday"})),
+        event(json!({"targeting_key": "a", "at": "2999-01-01T00:00:00Z"})),
+        json!({"events": []}),
+    ] {
+        test.fails(&admin, "POST", &import, bad, "invalid").await;
+    }
+    let viewer = test.user(&admin, "viewer", "viewer", json!({"project": "shop"})).await;
+    test.ok(&viewer, "GET", &units, json!({})).await;
+    test.fails(&viewer, "POST", &import, event(json!({"targeting_key": "a"})), "forbidden").await;
+
     test.ok(&admin, "POST", &format!("{experiments}/cta/stop"), json!({})).await;
+    test.fails(&admin, "POST", &import, event(json!({"targeting_key": "a"})), "conflict").await;
     test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=1"), split(60_000)).await;
 }
 
@@ -1128,6 +1170,9 @@ fn body_of(method: &str, path: &str) -> Value {
         ("post", "/projects/{project}/experiments") => json!({"key": "x", "name": "x",
             "environment": "development", "flag": "secret-flag", "control_variant": "off",
             "metrics": [{"event": "buy", "kind": "conversion"}]}),
+        ("post", "/projects/{project}/experiments/{experiment}/metrics") => {
+            json!({"events": [{"event": "buy", "targeting_key": "x", "at": "2020-01-01T00:00:00Z"}]})
+        }
         ("post", "/users") => json!({"username": "x", "password": PASSWORD}),
         ("patch", "/users/{id}") => json!({"disabled": true}),
         ("post", "/role-bindings") => json!({"group_name": "x", "role": "admin"}),

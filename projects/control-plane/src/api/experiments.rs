@@ -2,12 +2,17 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::Response;
 use biatec_proto::MAX_METRIC_VALUE;
+use biatec_proto::sync::{MetricEvent, ReportEventsRequest};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -18,12 +23,15 @@ use crate::auth::{Checked, Principal, Role};
 use crate::change::{
     AuditEntry, audit, current_config, lock_project, republish, republish_within_limits,
 };
-use crate::db::{ExperimentState, ExperimentSummary, Experiments, Results, Transaction};
+use crate::db::{ExperimentState, ExperimentSummary, Experiments, Results, Timestamp, Transaction};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit, RESULTS_TIME};
 use crate::messages::Message;
 use crate::model::{NewExperiment, Serve, valid_key};
-use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
+use crate::stats::{Paired, SRM_THRESHOLD, Sample, compare, cuped, sample_ratio};
+
+/// What the unit did in these days before its exposure explains what it does after.
+const BEFORE_DAYS: i64 = 14;
 
 pub async fn list(
     State(app): State<App>,
@@ -71,6 +79,8 @@ pub async fn create(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    // Metrics are collected from now on, so that the result has the time before the start.
+    republish(&mut *tx, &project).await?;
     tx.commit().await?;
     Ok(created(row))
 }
@@ -230,14 +240,23 @@ async fn calculate(
     let mut out = Vec::new();
     for metric in &plan.metrics {
         hurry(source, end).await?;
-        let totals =
-            source.totals(project, &plan, &metric.event, metric.kind, MAX_METRIC_VALUE).await?;
-        let samples: BTreeMap<String, Sample> = totals
+        let totals = source
+            .totals(project, &plan, &metric.event, metric.kind, MAX_METRIC_VALUE, BEFORE_DAYS)
+            .await?;
+        let covered: BTreeMap<String, i64> =
+            totals.iter().map(|t| (t.variant.clone(), t.covered)).collect();
+        let samples: BTreeMap<String, Paired> = totals
             .into_iter()
             .map(|t| {
-                let sample =
+                let outcome =
                     Sample { units: t.units as f64, sum: t.sum, sum_of_squares: t.sum_of_squares };
-                (t.variant, sample)
+                let paired = Paired {
+                    outcome,
+                    sum_before: t.sum_before,
+                    sum_of_squares_before: t.sum_of_squares_before,
+                    sum_of_products: t.sum_of_products,
+                };
+                (t.variant, paired)
             })
             .collect();
         let of = |variant: &str| samples.get(variant).copied().unwrap_or_default();
@@ -246,10 +265,17 @@ async fn calculate(
             .allocation
             .keys()
             .map(|variant| {
-                let sample = of(variant);
-                let comparison =
-                    (*variant != plan.control_variant).then(|| compare(baseline, sample)).flatten();
-                let verdict = comparison.as_ref().map(|c| {
+                let paired = of(variant);
+                let sample = paired.outcome;
+                let treated = *variant != plan.control_variant;
+                let comparison = treated.then(|| compare(baseline.outcome, sample)).flatten();
+                // With what the units did before, the same difference is more certain.
+                let adjusted = treated.then(|| cuped(baseline, paired)).flatten().and_then(|a| {
+                    let comparison = compare(a.control, a.treatment)?;
+                    Some((a, comparison))
+                });
+                let decisive = adjusted.as_ref().map(|(_, c)| c).or(comparison.as_ref());
+                let verdict = decisive.map(|c| {
                     let better = (c.difference > 0.0) != metric.lower_is_better;
                     match (c.sequential_p_value < 0.05, better) {
                         (false, _) => "inconclusive",
@@ -257,8 +283,13 @@ async fn calculate(
                         (true, false) => "worse",
                     }
                 });
+                let adjusted = adjusted.map(|(a, comparison)| {
+                    json!({ "comparison": comparison, "theta": a.theta,
+                            "correlation": a.correlation })
+                });
                 json!({ "variant": variant, "units": sample.units, "mean": sample.mean(),
-                        "comparison": comparison, "verdict": verdict })
+                        "units_with_history": covered.get(variant).copied().unwrap_or(0),
+                        "comparison": comparison, "adjusted": adjusted, "verdict": verdict })
             })
             .collect();
         out.push(json!({ "metric": metric, "variants": variants }));
@@ -270,4 +301,136 @@ async fn calculate(
         "sample_ratio": { "p_value": ratio, "mismatch": ratio.is_some_and(|p| p < SRM_THRESHOLD) },
         "metrics": out,
     }))
+}
+
+#[derive(Deserialize)]
+pub struct Page {
+    after: Option<String>,
+    limit: Option<i64>,
+}
+
+/// Units with the variant that they saw first. A data warehouse hashes its own
+/// identifiers like `biatec_proto::unit` does and joins them with these.
+pub async fn exposures(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, key)): Path<(String, String)>,
+    Query(page): Query<Page>,
+) -> Result<Json<Value>> {
+    principal.require_view(&project)?;
+    let limit = page.limit.unwrap_or(1_000).clamp(1, 5_000);
+    let mut tx = app.db.begin().await?;
+    let missing =
+        || Error::NotFound(Message::ExperimentNotFound { experiment: key.clone().into() });
+    let plan = Results::plan(&mut *tx, &project, &key).await?.ok_or_else(missing)?;
+    let rows = tx.exposures(plan.id, page.after.as_deref().unwrap_or(""), limit).await?;
+    // Another page exists unless this one is short.
+    let next = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.unit.clone())).flatten();
+    let units: Vec<Value> = rows
+        .into_iter()
+        .map(|r| {
+            let at = Timestamp::from_unix_micros(i128::from(r.first_at) * 1_000);
+            json!({ "unit": r.unit, "variant": r.variant, "multiple": r.multiple, "first_at": at })
+        })
+        .collect();
+    Ok(Json(json!({ "units": units, "next": next })))
+}
+
+const MAX_IMPORT: usize = 1_000;
+/// Events from a warehouse can be a day ahead of this clock.
+const AHEAD: i64 = 86_400;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Import {
+    events: Vec<ImportedEvent>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedEvent {
+    /// One of the events of the metrics of the experiment.
+    event: String,
+    /// The identifier that the application gives to OpenFeature.
+    targeting_key: Option<String>,
+    /// Instead of the targeting key: its hash, 32 hexadecimal characters.
+    unit: Option<String>,
+    /// 1 by default.
+    value: Option<f64>,
+    /// RFC 3339.
+    at: String,
+}
+
+/// Events from a data warehouse, for a draft or running experiment. They count like
+/// those from the SDKs, also within the limit of events per day.
+pub async fn import(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, key)): Path<(String, String)>,
+    Body(body): Body<Import>,
+) -> Result<StatusCode> {
+    if body.events.is_empty() || body.events.len() > MAX_IMPORT {
+        return Err(Error::Invalid(Message::ImportEvents { max: MAX_IMPORT.to_string().into() }));
+    }
+    let mut tx = app.db.begin().await?;
+    let missing =
+        || Error::NotFound(Message::ExperimentNotFound { experiment: key.clone().into() });
+    let state = tx.experiment(&project, &key).await?.ok_or_else(missing)?;
+    principal.require(Role::Editor, Some(&project), Some(&state.environment))?;
+    if state.status == "stopped" {
+        return Err(Error::Conflict(Message::ExperimentStopped));
+    }
+    let plan = Results::plan(&mut *tx, &project, &key).await?.ok_or_else(missing)?;
+    let latest = app.clock.unix() + AHEAD;
+    let mut metrics = Vec::with_capacity(body.events.len());
+    for event in body.events {
+        if !plan.metrics.iter().any(|m| m.event == event.event) {
+            return Err(Error::Invalid(Message::ImportEventName { event: event.event.into() }));
+        }
+        let unit = match (&event.unit, &event.targeting_key) {
+            (Some(unit), None)
+                if unit.len() == 32
+                    && unit.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                unit.clone()
+            }
+            (None, Some(key)) if (1..=700).contains(&key.len()) && !key.contains('\0') => {
+                biatec_proto::unit(&project, key)
+            }
+            _ => return Err(Error::Invalid(Message::ImportUnit)),
+        };
+        let value = event.value.unwrap_or(1.0);
+        if !value.is_finite() || value.abs() > MAX_METRIC_VALUE {
+            return Err(Error::Invalid(Message::ImportValue));
+        }
+        let at = OffsetDateTime::parse(event.at.trim(), &Rfc3339)
+            .ok()
+            .filter(|at| at.unix_timestamp() <= latest)
+            .ok_or(Error::Invalid(Message::ImportTime))?;
+        let timestamp_ms = at.unix_timestamp() * 1_000 + i64::from(at.millisecond());
+        metrics.push(MetricEvent {
+            project: project.clone(),
+            name: plan
+                .metrics
+                .iter()
+                .find(|m| m.event == event.event)
+                .map_or_else(String::new, |m| m.event.clone()),
+            unit,
+            value,
+            timestamp_ms,
+        });
+    }
+    let request = ReportEventsRequest { metrics, ..Default::default() };
+    crate::events::store(&*app.db, Uuid::new_v4(), &state.environment, request).await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "experiment.import",
+        project: Some(&project),
+        environment: Some(&state.environment),
+        target: &key,
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(StatusCode::ACCEPTED)
 }

@@ -67,7 +67,7 @@ macro_rules! records {
             RoleRecord { id, user_id, group_name, role, project, environment,
                 organization, created_at };
             RunningExperiment { id, project } lists { variants, events };
-            RunningRecord { environment, id, key, flag };
+            RunningRecord { environment, id, key, flag, status };
             ScheduleRecord { id, project, title, due_at, series, approved, author, status, outcome,
                 created_at, resolved_at }
                 json { changes };
@@ -87,7 +87,9 @@ macro_rules! records {
             UserRecord { id, provider, external_id, username, display_name,
                 disabled, created_at, last_login_at, last_organization, provisioned }
                 lists { groups };
-            VariantTotals { variant, units, sum, sum_of_squares };
+            ExposureRow { unit, variant, multiple, first_at };
+            VariantTotals { variant, units, sum, sum_of_squares, sum_before, sum_of_squares_before,
+                sum_of_products, covered };
             WebhookRecord { id, name, url, enabled, failing_since, created_by, created_at }
                 lists { events, projects };
         }

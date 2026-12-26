@@ -171,7 +171,7 @@ async fn a_long_statement_ends_on_the_server() {
         allocation: BTreeMap::new(),
     };
     let started = Instant::now();
-    let late = tx.totals("p", &plan, "a", MetricKind::Mean, 1e12).await;
+    let late = tx.totals("p", &plan, "a", MetricKind::Mean, 1e12, 14).await;
     assert!(matches!(late, Err(Error::Unavailable(_))), "{late:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     // Not the work that the server itself does in the database.

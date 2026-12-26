@@ -189,6 +189,7 @@
   "error.offline": "无法连接到服务器。边缘节点仍在继续提供标志。",
   "error.status": "服务器返回了状态码 {status}。",
   "experiment.conclusion": "结论",
+  "experiment.cuped": "{variant}：已按各单位在首次曝光前 14 天的行为用 CUPED 调整（权重 {theta}，相关系数 {correlation}）。差值平均不变，区间更窄。",
   "experiment.confirmDelete": "确定删除此实验及其数据？",
   "experiment.confirmStop": "确定停止收集数据？实验停止后无法再次启动。",
   "experiment.control": "对照组",

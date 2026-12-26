@@ -189,6 +189,7 @@
   "error.offline": "Sunucuya ulaşılamıyor. Edge sunucuları bayrakları sunmaya devam ediyor.",
   "error.status": "Sunucu {status} durum koduyla yanıt verdi.",
   "experiment.conclusion": "Karar",
+  "experiment.cuped": "{variant}: birimlerin ilk gösterimlerinden önceki 14 günde yaptıklarına göre CUPED ile düzeltildi (ağırlık {theta}, korelasyon {correlation}). Fark ortalamada aynı kalır, aralık daha dardır.",
   "experiment.confirmDelete": "Bu deney ve verileri silinsin mi?",
   "experiment.confirmStop": "Veri toplama durdurulsun mu? Bir deney yeniden başlatılamaz.",
   "experiment.control": "Kontrol",

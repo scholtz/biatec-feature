@@ -33,6 +33,13 @@ pub mod flagd {
     }
 }
 
+/// One-way name of a person in the data of experiments, so that names stay in the
+/// environment of the application. A warehouse computes the same for its own tables.
+pub fn unit(project: &str, targeting_key: &str) -> String {
+    let hash = sha256(format!("{project}\0{targeting_key}"));
+    hash[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub fn sha256(data: impl AsRef<[u8]>) -> Vec<u8> {
     Sha256::digest(data).to_vec()
 }
