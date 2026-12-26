@@ -391,15 +391,29 @@ async fn reports_are_added_to_what_is_stored() {
     let plan = tx.plan("a", "e").await.unwrap().unwrap();
     assert_eq!(tx.units(id).await.unwrap(), [("on".into(), 1), ("off".into(), 1)].into());
     assert_eq!(tx.count_excluded(id).await.unwrap(), 1);
-    for (event, kind, value) in
-        [("buy", MetricKind::Conversion, 1.0), ("pay", MetricKind::Mean, 5.0)]
+    // The purchase 1 ms before the first exposure is what the unit did before. That is
+    // the covariate of CUPED, and the payments afterwards are not.
+    for (event, kind, value, before) in
+        [("buy", MetricKind::Conversion, 1.0, 1.0), ("pay", MetricKind::Mean, 5.0, 0.0)]
     {
-        let totals = tx.totals("a", &plan, event, kind, 1e100).await.unwrap();
+        let totals = tx.totals("a", &plan, event, kind, 1e100, 14).await.unwrap();
         let on = totals.iter().find(|t| t.variant == "on").unwrap();
         assert_eq!((on.units, on.sum, on.sum_of_squares), (1, value, value * value), "{event}");
+        let history = (on.sum_before, on.sum_of_squares_before, on.sum_of_products, on.covered);
+        assert_eq!(history, (before, before, value * before, before as i64), "{event}");
         let off = totals.iter().find(|t| t.variant == "off").unwrap();
-        assert_eq!((off.units, off.sum), (1, 0.0));
+        assert_eq!((off.units, off.sum, off.sum_before, off.covered), (1, 0.0, 0.0, 0));
     }
+    // Before the window of the covariate nothing is left.
+    let narrow = tx.totals("a", &plan, "buy", MetricKind::Conversion, 1e100, 0).await.unwrap();
+    assert!(narrow.iter().all(|t| t.covered == 0));
+    // The page of units for a warehouse is in order, and a cursor continues it.
+    let page = tx.exposures(id, "", 2).await.unwrap();
+    assert_eq!(page.iter().map(|r| r.unit.as_str()).collect::<Vec<_>>(), ["changes", "new"]);
+    assert!(page[0].multiple && page[0].first_at == 5_000 && page[1].variant == "off");
+    let rest = tx.exposures(id, "new", 5).await.unwrap();
+    assert_eq!(rest.iter().map(|r| r.unit.as_str()).collect::<Vec<_>>(), ["stays"]);
+    assert_eq!(rest[0].first_at, 3_000);
 }
 
 #[tokio::test]

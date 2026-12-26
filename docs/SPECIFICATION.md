@@ -20,7 +20,7 @@ Applications integrate through **OpenFeature** and unmodified community provider
 
 ### Non-goals in phase 1
 
-Proprietary SDKs, session replay, product analytics, warehouse-native experiment analysis.
+Proprietary SDKs, session replay, product analytics, analysis that runs inside a customer's data warehouse (a warehouse can read exposures and add events through the API, see section 4.6).
 
 ## 2. What we learned from existing products
 
@@ -166,6 +166,8 @@ Roles are bound to a user or directory group, optionally limited to a project an
 - Unit keys are hashed in the edge. Raw user identifiers do not reach the control plane.
 - Metrics: conversion rate or mean value per unit, optionally as a guardrail.
 - Results show lift, 95% confidence interval, p-value, an always-valid sequential p-value (mSPRT) that is safe to check continuously, and a sample-ratio-mismatch test. Units seen in more than one variant are excluded and counted.
+- **CUPED.** The covariate of a unit is the same metric in the 14 days before its first exposure (zero if there is nothing). The weight is the regression coefficient within the two groups, and the adjusted outcome is the outcome minus the weight times the covariate. The difference of the groups keeps its expected value because the units were assigned by chance, and its variance shrinks by the square of the correlation. The result shows both, and the conclusion uses the adjusted one when it exists (`verdict_basis` says `cuped` or `plain`), which needs a covariate that is not the same for everybody. So that there is data from before the start, metric events are collected from the creation of a draft experiment on, and the environment of an experiment republishes at its creation. Events older than the retention of metrics are gone.
+- **Data warehouse.** The analysis always runs in Biatec Feature. `GET /projects/{project}/experiments/{experiment}/exposures?after=&limit=` pages through the units with variant, time of the first exposure and whether the unit saw more than one variant, in the order of the unit. The unit is the first 16 bytes of the SHA-256 of the project name, a NUL character and the targeting key, as lowercase hexadecimal text, so a warehouse computes it for its own identifiers and joins the tables. `POST .../experiments/{experiment}/metrics` adds up to 1,000 events (`event`, `targeting_key` or `unit`, `value`, RFC 3339 `at`) to a draft or running experiment, also from before the start. They are stored like events from the SDKs, within the limit of events per day, and need the role editor, as does reading the units, because hashes of known identifiers can be guessed.
 
 ### 4.7 OpenFeature interfaces
 
@@ -299,7 +301,7 @@ This table is the source of truth for claims on the website.
 | Terraform and OpenTofu provider, built from the source, not yet in a registry | ✔ | |
 | Scheduled changes, rollouts in steps by time | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
-| CUPED, warehouse-native analysis | | ✔ |
+| CUPED, exposures and events for a data warehouse | ✔ | |
 | Automatic exposure for in-process providers | ✔ | |
 
 The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code. The comparison with other products comes from the tests in `projects/comparison`, which write `projects/website/src/comparison.json`.

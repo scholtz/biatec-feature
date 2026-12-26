@@ -594,7 +594,7 @@ async fn collect(
     }
     app.charge(&caller, started - left);
     // The control plane stores only what a running experiment uses.
-    let metrics = match caller.project.has_experiments() {
+    let metrics = match caller.project.wants_metrics() {
         true => batch.metrics,
         false => vec![],
     };
@@ -943,6 +943,18 @@ mod tests {
         let body = json!({"metrics": [metric("paid")]}).to_string();
         assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
         assert!(app.events.next_batch().is_none());
+
+        // An experiment that has not started wants them for the time before.
+        use prost::Message;
+        let mut waiting = snapshot("shop", 3, FLAGS);
+        let mut content =
+            biatec_proto::sync::SnapshotContent::decode(waiting.content.as_slice()).unwrap();
+        content.collect_metrics = true;
+        waiting.content = content.encode_to_vec();
+        waiting.checksum = sha256(&waiting.content);
+        app.store.install(waiting, false).unwrap();
+        assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
+        assert_eq!(app.events.next_batch().unwrap().metrics.len(), 1);
     }
 
     /// A project with an experiment on `public`, for everybody but staff.

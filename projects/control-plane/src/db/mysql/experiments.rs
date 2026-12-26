@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use super::Session;
 use crate::db::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Result, Results, VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Result, Results,
+    VariantTotals,
 };
 use crate::model::{Metric, MetricKind, NewExperiment};
 
@@ -142,6 +143,21 @@ impl Results for Session {
         Ok(rows.into_iter().collect())
     }
 
+    async fn exposures(
+        &mut self,
+        experiment: Uuid,
+        after: &str,
+        limit: i64,
+    ) -> Result<Vec<ExposureRow>> {
+        let rows = sqlx::query_as(
+            "select unit, variant, multiple,
+                 cast(timestampdiff(microsecond, '1970-01-01', first_at) div 1000 as signed)
+                     as first_at
+             from exposures where experiment = ? and unit > ? order by unit limit ?",
+        );
+        Ok(rows.bind(experiment).bind(after).bind(limit).fetch_all(&mut *self.0).await?)
+    }
+
     async fn count_excluded(&mut self, experiment: Uuid) -> Result<i64> {
         let count =
             sqlx::query_scalar("select count(*) from exposures where experiment = ? and multiple");
@@ -155,12 +171,16 @@ impl Results for Session {
         event: &str,
         kind: MetricKind,
         max_value: f64,
+        before_days: i64,
     ) -> Result<Vec<VariantTotals>> {
         // Without the index, MySQL reads all events for each unit as long as its statistics
         // are older than the events.
         let rows = sqlx::query_as(
             "select x.variant, count(*) as units, sum(t.value) as sum,
-                 sum(t.value * t.value) as sum_of_squares
+                 sum(t.value * t.value) as sum_of_squares,
+                 sum(b.value) as sum_before, sum(b.value * b.value) as sum_of_squares_before,
+                 sum(t.value * b.value) as sum_of_products,
+                 cast(coalesce(sum(b.value <> 0), 0) as signed) as covered
              from exposures x cross join lateral (
                  select cast(if(?, least(count(*), 1), coalesce(sum(
                             if(abs(m.value) between 1e-100 and ?, m.value, null)), 0))
@@ -168,6 +188,14 @@ impl Results for Session {
                  from metric_events m force index (metric_events_by_unit)
                  where m.project = ? and m.environment = ? and m.name = ?
                    and m.unit = x.unit and m.at >= x.first_at) t
+             cross join lateral (
+                 select cast(if(?, least(count(*), 1), coalesce(sum(
+                            if(abs(m.value) between 1e-100 and ?, m.value, null)), 0))
+                        as double) as value
+                 from metric_events m force index (metric_events_by_unit)
+                 where m.project = ? and m.environment = ? and m.name = ?
+                   and m.unit = x.unit and m.at < x.first_at
+                   and m.at >= timestampadd(day, -?, x.first_at)) b
              where x.experiment = ? and not x.multiple group by 1",
         )
         .bind(kind == MetricKind::Conversion)
@@ -175,6 +203,12 @@ impl Results for Session {
         .bind(project)
         .bind(&plan.environment)
         .bind(event)
+        .bind(kind == MetricKind::Conversion)
+        .bind(max_value)
+        .bind(project)
+        .bind(&plan.environment)
+        .bind(event)
+        .bind(before_days)
         .bind(plan.id);
         Ok(rows.fetch_all(&mut *self.0).await?)
     }

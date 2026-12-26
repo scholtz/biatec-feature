@@ -73,6 +73,62 @@ pub fn compare(control: Sample, treatment: Sample) -> Option<Comparison> {
     })
 }
 
+/// Sums over the units of one variant, with what the same units did before.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Paired {
+    pub outcome: Sample,
+    pub sum_before: f64,
+    pub sum_of_squares_before: f64,
+    pub sum_of_products: f64,
+}
+
+/// What CUPED made of two groups.
+#[derive(Debug, Clone, Copy)]
+pub struct Adjusted {
+    pub control: Sample,
+    pub treatment: Sample,
+    /// Weight of the covariate.
+    pub theta: f64,
+    /// Of outcome and covariate, within the groups.
+    pub correlation: f64,
+}
+
+/// Controlled-experiment Using Pre-Experiment Data (Deng et al., 2013): the
+/// outcome minus theta times what the unit did before, where theta is the
+/// regression coefficient within the groups. The difference of the groups keeps
+/// its expected value, because the groups were formed by chance, and its
+/// variance shrinks by the square of the correlation.
+pub fn cuped(control: Paired, treatment: Paired) -> Option<Adjusted> {
+    let (mut covariance, mut variance, mut spread) = (0.0, 0.0, 0.0);
+    for group in [control, treatment] {
+        let n = group.outcome.units;
+        if n < 2.0 {
+            return None;
+        }
+        let (mean_y, mean_x) = (group.outcome.sum / n, group.sum_before / n);
+        covariance += group.sum_of_products - n * mean_x * mean_y;
+        variance += group.sum_of_squares_before - n * mean_x * mean_x;
+        spread += group.outcome.sum_of_squares - n * mean_y * mean_y;
+    }
+    // A covariate that is the same for everybody tells nothing.
+    if variance <= 1e-9 * (control.outcome.units + treatment.outcome.units) || spread <= 0.0 {
+        return None;
+    }
+    let theta = covariance / variance;
+    let adjust = |group: Paired| Sample {
+        units: group.outcome.units,
+        sum: group.outcome.sum - theta * group.sum_before,
+        sum_of_squares: group.outcome.sum_of_squares - 2.0 * theta * group.sum_of_products
+            + theta * theta * group.sum_of_squares_before,
+    };
+    Some(Adjusted {
+        control: adjust(control),
+        treatment: adjust(treatment),
+        theta,
+        correlation: (covariance / (variance * spread).sqrt()).clamp(-1.0, 1.0),
+    })
+}
+
 /// p-value of the chi-squared test that units were split as configured.
 /// `groups` has observed units and configured weight of each variant.
 pub fn sample_ratio(groups: &[(f64, f64)]) -> Option<f64> {
@@ -126,6 +182,55 @@ mod tests {
         // statistic 4, one degree of freedom
         let p = sample_ratio(&[(5100.0, 1.0), (4900.0, 1.0)]).unwrap();
         assert!((p - 0.0455).abs() < 1e-4, "{p}");
+    }
+
+    fn paired(units: &[(f64, f64)]) -> Paired {
+        let mut sums = Paired::default();
+        for &(before, after) in units {
+            sums.outcome.units += 1.0;
+            sums.outcome.sum += after;
+            sums.outcome.sum_of_squares += after * after;
+            sums.sum_before += before;
+            sums.sum_of_squares_before += before * before;
+            sums.sum_of_products += before * after;
+        }
+        sums
+    }
+
+    #[test]
+    fn cuped_narrows_the_interval_and_keeps_the_difference() {
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut group = |effect: f64| {
+            let units: Vec<(f64, f64)> = (0..2_000)
+                .map(|_| {
+                    // Habits last: what a unit did before explains most of what it does.
+                    let before = 10.0 + 5.0 * (rng.random::<f64>() - 0.5);
+                    let after = before + (rng.random::<f64>() - 0.5) + effect;
+                    (before, after)
+                })
+                .collect();
+            paired(&units)
+        };
+        let (control, treatment) = (group(0.0), group(0.2));
+        let plain = compare(control.outcome, treatment.outcome).unwrap();
+        let adjusted = cuped(control, treatment).unwrap();
+        let better = compare(adjusted.control, adjusted.treatment).unwrap();
+        assert!((adjusted.theta - 1.0).abs() < 0.05, "{}", adjusted.theta);
+        assert!(adjusted.correlation > 0.9);
+        let width = |c: &Comparison| c.interval[1] - c.interval[0];
+        assert!(width(&better) < width(&plain) / 3.0, "{} {}", width(&better), width(&plain));
+        assert!((better.difference - 0.2).abs() < 0.05, "{}", better.difference);
+        assert!(better.p_value < plain.p_value);
+    }
+
+    #[test]
+    fn cuped_needs_a_covariate_that_differs() {
+        let same = paired(&[(1.0, 1.0), (1.0, 3.0), (1.0, 2.0)]);
+        assert!(cuped(same, same).is_none());
+        assert!(cuped(Paired::default(), same).is_none());
+        // Nobody did anything before: the covariate is zero for everybody.
+        let nothing = paired(&[(0.0, 1.0), (0.0, 3.0), (0.0, 2.0)]);
+        assert!(cuped(nothing, nothing).is_none());
     }
 
     /// Looks at an A/A test after every 100 units. The fixed-horizon test

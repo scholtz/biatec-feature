@@ -189,6 +189,7 @@
   "error.offline": "Brak połączenia z serwerem. Serwery edge nadal udostępniają flagi.",
   "error.status": "Serwer odpowiedział statusem {status}.",
   "experiment.conclusion": "Ocena",
+  "experiment.cuped": "{variant}: skorygowane metodą CUPED według tego, co jednostki robiły w 14 dni przed pierwszą ekspozycją (waga {theta}, korelacja {correlation}). Różnica pozostaje średnio taka sama, a przedział jest węższy.",
   "experiment.confirmDelete": "Usunąć ten eksperyment i jego dane?",
   "experiment.confirmStop": "Zakończyć zbieranie danych? Eksperymentu nie można uruchomić ponownie.",
   "experiment.control": "Wariant kontrolny",

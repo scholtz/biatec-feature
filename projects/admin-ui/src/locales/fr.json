@@ -189,6 +189,7 @@
   "error.offline": "Le serveur est injoignable. Les edges continuent de servir les flags.",
   "error.status": "Le serveur a répondu avec le statut {status}.",
   "experiment.conclusion": "Conclusion",
+  "experiment.cuped": "{variant} : ajusté avec CUPED d'après ce que les unités ont fait pendant les 14 jours avant leur première exposition (poids {theta}, corrélation {correlation}). La différence reste la même en moyenne et l'intervalle est plus étroit.",
   "experiment.confirmDelete": "Supprimer cette expérience et ses données ?",
   "experiment.confirmStop": "Arrêter la collecte des données ? Une expérience ne peut pas être redémarrée.",
   "experiment.control": "Témoin",

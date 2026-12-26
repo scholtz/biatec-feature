@@ -52,7 +52,8 @@ pub use catalog::{
 pub use driver::TALKATIVE;
 pub use error::{Error, Result};
 pub use experiments::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Results, VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Results,
+    VariantTotals,
 };
 pub use flags::{FlagRecord, Flags, SegmentRecord, StoredConfig};
 pub use groups::{

@@ -189,6 +189,7 @@
   "error.offline": "Server tidak dapat dijangkau. Edge tetap menyajikan flag.",
   "error.status": "Server menjawab dengan status {status}.",
   "experiment.conclusion": "Kesimpulan",
+  "experiment.cuped": "{variant}: disesuaikan dengan CUPED menurut apa yang dilakukan unit dalam 14 hari sebelum paparan pertama (bobot {theta}, korelasi {correlation}). Selisih tetap sama secara rata-rata dan intervalnya lebih sempit.",
   "experiment.confirmDelete": "Hapus eksperimen ini beserta datanya?",
   "experiment.confirmStop": "Hentikan pengumpulan data? Eksperimen tidak dapat dimulai lagi.",
   "experiment.control": "Kontrol",

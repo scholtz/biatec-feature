@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { get, request } from '../api';
-import type { Experiment, Metric, Results } from '../api';
+import type { Comparison, Experiment, Metric, Results } from '../api';
 import { attempt, can } from '../state';
 import { Rich, number, t, time } from '../i18n';
 
@@ -45,6 +45,8 @@ const value = (m: Metric, mean: number) =>
   m.kind === 'conversion' ? percentage(mean, 2) : number(mean, { maximumFractionDigits: 3 });
 /** Keeps a sign on the left of its number in Arabic too. */
 const leftToRight = (text: string) => `\u2066${text}\u2069`;
+/** With what the units did before, the same difference is more certain. */
+const shown = (v: Results['metrics'][number]['variants'][number]): Comparison | null => v.adjusted?.comparison ?? v.comparison;
 const signed = (n: number) => leftToRight(percentage(n, 1, 'exceptZero'));
 const probability = (p: number) => (p < 0.001 ? leftToRight(`< ${number(0.001)}`) : number(p, { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
 </script>
@@ -83,9 +85,9 @@ const probability = (p: number) => (p < 0.001 ? leftToRight(`< ${number(0.001)}`
               <tr v-for="v in m.variants" :key="v.variant">
                 <td class="mono">{{ v.variant }}</td><td class="number">{{ number(v.units) }}</td><td class="number">{{ value(m.metric, v.mean) }}</td>
                 <template v-if="v.comparison">
-                  <td class="number">{{ v.comparison.lift === null ? '–' : signed(v.comparison.lift) }}</td>
-                  <td class="number">{{ t('experiment.range', { from: value(m.metric, v.comparison.interval[0]), to: value(m.metric, v.comparison.interval[1]) }) }}</td>
-                  <td class="number">{{ probability(v.comparison.p_value) }}</td><td class="number">{{ probability(v.comparison.sequential_p_value) }}</td>
+                  <td class="number">{{ shown(v)!.lift === null ? '–' : signed(shown(v)!.lift!) }}</td>
+                  <td class="number">{{ t('experiment.range', { from: value(m.metric, shown(v)!.interval[0]), to: value(m.metric, shown(v)!.interval[1]) }) }}</td>
+                  <td class="number">{{ probability(shown(v)!.p_value) }}</td><td class="number">{{ probability(shown(v)!.sequential_p_value) }}</td>
                   <td><span class="tag" :class="{ on: v.verdict === 'better', bad: v.verdict === 'worse' }">{{ t(`verdict.${v.verdict!}`) }}</span></td>
                 </template>
                 <td v-else colspan="5" class="muted">{{ v.variant === results.control ? t('experiment.control') : t('experiment.tooFew') }}</td>
@@ -93,6 +95,7 @@ const probability = (p: number) => (p < 0.001 ? leftToRight(`< ${number(0.001)}`
             </tbody>
           </table>
         </div>
+        <p v-for="v in m.variants.filter((x) => x.adjusted)" :key="v.variant" class="pad muted">{{ t('experiment.cuped', { variant: v.variant, theta: number(v.adjusted!.theta, { maximumFractionDigits: 2 }), correlation: number(v.adjusted!.correlation, { maximumFractionDigits: 2 }) }) }}</p>
       </section>
       <p class="hint">{{ t('experiment.explanation') }}</p>
     </template>

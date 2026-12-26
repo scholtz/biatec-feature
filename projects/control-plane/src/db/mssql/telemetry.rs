@@ -123,7 +123,7 @@ impl Report for Session {
         let rows = sql("select e.id, e.project, e.allocation, e.metrics
              from openjson(@P1) with (project nvarchar(201) '$') n
              join experiments e on e.project = n.project collate Latin1_General_100_BIN2
-             where e.environment = @P2 and e.status = 'running'");
+             where e.environment = @P2 and e.status in ('running', 'draft')");
         let rows = rows.bind(Json(projects)).bind(environment).all::<Row>(&mut self.db).await?;
         let experiment = |(id, project, allocation, metrics): Row| RunningExperiment {
             id,

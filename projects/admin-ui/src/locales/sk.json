@@ -189,6 +189,7 @@
   "error.offline": "Server je nedostupný. Edge servery naďalej poskytujú flagy.",
   "error.status": "Server odpovedal stavovým kódom {status}.",
   "experiment.conclusion": "Záver",
+  "experiment.cuped": "{variant}: upravené metódou CUPED podľa toho, čo jednotky robili 14 dní pred prvým zobrazením (váha {theta}, korelácia {correlation}). Rozdiel zostáva v priemere rovnaký a interval je užší.",
   "experiment.confirmDelete": "Odstrániť tento experiment aj s jeho údajmi?",
   "experiment.confirmStop": "Zastaviť zber údajov? Experiment sa nedá spustiť znova.",
   "experiment.control": "Kontrolný variant",

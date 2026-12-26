@@ -97,7 +97,7 @@ impl Report for Session {
                  array(select jsonb_object_keys(allocation)) as variants,
                  array(select m ->> 'event' from jsonb_array_elements(metrics) m
                        where m ? 'event') as events
-             from experiments where project = any($1) and environment = $2 and status = 'running'",
+             from experiments where project = any($1) and environment = $2 and status in ('running', 'draft')",
         );
         Ok(rows.bind(projects).bind(environment).fetch_all(&mut *self.0).await?)
     }

@@ -213,7 +213,7 @@
   "status.webhooks.name": "Webhooks",
   "status.webhooks.note": "D’autres systèmes sont informés de chaque modification par des messages signés.",
   "status.warehouse.name": "Analyse dans un entrepôt de données, et CUPED",
-  "status.warehouse.note": "Seuls les événements envoyés à l’edge sont analysés.",
+  "status.warehouse.note": "CUPED est utilisé. Un entrepôt de données peut lire les expositions et ajouter des événements via l'API, mais l'analyse elle-même tourne dans Biatec Feature.",
 
   "compare.title": "Biatec Feature comparé à d’autres produits OpenFeature",
   "compare.description": "Les mêmes vérifications OpenFeature sur huit produits de feature flags que vous pouvez héberger vous-même, et ce que nous voulons améliorer au vu des résultats.",
@@ -283,7 +283,7 @@
   "compare.improve.provider.title": "Notre propre provider.",
   "compare.improve.provider.text": "Aujourd’hui, vous utilisez les providers pour OFREP ou flagd et ajoutez notre bibliothèque pour le suivi. Un seul paquet serait plus simple, comme avec Unleash ou FeatBit.",
   "compare.improve.warehouse.title": "Des expériences sur vos propres données.",
-  "compare.improve.warehouse.text": "GrowthBook analyse les expériences dans votre entrepôt de données. Biatec Feature ne connaît que les événements qui lui sont envoyés.",
+  "compare.improve.warehouse.text": "GrowthBook analyse les expériences dans votre entrepôt de données. Biatec Feature les analyse lui-même, et un entrepôt peut seulement lire les expositions et ajouter des événements via l'API.",
   "compare.improve.git.title": "Des flags dans Git.",
   "compare.improve.git.text": "Flipt et GO Feature Flag peuvent lire les flags depuis un dépôt Git. Biatec Feature peut seulement importer des fichiers de flags flagd.",
   "compare.improve.size.title": "Une installation plus légère.",
@@ -307,7 +307,7 @@
   "compare.launchdarkly.text": "si vous ne voulez pas exploiter de serveurs. C’est un service hébergé.",
   "compare.notHosted": "Biatec Feature n’a pas de version hébergée.",
   "compare.growthbook.title": "Choisissez GrowthBook",
-  "compare.growthbook.text": "si vos expériences doivent être analysées dans votre entrepôt de données. Biatec Feature n’analyse que les événements qui lui sont envoyés.",
+  "compare.growthbook.text": "si vos expériences doivent être analysées dans votre entrepôt de données. Biatec Feature les analyse lui-même, et un entrepôt peut seulement lire les expositions et ajouter des événements.",
   "compare.flipt.title": "Choisissez Flipt",
   "compare.flipt.text": "si vos flags doivent se trouver dans un dépôt Git et que vous voulez quand même une interface graphique.",
   "compare.flagd.title": "Choisissez flagd seul",
@@ -489,6 +489,10 @@
     "Le package n’est pas encore sur npm. Sa [description](repo:projects/events-js/README.md) explique comment l’installer depuis le dépôt.",
     "## {#result} Lire le résultat",
     "**Conclusion** repose sur un test séquentiel : vous pouvez donc regarder tous les jours et arrêter dès que le résultat est clair. Un avertissement apparaît lorsque les groupes n’ont pas la taille attendue. Dans ce cas, ne vous fiez pas au résultat.",
+    "## {#history} Ce que les unités ont fait avant",
+    "Si une unité a des événements de la métrique dans les 14 jours avant sa première exposition, le résultat est ajusté avec CUPED : la différence reste la même en moyenne et l'intervalle est plus étroit. Les métriques sont collectées dès la création du brouillon ; créez donc l'expérience quelques jours avant le départ.",
+    "## {#warehouse} Votre entrepôt de données",
+    "L'analyse tourne dans Biatec Feature, et un entrepôt de données peut participer via l'API. `…/experiments/…/exposures` liste les unités avec leur variante, et `…/experiments/…/metrics` ajoute des événements avec `targeting_key` ou `unit`, y compris d'avant le départ. Une unité correspond aux 16 premiers octets du SHA-256 du nom du projet, d'un caractère NUL et de la targeting key, en texte hexadécimal. Une requête contient jusqu'à 1 000 événements, et la limite quotidienne d'événements s'applique.",
     "!experiment| Une expérience avec un résultat clair"
   ],
 

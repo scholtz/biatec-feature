@@ -45,10 +45,18 @@ pub trait Results: Send {
     async fn plan(&mut self, project: &str, key: &str) -> Result<Option<ExperimentPlan>>;
     /// Units by variant, without the excluded ones.
     async fn units(&mut self, experiment: Uuid) -> Result<BTreeMap<String, i64>>;
+    /// The units after `after`, in order, for programs that join them with other data.
+    async fn exposures(
+        &mut self,
+        experiment: Uuid,
+        after: &str,
+        limit: i64,
+    ) -> Result<Vec<ExposureRow>>;
     /// Those that have seen more than one variant.
     async fn count_excluded(&mut self, experiment: Uuid) -> Result<i64>;
     /// Only events after the exposure count, because others cannot be an effect of it.
-    /// Values above `max_value` do not count, as their squares can be out of range.
+    /// Values above `max_value` do not count, as their squares can be out of range. The
+    /// events of the `before_days` before the exposure are the covariate.
     async fn totals(
         &mut self,
         project: &str,
@@ -56,6 +64,7 @@ pub trait Results: Send {
         event: &str,
         kind: MetricKind,
         max_value: f64,
+        before_days: i64,
     ) -> Result<Vec<VariantTotals>>;
 }
 
@@ -96,6 +105,16 @@ pub struct ExperimentPlan {
     pub allocation: BTreeMap<String, u32>,
 }
 
+/// The first exposure of a unit. The time is in milliseconds since 1970.
+#[derive(Debug, Clone)]
+pub struct ExposureRow {
+    pub unit: String,
+    pub variant: String,
+    /// It has seen more than one variant, so that it does not count.
+    pub multiple: bool,
+    pub first_at: i64,
+}
+
 /// Sums over the units of one variant.
 #[derive(Debug, Clone)]
 pub struct VariantTotals {
@@ -103,4 +122,11 @@ pub struct VariantTotals {
     pub units: i64,
     pub sum: f64,
     pub sum_of_squares: f64,
+    /// The same sums for what the unit did before its exposure, which is
+    /// zero for units without events, and the sum of products of both.
+    pub sum_before: f64,
+    pub sum_of_squares_before: f64,
+    pub sum_of_products: f64,
+    /// Units that did something before.
+    pub covered: i64,
 }

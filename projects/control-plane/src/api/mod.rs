@@ -254,6 +254,10 @@ routes! {
         "Delete an experiment that is not running";
     get "/projects/{project}/experiments/{experiment}/results" experiments::results, private,
         "Statistical results";
+    get "/projects/{project}/experiments/{experiment}/exposures" experiments::exposures, private,
+        "Units with their variant and first time, hashed, for a data warehouse. Query: after, limit";
+    post "/projects/{project}/experiments/{experiment}/metrics" experiments::import, private,
+        "Add metric events that a data warehouse has, also from before the start", experiments::Import;
 
     get "/users" access::users, private, "List users";
     post "/users" access::create_user, private, "Create a local user", access::NewUser;

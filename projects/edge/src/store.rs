@@ -37,6 +37,7 @@ pub struct Trust {
 pub struct Project {
     pub snapshot: Arc<Snapshot>,
     pub definition: String,
+    collect_metrics: bool,
     pub flags: FlagSet,
     pub client_visible: HashSet<String>,
     /// When this edge started to use it.
@@ -94,14 +95,16 @@ impl Project {
             keys: content.sdk_keys.into_iter().map(|k| (k.hash.clone(), k.kind())).collect(),
             client_visible: content.client_visible_flags.into_iter().collect(),
             definition: content.flag_configuration,
+            collect_metrics: content.collect_metrics,
             snapshot: Arc::new(snapshot),
             flags,
             experiments,
         })
     }
 
-    pub fn has_experiments(&self) -> bool {
-        !self.experiments.is_empty()
+    /// Metrics are worth keeping, also before an experiment starts.
+    pub fn wants_metrics(&self) -> bool {
+        self.collect_metrics || !self.experiments.is_empty()
     }
 
     /// The running experiment of a flag, whether or not this unit takes part.
@@ -463,6 +466,7 @@ pub mod tests {
                 key(&format!("client-{project}"), SdkKeyKind::Client),
             ],
             experiments: vec![],
+            collect_metrics: false,
         }
         .encode_to_vec();
         Snapshot {

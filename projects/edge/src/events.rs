@@ -8,9 +8,9 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::clock::Clock;
 use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
-use biatec_proto::{MAX_MESSAGE_BYTES, sha256};
 use prost::Message;
 
 use crate::store::lock;
@@ -127,10 +127,7 @@ pub struct Events {
 }
 
 /// One-way identifier, so that user names stay in the environment.
-pub fn unit(project: &str, targeting_key: &str) -> String {
-    let hash = sha256(format!("{project}\0{targeting_key}"));
-    hash[..16].iter().map(|b| format!("{b:02x}")).collect()
-}
+pub use biatec_proto::unit;
 
 impl Events {
     pub fn new(clock: Arc<dyn Clock>) -> Self {

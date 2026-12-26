@@ -149,6 +149,14 @@ export interface Experiment {
   units: number;
 }
 
+export interface Comparison {
+  difference: number;
+  interval: [number, number];
+  lift: number | null;
+  p_value: number;
+  sequential_p_value: number;
+}
+
 export interface Results {
   control: string;
   units: Record<string, number>;
@@ -160,14 +168,13 @@ export interface Results {
       variant: string;
       units: number;
       mean: number;
+      units_with_history: number;
       verdict: 'better' | 'worse' | 'inconclusive' | null;
-      comparison: {
-        difference: number;
-        interval: [number, number];
-        lift: number | null;
-        p_value: number;
-        sequential_p_value: number;
-      } | null;
+      /** Which comparison the verdict follows. */
+      verdict_basis: 'cuped' | 'plain';
+      comparison: Comparison | null;
+      /** The same difference with CUPED, which uses what the units did before. */
+      adjusted: { comparison: Comparison; theta: number; correlation: number } | null;
     }[];
   }[];
 }

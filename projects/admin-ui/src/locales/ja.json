@@ -189,6 +189,7 @@
   "error.offline": "サーバーに接続できません。エッジはフラグの配信を続けています。",
   "error.status": "サーバーがステータス{status}を返しました。",
   "experiment.conclusion": "結論",
+  "experiment.cuped": "{variant}: 最初の表示の前の14日間に各ユニットが行ったことに基づき、CUPEDで調整しました（重み {theta}、相関 {correlation}）。差は平均して変わらず、区間は狭くなります。",
   "experiment.confirmDelete": "この実験とそのデータを削除しますか？",
   "experiment.confirmStop": "データの収集を停止しますか？停止した実験は再開できません。",
   "experiment.control": "対照群",

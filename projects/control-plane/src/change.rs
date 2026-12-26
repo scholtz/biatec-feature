@@ -97,7 +97,7 @@ async fn load_from(
     let mut configs: BTreeMap<(String, String), FlagConfig> =
         configs.into_iter().map(|c| ((c.environment, c.flag), c.config)).collect();
     let segments = tx.segment_rules(project).await?;
-    let experiments = tx.running_in(project).await?;
+    let experiments = tx.experiments_in(project).await?;
     let keys = tx.active_keys(project).await?;
     let environments = tx.environments_of(project, environment).await?;
 
@@ -121,9 +121,11 @@ async fn load_from(
             project: project.to_owned(),
             flags: compiled,
             segments: segments.clone(),
+            // A draft collects metrics, so that the result has data from before the start.
+            collect_metrics: experiments.iter().any(|e| e.environment == key),
             experiments: experiments
                 .iter()
-                .filter(|running| running.environment == key)
+                .filter(|running| running.environment == key && running.status == "running")
                 .map(|running| RunningExperiment {
                     id: running.id.to_string(),
                     key: running.key.clone(),

@@ -37,9 +37,9 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
-    async fn running_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
-        let rows = sql("select environment, id, [key], flag from experiments
-             where project = @P1 and status = 'running' order by [key]");
+    async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
+        let rows = sql("select environment, id, [key], flag, status from experiments
+             where project = @P1 and status in ('running', 'draft') order by [key]");
         rows.bind(project).all(&mut self.db).await
     }
 

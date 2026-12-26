@@ -8,7 +8,8 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, sql};
 use crate::db::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Result, Results, VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Result, Results,
+    VariantTotals,
 };
 use crate::model::{Metric, MetricKind, NewExperiment};
 
@@ -119,6 +120,18 @@ impl Results for Session {
         Ok(rows.into_iter().collect())
     }
 
+    async fn exposures(
+        &mut self,
+        experiment: Uuid,
+        after: &str,
+        limit: i64,
+    ) -> Result<Vec<ExposureRow>> {
+        let rows = sql("select top (@P3) unit, variant, multiple,
+                 datediff_big(millisecond, '1970-01-01', first_at) as first_at
+             from exposures where experiment = @P1 and unit > @P2 order by unit");
+        rows.bind(experiment).bind(after.as_bytes()).bind(limit).all(&mut self.db).await
+    }
+
     async fn count_excluded(&mut self, experiment: Uuid) -> Result<i64> {
         let count = sql("select count(*) from exposures where experiment = @P1 and multiple = 1");
         count.bind(experiment).one(&mut self.db).await
@@ -131,9 +144,13 @@ impl Results for Session {
         event: &str,
         kind: MetricKind,
         max_value: f64,
+        before_days: i64,
     ) -> Result<Vec<VariantTotals>> {
         sql("select x.variant, count_big(*) as units, sum(t.value) as sum,
-                 sum(t.value * t.value) as sum_of_squares
+                 sum(t.value * t.value) as sum_of_squares,
+                 sum(b.value) as sum_before, sum(b.value * b.value) as sum_of_squares_before,
+                 sum(t.value * b.value) as sum_of_products,
+                 count_big(iif(b.value <> 0, 1, null)) as covered
              from exposures x cross apply (
                  select cast(iif(@P1 = 1, iif(count(*) > 0, 1, 0), coalesce(sum(
                      iif(abs(m.value) between 1e-100 and @P2, m.value, null)), 0)) as float)
@@ -141,6 +158,14 @@ impl Results for Session {
                  from metric_events m
                  where m.project = @P3 and m.environment = @P4 and m.name = @P5
                      and m.unit = x.unit and m.at >= x.first_at) t
+             cross apply (
+                 select cast(iif(@P1 = 1, iif(count(*) > 0, 1, 0), coalesce(sum(
+                     iif(abs(m.value) between 1e-100 and @P2, m.value, null)), 0)) as float)
+                     as value
+                 from metric_events m
+                 where m.project = @P3 and m.environment = @P4 and m.name = @P5
+                     and m.unit = x.unit and m.at < x.first_at
+                     and m.at >= dateadd(day, -@P7, x.first_at)) b
              where x.experiment = @P6 and x.multiple = 0 group by x.variant")
         .bind(kind == MetricKind::Conversion)
         .bind(max_value)
@@ -148,6 +173,7 @@ impl Results for Session {
         .bind(&plan.environment)
         .bind(event.as_bytes())
         .bind(plan.id)
+        .bind(before_days)
         .all(&mut self.db)
         .await
     }

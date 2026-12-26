@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use super::Session;
 use crate::db::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, Result, Results, VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Result, Results,
+    VariantTotals,
 };
 use crate::model::{Metric, MetricKind, NewExperiment};
 
@@ -129,6 +130,20 @@ impl Results for Session {
         Ok(rows.into_iter().collect())
     }
 
+    async fn exposures(
+        &mut self,
+        experiment: Uuid,
+        after: &str,
+        limit: i64,
+    ) -> Result<Vec<ExposureRow>> {
+        let rows = sqlx::query_as(
+            "select unit, variant, multiple,
+                 (extract(epoch from first_at) * 1000)::bigint as first_at
+             from exposures where experiment = $1 and unit > $2 order by unit limit $3",
+        );
+        Ok(rows.bind(experiment).bind(after).bind(limit).fetch_all(&mut *self.0).await?)
+    }
+
     async fn count_excluded(&mut self, experiment: Uuid) -> Result<i64> {
         let count =
             sqlx::query_scalar("select count(*) from exposures where experiment = $1 and multiple");
@@ -142,10 +157,14 @@ impl Results for Session {
         event: &str,
         kind: MetricKind,
         max_value: f64,
+        before_days: i64,
     ) -> Result<Vec<VariantTotals>> {
         let rows = sqlx::query_as(
             "select x.variant, count(*) as units, sum(t.value) as sum,
-                 sum(t.value * t.value) as sum_of_squares
+                 sum(t.value * t.value) as sum_of_squares,
+                 sum(b.value) as sum_before, sum(b.value * b.value) as sum_of_squares_before,
+                 sum(t.value * b.value) as sum_of_products,
+                 count(*) filter (where b.value <> 0) as covered
              from exposures x cross join lateral (
                  select case when $5 then least(count(*), 1)::float8
                              else coalesce(sum(m.value) filter (
@@ -153,6 +172,14 @@ impl Results for Session {
                  from metric_events m
                  where m.project = $2 and m.environment = $3 and m.name = $4
                    and m.unit = x.unit and m.at >= x.first_at) t
+             cross join lateral (
+                 select case when $5 then least(count(*), 1)::float8
+                             else coalesce(sum(m.value) filter (
+                                 where abs(m.value) between 1e-100 and $6), 0) end as value
+                 from metric_events m
+                 where m.project = $2 and m.environment = $3 and m.name = $4
+                   and m.unit = x.unit and m.at < x.first_at
+                   and m.at >= x.first_at - make_interval(days => $7::int)) b
              where x.experiment = $1 and not x.multiple group by 1",
         )
         .bind(plan.id)
@@ -160,7 +187,8 @@ impl Results for Session {
         .bind(&plan.environment)
         .bind(event)
         .bind(kind == MetricKind::Conversion)
-        .bind(max_value);
+        .bind(max_value)
+        .bind(before_days);
         Ok(rows.fetch_all(&mut *self.0).await?)
     }
 }

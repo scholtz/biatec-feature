@@ -189,6 +189,7 @@
   "error.offline": "Der Server ist nicht erreichbar. Die Edges liefern Flags weiter aus.",
   "error.status": "Der Server hat mit Status {status} geantwortet.",
   "experiment.conclusion": "Fazit",
+  "experiment.cuped": "{variant}: mit CUPED angepasst an das, was die Einheiten in den 14 Tagen vor ihrer ersten Auslieferung taten (Gewicht {theta}, Korrelation {correlation}). Der Unterschied bleibt im Mittel gleich, das Intervall ist schmaler.",
   "experiment.confirmDelete": "Dieses Experiment und seine Daten löschen?",
   "experiment.confirmStop": "Datenerfassung beenden? Ein Experiment kann nicht noch einmal gestartet werden.",
   "experiment.control": "Kontrolle",

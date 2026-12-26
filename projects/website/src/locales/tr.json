@@ -213,7 +213,7 @@
   "status.webhooks.name": "Webhook'lar",
   "status.webhooks.note": "Diğer sistemler her değişikliği imzalı mesajlarla öğrenir.",
   "status.warehouse.name": "Veri ambarında analiz ve CUPED",
-  "status.warehouse.note": "Yalnızca edge sunucusuna gönderilen olaylar analiz edilir.",
+  "status.warehouse.note": "CUPED kullanılır. Bir veri ambarı API ile gösterimleri okuyabilir ve olay ekleyebilir, ancak analizin kendisi Biatec Feature içinde çalışır.",
 
   "compare.title": "Biatec Feature ile diğer OpenFeature ürünlerinin karşılaştırması",
   "compare.description": "Kendi sunucularınızda barındırabileceğiniz sekiz özellik bayrağı ürününde aynı OpenFeature denetimleri ve sonuçlara göre neleri iyileştirmek istediğimiz.",
@@ -283,7 +283,7 @@
   "compare.improve.provider.title": "Kendi sağlayıcımız.",
   "compare.improve.provider.text": "Bugün OFREP veya flagd sağlayıcılarını kullanır, izleme için de kitaplığımızı eklersiniz. Unleash veya FeatBit'te olduğu gibi tek bir paket daha basit olurdu.",
   "compare.improve.warehouse.title": "Kendi verilerinizle deneyler.",
-  "compare.improve.warehouse.text": "GrowthBook, deneyleri veri ambarınızda analiz eder. Biatec Feature yalnızca kendisine gönderilen olayları bilir.",
+  "compare.improve.warehouse.text": "GrowthBook deneyleri sizin veri ambarınızda analiz eder. Biatec Feature bunları kendisi analiz eder; ambar API ile yalnızca gösterimleri okuyabilir ve olay ekleyebilir.",
   "compare.improve.git.title": "Git'te bayraklar.",
   "compare.improve.git.text": "Flipt ve GO Feature Flag, bayrakları bir Git deposundan okuyabilir. Biatec Feature yalnızca flagd'nin bayrak dosyalarını içe aktarabilir.",
   "compare.improve.size.title": "Daha küçük bir kurulum.",
@@ -307,7 +307,7 @@
   "compare.launchdarkly.text": "sunucu işletmek istemiyorsanız. LaunchDarkly barındırılan bir hizmettir.",
   "compare.notHosted": "Biatec Feature'ın barındırılan bir sürümü yoktur.",
   "compare.growthbook.title": "GrowthBook'u seçin",
-  "compare.growthbook.text": "deneylerinizin kendi veri ambarınızda analiz edilmesini istiyorsanız. Biatec Feature yalnızca kendisine gönderilen olayları analiz eder.",
+  "compare.growthbook.text": "deneylerinizin veri ambarınızda analiz edilmesini istiyorsanız. Biatec Feature bunları kendisi analiz eder; ambar yalnızca gösterimleri okuyabilir ve olay ekleyebilir.",
   "compare.flipt.title": "Flipt'i seçin",
   "compare.flipt.text": "bayraklarınızın bir Git deposunda durmasını, ama yine de bir arayüz olmasını istiyorsanız.",
   "compare.flagd.title": "Tek başına flagd'yi seçin",
@@ -489,6 +489,10 @@
     "Paket henüz npm'de değil. [Açıklaması](repo:projects/events-js/README.md), paketin depodan nasıl kurulacağını anlatır.",
     "## {#result} Sonucu okuyun",
     "**Karar** sütunu sıralı bir teste dayanır, bu nedenle her gün bakabilir ve durum netleştiğinde deneyi durdurabilirsiniz. Grupların büyüklüğü beklendiği gibi olmadığında bir uyarı görünür. Bu durumda sonuca güvenmeyin.",
+    "## {#history} Birimlerin daha önce yaptıkları",
+    "Bir birimin ilk gösteriminden önceki 14 güne ait metrik olayları varsa sonuç CUPED ile düzeltilir: fark ortalamada aynı kalır, aralık daha dardır. Metrikler taslağın oluşturulmasından itibaren toplanır; bu yüzden deneyi başlangıçtan birkaç gün önce oluşturun.",
+    "## {#warehouse} Veri ambarınız",
+    "Analiz Biatec Feature içinde çalışır; bir veri ambarı API üzerinden katılabilir. `…/experiments/…/exposures` birimleri varyantlarıyla listeler, `…/experiments/…/metrics` ise `targeting_key` veya `unit` içeren olayları, başlangıçtan önceki olanlar dahil, ekler. Birim, proje adı, bir NUL karakteri ve targeting key'in SHA-256 değerinin ilk 16 baytıdır, onaltılık metin olarak. Bir istek en fazla 1.000 olay içerir ve günlük olay sınırı geçerlidir.",
     "!experiment| Net sonucu olan bir deney"
   ],
 
