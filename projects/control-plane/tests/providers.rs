@@ -145,7 +145,7 @@ async fn openid(key: &Key, token: &Token, issuer: Option<&str>) -> (String, Oidc
         client_secret: "secret".into(),
         public_url: "https://app.example".into(),
         groups_claim: "groups".into(),
-        id_claim: "sub".into(),
+        id_claim: Default::default(),
         scopes: "openid".into(),
     };
     (url, config)
@@ -186,11 +186,16 @@ async fn openid_connect() {
         key.sign(&claims)
     };
     // Another claim that never changes, with the way from the old one.
-    let entra = Oidc::new(OidcConfig { id_claim: "oid".into(), ..config });
+    let entra = Oidc::new(OidcConfig { id_claim: "oid".parse().unwrap(), ..config });
     assert!(matches!(entra.finish(&flow, "good").await, Err(Error::Unavailable(_))));
     hand_out(changed("oid", json!("o7")));
-    let known = Identity { external_id: "o7".into(), former_id: Some("7".into()), ..person };
+    let known = Identity { external_id: "oid=o7".into(), former_id: Some("7".into()), ..person };
     assert_eq!(entra.finish(&flow, "good").await.unwrap(), known);
+    // Such a `sub` could be the id of somebody else.
+    let mut other = claims.clone();
+    (other["oid"], other["sub"]) = (json!("o7"), json!("oid=o8"));
+    hand_out(key.sign(&other));
+    assert_eq!(entra.finish(&flow, "good").await.unwrap().former_id, None);
 
     // Whoever has the public key could sign with it, if this algorithm was accepted.
     let symmetric = Header { kid: Some("k".into()), ..Header::new(Algorithm::HS256) };

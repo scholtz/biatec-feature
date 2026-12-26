@@ -156,14 +156,17 @@ fn verify(
 fn identity(claims: Map<String, Value>, config: &OidcConfig) -> Result<Identity> {
     let text = |name: &str| claims.get(name).and_then(Value::as_str).map(str::to_owned);
     let subject = text("sub").ok_or_else(|| failed("the token has no subject"))?;
-    let missing = || failed(format!("the token has no claim '{}'", config.id_claim));
-    let external_id = text(&config.id_claim).filter(|id| !id.is_empty()).ok_or_else(missing)?;
+    let missing = || failed(format!("the token has no claim '{}'", config.id_claim.name()));
+    let id = text(config.id_claim.name()).filter(|id| !id.is_empty()).ok_or_else(missing)?;
+    let external_id = config.id_claim.key(&id);
+    // One that looks like an id of the new claim could belong to somebody else.
+    let follows = external_id != subject && config.id_claim.value(&subject).is_none();
     let username =
         text("preferred_username").or_else(|| text("email")).unwrap_or_else(|| subject.clone());
     let groups = claims.get(&config.groups_claim).and_then(Value::as_array);
     Ok(Identity {
         provider: "oidc",
-        former_id: (external_id != subject).then_some(subject),
+        former_id: follows.then_some(subject),
         external_id,
         display_name: text("name").unwrap_or_else(|| username.clone()),
         username,

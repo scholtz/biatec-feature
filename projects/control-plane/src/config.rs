@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::str::FromStr;
 
 use anyhow::{Context, Result, bail};
 use biatec_signing::Signer;
@@ -49,9 +50,17 @@ pub struct AuthConfig {
     /// flags of all of them in memory.
     pub max_organizations: i64,
     pub links: Links,
-    /// Where an identity provider manages the accounts, below `PUBLIC_URL`. `None` without
-    /// OpenID Connect, as only its accounts can be managed.
-    pub scim_url: Option<String>,
+    /// `None` without OpenID Connect, as only its accounts can be managed.
+    pub scim: Option<ScimConfig>,
+}
+
+/// How an identity provider manages the accounts.
+#[derive(Clone)]
+pub struct ScimConfig {
+    /// Address of the interface, below `PUBLIC_URL`.
+    pub url: String,
+    /// What `externalId` contains, the same as for OpenID Connect.
+    pub id_claim: IdClaim,
 }
 
 /// Addresses that the GUI shows.
@@ -99,7 +108,7 @@ pub struct OidcConfig {
     pub groups_claim: String,
     /// `OIDC_ID_CLAIM`: identifies the person. `sub`, or `oid` for Entra ID, where `sub` is
     /// another one in every application, so that SCIM cannot know it.
-    pub id_claim: String,
+    pub id_claim: IdClaim,
     /// `OIDC_SCOPES`
     pub scopes: String,
 }
@@ -141,18 +150,58 @@ fn address(name: &str, default: &str) -> Result<SocketAddr> {
     var(name).as_deref().unwrap_or(default).parse().with_context(|| format!("{name} is invalid"))
 }
 
-/// Whoever can change such a claim would get the account of somebody else.
-fn id_claim(name: Option<String>) -> Result<String> {
-    let name = name.unwrap_or_else(|| "sub".into());
-    // Such as `preferred_username`, `email` and `upn`.
-    let lower = name.to_lowercase();
-    let changeable = lower.ends_with("name")
-        || ["mail", "phone"].iter().any(|part| lower.contains(part))
-        || ["login", "profile", "upn", "website"].contains(&lower.as_str());
-    if changeable {
-        bail!("OIDC_ID_CLAIM must be a claim that never changes, such as sub or oid, not '{name}'");
+/// The claim of OpenID Connect that identifies a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdClaim(String);
+
+impl Default for IdClaim {
+    fn default() -> Self {
+        Self("sub".into())
     }
-    Ok(name)
+}
+
+impl IdClaim {
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+
+    /// What the account of this person is known by. It names the claim, because the `sub` of one
+    /// person can be the employee number of another. `sub` came first and has no name.
+    pub fn key(&self, value: &str) -> String {
+        match self.0.as_str() {
+            "sub" => value.into(),
+            claim => format!("{claim}={value}"),
+        }
+    }
+
+    /// The value in such a key. `None` when the key is from another claim.
+    pub fn value<'a>(&self, key: &'a str) -> Option<&'a str> {
+        match self.0.as_str() {
+            "sub" => Some(key),
+            claim => key.strip_prefix(claim)?.strip_prefix('='),
+        }
+    }
+}
+
+impl FromStr for IdClaim {
+    type Err = anyhow::Error;
+
+    /// Whoever can change such a claim would get the account of somebody else.
+    fn from_str(name: &str) -> Result<Self> {
+        // Such as `preferred_username`, `email` and `upn`.
+        let lower = name.to_lowercase();
+        let changeable = lower.ends_with("name")
+            || ["mail", "phone"].iter().any(|part| lower.contains(part))
+            || ["login", "profile", "upn", "website"].contains(&lower.as_str());
+        if changeable {
+            bail!("it must be a claim that never changes, such as sub or oid, not '{name}'");
+        }
+        // It is stored with every id.
+        if name.chars().count() > 200 {
+            bail!("it is longer than 200 characters");
+        }
+        Ok(Self(name.into()))
+    }
 }
 
 const AD_USER_FILTER: &str = "(&(objectCategory=person)(objectClass=user)\
@@ -187,7 +236,10 @@ impl Config {
                 client_secret: required("OIDC_CLIENT_SECRET")?,
                 public_url: required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
                 groups_claim: var("OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
-                id_claim: id_claim(var("OIDC_ID_CLAIM"))?,
+                id_claim: var("OIDC_ID_CLAIM")
+                    .map(|name| name.parse().context("OIDC_ID_CLAIM"))
+                    .transpose()?
+                    .unwrap_or_default(),
                 scopes: var("OIDC_SCOPES").unwrap_or_else(|| "openid profile email".into()),
             }),
         };
@@ -204,7 +256,10 @@ impl Config {
                 api_url: address_of("GITHUB_API_URL", "https://api.github.com"),
             }),
         };
-        let scim_url = oidc.as_ref().map(|oidc| format!("{}{}", oidc.public_url, scim::PATH));
+        let scim = oidc.as_ref().map(|oidc| ScimConfig {
+            url: format!("{}{}", oidc.public_url, scim::PATH),
+            id_claim: oidc.id_claim.clone(),
+        });
         Ok(Self {
             database_url: required("DATABASE_URL")?,
             http_addr: address("HTTP_ADDR", "0.0.0.0:8080")?,
@@ -227,7 +282,7 @@ impl Config {
                     terms_url: var("TERMS_URL"),
                     privacy_url: var("PRIVACY_URL"),
                 },
-                scim_url,
+                scim,
             },
             providers: ProviderConfig { ldap, oidc, github },
         })
@@ -240,10 +295,17 @@ mod tests {
 
     #[test]
     fn people_are_not_known_by_what_they_can_change() {
-        assert_eq!(id_claim(None).unwrap(), "sub");
-        assert_eq!(id_claim(Some("oid".into())).unwrap(), "oid");
+        let sub = IdClaim::default();
+        assert_eq!((sub.name(), sub.key("1"), sub.value("1")), ("sub", "1".into(), Some("1")));
+        let oid = "oid".parse::<IdClaim>().unwrap();
+        assert_eq!((oid.name(), oid.key("1")), ("oid", "oid=1".into()));
+        assert_eq!(
+            (oid.value("oid=1"), oid.value("1"), oid.value("oid1")),
+            (Some("1"), None, None)
+        );
+        assert!("x".repeat(201).parse::<IdClaim>().is_err());
         for name in ["email", "UPN", "name", "cognito:username", "given_name", "phone_number"] {
-            assert!(id_claim(Some(name.into())).is_err(), "{name}");
+            assert!(name.parse::<IdClaim>().is_err(), "{name}");
         }
     }
 }

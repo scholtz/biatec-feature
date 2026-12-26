@@ -19,6 +19,7 @@ use super::Body;
 use crate::App;
 use crate::auth::{LONGEST_NAME, Principal};
 use crate::change::{AuditEntry, audit};
+use crate::config::{IdClaim, ScimConfig};
 use crate::db::{self, Provisioned, ProvisionedUser, Transaction, UserKey, UserToProvision};
 use crate::error::Error;
 use crate::limits;
@@ -118,8 +119,7 @@ type Result<T, E = Failure> = std::result::Result<T, E>;
 /// An administrator of the operator's organization, usually with an API token.
 struct Caller {
     principal: Principal,
-    /// Address of this interface, for the locations of resources.
-    base: String,
+    scim: ScimConfig,
 }
 
 impl FromRequestParts<App> for Caller {
@@ -132,7 +132,7 @@ impl FromRequestParts<App> for Caller {
             let detail = "SCIM manages the accounts of OpenID Connect, which is not set up";
             Failure::new(StatusCode::NOT_FOUND, detail)
         };
-        Ok(Self { principal, base: app.auth.scim_url.clone().ok_or_else(missing)? })
+        Ok(Self { principal, scim: app.auth.scim.clone().ok_or_else(missing)? })
     }
 }
 
@@ -241,30 +241,30 @@ async fn configuration(caller: Caller, parameters: Parameters) -> Result<Answer>
         }],
         "meta": {
             "resourceType": "ServiceProviderConfig",
-            "location": format!("{}/ServiceProviderConfig", caller.base),
+            "location": format!("{}/ServiceProviderConfig", caller.scim.url),
         },
     });
     Ok(Answer(StatusCode::OK, body))
 }
 
 async fn resource_types(caller: Caller, parameters: Parameters) -> Result<Answer> {
-    description(&parameters, SCHEMAS.iter().map(|s| s.resource_type(&caller.base)).collect())
+    description(&parameters, SCHEMAS.iter().map(|s| s.resource_type(&caller.scim.url)).collect())
 }
 
 async fn resource_type(caller: Caller, Path(name): Path<String>) -> Result<Answer> {
     let missing = || Failure::new(StatusCode::NOT_FOUND, "there is no such resource type");
     let schema = SCHEMAS.iter().find(|schema| schema.name == name).ok_or_else(missing)?;
-    Ok(Answer(StatusCode::OK, schema.resource_type(&caller.base)))
+    Ok(Answer(StatusCode::OK, schema.resource_type(&caller.scim.url)))
 }
 
 async fn schemas(caller: Caller, parameters: Parameters) -> Result<Answer> {
-    description(&parameters, SCHEMAS.iter().map(|s| s.describe(&caller.base)).collect())
+    description(&parameters, SCHEMAS.iter().map(|s| s.describe(&caller.scim.url)).collect())
 }
 
 async fn schema(caller: Caller, Path(id): Path<String>) -> Result<Answer> {
     let missing = || Failure::new(StatusCode::NOT_FOUND, "there is no such schema");
     let schema = SCHEMAS.iter().find(|schema| schema.id == id).ok_or_else(missing)?;
-    Ok(Answer(StatusCode::OK, schema.describe(&caller.base)))
+    Ok(Answer(StatusCode::OK, schema.describe(&caller.scim.url)))
 }
 
 fn location(base: &str, id: Uuid) -> String {
@@ -272,25 +272,28 @@ fn location(base: &str, id: Uuid) -> String {
 }
 
 /// What the caller can set, with the state of the account.
-fn settable(user: &ProvisionedUser) -> Document {
+fn settable(claim: &IdClaim, user: &ProvisionedUser) -> Document {
     let mut document = user.attributes.as_object().cloned().unwrap_or_default();
-    // It can have changed at a sign-in, after the operator chose another claim.
-    if let Some(id) = document.get_mut("externalId") {
-        *id = user.external_id.as_str().into();
+    // It can have changed at a sign-in, after the operator chose another claim. One from the
+    // former claim is left out, so that the provider sends the new one.
+    if document.remove("externalId").is_some()
+        && let Some(id) = claim.value(&user.external_id)
+    {
+        document.insert("externalId".into(), id.into());
     }
     document.insert("active".into(), (!user.disabled).into());
     document
 }
 
-fn resource(base: &str, user: &ProvisionedUser) -> Document {
-    let mut document = settable(user);
+fn resource(scim: &ScimConfig, user: &ProvisionedUser) -> Document {
+    let mut document = settable(&scim.id_claim, user);
     document.insert("schemas".into(), json!([USER.id]));
     document.insert("id".into(), json!(user.id));
     let meta = json!({
         "resourceType": USER.name,
         "created": user.created_at,
         "lastModified": user.updated_at,
-        "location": location(base, user.id),
+        "location": location(&scim.url, user.id),
     });
     document.insert("meta".into(), meta);
     document
@@ -302,21 +305,22 @@ fn answer(
     parameters: &Parameters,
     user: &ProvisionedUser,
 ) -> Answer {
-    let selected = parameters.selection(&USER).apply(&USER, resource(&caller.base, user));
+    let selected = parameters.selection(&USER).apply(&USER, resource(&caller.scim, user));
     Answer(status, selected.into())
 }
 
 /// How many match the filter, and those on the page.
 async fn search(
     db: &(impl Provisioned + ?Sized),
-    base: &str,
+    scim: &ScimConfig,
     filter: &Filter,
     skip: i64,
     count: i64,
 ) -> Result<(i64, Vec<ProvisionedUser>)> {
-    let matches = |user: &ProvisionedUser| filter.matches(&resource(base, user).into());
+    let matches = |user: &ProvisionedUser| filter.matches(&resource(scim, user).into());
     let name = filter.equal_to("userName").map(key_of);
-    let key = match (filter.equal_to("id"), &name, filter.equal_to("externalId")) {
+    let external_id = filter.equal_to("externalId").map(|id| scim.id_claim.key(id));
+    let key = match (filter.equal_to("id"), &name, &external_id) {
         (Some(id), ..) => match id.parse() {
             Ok(id) => Some(UserKey::Id(id)),
             Err(_) => return Ok((0, vec![])),
@@ -356,7 +360,7 @@ async fn users(State(app): State<App>, caller: Caller, parameters: Parameters) -
     let (total, page) = match filter {
         Some(filter) => {
             let filter = Filter::parse(&USER, filter)?;
-            search(&*app.db, &caller.base, &filter, start - 1, count).await?
+            search(&*app.db, &caller.scim, &filter, start - 1, count).await?
         }
         None => {
             let total = app.db.count_provisioned_users().await?;
@@ -368,7 +372,7 @@ async fn users(State(app): State<App>, caller: Caller, parameters: Parameters) -
         }
     };
     let selection = parameters.selection(&USER);
-    let show = |user| selection.apply(&USER, resource(&caller.base, user)).into();
+    let show = |user| selection.apply(&USER, resource(&caller.scim, user)).into();
     Ok(list(page.iter().map(show).collect(), total, start))
 }
 
@@ -397,13 +401,14 @@ struct Wanted {
     name: String,
     key: String,
     display_name: String,
+    /// What the account is known by.
     external_id: Option<String>,
     active: Option<bool>,
     attributes: Value,
 }
 
 impl Wanted {
-    fn new(mut document: Document) -> Result<Self, Problem> {
+    fn new(claim: &IdClaim, mut document: Document) -> Result<Self, Problem> {
         let active = document.remove("active").and_then(|active| active.as_bool());
         let text = |value: Option<&Value>| {
             let text = value.and_then(Value::as_str).map(str::trim);
@@ -435,6 +440,7 @@ impl Wanted {
             .or_else(|| part("formatted"))
             .or_else(whole)
             .unwrap_or_else(|| name.clone());
+        let external_id = external_id.map(|id| claim.key(&id));
         let attributes = Value::from(document);
         if attributes.to_string().len() > LARGEST_USER {
             let detail = format!("a user can have {LARGEST_USER} bytes");
@@ -516,14 +522,14 @@ async fn create(
     parameters: Parameters,
     Message(message): Message,
 ) -> Result<Response> {
-    let wanted = Wanted::new(USER.read(&message)?)?;
+    let wanted = Wanted::new(&caller.scim.id_claim, USER.read(&message)?)?;
     let mut added = add(&app, &caller, &wanted).await;
     if is_taken(&added) {
         added = add(&app, &caller, &wanted).await;
     }
     let user = added?;
     let mut response = answer(StatusCode::CREATED, &caller, &parameters, &user).into_response();
-    if let Ok(location) = HeaderValue::from_str(&location(&caller.base, user.id)) {
+    if let Ok(location) = HeaderValue::from_str(&location(&caller.scim.url, user.id)) {
         response.headers_mut().insert(header::LOCATION, location);
     }
     Ok(response)
@@ -578,7 +584,9 @@ async fn update_once(
 ) -> Result<ProvisionedUser> {
     let mut tx = begin(app, caller).await?;
     let before = found(tx.provisioned_user(id).await)?;
-    let wanted = Wanted::new(new(&settable(&before))?)?;
+    let claim = &caller.scim.id_claim;
+    let known = settable(claim, &before);
+    let wanted = Wanted::new(claim, new(&known)?)?;
     let disabled = wanted.active.map_or(before.disabled, |active| !active);
     // It stays what the account is known by when the attribute is left out. Otherwise the
     // person would get a new account at the next sign-in, also when this one is disabled.
@@ -586,7 +594,7 @@ async fn update_once(
     let same = external_id == before.external_id
         && disabled == before.disabled
         && wanted.attributes == before.attributes
-        && settable(&before).get("externalId") == before.attributes.get("externalId");
+        && known.get("externalId") == before.attributes.get("externalId");
     // Providers send everything again from time to time.
     if same {
         return Ok(before);

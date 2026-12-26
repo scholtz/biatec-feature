@@ -105,7 +105,11 @@ fn change_at(
             _ => vec![],
         };
         match removes {
-            true => remove_values(&mut values, path, value)?,
+            // To replace it with nothing is to remove everything.
+            true => {
+                let listed = value.filter(|_| operation == Operation::Remove);
+                remove_values(&mut values, path, listed)?;
+            }
             false => set_values(&mut values, operation, path, value.unwrap_or(&Value::Null))?,
         }
         values.retain(|value| !is_empty(value));
@@ -173,9 +177,10 @@ fn set_part(
 
 fn remove_values(values: &mut Vec<Value>, path: &Path, listed: Option<&Value>) -> Result<()> {
     // Entra ID names the members of a group that it removes in `value`.
-    let listed = match listed.filter(|value| !is_empty(value)) {
+    let listed = match listed.filter(|value| !value.is_null()) {
         Some(listed) if path.filter.is_none() && path.sub.is_none() => {
-            path.attribute.read(listed)?
+            // Nothing that it could be: not the same as everything.
+            Some(path.attribute.read(listed)?.unwrap_or_default())
         }
         _ => None,
     };
@@ -337,6 +342,18 @@ mod tests {
                 "emails",
                 json!([{"value": "a", "type": "work", "primary": true}]),
             ),
+            (
+                json!({"op": "remove", "path": "emails", "value": [{"unknown": "b"}]}),
+                "emails",
+                eva()["emails"].clone(),
+            ),
+            (
+                json!({"op": "remove", "path": "emails", "value": []}),
+                "emails",
+                eva()["emails"].clone(),
+            ),
+            (json!({"op": "replace", "path": "emails", "value": []}), "emails", json!(null)),
+            (json!({"op": "remove", "path": "emails", "value": null}), "emails", json!(null)),
             (json!({"op": "remove", "path": "emails"}), "emails", json!(null)),
             (json!({"op": "remove", "path": "title"}), "title", json!(null)),
         ] {

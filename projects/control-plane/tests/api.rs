@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::auth::{Flow, Identity, Provider};
 use biatec_control_plane::change::AuditEntry;
-use biatec_control_plane::config::{AuthConfig, Config};
+use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
     EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
 };
@@ -72,7 +72,7 @@ impl Test {
                 sign_up: true,
                 max_organizations: 200,
                 links: Default::default(),
-                scim_url: Some(SCIM.into()),
+                scim: Some(ScimConfig { url: SCIM.into(), id_claim: IdClaim::default() }),
             },
             providers: Default::default(),
         };
@@ -1323,7 +1323,7 @@ fn closed() -> AuthConfig {
         sign_up: false,
         max_organizations: 200,
         links: Default::default(),
-        scim_url: None,
+        scim: None,
     }
 }
 
@@ -2840,6 +2840,10 @@ impl Test {
             display_name: name.into(),
             groups: groups.iter().map(|&group| group.into()).collect(),
         };
+        self.arrives_as(identity).await
+    }
+
+    async fn arrives_as(&self, identity: Identity) -> Option<User> {
         let person = auth::register(&*self.app.db, identity).await.ok()?;
         let cookie = auth::start_session(&self.app, person).await.unwrap();
         Some(User(cookie.split(';').next().unwrap().to_owned()))
@@ -3007,7 +3011,7 @@ async fn an_identity_provider_reaches_only_its_own_accounts() {
 /// The operator notices later that `externalId` was mapped to the wrong attribute.
 #[tokio::test]
 async fn a_wrong_external_id_can_be_corrected() {
-    let (test, admin) = Test::new().await;
+    let (mut test, admin) = Test::new().await;
     let entra = test.provider(&admin).await;
     let rename = |id: &str| patch_op(json!([{"op": "replace", "path": "externalId", "value": id}]));
     let mut paths = vec![];
@@ -3033,30 +3037,44 @@ async fn a_wrong_external_id_can_be_corrected() {
     assert_eq!(test.person(&eva).await, None);
     assert!(test.arrives("oid-eva", "eva", &[]).await.is_none());
 
-    // The operator chooses another claim. She stays disabled, and the provider still finds her.
+    // Bob has not signed in with the right id yet, so that his account only gets another one.
+    let stranger = test.arrives("bob", "x", &[]).await.unwrap();
+    let account = test.person(&stranger).await;
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-eva")).await.0, 409);
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-bob")).await.0, 200);
+    assert_eq!(test.person(&stranger).await, None);
+    let bob = test.arrives("oid-bob", "bob", &[]).await.unwrap();
+    assert_eq!(test.person(&bob).await, account);
+
+    // The operator chooses another claim. Eva stays disabled, and the provider still finds her.
+    let claim: IdClaim = "oid".parse().unwrap();
+    let scim = Some(ScimConfig { url: SCIM.into(), id_claim: claim.clone() });
+    test.app.auth = Arc::new(AuthConfig { scim, ..closed() });
+    test.router = api::router(test.app.clone());
     let identity = |id: &str, former: &str| Identity {
         provider: "oidc",
-        external_id: id.into(),
+        external_id: claim.key(id),
         former_id: Some(former.into()),
         username: "eva".into(),
         display_name: "eva".into(),
         groups: vec![],
     };
-    let refused = auth::register(&*test.app.db, identity("new-eva", "oid-eva")).await;
-    assert!(matches!(refused, Err(Error::InvalidCredentials)));
+    assert!(test.arrives_as(identity("new-eva", "oid-eva")).await.is_none());
     let filter = "/Users?filter=externalId eq \"new-eva\"";
     let list = test.scim(&entra, "GET", filter, Value::Null).await.1;
     assert_eq!(list["Resources"][0]["externalId"], "new-eva", "{list}");
     let (status, same) = test.scim(&entra, "PATCH", &paths[0], rename("new-eva")).await;
     assert_eq!((status, &same["active"]), (200, &json!(false)));
 
-    // Bob has not signed in with the right id yet, so that his account only gets another one.
-    let stranger = test.arrives("bob", "x", &[]).await.unwrap();
-    let account = test.person(&stranger).await;
-    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("new-eva")).await.0, 409);
-    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-bob")).await.0, 200);
-    assert_eq!(test.person(&stranger).await, None);
-    let bob = test.arrives("oid-bob", "bob", &[]).await.unwrap();
+    // The ids of the two claims are not mixed up, whichever of two people comes first.
+    let other = test.arrives_as(identity("oid-bob", "new-eva")).await.unwrap();
+    assert!(test.person(&other).await.is_some_and(|other| Some(&other) != account.as_ref()));
+    // The provider does not see the id from the former claim, and sends the new one.
+    let bob = test.scim(&entra, "GET", &paths[1], Value::Null).await.1;
+    assert_eq!((&bob["userName"], &bob["externalId"]), (&json!("bob"), &Value::Null), "{bob}");
+    let (status, bob) = test.scim(&entra, "PATCH", &paths[1], rename("bob-2")).await;
+    assert_eq!((status, &bob["externalId"]), (200, &json!("bob-2")), "{bob}");
+    let bob = test.arrives_as(identity("bob-2", "unknown")).await.unwrap();
     assert_eq!(test.person(&bob).await, account);
 }
 
