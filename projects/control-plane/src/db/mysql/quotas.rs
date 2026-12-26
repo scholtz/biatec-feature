@@ -136,6 +136,7 @@ impl Quotas for Session {
             Limit::Invitations => {
                 "select count(*) from invitations where organization = ? and expires_at > now(6)"
             }
+            Limit::Webhooks => "select count(*) from webhooks where organization = ?",
             Limit::Flags => "select count(*) from flags where project = ?",
             Limit::Segments => "select count(*) from segments where project = ?",
             Limit::SdkKeys => "select count(*) from sdk_keys where project = ?",

@@ -65,6 +65,10 @@ impl Organizations for Session {
             // do that the other way round.
             "update users set last_organization = null where last_organization = $1",
             "update sessions set organization = null where organization = $1",
+            // A webhook is locked before its deliveries.
+            "select 1 from webhooks where organization = $1 order by id for update",
+            "delete from webhook_deliveries
+             where webhook in (select id from webhooks where organization = $1)",
             "delete from organizations where key = $1",
             "delete from audit where organization = $1",
         ] {

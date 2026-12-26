@@ -23,6 +23,7 @@ mod snapshots;
 mod statement;
 mod telemetry;
 mod url;
+mod webhooks;
 
 use async_trait::async_trait;
 use serde::Serialize;

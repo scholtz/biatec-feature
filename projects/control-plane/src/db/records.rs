@@ -16,6 +16,12 @@ macro_rules! records {
             ChangeRequestRecord { id, project, title, status, author_id, person, author,
                 reviewer, comment, created_at, resolved_at }
                 json { change };
+            Claim { lease, webhook, organization, name, url, secret, failures, failing_long,
+                delivery, message, event, created_at, attempts, old }
+                json { data };
+            DeliveryRecord { id, message, event, created_at, next_at, attempts, sent_at, delivered, status,
+                problem }
+                json { data };
             EdgeCount { environment, online, behind };
             EdgeKeyRecord { id, environment, name, hint, created_by, created_at };
             EdgeRecord { environment, instance_id, version, seen_at, last_error,
@@ -63,7 +69,9 @@ macro_rules! records {
             SegmentRecord { project, key, name, description, version, updated_at } json { rule };
             SessionHolder { id, username, provider, organization };
             StoredConfig { version } json { config };
+            StoredToken { name, project, environment };
             StoredSnapshot { schema_version, checksum, content, published_at };
+            Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,
                 created_by, created_at, expires_at };
@@ -72,6 +80,8 @@ macro_rules! records {
                 disabled, created_at, last_login_at, last_organization }
                 lists { groups };
             VariantTotals { variant, units, sum, sum_of_squares };
+            WebhookRecord { id, name, url, enabled, failing_since, created_by, created_at }
+                lists { events, projects };
         }
     };
 }

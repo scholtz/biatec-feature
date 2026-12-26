@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Body, created};
+use super::{Body, created, valid_name};
 use crate::App;
 use crate::auth::{self, OPERATOR, Principal, Role, SESSION_COOKIE, secret};
 use crate::change::{AuditEntry, audit, name, republish};
@@ -35,14 +35,6 @@ fn person(principal: &Principal) -> Result<Uuid> {
 async fn enter(tx: &mut dyn Transaction, headers: &HeaderMap, organization: &str) -> Result<()> {
     let session = sha256(auth::cookie(headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?);
     Ok(tx.enter_organization(&session, organization).await?)
-}
-
-fn valid_name(name: &str) -> Result<&str> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 100 {
-        return Err(Error::Invalid(Message::OrganizationNameLength));
-    }
-    Ok(name)
 }
 
 /// The organizations of the caller.
@@ -301,13 +293,13 @@ pub async fn revoke_invitation(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
     principal.still_administrator(&mut *tx, None, None).await?;
-    if !tx.delete_invitation(&principal.organization, id).await? {
-        return Err(Error::NotFound(Message::ItemNotFound));
-    }
+    let project = tx.invitation_project(&principal.organization, id).await?;
+    tx.delete_invitation(&principal.organization, id).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
         action: "invitation.revoke",
+        project: project.as_deref(),
         target: &id.to_string(),
         ..Default::default()
     };

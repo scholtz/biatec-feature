@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use super::Result;
+use super::{Result, Subscribers};
 use crate::change::AuditEntry;
 use crate::limits::Limit;
 
@@ -65,7 +65,7 @@ pub trait Quotas: Locks {
 }
 
 #[async_trait]
-pub trait AuditLog: Quotas {
+pub trait AuditLog: Quotas + Subscribers {
     /// `quota` is what the entry counts for.
     async fn append(
         &mut self,

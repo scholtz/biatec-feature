@@ -69,6 +69,11 @@ signUp:
   termsUrl: ""
   privacyUrl: ""
 
+webhooks:
+  # Lets the webhooks of your own organization (`default`) reach private addresses, and
+  # addresses without TLS. Others who sign up never can.
+  privateNetwork: false
+
 # Address of the edges for applications, shown in the examples of the GUI.
 # {environment} is replaced: https://{environment}.flags.example.com
 publicEdgeUrl: ""

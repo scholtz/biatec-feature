@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::Session;
-use crate::db::{Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord};
+use crate::db::{
+    Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord, StoredToken,
+};
 
 #[async_trait]
 impl Access for Session {
@@ -106,9 +108,9 @@ impl Access for Session {
         Ok(())
     }
 
-    async fn token_name(&mut self, organization: &str, id: Uuid) -> Result<String> {
-        let row = sqlx::query_scalar(
-            "select name from organization_tokens where organization = $1 and id = $2 for update",
+    async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken> {
+        let row = sqlx::query_as(
+            "select name, project, environment from organization_tokens where organization = $1 and id = $2 for update",
         );
         Ok(row.bind(organization).bind(id).fetch_one(&mut *self.0).await?)
     }
@@ -149,9 +151,16 @@ impl Access for Session {
         Ok(row.bind(hash).fetch_optional(&mut *self.0).await?)
     }
 
-    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<bool> {
-        let gone = sqlx::query("delete from invitations where organization = $1 and id = $2");
-        let gone = gone.bind(organization).bind(id).execute(&mut *self.0).await?;
-        Ok(gone.rows_affected() == 1)
+    async fn invitation_project(&mut self, organization: &str, id: Uuid) -> Result<Option<String>> {
+        let row = sqlx::query_scalar(
+            "select project from invitations where organization = $1 and id = $2 for update",
+        );
+        Ok(row.bind(organization).bind(id).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn delete_invitation(&mut self, organization: &str, id: Uuid) -> Result<()> {
+        let query = sqlx::query("delete from invitations where organization = $1 and id = $2");
+        query.bind(organization).bind(id).execute(&mut *self.0).await?;
+        Ok(())
     }
 }

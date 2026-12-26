@@ -525,7 +525,9 @@ mod tests {
     fn no_tool_gives_access_or_approves() {
         for tool in TOOLS {
             let path = tool.route.1;
-            for word in ["key", "token", "users", "role", "invitation", "approve", "reject"] {
+            for word in
+                ["key", "token", "users", "role", "invitation", "webhook", "approve", "reject"]
+            {
                 assert!(!path.contains(word), "{}: {path}", tool.name);
             }
         }

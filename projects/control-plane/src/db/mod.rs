@@ -31,10 +31,13 @@ mod requests;
 mod snapshots;
 mod telemetry;
 mod timestamp;
+mod webhooks;
 
 use std::sync::Arc;
 
-pub use access::{Access, NewInvitation, NewRole, NewToken, OpenInvitation, RoleRecord};
+pub use access::{
+    Access, NewInvitation, NewRole, NewToken, OpenInvitation, RoleRecord, StoredToken,
+};
 pub use accounts::{Accounts, GrantRecord, NewIdentity, SessionHolder, TokenHolder};
 use async_trait::async_trait;
 pub use catalog::{
@@ -67,11 +70,17 @@ pub use telemetry::{
     EdgeStatus, NewExposure, NewMetric, NewUsage, Report, RunningExperiment, Telemetry,
 };
 pub use timestamp::Timestamp;
+pub use webhooks::{
+    Attempt, Claim, DeliveryRecord, NewDelivery, NewWebhook, Outbox, Subscribers, Subscription,
+    Terms, WebhookRecord, WebhookSettings, Webhooks,
+};
 
 /// Everything together, for the start of the program and for parts that change things.
 /// Methods that are called here directly are transactions of their own.
 #[async_trait]
-pub trait Database: Accounts + Catalog + Housekeeping + Monitoring + Snapshots + Telemetry {
+pub trait Database:
+    Accounts + Catalog + Housekeeping + Monitoring + Outbox + Snapshots + Telemetry
+{
     /// Brings the schema to the state that this version needs. It only adds things, so
     /// that the previous version still works and a rollback is possible.
     async fn migrate(&self) -> Result<()>;
@@ -102,6 +111,7 @@ pub trait Transaction:
     + Projects
     + Publishing
     + Results
+    + Webhooks
 {
     /// `undo` returns to this point. A later call replaces it.
     async fn savepoint(&mut self) -> Result<()>;

@@ -69,6 +69,7 @@ spec:
             - { name: TERMS_URL, value: {{ .Values.signUp.termsUrl | quote }} }
             - { name: PRIVACY_URL, value: {{ .Values.signUp.privacyUrl | quote }} }
             - { name: PUBLIC_EDGE_URL, value: {{ .Values.publicEdgeUrl | quote }} }
+            - { name: WEBHOOK_PRIVATE_NETWORK, value: {{ .Values.webhooks.privateNetwork | quote }} }
             {{- with .Values.controlPlane.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

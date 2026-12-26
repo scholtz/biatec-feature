@@ -94,6 +94,10 @@ impl Organizations for Session {
             "insert into erasures (experiment)
              select e.id from experiments e join projects p on p.`key` = e.project
              where p.organization = ?",
+            // A webhook is locked before its deliveries.
+            "select 1 from webhooks where organization = ? order by id for update",
+            "delete d from webhook_deliveries d join webhooks w on w.id = d.webhook
+             where w.organization = ?",
             "delete from organizations where `key` = ?",
             // A trigger refuses to delete audit entries without this.
             "insert into erasing (organization) values (?)",

@@ -11,6 +11,7 @@ mod mcp;
 mod organizations;
 mod projects;
 mod sign_in;
+mod webhooks;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -75,6 +76,14 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
         }
         Ok(Self(result?.0))
     }
+}
+
+fn valid_name(name: &str) -> Result<&str, Error> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(Error::Invalid(Message::NameLength));
+    }
+    Ok(name)
 }
 
 pub fn created(value: Value) -> Response {
@@ -248,6 +257,17 @@ routes! {
         "Create an API token. The secret is returned once", access::NewToken;
     delete "/tokens/{id}" access::delete_token, private, "Revoke an API token";
 
+    get "/webhooks" webhooks::list, private, "List webhooks";
+    post "/webhooks" webhooks::create, private,
+        "Send changes to an address. The secret that signs them is returned once",
+        webhooks::NewWebhook;
+    patch "/webhooks/{id}" webhooks::update, private, "Change a webhook, or turn it off",
+        webhooks::WebhookUpdate;
+    delete "/webhooks/{id}" webhooks::delete, private, "Delete a webhook";
+    get "/webhooks/{id}/deliveries" webhooks::deliveries, private,
+        "The newest messages to a webhook, of the last 7 days";
+    post "/webhooks/{id}/test" webhooks::test, private, "Send a message without a change";
+
     post "/self/ofrep/v1/evaluate/flags" installation::own_flags, private,
         "Flags that control this product, in OFREP format";
     post "/mcp" mcp::serve, private, "Tools for AI assistants, over the Model Context Protocol";
@@ -285,7 +305,7 @@ pub fn document() -> Value {
         let mut operation = json!({
             "summary": route.summary,
             "tags": [route.path.split('/').rfind(|p| !p.starts_with('{') && !p.is_empty()
-                && !["approve", "reject", "start", "stop", "kill"].contains(p))],
+                && !["approve", "reject", "start", "stop", "kill", "test"].contains(p))],
             "parameters": parameters,
             "responses": {
                 "2XX": { "description": "Success" },

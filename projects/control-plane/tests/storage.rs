@@ -8,11 +8,13 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    AuditFilter, Database, EdgeStatus, Error, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity,
-    NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSession, NewSnapshot, NewToken,
-    NewUsage, NewUser, Outdated, Published, Task, Transaction,
+    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewDelivery, NewEdgeKey,
+    NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole,
+    NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
+    Published, Task, Terms, Timestamp, Transaction, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
+use biatec_proto::clock::{Clock, SystemClock};
 use futures::StreamExt;
 use serde_json::json;
 use tokio::time::timeout;
@@ -539,7 +541,7 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
     let mut revoking = db.begin().await.unwrap();
     revoking.edge_key(key).await.unwrap();
     revoking.role(OPERATOR, role).await.unwrap();
-    revoking.token_name(OPERATOR, token).await.unwrap();
+    revoking.token(OPERATOR, token).await.unwrap();
     let revoke = async {
         tokio::time::sleep(WHILE).await;
         revoking.delete_edge_key(key).await?;
@@ -1090,4 +1092,228 @@ async fn large_rows_can_be_listed() {
     };
     // As many as fit into 4 MiB.
     assert_eq!(db.audit(&filter).await.unwrap().len(), 10);
+}
+
+const LEASE: Duration = Duration::from_secs(60);
+const TERMS: Terms<'static> = Terms { lease: LEASE, patience_days: 3, without: &[] };
+
+fn message(webhook: Uuid, data: &serde_json::Value) -> NewDelivery<'_> {
+    NewDelivery { webhook, message: Uuid::new_v4(), event: "flag.update", data }
+}
+
+async fn webhook(db: &dyn Database, name: &str, messages: usize) -> Uuid {
+    webhook_of(db, OPERATOR, name, messages).await
+}
+
+async fn webhook_of(db: &dyn Database, organization: &str, name: &str, messages: usize) -> Uuid {
+    let id = Uuid::new_v4();
+    let settings =
+        WebhookSettings { name, url: "https://a", events: &[], projects: &[], enabled: true };
+    let (secret, created_by) = ("whsec_", "x");
+    let mut tx = db.begin().await.unwrap();
+    let webhook = NewWebhook { id, organization, settings, secret, created_by };
+    tx.insert_webhook(&webhook).await.unwrap();
+    for number in 0..messages {
+        let data = json!({ "number": number });
+        tx.insert_delivery(&message(id, &data)).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    id
+}
+
+fn attempt(delivered: bool, again_in: Option<Duration>) -> Attempt {
+    Attempt { delivered, status: Some(200), problem: None, again_in, pause: Duration::ZERO }
+}
+
+async fn settle(db: &dyn Database, claim: &Claim, attempt: Attempt) -> bool {
+    let mut tx = db.begin().await.unwrap();
+    let valid = tx.settle(claim, &attempt).await.unwrap();
+    tx.commit().await.unwrap();
+    valid
+}
+
+#[tokio::test]
+async fn a_webhook_gets_one_message_after_the_other() {
+    let (db, _own) = prepared().await;
+    webhook(&*db, "a", 3).await;
+    webhook(&*db, "b", 3).await;
+    // Many replicas at the same moment.
+    let claims = futures::future::join_all((0..8).map(|_| db.claim(&TERMS))).await;
+    let mut claims: Vec<_> = claims.into_iter().filter_map(Result::unwrap).collect();
+    while let Some(claim) = db.claim(&TERMS).await.unwrap() {
+        claims.push(claim);
+    }
+    claims.sort_by(|a, b| a.name.cmp(&b.name));
+    let names: Vec<_> = claims.iter().map(|claim| claim.name.as_str()).collect();
+    assert_eq!(names, ["a", "b"]);
+    for claim in &claims {
+        assert_eq!((&claim.data, claim.attempts), (&json!({ "number": 0 }), 1));
+        assert!(!claim.old && !claim.failing_long);
+    }
+    assert!(settle(&*db, &claims[0], attempt(true, None)).await);
+    assert!(!settle(&*db, &claims[0], attempt(false, Some(LEASE))).await, "only once");
+    for number in 1..3 {
+        let next = db.claim(&TERMS).await.unwrap().unwrap();
+        assert_eq!((next.name.as_str(), next.data["number"].as_i64()), ("a", Some(number)));
+        assert!(settle(&*db, &next, attempt(true, None)).await);
+    }
+    // The one that has failed comes later.
+    assert!(settle(&*db, &claims[1], attempt(false, Some(LEASE))).await);
+    let next = db.claim(&TERMS).await.unwrap().unwrap();
+    assert_eq!((next.data["number"].as_i64(), next.failures), (Some(1), 1));
+    let list = db.deliveries(OPERATOR, claims[1].webhook).await.unwrap();
+    let waiting: Vec<_> = list.iter().map(|d| (d.next_at.is_some(), d.attempts)).collect();
+    assert_eq!(waiting, [(true, 0), (true, 1), (true, 1)]);
+}
+
+/// The next one can come after weeks, and then a single failure says nothing.
+#[tokio::test]
+async fn failures_are_forgotten_with_the_last_message() {
+    let (db, _own) = prepared().await;
+    webhook(&*db, "a", 2).await;
+    for (again, failing) in [(None, true), (None, false)] {
+        let claim = db.claim(&TERMS).await.unwrap().unwrap();
+        assert!(settle(&*db, &claim, attempt(false, again)).await);
+        let stored = db.webhooks(OPERATOR).await.unwrap();
+        assert_eq!(stored[0].failing_since.is_some(), failing);
+    }
+}
+
+#[tokio::test]
+async fn a_lease_ends() {
+    let (db, _own) = prepared().await;
+    webhook(&*db, "a", 1).await;
+    let lost = db
+        .claim(&Terms { lease: Duration::ZERO, patience_days: 0, ..TERMS })
+        .await
+        .unwrap()
+        .unwrap();
+    let next = db.claim(&Terms { patience_days: 0, ..TERMS }).await.unwrap().unwrap();
+    assert_eq!((next.delivery, next.attempts), (lost.delivery, 2));
+    assert!(next.old, "nobody has patience");
+    let mut tx = db.begin().await.unwrap();
+    assert!(!tx.settle(&lost, &attempt(true, None)).await.unwrap());
+    assert!(tx.settle(&next, &attempt(true, None)).await.unwrap());
+    tx.commit().await.unwrap();
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_changed_webhook_forgets_what_is_being_sent() {
+    let (db, _own) = prepared().await;
+    let id = webhook(&*db, "a", 2).await;
+    let failed = db.claim(&TERMS).await.unwrap().unwrap();
+    assert!(settle(&*db, &failed, attempt(false, Some(LEASE))).await);
+    let claim = db.claim(&TERMS).await.unwrap().unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let (events, projects) = (["flag".to_owned()], ["a".to_owned()]);
+    let settings = WebhookSettings {
+        name: "b",
+        url: "https://b",
+        events: &events,
+        projects: &projects,
+        enabled: true,
+    };
+    tx.update_webhook(id, &settings).await.unwrap();
+    let stored = tx.webhook(OPERATOR, id).await.unwrap();
+    assert_eq!(
+        (stored.name.as_str(), stored.events, stored.projects),
+        ("b", events.into(), projects.into())
+    );
+    assert!(!tx.settle(&claim, &attempt(true, None)).await.unwrap());
+    assert!(matches!(tx.webhook("another", id).await, Err(Error::NotFound)));
+    tx.commit().await.unwrap();
+    let again = db.claim(&TERMS).await.unwrap().unwrap();
+    assert_eq!((again.delivery, again.url.as_str()), (failed.delivery, "https://b"));
+    assert_eq!((again.message, again.failures), (failed.message, 0));
+    assert!(settle(&*db, &again, attempt(true, None)).await);
+    let again = db.claim(&TERMS).await.unwrap().unwrap();
+    assert_eq!(again.delivery, claim.delivery);
+
+    let mut tx = db.begin().await.unwrap();
+    tx.disable_webhook(id).await.unwrap();
+    tx.drop_deliveries(id).await.unwrap();
+    assert!(tx.subscriptions(OPERATOR).await.unwrap().is_empty());
+    tx.commit().await.unwrap();
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn organizations_can_be_left_out() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let creator = Uuid::new_v4();
+    let user = NewUser { id: creator, username: "eva", display_name: "Eva", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "Acme", false, creator).await.unwrap();
+    tx.commit().await.unwrap();
+    webhook(&*db, "own", 1).await;
+    webhook_of(&*db, "acme", "other", 1).await;
+    let both = [OPERATOR.to_owned(), "acme".to_owned()];
+    assert!(db.claim(&Terms { without: &both, ..TERMS }).await.unwrap().is_none());
+    let claim = db.claim(&Terms { without: &both[..1], ..TERMS }).await.unwrap();
+    assert_eq!(claim.unwrap().name, "other");
+    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().name, "own");
+}
+
+/// Deleting a large organization can take long, and locks its webhooks first.
+#[tokio::test]
+async fn a_locked_webhook_holds_up_no_other() {
+    let (db, _own) = prepared().await;
+    let first = webhook(&*db, "a", 1).await;
+    webhook(&*db, "b", 1).await;
+    let mut long = db.begin().await.unwrap();
+    long.webhook(OPERATOR, first).await.unwrap();
+    let claim = timeout(SOON, db.claim(&TERMS)).await.unwrap().unwrap().unwrap();
+    assert_eq!(claim.name, "b");
+    assert!(timeout(SOON, db.claim(&TERMS)).await.unwrap().unwrap().is_none());
+    drop(long);
+}
+
+#[tokio::test]
+async fn one_message_can_go_first() {
+    let (db, direct, _own) = database::create().await;
+    let id = webhook(&*db, "a", 2).await;
+    let claim = db.claim(&TERMS).await.unwrap().unwrap();
+    let pause = Attempt { pause: LEASE, ..attempt(false, Some(LEASE)) };
+    assert!(settle(&*db, &claim, pause).await);
+    assert!(db.claim(&TERMS).await.unwrap().is_none(), "a pause");
+    // The others have waited for nearly as long as they are kept.
+    let days = i128::from(Outdated::Deliveries.days()) * 24 * 3600 * 1_000_000;
+    let now = i128::from(SystemClock.unix_ms()) * 1_000;
+    let old = Timestamp::from_unix_micros(now - days).to_string();
+    let old = format!("update webhook_deliveries set next_at = '{}'", &old[..19]);
+    direct.run(&old).await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let data = json!({});
+    let urgent = message(id, &data);
+    tx.insert_delivery(&urgent).await.unwrap();
+    tx.send_first(id, urgent.message).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().message, urgent.message);
+    // Still only one at a time.
+    let mut tx = db.begin().await.unwrap();
+    tx.send_first(id, urgent.message).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
+}
+
+/// A change stores its messages while others are sent.
+#[tokio::test]
+async fn changes_do_not_wait_for_webhooks() {
+    let (db, _own) = prepared().await;
+    let id = webhook(&*db, "a", 1).await;
+    let mut change = db.begin().await.unwrap();
+    change.subscriptions(OPERATOR).await.unwrap();
+    let data = json!({});
+    change.insert_delivery(&message(id, &data)).await.unwrap();
+    let claim = timeout(SOON, db.claim(&TERMS)).await.unwrap().unwrap().unwrap();
+    let mut settling = db.begin().await.unwrap();
+    assert!(timeout(SOON, settling.settle(&claim, &attempt(true, None))).await.unwrap().unwrap());
+    let next = message(id, &data);
+    let more = change.insert_delivery(&next);
+    timeout(SOON, more).await.unwrap().unwrap();
+    settling.commit().await.unwrap();
+    change.commit().await.unwrap();
+    assert!(db.claim(&TERMS).await.unwrap().is_some());
 }

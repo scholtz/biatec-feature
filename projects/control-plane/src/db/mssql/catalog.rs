@@ -48,6 +48,22 @@ impl Catalog for SqlServer {
         rows.bind(organization).all(&mut self.connection().await?).await
     }
 
+    async fn webhooks(&self, organization: &str) -> Result<Vec<WebhookRecord>> {
+        let rows = sql(
+            "select id, name, url, events, projects, enabled, failing_since, created_by, created_at
+             from webhooks where organization = @P1 order by created_at, id",
+        );
+        rows.bind(organization).all(&mut self.connection().await?).await
+    }
+
+    async fn deliveries(&self, organization: &str, webhook: Uuid) -> Result<Vec<DeliveryRecord>> {
+        let rows = sql("select top (50) d.id, d.message, d.event, d.data, d.created_at, d.next_at, d.attempts, d.sent_at, d.delivered,
+                 d.status, d.problem
+             from webhook_deliveries d join webhooks w on w.id = d.webhook
+             where w.organization = @P1 and w.id = @P2 order by d.id desc");
+        rows.bind(organization).bind(webhook).all(&mut self.connection().await?).await
+    }
+
     async fn organizations_of(&self, person: Uuid) -> Result<Vec<Membership>> {
         let rows = sql("select [key], name, approvals from organizations
              where [key] in (select organization from memberships where person = @P1)
