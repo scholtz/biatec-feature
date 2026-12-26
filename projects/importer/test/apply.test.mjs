@@ -116,7 +116,7 @@ test('launchdarkly: segments of another environment switch the flag off there', 
     } }],
     segments: [{ key: 'staff', rules: [{ clauses: [{ attribute: 'email', op: 'endsWith', values: ['@x.com'] }] }] }],
   };
-  assert.ok(fromLaunchDarkly(input).remarks.some((r) => r.level === 'warning' && r.message.includes('--segments-environment')));
+  assert.ok(fromLaunchDarkly(input).remarks.some((r) => r.level === 'review' && r.message.includes('--segments-environment')));
   const p = fromLaunchDarkly(input, 'test');
   assert.equal(p.flags[0].environments.test.enabled, true);
   assert.equal(p.flags[0].environments.production.enabled, false);
@@ -177,4 +177,45 @@ test('launchdarkly: names on and off are for true and false only, and a rollout 
     rules: [{ clauses: [{ attribute: 'plan', op: 'in', values: ['pro'] }], rollout: { variations: [{ variation: 0, weight: 30000 }, { variation: 1, weight: 70000 }], bucketBy: 'org' } }],
     fallthrough: { variation: 1 } } } }]);
   assert.deepEqual(rolled.flags[0].environments.production.rules[0].conditions.map((c) => c.operator), ['one_of', 'exists']);
+});
+
+test('unleash: a strategy without conditions is the default of the flag, not a rule', () => {
+  const on = fromUnleash({
+    features: [{ name: 'f' }, { name: 'half' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }, { featureName: 'half', environment: 'production', enabled: true }],
+    featureStrategies: [
+      { featureName: 'f', environment: 'production', name: 'default' },
+      { featureName: 'half', environment: 'production', name: 'userWithId', parameters: { userIds: 'a' } },
+      { featureName: 'half', environment: 'production', name: 'flexibleRollout', parameters: { rollout: '50', stickiness: 'default' } },
+    ],
+  });
+  const [f, half] = on.flags.map((x) => x.environments.production);
+  assert.deepEqual([f.rules.length, f.fallthrough], [0, { variant: 'on' }]);
+  assert.equal(half.rules.length, 1);
+  assert.ok(half.fallthrough.split);
+});
+
+test('unleash: a date is a time, or the environment is switched off', () => {
+  const make = (value) => fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'now', operator: 'DATE_AFTER', value }] }],
+  }).flags[0].environments.production;
+  assert.match(make('2026-12-31T10:00:00Z').rules[0].conditions[0].values[0], /^2026-12-31T10:00:00/);
+  assert.equal(make('tomorrow-ish').enabled, false);
+});
+
+test('launchdarkly: a segment of segments is not imported, and segments of an unknown environment switch the flag off', () => {
+  const flag = (env) => ({ rules: [{ clauses: [{ attribute: '', op: 'segmentMatch', values: ['staff'] }], variation: 0 }], on: true, offVariation: 1, fallthrough: { variation: 1 }, ...env });
+  const input = {
+    flags: [{ key: 'nav', variations: [{ value: true }, { value: false }], environments: { test: flag(), production: flag() } }],
+    segments: [
+      { key: 'staff', rules: [{ clauses: [{ attribute: 'email', op: 'endsWith', values: ['@x.com'] }] }] },
+      { key: 'vip', rules: [{ clauses: [{ attribute: '', op: 'segmentMatch', values: ['staff'] }] }] },
+    ],
+  };
+  const p = fromLaunchDarkly(input);
+  assert.deepEqual(p.segments.map((s) => s.key), ['staff']);
+  assert.deepEqual([p.flags[0].environments.test.enabled, p.flags[0].environments.production.enabled], [false, false]);
+  assert.equal(fromLaunchDarkly(input, 'test').flags[0].environments.test.enabled, true);
 });

@@ -9,6 +9,7 @@ import {
   type Remark,
   type Rule,
   Unmappable,
+  isoTime,
   disabled,
   flagKey,
   isObject,
@@ -78,6 +79,7 @@ function constraint(raw: unknown): Condition {
     values = values.map(Number);
     if (values.some((v) => !Number.isFinite(v))) throw new Unmappable(`a constraint on '${name}' has a value that is not a number`);
   }
+  if (operator === 'after' || operator === 'before') values = values.map(isoTime);
   if (raw.inverted === true) {
     const inverse = INVERSE[operator];
     if (!inverse) throw new Unmappable(`the inverted operator ${unleash} on '${name}' has no equivalent`);
@@ -162,6 +164,12 @@ function configure(enabled: boolean, strategies: Record<string, unknown>[], cont
   rules.sort((a, b) => Number(a.partial) - Number(b.partial));
   if (rules.filter((r) => r.partial).length > 1) {
     throw new Unmappable('it has several strategies that take only a share of the users, and one of them would shadow the others');
+  }
+  // A strategy without conditions takes everybody who is not taken before, which is what the default is for.
+  const open = rules.findIndex((r) => r.rule.conditions.length === 0);
+  if (open >= 0) {
+    const [everybody] = rules.splice(open);
+    if (everybody) return { enabled: true, off_variant: 'off', rules: rules.map((r) => r.rule), fallthrough: everybody.rule.serve };
   }
   if (strategies.length > 0 && active.length === 0) {
     context.remarks.push({ level: 'warning', message: 'all its strategies are switched off, and so it is off for everybody here' });

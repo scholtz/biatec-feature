@@ -79,7 +79,7 @@ test('unleash: segments with constraints, inverted operators and variants', () =
   assert.equal(flag(plan, 'f').kind, 'ops');
   assert.deepEqual(rule.conditions.map((c) => [c.attribute, c.operator, c.values]), [
     ['plan', 'not_one_of', ['free']], ['age', 'greater_than', [17]], ['version', 'semver_greater_or_equal', ['2.0.0']],
-    ['when', 'after', ['2027-01-01']], ['', 'in_segment', ['staff-members']],
+    ['when', 'after', ['2027-01-01T00:00:00.000Z']], ['', 'in_segment', ['staff-members']],
   ]);
   assert.ok(remarks(plan, 'warning').some((r) => r.message.includes('variants')));
 });

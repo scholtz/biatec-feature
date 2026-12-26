@@ -56,6 +56,9 @@ function client(target: Target, send: typeof fetch, scope: 'project' | 'installa
     } catch {
       parsed = undefined;
     }
+    if (response.ok && answer && parsed === undefined) {
+      throw new Error('The address does not look like the API of Biatec Feature: the answer is not JSON.');
+    }
     if (!response.ok) {
       const error = (parsed as { error?: { code?: string; message?: string } } | undefined)?.error;
       throw new Refused(response.status, error?.code ?? '', error?.message ?? `HTTP ${response.status}`);

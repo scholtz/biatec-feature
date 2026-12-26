@@ -68,6 +68,13 @@ export interface Plan {
 /** Raised by a converter for something that cannot be mapped without widening or changing the audience. */
 export class Unmappable extends Error {}
 
+/** A time as the control plane wants it. */
+export function isoTime(value: unknown): string {
+  const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
+  if (Number.isNaN(date.getTime())) throw new Unmappable(`'${String(value)}' is not a time`);
+  return date.toISOString();
+}
+
 /** The plan without some environments of the export, for those that the project does not have. */
 export function without(plan: Plan, skipped: string[]): Plan {
   if (skipped.length === 0) return plan;

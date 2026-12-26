@@ -11,6 +11,7 @@ import {
   Unmappable,
   disabled,
   guarded,
+  isoTime,
   flagKey,
   isObject,
   list,
@@ -59,12 +60,6 @@ function user(kind: unknown): boolean {
   return kind === undefined || kind === null || kind === 'user';
 }
 
-function time(value: unknown): string {
-  const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
-  if (Number.isNaN(date.getTime())) throw new Unmappable(`'${String(value)}' is not a time`);
-  return date.toISOString();
-}
-
 function clause(raw: unknown, context: Context): Condition {
   if (!isObject(raw)) throw new Unmappable('a clause is not an object');
   if (!user(raw.contextKind)) throw new Unmappable(`it targets the context kind '${String(raw.contextKind)}'`);
@@ -83,7 +78,7 @@ function clause(raw: unknown, context: Context): Condition {
     if (!name) throw new Unmappable('a clause has no attribute');
     // LaunchDarkly's key of the user is the targeting key.
     if (name === 'key') name = 'targetingKey';
-    if (operator === 'before' || operator === 'after') values = values.map(time);
+    if (operator === 'before' || operator === 'after') values = values.map(isoTime);
     if (NUMERIC.has(operator) && values.some((v) => typeof v !== 'number')) throw new Unmappable(`a clause on '${name}' compares with something that is not a number`);
     if (operator !== 'one_of' && !NUMERIC.has(operator) && operator !== 'before' && operator !== 'after' && values.some((v) => typeof v !== 'string')) {
       throw new Unmappable(`a clause on '${name}' has values that are not text`);
@@ -227,6 +222,7 @@ function segments(input: unknown[], plan: Plan, keys: Map<string, string>): void
         if (conditions.length === 0) throw new Unmappable('it has no members and no rules');
         rule = guarded('any', conditions);
       }
+      if (rule.conditions.some((c) => c.operator === 'in_segment' || c.operator === 'not_in_segment')) throw new Unmappable('it refers to another segment');
       plan.segments.push({ key: own, name, description: text(raw.description), rule });
       keys.set(key, own);
     } catch (error) {
@@ -254,6 +250,10 @@ export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): 
   const plan: Plan = { source: 'launchdarkly', segments: [], flags: [], remarks: [] };
   const keys = new Map<string, string>();
   segments(segmentList, plan, keys);
+
+  // With one environment in all flags, the segments are of that one.
+  const allEnvironments = new Set(flags.flatMap((f) => (isObject(f) && isObject(f.environments) ? Object.keys(f.environments) : [])));
+  const segmentsOf = segmentsEnvironment ?? (allEnvironments.size === 1 ? [...allEnvironments][0] : undefined);
 
   for (const raw of flags) {
     if (!isObject(raw)) continue;
@@ -294,8 +294,12 @@ export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): 
       try {
         flag.environments[env] = configure(config, parsed.names, { remarks: local, segments: keys });
         // Segments are per environment in LaunchDarkly, and the file is of one.
-        if (segmentsEnvironment !== undefined && env !== segmentsEnvironment && /"(not_)?in_segment"/.test(JSON.stringify(flag.environments[env]))) {
-          throw new Unmappable(`it uses segments, and the segments are those of '${segmentsEnvironment}'`);
+        if (env !== segmentsOf && /"(not_)?in_segment"/.test(JSON.stringify(flag.environments[env]))) {
+          throw new Unmappable(
+            segmentsOf === undefined
+              ? 'it uses segments, and it is not known which environment they are from (--segments-environment)'
+              : `it uses segments, and the segments are those of '${segmentsOf}'`,
+          );
         }
       } catch (error) {
         if (!(error instanceof Unmappable)) throw error;
@@ -305,12 +309,6 @@ export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): 
       plan.remarks.push(...local.map((r) => ({ ...r, flag: key, environment: env })));
     }
     plan.flags.push(flag);
-  }
-  if (segmentList.length > 0 && segmentsEnvironment === undefined && plan.flags.some((f) => Object.keys(f.environments).length > 1)) {
-    plan.remarks.push({
-      level: 'warning',
-      message: 'Segments are per environment in LaunchDarkly, and the file is used for all of them. Give --segments-environment so that other environments that use segments are switched off.',
-    });
   }
   if (plan.flags.length > 0) {
     plan.remarks.unshift({
