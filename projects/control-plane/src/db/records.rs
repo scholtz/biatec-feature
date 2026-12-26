@@ -17,9 +17,9 @@ macro_rules! records {
                 reviewer, comment, created_at, resolved_at }
                 json { change };
             Claim { lease, webhook, organization, name, url, secret, failures, failing_long,
-                delivery, event, created_at, attempts, old }
+                delivery, message, event, created_at, attempts, old }
                 json { data };
-            DeliveryRecord { id, event, created_at, next_at, attempts, sent_at, delivered, status,
+            DeliveryRecord { id, message, event, created_at, next_at, attempts, sent_at, delivered, status,
                 problem }
                 json { data };
             EdgeCount { environment, online, behind };

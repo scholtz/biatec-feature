@@ -8,10 +8,10 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewEdgeKey, NewEnvironment,
-    NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole, NewSdkKey, NewSession,
-    NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated, Published, Task, Transaction,
-    WebhookSettings,
+    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewDelivery, NewEdgeKey,
+    NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole,
+    NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
+    Published, Task, Transaction, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use futures::StreamExt;
@@ -1095,6 +1095,10 @@ async fn large_rows_can_be_listed() {
 
 const LEASE: Duration = Duration::from_secs(60);
 
+fn message(webhook: Uuid, data: &serde_json::Value) -> NewDelivery<'_> {
+    NewDelivery { webhook, message: Uuid::new_v4(), event: "flag.update", data }
+}
+
 async fn webhook(db: &dyn Database, name: &str, messages: usize) -> Uuid {
     let id = Uuid::new_v4();
     let settings =
@@ -1105,7 +1109,7 @@ async fn webhook(db: &dyn Database, name: &str, messages: usize) -> Uuid {
     tx.insert_webhook(&webhook).await.unwrap();
     for number in 0..messages {
         let data = json!({ "number": number });
-        tx.insert_delivery(id, "flag.update", &data).await.unwrap();
+        tx.insert_delivery(&message(id, &data)).await.unwrap();
     }
     tx.commit().await.unwrap();
     id
@@ -1187,7 +1191,9 @@ async fn a_lease_ends() {
 #[tokio::test]
 async fn a_changed_webhook_forgets_what_is_being_sent() {
     let (db, _own) = prepared().await;
-    let id = webhook(&*db, "a", 1).await;
+    let id = webhook(&*db, "a", 2).await;
+    let failed = db.claim(LEASE, 3).await.unwrap().unwrap();
+    assert!(settle(&*db, &failed, attempt(false, Some(LEASE))).await);
     let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
     let mut tx = db.begin().await.unwrap();
     let (events, projects) = (["flag".to_owned()], ["a".to_owned()]);
@@ -1208,10 +1214,15 @@ async fn a_changed_webhook_forgets_what_is_being_sent() {
     assert!(matches!(tx.webhook("another", id).await, Err(Error::NotFound)));
     tx.commit().await.unwrap();
     let again = db.claim(LEASE, 3).await.unwrap().unwrap();
-    assert_eq!((again.delivery, again.url.as_str()), (claim.delivery, "https://b"));
+    assert_eq!((again.delivery, again.url.as_str()), (failed.delivery, "https://b"));
+    assert_eq!((again.message, again.failures), (failed.message, 0));
+    assert!(settle(&*db, &again, attempt(true, None)).await);
+    let again = db.claim(LEASE, 3).await.unwrap().unwrap();
+    assert_eq!(again.delivery, claim.delivery);
 
     let mut tx = db.begin().await.unwrap();
     tx.disable_webhook(id).await.unwrap();
+    tx.drop_deliveries(id).await.unwrap();
     assert!(tx.subscriptions(OPERATOR).await.unwrap().is_empty());
     tx.commit().await.unwrap();
     assert!(db.claim(LEASE, 3).await.unwrap().is_none());
@@ -1224,12 +1235,13 @@ async fn changes_do_not_wait_for_webhooks() {
     let id = webhook(&*db, "a", 1).await;
     let mut change = db.begin().await.unwrap();
     change.subscriptions(OPERATOR).await.unwrap();
-    change.insert_delivery(id, "flag.update", &json!({})).await.unwrap();
+    let data = json!({});
+    change.insert_delivery(&message(id, &data)).await.unwrap();
     let claim = timeout(SOON, db.claim(LEASE, 3)).await.unwrap().unwrap().unwrap();
     let mut settling = db.begin().await.unwrap();
     assert!(timeout(SOON, settling.settle(&claim, &attempt(true, None))).await.unwrap().unwrap());
-    let data = json!({});
-    let more = change.insert_delivery(id, "flag.update", &data);
+    let next = message(id, &data);
+    let more = change.insert_delivery(&next);
     timeout(SOON, more).await.unwrap().unwrap();
     settling.commit().await.unwrap();
     change.commit().await.unwrap();

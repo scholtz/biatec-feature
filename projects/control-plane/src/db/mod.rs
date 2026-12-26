@@ -69,8 +69,8 @@ pub use telemetry::{
 };
 pub use timestamp::Timestamp;
 pub use webhooks::{
-    Attempt, Claim, DeliveryRecord, NewWebhook, Outbox, Subscribers, Subscription, WebhookRecord,
-    WebhookSettings, Webhooks,
+    Attempt, Claim, DeliveryRecord, NewDelivery, NewWebhook, Outbox, Subscribers, Subscription,
+    WebhookRecord, WebhookSettings, Webhooks,
 };
 
 /// Everything together, for the start of the program and for parts that change things.

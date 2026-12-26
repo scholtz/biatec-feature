@@ -2689,6 +2689,18 @@ async fn a_webhook_that_does_not_work_is_turned_off() {
     test.ok(&acme, "PATCH", &path, json!({"enabled": false})).await;
     test.ok(&acme, "PATCH", &path, json!({"enabled": true, "events": ["token"]})).await;
     assert!(test.heard().await.is_empty());
+    let log = test.ok(&acme, "GET", "/audit?limit=1", json!({})).await;
+    assert_eq!(log[0]["after"]["url_changed"], false);
+    let url = json!({"url": "https://example.com/other"});
+    test.ok(&acme, "PATCH", &path, url).await;
+    let log = test.ok(&acme, "GET", "/audit?limit=1", json!({})).await;
+    assert_eq!(log[0]["after"]["url_changed"], true);
+    assert_eq!(log[0]["before"]["host"], log[0]["after"]["host"]);
+    // A change that ended only after the webhook was turned off.
+    test.ok(&acme, "PATCH", &path, json!({"enabled": false})).await;
+    test.direct.run("update webhook_deliveries set next_at = created_at").await.unwrap();
+    test.ok(&acme, "PATCH", &path, json!({"enabled": true})).await;
+    assert!(test.heard().await.is_empty());
 
     // Turning it off works also at the limit of a day.
     test.fill_audit(1000, "flag.update", Some("change")).await;

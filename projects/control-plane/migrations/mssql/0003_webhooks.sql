@@ -24,6 +24,8 @@ go
 -- Without a foreign key: it would let every change wait for the webhook.
 create table webhook_deliveries (
     id bigint identity primary key,
+    -- The id that receivers see. Unlike the number, it is never used again after a restore.
+    message uniqueidentifier not null,
     webhook uniqueidentifier not null,
     event nvarchar(100) collate Latin1_General_100_BIN2 not null,
     data nvarchar(max) collate Latin1_General_100_BIN2 not null check (isjson(data) = 1),

@@ -13,7 +13,7 @@ pub trait Subscribers: Send {
     /// Those that are turned on.
     async fn subscriptions(&mut self, organization: &str) -> Result<Vec<Subscription>>;
     /// Sends the message soon after the commit.
-    async fn insert_delivery(&mut self, webhook: Uuid, event: &str, data: &Value) -> Result<()>;
+    async fn insert_delivery(&mut self, delivery: &NewDelivery<'_>) -> Result<()>;
 }
 
 /// A webhook is always locked before its deliveries.
@@ -22,12 +22,14 @@ pub trait Webhooks: Subscribers {
     async fn insert_webhook(&mut self, webhook: &NewWebhook<'_>) -> Result<()>;
     /// Locks it. `Error::NotFound` when it does not exist.
     async fn webhook(&mut self, organization: &str, id: Uuid) -> Result<WebhookRecord>;
-    /// What was wrong with it is forgotten, and also what is being sent at the moment.
+    /// What was wrong with it is forgotten, and also what is being sent at the moment. Messages
+    /// that wait after a failure are sent again at once.
     async fn update_webhook(&mut self, id: Uuid, webhook: &WebhookSettings<'_>) -> Result<()>;
     /// Also deletes its deliveries.
     async fn delete_webhook(&mut self, id: Uuid) -> Result<()>;
-    /// Turns it off, and does not send what is waiting.
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()>;
+    /// Does not send what is waiting. A change that has not ended yet can still add more.
+    async fn drop_deliveries(&mut self, webhook: Uuid) -> Result<()>;
     /// Locks the webhook. False when the claim is not valid any more, and nothing changes.
     /// Failures are forgotten after a success, and when no message is waiting any more.
     async fn settle(&mut self, claim: &Claim, attempt: &Attempt) -> Result<bool>;
@@ -39,6 +41,14 @@ pub trait Outbox: Send + Sync {
     /// The next message that is due, of the webhook that has waited longest. For the time of
     /// `lease`, nobody else gets a message for the same webhook.
     async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>>;
+}
+
+pub struct NewDelivery<'a> {
+    pub webhook: Uuid,
+    /// For the receiver, and the same in all attempts.
+    pub message: Uuid,
+    pub event: &'a str,
+    pub data: &'a Value,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +94,7 @@ pub struct WebhookRecord {
 #[derive(Debug, Serialize)]
 pub struct DeliveryRecord {
     pub id: i64,
+    pub message: Uuid,
     pub event: String,
     pub data: Value,
     pub created_at: Timestamp,
@@ -109,6 +120,7 @@ pub struct Claim {
     /// Whether they have failed for longer than the patience.
     pub failing_long: bool,
     pub delivery: i64,
+    pub message: Uuid,
     pub event: String,
     pub data: Value,
     pub created_at: Timestamp,

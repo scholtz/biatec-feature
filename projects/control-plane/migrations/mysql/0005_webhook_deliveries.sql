@@ -1,6 +1,8 @@
 -- Without a foreign key: it would let every change wait for the webhook.
 create table webhook_deliveries (
     id bigint auto_increment primary key,
+    -- The id that receivers see. Unlike the number, it is never used again after a restore.
+    message binary(16) not null,
     webhook binary(16) not null,
     event varchar(100) not null,
     data longtext not null check (json_valid(data)),

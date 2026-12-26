@@ -1,14 +1,13 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use serde_json::Value;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{MySql, Session};
 use crate::db::{
-    Attempt, Claim, NewWebhook, Outbox, Result, Subscribers, Subscription, WebhookRecord,
-    WebhookSettings, Webhooks,
+    Attempt, Claim, NewDelivery, NewWebhook, Outbox, Result, Subscribers, Subscription,
+    WebhookRecord, WebhookSettings, Webhooks,
 };
 
 #[async_trait]
@@ -20,10 +19,16 @@ impl Subscribers for Session {
         Ok(rows.bind(organization).fetch_all(&mut *self.0).await?)
     }
 
-    async fn insert_delivery(&mut self, webhook: Uuid, event: &str, data: &Value) -> Result<()> {
-        let query = "insert into webhook_deliveries (webhook, event, data) values (?, ?, ?)";
-        let query = sqlx::query(query).bind(webhook).bind(event).bind(Json(data));
-        query.execute(&mut *self.0).await?;
+    async fn insert_delivery(&mut self, delivery: &NewDelivery<'_>) -> Result<()> {
+        sqlx::query(
+            "insert into webhook_deliveries (webhook, message, event, data) values (?, ?, ?, ?)",
+        )
+        .bind(delivery.webhook)
+        .bind(delivery.message)
+        .bind(delivery.event)
+        .bind(Json(delivery.data))
+        .execute(&mut *self.0)
+        .await?;
         Ok(())
     }
 }
@@ -72,6 +77,11 @@ impl Webhooks for Session {
         .bind(id)
         .execute(&mut *self.0)
         .await?;
+        let query = sqlx::query(
+            "update webhook_deliveries set next_at = now(6)
+             where webhook = ? and next_at is not null",
+        );
+        query.bind(id).execute(&mut *self.0).await?;
         Ok(())
     }
 
@@ -86,13 +96,17 @@ impl Webhooks for Session {
     }
 
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()> {
-        for query in [
-            "update webhooks set enabled = false, lease = null where id = ?",
+        let query = sqlx::query("update webhooks set enabled = false, lease = null where id = ?");
+        query.bind(id).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    async fn drop_deliveries(&mut self, webhook: Uuid) -> Result<()> {
+        let query = sqlx::query(
             "update webhook_deliveries set next_at = null
              where webhook = ? and next_at is not null",
-        ] {
-            sqlx::query(query).bind(id).execute(&mut *self.0).await?;
-        }
+        );
+        query.bind(webhook).execute(&mut *self.0).await?;
         Ok(())
     }
 
@@ -180,7 +194,7 @@ impl Outbox for MySql {
         let claim = sqlx::query_as(
             "select w.lease, w.id as webhook, w.organization, w.name, w.url, w.secret, w.failures,
                  coalesce(w.failing_since < now(6) - interval ? day, false) as failing_long,
-                 d.id as delivery, d.event, d.data, d.created_at, d.attempts,
+                 d.id as delivery, d.message, d.event, d.data, d.created_at, d.attempts,
                  d.created_at < now(6) - interval ? day as old
              from webhook_deliveries d join webhooks w on w.id = d.webhook where d.id = ?",
         );

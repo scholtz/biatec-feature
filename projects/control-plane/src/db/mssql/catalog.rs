@@ -57,7 +57,7 @@ impl Catalog for SqlServer {
     }
 
     async fn deliveries(&self, organization: &str, webhook: Uuid) -> Result<Vec<DeliveryRecord>> {
-        let rows = sql("select top (50) d.id, d.event, d.data, d.created_at, d.next_at, d.attempts, d.sent_at, d.delivered,
+        let rows = sql("select top (50) d.id, d.message, d.event, d.data, d.created_at, d.next_at, d.attempts, d.sent_at, d.delivered,
                  d.status, d.problem
              from webhook_deliveries d join webhooks w on w.id = d.webhook
              where w.organization = @P1 and w.id = @P2 order by d.id desc");

@@ -194,16 +194,20 @@ pub async fn update(
         enabled: body.enabled.unwrap_or(old.enabled),
     };
     tx.update_webhook(id, &after).await?;
-    if !after.enabled {
-        tx.disable_webhook(id).await?;
+    // Also when it is turned on: a change could have added one while it was turned off.
+    if !(old.enabled && after.enabled) {
+        tx.drop_deliveries(id).await?;
     }
+    let mut now = summary(&after);
+    // The host can be the same.
+    now["url_changed"] = (after.url != old.url).into();
     let entry = AuditEntry {
         organization: Some(organization),
         actor: &principal.name,
         action: if turns_off { "webhook.disable" } else { "webhook.update" },
         target: label,
         before: Some(summary(&before)),
-        after: Some(summary(&after)),
+        after: Some(now),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -257,7 +261,7 @@ pub async fn test(
         target: &webhook.name,
         ..Default::default()
     };
-    tx.insert_delivery(id, webhooks::TEST, &webhooks::data(organization, &entry)).await?;
+    webhooks::send(&mut *tx, id, organization, &entry).await?;
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::ACCEPTED)

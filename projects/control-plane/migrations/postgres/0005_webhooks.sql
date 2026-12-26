@@ -24,6 +24,8 @@ create index on webhooks (free_at) where enabled;
 -- Without a foreign key: it would let every change wait for the webhook.
 create table webhook_deliveries (
     id bigint generated always as identity primary key,
+    -- The id that receivers see. Unlike the number, it is never used again after a restore.
+    message uuid not null,
     webhook uuid not null,
     event text not null,
     data jsonb not null,

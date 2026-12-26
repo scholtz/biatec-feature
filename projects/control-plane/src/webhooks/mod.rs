@@ -20,11 +20,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tracing::{info, warn};
+use uuid::Uuid;
 
 pub use self::sender::{Answer, Http, Message, Problem, Sender};
 pub use self::target::Targets;
 use crate::change::{AuditEntry, audit};
-use crate::db::{Attempt, AuditLog, Claim, Database, Subscription};
+use crate::db::{Attempt, AuditLog, Claim, Database, NewDelivery, Subscription};
 use crate::error::Result;
 
 /// The event of a message that somebody asks for, to see whether the webhook works.
@@ -79,7 +80,7 @@ pub fn new_secret() -> String {
 
 /// What a message says about a change. The values before and after it stay here: whoever may
 /// see them can ask for them.
-pub fn data(organization: &str, entry: &AuditEntry<'_>) -> Value {
+fn data(organization: &str, entry: &AuditEntry<'_>) -> Value {
     let short = |name: &str| match name.char_indices().nth(NAME_CHARS) {
         Some((end, _)) => format!("{}…", &name[..end]),
         None => name.to_owned(),
@@ -100,6 +101,19 @@ fn wants(subscription: &Subscription, entry: &AuditEntry<'_>) -> bool {
         && (projects.is_empty() || projects.iter().any(|p| Some(p.as_str()) == entry.project))
 }
 
+/// Stores a message for one webhook.
+pub async fn send(
+    tx: &mut dyn AuditLog,
+    webhook: Uuid,
+    organization: &str,
+    entry: &AuditEntry<'_>,
+) -> Result<()> {
+    let data = data(organization, entry);
+    let message = Uuid::new_v4();
+    let delivery = NewDelivery { webhook, message, event: entry.action, data: &data };
+    Ok(tx.insert_delivery(&delivery).await?)
+}
+
 /// Stores the messages about a change. It must never refuse the change.
 pub async fn tell(tx: &mut dyn AuditLog, organization: &str, entry: &AuditEntry<'_>) -> Result<()> {
     // Only for the webhook that is tested, which gets it in another way.
@@ -108,8 +122,7 @@ pub async fn tell(tx: &mut dyn AuditLog, organization: &str, entry: &AuditEntry<
     }
     for subscription in tx.subscriptions(organization).await? {
         if wants(&subscription, entry) {
-            let data = data(organization, entry);
-            tx.insert_delivery(subscription.id, entry.action, &data).await?;
+            send(tx, subscription.id, organization, entry).await?;
         }
     }
     Ok(())
@@ -183,6 +196,7 @@ impl Post {
         }
         if disable {
             tx.disable_webhook(claim.webhook).await?;
+            tx.drop_deliveries(claim.webhook).await?;
             let entry = AuditEntry {
                 organization: Some(&claim.organization),
                 actor: "system",
@@ -199,7 +213,7 @@ impl Post {
 
 /// `None` when the stored secret is not one. The body is the same in every attempt.
 fn message(claim: &Claim, now: i64) -> Option<Message> {
-    let id = format!("msg_{}_{}", claim.webhook.simple(), claim.delivery);
+    let id = format!("msg_{}", claim.message.simple());
     let body = json!({
         "type": claim.event,
         "timestamp": claim.created_at,
@@ -243,8 +257,6 @@ fn judge(claim: &Claim, answer: &Answer, spread: f64) -> (Attempt, bool) {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
     use crate::db::Timestamp;
 
@@ -259,6 +271,7 @@ mod tests {
             failures,
             failing_long: false,
             delivery: 7,
+            message: Uuid::nil(),
             event: "flag.update".into(),
             data: json!({ "target": "x" }),
             created_at: Timestamp::from_unix_micros(0),
@@ -288,7 +301,7 @@ mod tests {
         let (first, second) =
             (message(&claim(1, 0), 10).unwrap(), message(&claim(2, 1), 20).unwrap());
         assert_eq!((&first.id, &first.body), (&second.id, &second.body));
-        assert_eq!(first.id, "msg_00000000000000000000000000000000_7");
+        assert_eq!(first.id, "msg_00000000000000000000000000000000");
         assert_ne!(first.signature, second.signature);
         let body: Value = serde_json::from_str(&first.body).unwrap();
         assert_eq!(

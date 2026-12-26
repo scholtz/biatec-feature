@@ -1,14 +1,13 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use serde_json::Value;
 use uuid::Uuid;
 
 use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, sql};
 use crate::db::{
-    Attempt, Claim, NewWebhook, Outbox, Result, Subscribers, Subscription, UnitOfWork,
+    Attempt, Claim, NewDelivery, NewWebhook, Outbox, Result, Subscribers, Subscription, UnitOfWork,
     WebhookRecord, WebhookSettings, Webhooks,
 };
 
@@ -20,10 +19,15 @@ impl Subscribers for Session {
         rows.bind(organization).all(&mut self.db).await
     }
 
-    async fn insert_delivery(&mut self, webhook: Uuid, event: &str, data: &Value) -> Result<()> {
-        let query = sql("insert into webhook_deliveries (webhook, event, data)
-             values (@P1, @P2, @P3)");
-        query.bind(webhook).bind(event).bind(Json(data)).run(&mut self.db).await?;
+    async fn insert_delivery(&mut self, delivery: &NewDelivery<'_>) -> Result<()> {
+        sql("insert into webhook_deliveries (webhook, message, event, data)
+             values (@P1, @P2, @P3, @P4)")
+        .bind(delivery.webhook)
+        .bind(delivery.message)
+        .bind(delivery.event)
+        .bind(Json(delivery.data))
+        .run(&mut self.db)
+        .await?;
         Ok(())
     }
 }
@@ -56,6 +60,7 @@ impl Webhooks for Session {
     }
 
     async fn update_webhook(&mut self, id: Uuid, webhook: &WebhookSettings<'_>) -> Result<()> {
+        self.db.patient = true;
         sql("update webhooks set name = @P2, url = @P3, events = @P4, projects = @P5,
                  enabled = @P6, lease = null, free_at = sysutcdatetime(), failures = 0,
                  failing_since = null
@@ -68,6 +73,9 @@ impl Webhooks for Session {
         .bind(webhook.enabled)
         .run(&mut self.db)
         .await?;
+        let query = sql("update webhook_deliveries set next_at = sysutcdatetime()
+             where webhook = @P1 and next_at is not null");
+        query.bind(id).run(&mut self.db).await?;
         Ok(())
     }
 
@@ -83,14 +91,16 @@ impl Webhooks for Session {
     }
 
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()> {
+        let query = sql("update webhooks set enabled = 0, lease = null where id = @P1");
+        query.bind(id).run(&mut self.db).await?;
+        Ok(())
+    }
+
+    async fn drop_deliveries(&mut self, webhook: Uuid) -> Result<()> {
         self.db.patient = true;
-        for query in [
-            "update webhooks set enabled = 0, lease = null where id = @P1",
-            "update webhook_deliveries set next_at = null
-             where webhook = @P1 and next_at is not null",
-        ] {
-            sql(query).bind(id).run(&mut self.db).await?;
-        }
+        let query = sql("update webhook_deliveries set next_at = null
+             where webhook = @P1 and next_at is not null");
+        query.bind(webhook).run(&mut self.db).await?;
         Ok(())
     }
 
@@ -165,7 +175,7 @@ impl Outbox for SqlServer {
             "select w.lease, w.id as webhook, w.organization, w.name, w.url, w.secret, w.failures,
                  cast(iif(w.failing_since < dateadd(day, -@P2, sysutcdatetime()), 1, 0) as bit)
                      as failing_long,
-                 d.id as delivery, d.event, d.data, d.created_at, d.attempts,
+                 d.id as delivery, d.message, d.event, d.data, d.created_at, d.attempts,
                  cast(iif(d.created_at < dateadd(day, -@P2, sysutcdatetime()), 1, 0) as bit) as old
              from webhook_deliveries d join webhooks w on w.id = d.webhook where d.id = @P1",
         );

@@ -61,7 +61,7 @@ impl Catalog for MySql {
 
     async fn deliveries(&self, organization: &str, webhook: Uuid) -> Result<Vec<DeliveryRecord>> {
         let rows = sqlx::query_as(
-            "select d.id, d.event, d.data, d.created_at, d.next_at, d.attempts, d.sent_at, d.delivered,
+            "select d.id, d.message, d.event, d.data, d.created_at, d.next_at, d.attempts, d.sent_at, d.delivered,
                  d.status, d.problem
              from webhook_deliveries d join webhooks w on w.id = d.webhook
              where w.organization = ? and w.id = ? order by d.id desc limit 50",
