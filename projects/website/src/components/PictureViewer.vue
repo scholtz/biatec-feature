@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from '@lucide/vue';
 import { useSite } from '../i18n';
 
@@ -11,6 +11,7 @@ const { t } = useSite();
 const box = ref<HTMLDialogElement>();
 const stage = ref<HTMLElement>();
 const pictures = ref<{ src: string; alt: string }[]>([]);
+let anchors: HTMLAnchorElement[] = [];
 const index = ref(0);
 const full = ref(false);
 let opener: HTMLElement | undefined;
@@ -18,20 +19,24 @@ let opener: HTMLElement | undefined;
 const picture = computed(() => pictures.value[index.value]);
 const many = computed(() => pictures.value.length > 1);
 
-const collect = () =>
-  [...document.querySelectorAll<HTMLAnchorElement>('a[data-lightbox]')].map((a) => ({
-    src: a.href,
-    alt: a.querySelector('img')?.alt ?? '',
-  }));
-
-function open(anchor: HTMLAnchorElement) {
-  const all = [...document.querySelectorAll<HTMLAnchorElement>('a[data-lightbox]')];
-  pictures.value = collect();
-  index.value = Math.max(0, all.indexOf(anchor));
+async function open(anchor: HTMLAnchorElement) {
+  anchors = [...document.querySelectorAll<HTMLAnchorElement>('a[data-lightbox]')];
+  pictures.value = anchors.map((a) => ({ src: a.href, alt: a.querySelector('img')?.alt ?? '' }));
+  index.value = Math.max(0, anchors.indexOf(anchor));
   full.value = false;
   opener = anchor;
+  // The content has to exist before the dialog opens, or the focus does not find the close button.
+  await nextTick();
   box.value?.showModal();
 }
+
+// The large pictures next to the one in view are fetched before they are asked for.
+watch([pictures, index], () => {
+  for (const step of [1, -1]) {
+    const next = pictures.value[index.value + step];
+    if (next) new Image().src = next.src;
+  }
+});
 
 function onClick(event: MouseEvent) {
   // Let the browser do its own thing for "open in a new tab" and the like.
@@ -46,6 +51,7 @@ function go(step: number) {
   const count = pictures.value.length;
   if (count < 2) return;
   index.value = (index.value + step + count) % count;
+  opener = anchors[index.value];
   full.value = false;
   nextTick(() => stage.value?.scrollTo(0, 0));
 }
@@ -56,11 +62,13 @@ const closed = () => opener?.focus({ preventScroll: true });
 
 function onKey(event: KeyboardEvent) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+  // In full size the arrows are for moving around the picture.
+  if (!many.value || full.value) return;
   const rtl = box.value ? getComputedStyle(box.value).direction === 'rtl' : false;
   if (event.key === 'ArrowRight') go(rtl ? -1 : 1);
   else if (event.key === 'ArrowLeft') go(rtl ? 1 : -1);
-  else if (event.key === 'Home' && many.value) go(-index.value);
-  else if (event.key === 'End' && many.value) go(pictures.value.length - 1 - index.value);
+  else if (event.key === 'Home') go(-index.value);
+  else if (event.key === 'End') go(pictures.value.length - 1 - index.value);
   else return;
   event.preventDefault();
 }
@@ -70,15 +78,20 @@ function onBackdrop(event: MouseEvent) {
   if (event.target === box.value || (event.target === stage.value && !full.value)) close();
 }
 
-onMounted(() => document.addEventListener('click', onClick));
+// Only now is the link known to open a dialog; before, and without scripts, it leads to the picture.
+onMounted(() => {
+  document.addEventListener('click', onClick);
+  document.documentElement.classList.add('viewer-ready');
+  for (const a of document.querySelectorAll('a[data-lightbox]')) a.setAttribute('aria-haspopup', 'dialog');
+});
 onBeforeUnmount(() => document.removeEventListener('click', onClick));
 </script>
 
 <template>
   <dialog ref="box" class="viewer" :aria-label="picture?.alt || undefined" @click="onBackdrop" @keydown="onKey" @close="closed">
     <template v-if="picture">
-      <div ref="stage" class="stage" :class="{ full }">
-        <img :src="picture.src" :alt="picture.alt" :class="full ? 'out' : 'in'" @click="full = !full" />
+      <div ref="stage" class="stage" :class="{ full }" :tabindex="full ? 0 : undefined" :aria-label="full ? picture.alt : undefined" :role="full ? 'group' : undefined">
+        <img :src="picture.src" alt="" :class="full ? 'out' : 'in'" @click="full = !full" />
       </div>
       <p class="caption"><span v-if="many" class="count">{{ index + 1 }} / {{ pictures.length }}</span>{{ picture.alt }}</p>
       <div class="tools">
@@ -96,7 +109,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick));
 </template>
 
 <style>
-a[data-lightbox] { cursor: zoom-in; }
+html.viewer-ready a[data-lightbox] { cursor: zoom-in; }
 html:has(dialog.viewer[open]) { overflow: hidden; }
 </style>
 

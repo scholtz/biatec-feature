@@ -69,7 +69,7 @@ export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> =
     else if (image) {
       const src = images[`./screenshots/${image[1]}.png`];
       out.push(h('figure', [
-        h('a', { href: src, 'data-lightbox': '', 'aria-haspopup': 'dialog' }, h('img', { src, alt: image[2], width: 1920, height: 1200, loading: 'lazy' })),
+        h('a', { href: src, 'data-lightbox': '' }, h('img', { src, alt: image[2], width: 1920, height: 1200, loading: 'lazy' })),
         h('figcaption', image[2]),
       ]));
     } else if (block.startsWith('# ')) out.push(h('h1', block.slice(2)));
