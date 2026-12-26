@@ -51,31 +51,35 @@ struct Test {
 #[derive(Clone)]
 struct User(String);
 
+fn configuration(id_claim: IdClaim) -> Config {
+    Config {
+        database_url: String::new(),
+        http_addr: "127.0.0.1:0".parse().unwrap(),
+        grpc_addr: "127.0.0.1:0".parse().unwrap(),
+        internal_addr: "127.0.0.1:0".parse().unwrap(),
+        bootstrap_password: Some(PASSWORD.into()),
+        admin_group: None,
+        self_environment: "production".into(),
+        signer: None,
+        webhook_targets: Default::default(),
+        auth: AuthConfig {
+            cookie_secure: true,
+            sign_up: true,
+            max_organizations: 200,
+            links: Default::default(),
+            scim: Some(ScimConfig { url: SCIM.into(), id_claim }),
+        },
+        providers: Default::default(),
+    }
+}
+
 impl Test {
     async fn new() -> (Self, User) {
         // The reason of an internal error is only in the log.
         let log = tracing_subscriber::fmt().with_max_level(tracing::Level::ERROR);
         let _ = log.with_test_writer().try_init();
         let (db, direct, own) = database::create().await;
-        let config = Config {
-            database_url: String::new(),
-            http_addr: "127.0.0.1:0".parse().unwrap(),
-            grpc_addr: "127.0.0.1:0".parse().unwrap(),
-            internal_addr: "127.0.0.1:0".parse().unwrap(),
-            bootstrap_password: Some(PASSWORD.into()),
-            admin_group: None,
-            self_environment: "production".into(),
-            signer: None,
-            webhook_targets: Default::default(),
-            auth: AuthConfig {
-                cookie_secure: true,
-                sign_up: true,
-                max_organizations: 200,
-                links: Default::default(),
-                scim: Some(ScimConfig { url: SCIM.into(), id_claim: IdClaim::default() }),
-            },
-            providers: Default::default(),
-        };
+        let config = configuration(IdClaim::default());
         // Twice, as with two replicas.
         setup::prepare(&*db, &config).await.unwrap();
         setup::prepare(&*db, &config).await.unwrap();
@@ -3087,6 +3091,13 @@ async fn a_wrong_external_id_can_be_corrected() {
     let scim = Some(ScimConfig { url: SCIM.into(), id_claim: claim.clone() });
     test.app.auth = Arc::new(AuthConfig { scim, ..closed() });
     test.router = api::router(test.app.clone());
+    // Whoever is signed in has to do it again, and local accounts stay signed in.
+    let before = test.arrives("someone", "x", &[]).await.unwrap();
+    setup::prepare(&*test.app.db, &configuration(IdClaim::default())).await.unwrap();
+    assert!(test.person(&before).await.is_some());
+    setup::prepare(&*test.app.db, &configuration(claim.clone())).await.unwrap();
+    assert_eq!(test.person(&before).await, None);
+    assert!(test.person(&admin).await.is_some());
     let identity = |id: &str, former: &str| Identity {
         provider: "oidc",
         external_id: claim.key(id),
@@ -3118,6 +3129,7 @@ async fn a_wrong_external_id_can_be_corrected() {
     let (status, bob) = test.scim(&entra, "PATCH", &paths[1], rename("bob-2")).await;
     assert_eq!((status, &bob["externalId"]), (200, &json!("bob-2")), "{bob}");
     let bob = test.arrives_as(identity("bob-2", "unknown")).await.unwrap();
+    setup::prepare(&*test.app.db, &configuration(claim.clone())).await.unwrap();
     assert_eq!(test.person(&bob).await, account);
 }
 

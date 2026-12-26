@@ -103,7 +103,7 @@ Make the change in this order:
 
 1. Stop all replicas (`kubectl scale --replicas=0`). One that still uses the old claim would give new accounts to people who have already followed.
 2. Change the mapping of `externalId` in the identity provider. An old value that arrives after the change counts as one of the new claim. The person would then get a new account, also when theirs is disabled.
-3. Set `oidc.idClaim`, and start the replicas again.
+3. Set `oidc.idClaim`, and start the replicas again. This ends the sessions of OpenID Connect, so that everybody signs in with the new claim.
 
 Let people sign in once before the provider creates accounts: otherwise they get a new one, and roles that were given to the person, not to a group, stay with the old one.
 

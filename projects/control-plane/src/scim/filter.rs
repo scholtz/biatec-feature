@@ -176,8 +176,23 @@ impl<'a> Parser<'a> {
             let list = field.map(|(attribute, _)| attribute);
             let inner = self.any(Scope::Values(list), depth + 1)?;
             self.expect(']')?;
+            // Not in the standard, but Entra ID writes `emails[type eq "work"].value eq "a"`.
+            let inner = match self.rest().starts_with('.') {
+                true => {
+                    self.at += 1;
+                    let part = Scope::Values(list).field(self.name()?);
+                    Filter::And(inner.into(), self.condition(part)?.into())
+                }
+                false => inner,
+            };
             return Ok(Filter::Within(list, inner.into()));
         }
+        self.condition(field)
+    }
+
+    /// What comes after the name.
+    fn condition(&mut self, field: Field) -> Result<Filter> {
+        self.word();
         let start = self.at;
         let operator = match self.word().to_ascii_lowercase().as_str() {
             "pr" => {
@@ -400,6 +415,10 @@ mod tests {
             (r#"emails[type eq "work" and value co "home"]"#, false),
             (r#"emails[type eq "work" and value co "work"]"#, true),
             (r#"emails[not (type pr)]"#, true),
+            (r#"emails[type eq "work"].value co "work""#, true),
+            (r#"emails[type eq "work"].value co "home" or active eq null"#, false),
+            (r#"emails[type eq "work"].value pr and userName pr"#, true),
+            (r#"emails[type eq "work"].unknown pr"#, false),
             (r#"displayName pr"#, false),
             (r#"displayName eq null"#, true),
             (r#"displayName ne "x""#, true),
@@ -439,6 +458,8 @@ mod tests {
             "active gt true",
             "active co false",
             "emails[type pr",
+            "emails[type pr].value",
+            "emails[type pr].",
             "emails[type[value pr]]",
             "userName eq {}",
             "é eq 1",

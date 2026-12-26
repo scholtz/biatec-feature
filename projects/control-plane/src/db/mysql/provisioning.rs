@@ -65,6 +65,15 @@ impl Provisioning for Session {
         Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 
+    async fn signed_in_without(&mut self, start: &str) -> Result<Vec<Uuid>> {
+        let rows = sqlx::query_scalar(
+            "select distinct u.id from users u join sessions s on s.user_id = u.id
+             where u.provider = 'oidc' and left(u.external_id, char_length(?)) <> ?
+             order by u.id",
+        );
+        Ok(rows.bind(start).bind(start).fetch_all(&mut *self.0).await?)
+    }
+
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()> {
         sqlx::query(
             "insert into users (id, provider, external_id, username, display_name, disabled)

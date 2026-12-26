@@ -73,6 +73,13 @@ impl Provisioning for Session {
         Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 
+    async fn signed_in_without(&mut self, start: &str) -> Result<Vec<Uuid>> {
+        let rows = sql("select distinct u.id from users u join sessions s on s.user_id = u.id
+             where u.provider = 'oidc' and left(u.external_id, len(@P1)) <> @P1
+             order by u.id");
+        rows.bind(Text(start)).all(&mut self.db).await
+    }
+
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()> {
         sql("insert into users (id, provider, external_id, username, display_name, disabled)
              values (@P1, 'oidc', @P2, @P3, @P4, @P5)")

@@ -36,6 +36,9 @@ pub trait Provisioning: Send {
     /// The account that signs in with this identity. It cannot change until the end.
     async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>>;
 
+    /// Those with a session, although the id that they are known by does not start like this.
+    async fn signed_in_without(&mut self, start: &str) -> Result<Vec<Uuid>>;
+
     /// An account that nobody has signed in to.
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()>;
 
