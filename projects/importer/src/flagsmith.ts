@@ -45,6 +45,9 @@ function condition(raw: unknown): Condition {
   if (operator === 'PERCENTAGE_SPLIT') throw new Unmappable('a condition takes a share of the users');
   if (operator === 'REGEX' || operator === 'MODULO') throw new Unmappable(`the operator ${operator} has no equivalent`);
   if (!name) throw new Unmappable('a condition has no property');
+  if (value.includes(':semver') && (operator === 'EQUAL' || operator === 'NOT_EQUAL' || operator === 'IN')) {
+    throw new Unmappable(`a version in '${value}' is compared as a version, which this importer does not do for ${operator}`);
+  }
   if (operator === 'EQUAL') return { attribute: name, operator: 'one_of', values: numeric(value) };
   if (operator === 'IN') {
     let parts: string[];
@@ -186,8 +189,8 @@ function documentPlan(input: Record<string, unknown>, environment: string): Plan
   const segmentStates = new Map<string, { segment: string; priority: number; state: Record<string, unknown> }[]>();
   for (const raw of list(project.segments)) {
     if (!isObject(raw)) continue;
-    const name = text(raw.name) || `segment ${String(raw.id)}`;
-    const key = slug(name, `segment-${String(raw.id)}`);
+    const name = text(raw.name) || `segment ${String(raw.id ?? plan.segments.length + 1)}`;
+    const key = slug(name, `segment-${String(raw.id ?? plan.segments.length + 1)}`);
     try {
       const rule = flatten(raw.rules);
       const segment: PlannedSegment = { key, name, description: text(raw.description), rule };

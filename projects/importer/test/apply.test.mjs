@@ -219,3 +219,22 @@ test('launchdarkly: a segment of segments is not imported, and segments of an un
   assert.deepEqual([p.flags[0].environments.test.enabled, p.flags[0].environments.production.enabled], [false, false]);
   assert.equal(fromLaunchDarkly(input, 'test').flags[0].environments.test.enabled, true);
 });
+
+test('unleash: a full rollout by an attribute is for people who have it', () => {
+  const p = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'flexibleRollout', parameters: { rollout: '100', stickiness: 'customerId' } }],
+  });
+  const config = p.flags[0].environments.production;
+  assert.deepEqual(config.rules.map((r) => r.conditions.map((c) => c.operator)), [['exists']]);
+  assert.deepEqual(config.fallthrough, { variant: 'off' });
+});
+
+test('flagsmith: a condition on versions is not imported as text', () => {
+  const p = fromFlagsmith({
+    project: { segments: [{ id: 1, name: 'v', rules: [{ type: 'ALL', conditions: [{ property_: 'version', operator: 'NOT_EQUAL', value: '1.0.0:semver' }], rules: [] }], feature_states: [] }] },
+    feature_states: [],
+  }, 'production');
+  assert.equal(p.segments.length, 0);
+});

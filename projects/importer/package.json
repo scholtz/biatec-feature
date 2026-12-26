@@ -5,6 +5,7 @@
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",
   "type": "module",
+  "engines": { "node": ">=20" },
   "bin": { "biatec-feature-import": "dist/cli.js" },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

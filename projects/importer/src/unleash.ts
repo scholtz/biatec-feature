@@ -116,9 +116,10 @@ function strategy(raw: Record<string, unknown>, context: Context): { rule: Rule;
       const rollout = Number(parameters.rollout);
       if (!Number.isFinite(rollout) || rollout < 0 || rollout > 100) throw new Unmappable('the percentage of a gradual rollout is not a number from 0 to 100');
       if (rollout === 0) return null;
-      if (rollout === 100) return make([], on, false);
       const stickiness = text(parameters.stickiness) || 'default';
       const bucket = stickiness === 'default' || stickiness === 'random' ? undefined : attribute(stickiness);
+      // Everybody with the attribute, and only they.
+      if (rollout === 100) return make(bucket ? [{ attribute: bucket, operator: 'exists', values: [] }] : [], on, false);
       if (stickiness === 'random') {
         context.remarks.push({ level: 'warning', message: "'random' stickiness is not possible, users are kept together by their targeting key" });
       }

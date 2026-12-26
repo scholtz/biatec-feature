@@ -36,13 +36,16 @@ async function read(path: string): Promise<unknown> {
   }
 }
 
+/** Text of the export is shown as it is, but without what a terminal would obey. */
+const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+
 function report(plan: Plan): void {
   const environments = new Set(plan.flags.flatMap((f) => Object.keys(f.environments)));
   console.log(`From ${plan.source}: ${plan.flags.length} flags, ${plan.segments.length} segments, environments: ${[...environments].join(', ') || 'none'}.`);
   const marks = { info: 'note   ', warning: 'warning', review: 'REVIEW ', skipped: 'SKIPPED' } as const;
   for (const r of plan.remarks) {
     const where = [r.flag, r.environment].filter(Boolean).join(' / ');
-    console.log(`  ${marks[r.level]} ${where ? `${where}: ` : ''}${r.message}`);
+    console.log(`  ${marks[r.level]} ${plain(where ? `${where}: ${r.message}` : r.message)}`);
   }
   const review = plan.remarks.filter((r) => r.level === 'review').length;
   if (review > 0) console.log(`\n${review} configurations are switched off until somebody has looked at them.`);
@@ -129,9 +132,9 @@ async function main(): Promise<number> {
   }
   const verb = values.apply ? 'Created' : 'Would create';
   console.log(`\n${verb}: ${outcome.segments.created.length} segments, ${outcome.flags.created.length} flags.`);
-  for (const key of outcome.flags.existing) console.log(`  exists already, not changed: ${key}`);
+  for (const key of outcome.flags.existing) console.log(`  exists already, not changed: ${plain(key)}`);
   for (const key of outcome.segments.existing) console.log(`  exists already, not changed: segment ${key}`);
-  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) console.log(`  FAILED ${failure}`);
+  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) console.log(`  FAILED ${plain(failure)}`);
   for (const c of outcome.configurations) console.log(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
   if (outcome.configurations.length > 0) console.log('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Archive it, delete it, and run again.');
   if (!values.apply) console.log('\nNothing was changed. Add --apply to do it.');
