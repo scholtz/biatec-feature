@@ -105,10 +105,11 @@ impl Webhooks for Session {
     }
 
     async fn send_first(&mut self, webhook: Uuid, message: Uuid) -> Result<()> {
+        // Longer than any message is kept.
         let query =
             sql("update webhooks set free_at = sysutcdatetime() where id = @P1 and lease is null");
         query.bind(webhook).run(&mut self.db).await?;
-        let query = sql("update webhook_deliveries set next_at = dateadd(day, -1, created_at)
+        let query = sql("update webhook_deliveries set next_at = dateadd(day, -30, created_at)
              where webhook = @P1 and message = @P2");
         query.bind(webhook).bind(message).run(&mut self.db).await?;
         Ok(())

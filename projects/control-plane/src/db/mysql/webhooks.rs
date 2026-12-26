@@ -111,10 +111,11 @@ impl Webhooks for Session {
     }
 
     async fn send_first(&mut self, webhook: Uuid, message: Uuid) -> Result<()> {
+        // Longer than any message is kept.
         let query = "update webhooks set free_at = now(6) where id = ? and lease is null";
         sqlx::query(query).bind(webhook).execute(&mut *self.0).await?;
         let query = sqlx::query(
-            "update webhook_deliveries set next_at = created_at - interval 1 day
+            "update webhook_deliveries set next_at = created_at - interval 30 day
              where webhook = ? and message = ?",
         );
         query.bind(webhook).bind(message).execute(&mut *self.0).await?;

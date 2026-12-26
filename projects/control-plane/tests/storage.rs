@@ -14,6 +14,7 @@ use biatec_control_plane::db::{
     Published, Task, Transaction, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
+use biatec_proto::clock::{Clock, SystemClock};
 use futures::StreamExt;
 use serde_json::json;
 use tokio::time::timeout;
@@ -1244,12 +1245,18 @@ async fn a_locked_webhook_holds_up_no_other() {
 
 #[tokio::test]
 async fn one_message_can_go_first() {
-    let (db, _own) = prepared().await;
+    let (db, direct, _own) = database::create().await;
     let id = webhook(&*db, "a", 2).await;
     let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
     let pause = Attempt { pause: LEASE, ..attempt(false, Some(LEASE)) };
     assert!(settle(&*db, &claim, pause).await);
     assert!(db.claim(LEASE, 3).await.unwrap().is_none(), "a pause");
+    // The others have waited for nearly as long as they are kept.
+    let days = i128::from(Outdated::Deliveries.days()) * 24 * 3600 * 1_000_000;
+    let now = i128::from(SystemClock.unix_ms()) * 1_000;
+    let old = Timestamp::from_unix_micros(now - days).to_string();
+    let old = format!("update webhook_deliveries set next_at = '{}'", &old[..19]);
+    direct.run(&old).await.unwrap();
     let mut tx = db.begin().await.unwrap();
     let data = json!({});
     let urgent = message(id, &data);
