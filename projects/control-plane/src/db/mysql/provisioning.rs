@@ -2,8 +2,11 @@ use async_trait::async_trait;
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::accounts::Known;
 use super::{MySql, Session};
-use crate::db::{Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision};
+use crate::db::{
+    KnownIdentity, Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision,
+};
 
 /// Provisioned users with their accounts, for this condition or order.
 macro_rules! users {
@@ -55,12 +58,11 @@ impl Provisioning for Session {
         Ok(row.bind(id).fetch_one(&mut *self.0).await?)
     }
 
-    async fn identity(&mut self, external_id: &str) -> Result<Option<(Uuid, bool)>> {
-        let row = sqlx::query_as(
-            "select id, exists (select 1 from provisioned_users where person = u.id)
-             from users u where provider = 'oidc' and external_id = ?",
-        );
-        Ok(row.bind(external_id).fetch_optional(&mut *self.0).await?)
+    async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
+        let known = self.claim_identity("oidc", external_id).await?;
+        let Some(Known { id, disabled }) = known else { return Ok(None) };
+        let provisioned = self.is_provisioned(id).await?;
+        Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()> {

@@ -60,7 +60,9 @@ pub use monitoring::{Connections, EdgeCount, Monitoring};
 pub use organizations::{OrganizationRecord, Organizations};
 pub use people::{NewSession, NewUser, People, Person};
 pub use projects::{NewProject, ProjectRecord, Projects};
-pub use provisioning::{Provisioned, ProvisionedUser, Provisioning, UserKey, UserToProvision};
+pub use provisioning::{
+    KnownIdentity, Provisioned, ProvisionedUser, Provisioning, UserKey, UserToProvision,
+};
 pub use publishing::{
     ActiveConfig, ActiveFlag, ActiveKey, LastSnapshot, NewSnapshot, ProjectEnvironment, Publishing,
     RunningRecord,

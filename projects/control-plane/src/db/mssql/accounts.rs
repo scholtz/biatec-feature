@@ -139,15 +139,19 @@ impl SqlServer {
 }
 
 /// An account that is locked.
-struct Known {
-    id: Uuid,
-    disabled: bool,
+pub(super) struct Known {
+    pub id: Uuid,
+    pub disabled: bool,
 }
 
 impl Session {
     /// Locks the account by its id, like everything else that changes it. By the external id, the
     /// entry of the index would be locked first, and whoever changes that would wait for it.
-    async fn claim_identity(&mut self, provider: &str, external_id: &str) -> Result<Option<Known>> {
+    pub(super) async fn claim_identity(
+        &mut self,
+        provider: &str,
+        external_id: &str,
+    ) -> Result<Option<Known>> {
         let id = sql("select id from users where provider = @P1 and external_id = @P2
                  and external_bytes = cast(@P2 as varbinary(1400))");
         let id = id.bind(provider).bind(Text(external_id)).optional(&mut self.db).await?;

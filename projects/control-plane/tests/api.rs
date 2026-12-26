@@ -3008,6 +3008,39 @@ async fn an_identity_provider_reaches_only_its_own_accounts() {
     assert!(status == 404 && problem["detail"].as_str().unwrap().contains("OpenID"));
 }
 
+/// Only when the provider says so, not because it leaves `active` out.
+#[tokio::test]
+async fn a_disabled_account_is_not_enabled_by_accident() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let disabled = async |id: &str| {
+        let user = test.arrives(id, id, &[]).await.unwrap();
+        let path = format!("/users/{}", test.person(&user).await.unwrap());
+        test.ok(&admin, "PATCH", &path, json!({"disabled": true})).await;
+    };
+    let active = json!({"op": "replace", "path": "active", "value": true});
+
+    disabled("new").await;
+    let user = json!({"userName": "new", "externalId": "new"});
+    let (status, new) = test.scim(&entra, "POST", "/Users", user).await;
+    assert_eq!((status, &new["active"]), (201, &json!(false)));
+    let path = format!("/Users/{}", new["id"].as_str().unwrap());
+    let (_, new) = test.scim(&entra, "PATCH", &path, patch_op(json!([active]))).await;
+    assert_eq!(new["active"], true);
+
+    for (id, says_so) in [("a", false), ("b", true)] {
+        disabled(id).await;
+        let user = json!({"userName": id, "externalId": format!("wrong {id}"), "active": true});
+        let wrong = test.scim(&entra, "POST", "/Users", user).await.1;
+        let path = format!("/Users/{}", wrong["id"].as_str().unwrap());
+        let mut changes = vec![json!({"op": "replace", "path": "externalId", "value": id})];
+        changes.extend(says_so.then(|| active.clone()));
+        let (status, right) = test.scim(&entra, "PATCH", &path, patch_op(changes.into())).await;
+        assert_eq!((status, &right["active"]), (200, &json!(says_so)), "{right}");
+        assert_eq!(test.arrives(id, id, &[]).await.is_some(), says_so);
+    }
+}
+
 /// The operator notices later that `externalId` was mapped to the wrong attribute.
 #[tokio::test]
 async fn a_wrong_external_id_can_be_corrected() {

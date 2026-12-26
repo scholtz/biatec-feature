@@ -33,8 +33,8 @@ pub trait Provisioning: Send {
     /// `Error::NotFound` when it does not exist, or is not provisioned.
     async fn provisioned_user(&mut self, id: Uuid) -> Result<ProvisionedUser>;
 
-    /// The account that signs in with this identity, and whether it is provisioned.
-    async fn identity(&mut self, external_id: &str) -> Result<Option<(Uuid, bool)>>;
+    /// The account that signs in with this identity. It cannot change until the end.
+    async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>>;
 
     /// An account that nobody has signed in to.
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()>;
@@ -51,6 +51,13 @@ pub trait Provisioning: Send {
 
     /// The account stays, for the audit log and its roles.
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownIdentity {
+    pub person: Uuid,
+    pub disabled: bool,
+    pub provisioned: bool,
 }
 
 pub struct UserToProvision<'a> {

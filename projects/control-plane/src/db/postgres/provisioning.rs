@@ -3,7 +3,9 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{Postgres, Session};
-use crate::db::{Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision};
+use crate::db::{
+    KnownIdentity, Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision,
+};
 
 /// Provisioned users with their accounts, for this condition or order.
 macro_rules! users {
@@ -55,12 +57,18 @@ impl Provisioning for Session {
         Ok(row.bind(id).fetch_one(&mut *self.0).await?)
     }
 
-    async fn identity(&mut self, external_id: &str) -> Result<Option<(Uuid, bool)>> {
+    async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
         let row = sqlx::query_as(
-            "select id, exists (select 1 from provisioned_users where person = u.id)
-             from users u where provider = 'oidc' and external_id = $1",
+            "select id, disabled, exists (select 1 from provisioned_users where person = u.id)
+             from users u where provider = 'oidc' and external_id = $1
+             for update of u",
         );
-        Ok(row.bind(external_id).fetch_optional(&mut *self.0).await?)
+        let row = row.bind(external_id).fetch_optional(&mut *self.0).await?;
+        Ok(row.map(|(person, disabled, provisioned)| KnownIdentity {
+            person,
+            disabled,
+            provisioned,
+        }))
     }
 
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()> {

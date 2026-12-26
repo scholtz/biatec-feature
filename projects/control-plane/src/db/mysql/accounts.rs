@@ -136,10 +136,7 @@ impl MySql {
             .await?;
         // With the lock on the account, this sees whether it was provisioned meanwhile. It is a
         // statement of its own, because an `update` would lock what it reads.
-        let provisioned =
-            sqlx::query_scalar("select exists (select 1 from provisioned_users where person = ?)");
-        let provisioned: bool = provisioned.bind(id).fetch_one(&mut *tx.0).await?;
-        if !provisioned {
+        if !tx.is_provisioned(id).await? {
             sqlx::query("update users set username = ?, display_name = ? where id = ?")
                 .bind(identity.username)
                 .bind(identity.display_name)
@@ -153,15 +150,19 @@ impl MySql {
 }
 
 /// An account that is locked.
-struct Known {
-    id: Uuid,
-    disabled: bool,
+pub(super) struct Known {
+    pub id: Uuid,
+    pub disabled: bool,
 }
 
 impl Session {
     /// Locks the account by its id, like everything else that changes it. By the external id, the
     /// entry of the index would be locked first, and whoever changes that would wait for it.
-    async fn claim_identity(&mut self, provider: &str, external_id: &str) -> Result<Option<Known>> {
+    pub(super) async fn claim_identity(
+        &mut self,
+        provider: &str,
+        external_id: &str,
+    ) -> Result<Option<Known>> {
         let id = sqlx::query_scalar("select id from users where provider = ? and external_id = ?");
         let id = id.bind(provider).bind(external_id).fetch_optional(&mut *self.0).await?;
         let Some(id): Option<Uuid> = id else { return Ok(None) };
@@ -170,5 +171,11 @@ impl Session {
         // It can have changed during the wait.
         let known = row.filter(|(now, _)| now == external_id);
         Ok(known.map(|(_, disabled)| Known { id, disabled }))
+    }
+
+    pub(super) async fn is_provisioned(&mut self, person: Uuid) -> Result<bool> {
+        let row =
+            sqlx::query_scalar("select exists (select 1 from provisioned_users where person = ?)");
+        Ok(row.bind(person).fetch_one(&mut *self.0).await?)
     }
 }

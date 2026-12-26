@@ -107,8 +107,8 @@ Make the change in this order:
 
 Let people sign in once before the provider creates accounts: otherwise they get a new one, and roles that were given to the person, not to a group, stay with the old one.
 
-- The identity provider has the last word. It can enable an account again that you have disabled under *Access*.
-- After `DELETE`, the account is disabled and stays in the list, because the audit log refers to it. The same `externalId` brings it back.
+- The identity provider has the last word. With `active: true`, it enables an account again that you have disabled under *Access*.
+- After `DELETE`, the account is disabled and stays in the list, because the audit log refers to it. The same `externalId` with `active: true` brings it back.
 - Accounts that are local, or come from LDAP or GitHub, are never changed. Keep a local administrator as the way back in.
 - API tokens that somebody created keep working after their account is disabled. Revoke them under *Access*.
 - Somebody whom the identity provider lets sign in, but does not provision, still gets an account at the first sign-in, with the roles of their groups. Limit who is assigned to the application.

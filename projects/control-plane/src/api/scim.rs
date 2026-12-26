@@ -20,7 +20,9 @@ use crate::App;
 use crate::auth::{LONGEST_NAME, Principal};
 use crate::change::{AuditEntry, audit};
 use crate::config::{IdClaim, ScimConfig};
-use crate::db::{self, Provisioned, ProvisionedUser, Transaction, UserKey, UserToProvision};
+use crate::db::{
+    self, KnownIdentity, Provisioned, ProvisionedUser, Transaction, UserKey, UserToProvision,
+};
 use crate::error::Error;
 use crate::limits;
 use crate::scim::filter::Filter;
@@ -500,12 +502,12 @@ fn nobody(person: Uuid) -> String {
 
 /// The account that signs in with this id, if there is one. It is an error when it is
 /// provisioned as somebody else.
-async fn unmanaged(tx: &mut dyn Transaction, external_id: &str) -> Result<Option<Uuid>> {
+async fn unmanaged(tx: &mut dyn Transaction, external_id: &str) -> Result<Option<KnownIdentity>> {
     match tx.identity(external_id).await? {
-        Some((_, true)) => {
+        Some(KnownIdentity { provisioned: true, .. }) => {
             Err(Problem::new(Kind::Uniqueness, "another user has this externalId").into())
         }
-        account => Ok(account.map(|(person, _)| person)),
+        account => Ok(account),
     }
 }
 
@@ -541,8 +543,12 @@ async fn add(app: &App, caller: &Caller, wanted: &Wanted) -> Result<ProvisionedU
         Some(id) => unmanaged(&mut *tx, id).await?,
         None => None,
     };
-    let (id, person) = (Uuid::new_v4(), known.unwrap_or_else(Uuid::new_v4));
-    let disabled = wanted.active == Some(false);
+    let (id, person) = (Uuid::new_v4(), known.map_or_else(Uuid::new_v4, |known| known.person));
+    // An administrator can have disabled the account. Only a clear word enables it again.
+    let disabled = match wanted.active {
+        Some(active) => !active,
+        None => known.is_some_and(|known| known.disabled),
+    };
     let nobody = nobody(person);
     let external_id = wanted.external_id.as_deref().unwrap_or(&nobody);
     let account = wanted.account((id, person), external_id, disabled);
@@ -593,7 +599,7 @@ async fn update_once(
     {
         wanted.attributes["externalId"] = id.clone();
     }
-    let disabled = wanted.active.map_or(before.disabled, |active| !active);
+    let mut disabled = wanted.active.map_or(before.disabled, |active| !active);
     // It stays what the account is known by when the attribute is left out. Otherwise the
     // person would get a new account at the next sign-in, also when this one is disabled.
     let external_id = wanted.external_id.as_deref().unwrap_or(&before.external_id);
@@ -611,7 +617,14 @@ async fn update_once(
     };
     // The person has signed in with the right id before the provider knew it, and works with
     // that account.
-    let person = existing.unwrap_or(before.person);
+    let person = existing.map_or(before.person, |existing| existing.person);
+    if existing.is_some_and(|existing| existing.disabled) {
+        // An administrator has disabled it. That the former account was active says nothing
+        // about this one, only what the request itself contains.
+        let mut unknown = known.clone();
+        unknown.remove("active");
+        disabled |= !new(&unknown)?.contains_key("active");
+    }
     if existing.is_some() {
         tx.retire_identity(before.person, &nobody(before.person)).await?;
         let name = tx.person(before.person).await?.username;
@@ -667,7 +680,7 @@ async fn change(
     let apply = |before: &Document| {
         let after = patch::apply(&USER, before, &message)?;
         // Neither state would be a safe guess.
-        if !after.contains_key("active") {
+        if before.contains_key("active") && !after.contains_key("active") {
             let detail = "'active' has to be true or false";
             return Err(Problem::new(Kind::Mutability, detail));
         }

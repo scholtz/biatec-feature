@@ -8,9 +8,9 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewDelivery, NewEdgeKey,
-    NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole,
-    NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
+    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, KnownIdentity, NewDelivery,
+    NewEdgeKey, NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest,
+    NewRole, NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
     Published, Task, Terms, Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
@@ -1365,13 +1365,14 @@ async fn provisioned_accounts() {
         attributes: &attributes,
     };
     let eva = Uuid::new_v4();
+    let known = |person, provisioned| Some(KnownIdentity { person, disabled: false, provisioned });
     let mut tx = db.begin().await.unwrap();
     assert_eq!(tx.identity("e1").await.unwrap(), None);
     tx.insert_identity(&account(eva, "e1", "eva")).await.unwrap();
-    assert_eq!(tx.identity("e1").await.unwrap(), Some((eva, false)));
+    assert_eq!(tx.identity("e1").await.unwrap(), known(eva, false));
     assert!(matches!(tx.provisioned_user(eva).await, Err(Error::NotFound)));
     tx.insert_provisioned(&account(eva, "e1", "eva")).await.unwrap();
-    assert_eq!(tx.identity("e1").await.unwrap(), Some((eva, true)));
+    assert_eq!(tx.identity("e1").await.unwrap(), known(eva, true));
     assert_eq!(tx.identity("e1 ").await.unwrap(), None);
     tx.commit().await.unwrap();
     assert_eq!(sign_in("e1", "someone").await, (eva, false));
@@ -1521,7 +1522,8 @@ async fn a_sign_in_waits_for_the_identity_provider() {
             assert_ne!(other, user.person, "it is not theirs any more");
             tx.retire_identity(other, "nobody").await.unwrap();
         }
-        assert_eq!(tx.identity("e3").await.unwrap(), Some((user.person, true)));
+        let known = tx.identity("e3").await.unwrap().unwrap();
+        assert!(known.person == user.person && known.provisioned);
         tx.update_provisioned(&user).await.unwrap();
         tx.commit().await.unwrap();
     }

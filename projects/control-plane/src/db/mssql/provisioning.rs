@@ -1,10 +1,13 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use super::accounts::Known;
 use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, sql};
-use crate::db::{Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision};
+use crate::db::{
+    KnownIdentity, Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision,
+};
 
 /// Provisioned users with their accounts, for this condition or order.
 macro_rules! users {
@@ -62,12 +65,12 @@ impl Provisioning for Session {
         row.bind(id).one(&mut self.db).await
     }
 
-    async fn identity(&mut self, external_id: &str) -> Result<Option<(Uuid, bool)>> {
-        let row = sql("select u.id, cast(iif(p.person is null, 0, 1) as bit) as provisioned
-             from users u left join provisioned_users p on p.person = u.id
-             where u.provider = 'oidc' and u.external_id = @P1
-                 and u.external_bytes = cast(@P1 as varbinary(1400))");
-        row.bind(Text(external_id)).optional(&mut self.db).await
+    async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
+        let known = self.claim_identity("oidc", external_id).await?;
+        let Some(Known { id, disabled }) = known else { return Ok(None) };
+        let row = sql("select count(*) from provisioned_users where person = @P1");
+        let provisioned = row.bind(id).one::<i64>(&mut self.db).await? > 0;
+        Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 
     async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()> {
