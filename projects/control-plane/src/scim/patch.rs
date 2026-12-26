@@ -227,6 +227,10 @@ fn set_values(
     } else {
         for (index, target) in values.iter_mut().enumerate() {
             if path.filter.as_ref().is_none_or(|filter| filter.matches(target)) {
+                // A value that is chosen is replaced as a whole.
+                if operation == Operation::Replace && path.sub.is_none() {
+                    *target = Value::Null;
+                }
                 set_part(target, attribute, path.sub, value)?;
                 changed.push(index);
             }
@@ -323,6 +327,16 @@ mod tests {
             ),
             (
                 json!({"op": "replace", "path": "emails[type eq \"work\"].value", "value": "c"}),
+                "emails",
+                json!([{"value": "c", "type": "work", "primary": true}, {"value": "b"}]),
+            ),
+            (
+                json!({"op": "replace", "path": "emails[value eq \"a\"]", "value": {"value": "c"}}),
+                "emails",
+                json!([{"value": "c"}, {"value": "b"}]),
+            ),
+            (
+                json!({"op": "add", "path": "emails[value eq \"a\"]", "value": {"value": "c"}}),
                 "emails",
                 json!([{"value": "c", "type": "work", "primary": true}, {"value": "b"}]),
             ),

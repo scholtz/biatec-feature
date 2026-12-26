@@ -13,6 +13,9 @@ pub trait Provisioned: Send + Sync {
     /// The oldest first, without the first `skip`.
     async fn provisioned_users(&self, skip: i64, limit: i64) -> Result<Vec<ProvisionedUser>>;
 
+    /// In the order of their ids, those after this one.
+    async fn provisioned_users_after(&self, id: Uuid, limit: i64) -> Result<Vec<ProvisionedUser>>;
+
     async fn find_provisioned_user(&self, key: UserKey<'_>) -> Result<Option<ProvisionedUser>>;
 }
 

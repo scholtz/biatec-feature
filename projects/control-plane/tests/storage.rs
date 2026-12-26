@@ -1405,6 +1405,10 @@ async fn provisioned_accounts() {
         users.into_iter().map(|user| user.id).collect::<Vec<_>>()
     };
     assert_eq!((ids(0, 9).await, ids(1, 1).await), (vec![eva, adam], vec![adam]));
+    let first = db.provisioned_users_after(Uuid::nil(), 1).await.unwrap()[0].id;
+    let second = db.provisioned_users_after(first, 9).await.unwrap();
+    assert!(second.len() == 1 && second[0].id != first);
+    assert!(db.provisioned_users_after(second[0].id, 9).await.unwrap().is_empty());
     let find = async |key: UserKey<'_>| db.find_provisioned_user(key).await.unwrap();
     let found = find(UserKey::Id(eva)).await.unwrap();
     assert_eq!((found.external_id.as_str(), &found.attributes), ("e1", &attributes));

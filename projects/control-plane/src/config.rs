@@ -196,12 +196,41 @@ impl FromStr for IdClaim {
         if changeable {
             bail!("it must be a claim that never changes, such as sub or oid, not '{name}'");
         }
-        // Everybody would get the same account.
-        let shared = [
-            "acr", "amr", "aud", "azp", "groups", "hd", "idp", "iss", "locale", "org_id", "roles",
-            "scope", "scp", "tid", "ver", "wids", "zoneinfo",
+        // Everybody would get the same account, or a new one at every sign-in.
+        let others = [
+            "acr",
+            "aio",
+            "amr",
+            "appid",
+            "at_hash",
+            "aud",
+            "azp",
+            "c_hash",
+            "client_id",
+            "groups",
+            "hd",
+            "idp",
+            "iss",
+            "jti",
+            "locale",
+            "nonce",
+            "org_id",
+            "rh",
+            "roles",
+            "s_hash",
+            "scope",
+            "scp",
+            "session_state",
+            "sid",
+            "tid",
+            "token_use",
+            "typ",
+            "uti",
+            "ver",
+            "wids",
+            "zoneinfo",
         ];
-        if shared.contains(&lower.as_str()) {
+        if others.contains(&lower.as_str()) {
             bail!("'{name}' does not identify a person, choose a claim such as sub or oid");
         }
         // It is stored with every id.
@@ -313,7 +342,7 @@ mod tests {
         );
         assert!("x".repeat(201).parse::<IdClaim>().is_err());
         for name in
-            ["email", "UPN", "name", "cognito:username", "given_name", "phone_number", "tid"]
+            ["email", "UPN", "name", "cognito:username", "given_name", "phone_number", "tid", "sid"]
         {
             assert!(name.parse::<IdClaim>().is_err(), "{name}");
         }

@@ -342,13 +342,12 @@ async fn search(
         db.find_provisioned_user(key).await?.into_iter().for_each(add);
         return Ok((total, page));
     }
-    for start in (0..).step_by(SCANNED as usize) {
-        let users = db.provisioned_users(start, SCANNED).await?;
-        let last = users.len() < SCANNED as usize;
+    // Not by their number: it changes when somebody deletes one meanwhile.
+    let mut next = Some(Uuid::nil());
+    while let Some(last) = next {
+        let users = db.provisioned_users_after(last, SCANNED).await?;
+        next = users.last().filter(|_| users.len() == SCANNED as usize).map(|user| user.id);
         users.into_iter().for_each(&mut add);
-        if last {
-            break;
-        }
     }
     Ok((total, page))
 }
@@ -586,15 +585,21 @@ async fn update_once(
     let before = found(tx.provisioned_user(id).await)?;
     let claim = &caller.scim.id_claim;
     let known = settable(claim, &before);
-    let wanted = Wanted::new(claim, new(&known)?)?;
+    let mut wanted = Wanted::new(claim, new(&known)?)?;
+    // The provider did not see the one from the former claim, and has not removed it.
+    if let Some(id) = before.attributes.get("externalId")
+        && !known.contains_key("externalId")
+        && wanted.external_id.is_none()
+    {
+        wanted.attributes["externalId"] = id.clone();
+    }
     let disabled = wanted.active.map_or(before.disabled, |active| !active);
     // It stays what the account is known by when the attribute is left out. Otherwise the
     // person would get a new account at the next sign-in, also when this one is disabled.
     let external_id = wanted.external_id.as_deref().unwrap_or(&before.external_id);
     let same = external_id == before.external_id
         && disabled == before.disabled
-        && wanted.attributes == before.attributes
-        && known.get("externalId") == before.attributes.get("externalId");
+        && wanted.attributes == before.attributes;
     // Providers send everything again from time to time.
     if same {
         return Ok(before);

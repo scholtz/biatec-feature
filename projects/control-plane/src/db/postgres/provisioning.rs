@@ -28,6 +28,11 @@ impl Provisioned for Postgres {
         Ok(rows.bind(skip).bind(limit).fetch_all(&self.pool).await?)
     }
 
+    async fn provisioned_users_after(&self, id: Uuid, limit: i64) -> Result<Vec<ProvisionedUser>> {
+        let rows = sqlx::query_as(users!("where p.id > $1 order by p.id limit $2"));
+        Ok(rows.bind(id).bind(limit).fetch_all(&self.pool).await?)
+    }
+
     async fn find_provisioned_user(&self, key: UserKey<'_>) -> Result<Option<ProvisionedUser>> {
         let row = match key {
             UserKey::Id(id) => sqlx::query_as(users!("where p.id = $1")).bind(id),

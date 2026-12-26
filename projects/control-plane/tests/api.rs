@@ -3072,6 +3072,13 @@ async fn a_wrong_external_id_can_be_corrected() {
     // The provider does not see the id from the former claim, and sends the new one.
     let bob = test.scim(&entra, "GET", &paths[1], Value::Null).await.1;
     assert_eq!((&bob["userName"], &bob["externalId"]), (&json!("bob"), &Value::Null), "{bob}");
+    // Another change before that does not lose it.
+    let name = patch_op(json!([{"op": "replace", "path": "displayName", "value": "Bob"}]));
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], name).await.0, 200);
+    test.arrives_as(identity("bob-1", "oid-bob")).await.unwrap();
+    let filter = "/Users?filter=externalId eq \"bob-1\"";
+    let list = test.scim(&entra, "GET", filter, Value::Null).await.1;
+    assert_eq!(list["Resources"][0]["userName"], "bob", "{list}");
     let (status, bob) = test.scim(&entra, "PATCH", &paths[1], rename("bob-2")).await;
     assert_eq!((status, &bob["externalId"]), (200, &json!("bob-2")), "{bob}");
     let bob = test.arrives_as(identity("bob-2", "unknown")).await.unwrap();

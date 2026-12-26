@@ -30,6 +30,12 @@ impl Provisioned for SqlServer {
         rows.bind(skip).bind(limit).all(&mut self.connection().await?).await
     }
 
+    async fn provisioned_users_after(&self, id: Uuid, limit: i64) -> Result<Vec<ProvisionedUser>> {
+        let rows =
+            sql(users!("where p.id > @P1 order by p.id offset 0 rows fetch next @P2 rows only"));
+        rows.bind(id).bind(limit).all(&mut self.connection().await?).await
+    }
+
     async fn find_provisioned_user(&self, key: UserKey<'_>) -> Result<Option<ProvisionedUser>> {
         let row = match key {
             UserKey::Id(id) => sql(users!("where p.id = @P1")).bind(id),
