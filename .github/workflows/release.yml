@@ -15,6 +15,8 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    # The coverage of main is what pull requests are compared with.
+    secrets: { CODECOV_TOKEN: "${{ secrets.CODECOV_TOKEN }}" }
 
   images:
     needs: ci

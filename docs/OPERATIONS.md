@@ -238,3 +238,7 @@ curl -fsSL https://raw.githubusercontent.com/scholtz/biatec-feature/main/project
 gpg --show-keys biatec.gpg   # must show C94E26E2D7378862D9E51229A2DA44A160966693
 helm pull oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature --version <version> --verify --keyring biatec.gpg
 ```
+
+### Coverage
+
+CI uploads the test coverage to [Codecov](https://about.codecov.io) with `codecov.yml`: Rust (all crates), `events-js` and the Terraform provider, each with its own flag and component. To turn it on, install the Codecov GitHub app for the repository and store its upload token as the repository secret `CODECOV_TOKEN` (*Settings, Secrets and variables, Actions*). Without the secret, the uploads fail without failing CI. Pull requests from forks have no secret and are not uploaded; Dependabot needs the same value as a Dependabot secret. The limits that fail CI stay in the jobs (80 % of lines in Rust, 95 % in `events-js`); Codecov reports and comments; only the statuses of the engine and the edge can fail a check (add them as required checks to make them block the merge).

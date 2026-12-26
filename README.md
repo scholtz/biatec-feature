@@ -12,6 +12,8 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 - **Open to AI assistants.** They can read, try out, change and propose over the Model Context Protocol (MCP), with the permissions of an API token. [How to connect](https://feature.biatec.io/docs/assistants)
 - **Tells your other systems.** Webhooks send each change as a signed message. [How it works](https://feature.biatec.io/docs/webhooks)
 
+[![Coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg)](https://codecov.io/gh/scholtz/biatec-feature)
+
 [Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 
 ## Try it
