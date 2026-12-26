@@ -342,7 +342,7 @@ async fn update_once(
         disabled |= !new(&unknown)?.contains_key("active");
     }
     if existing.is_some() {
-        tx.retire_identity(before.person, &nobody(before.person)).await?;
+        tx.retire_identity(before.person, &nobody(before.person), person).await?;
         let name = tx.person(before.person).await?.username;
         let after = json!({ "account": before.person, "disabled": true, "replacedBy": person });
         log(&mut *tx, caller, "user.update", &name, (None, after)).await?;

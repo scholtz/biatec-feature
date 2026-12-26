@@ -130,7 +130,18 @@ impl Provisioning for Session {
         Ok(())
     }
 
-    async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()> {
+    async fn retire_identity(
+        &mut self,
+        person: Uuid,
+        external_id: &str,
+        successor: Uuid,
+    ) -> Result<()> {
+        sql("update users set grouped = 1 where id = @P2
+                 and exists (select 1 from users where id = @P1 and grouped = 1)")
+        .bind(person)
+        .bind(successor)
+        .run(&mut self.db)
+        .await?;
         let query =
             sql("update users set external_id = @P2, disabled = 1, groups = '[]' where id = @P1");
         query.bind(person).bind(Text(external_id)).run(&mut self.db).await?;

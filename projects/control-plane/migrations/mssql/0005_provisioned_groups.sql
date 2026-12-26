@@ -21,5 +21,6 @@ create table provisioned_members (
     index provisioned_members_by_user (user_id)
 );
 alter table provisioned_members set (lock_escalation = disable);
--- Whether they have ever been in one. From then on the groups of the token do not count.
-alter table provisioned_users add grouped bit not null default 0;
+-- Whether the person has ever been in one. From then on the groups of the token do not count,
+-- also when the provider deletes the user and creates it again.
+alter table users add grouped bit not null default 0;

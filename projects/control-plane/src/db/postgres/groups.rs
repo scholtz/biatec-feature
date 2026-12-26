@@ -143,7 +143,8 @@ impl GroupProvisioning for Session {
 
     async fn add_members(&mut self, group: Uuid, users: &[Uuid]) -> Result<()> {
         sqlx::query(
-            "update provisioned_users set grouped = true where id = any($1) and not grouped",
+            "update users u set grouped = true from provisioned_users p
+             where p.id = any($1) and u.id = p.person and not u.grouped",
         )
         .bind(users)
         .execute(&mut *self.0)
@@ -178,7 +179,7 @@ impl GroupProvisioning for Session {
                          join provisioned_members m on m.group_id = g.id
                      where m.user_id = p.id and g.external_key is not null) n), '{}')
              from provisioned_users p
-             where p.id = any($1) and p.grouped and u.id = p.person",
+             where p.id = any($1) and u.grouped and u.id = p.person",
         )
         .bind(users)
         .execute(&mut *self.0)

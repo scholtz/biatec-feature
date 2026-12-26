@@ -147,10 +147,11 @@ impl GroupProvisioning for Session {
     async fn add_members(&mut self, group: Uuid, users: &[Uuid]) -> Result<()> {
         self.db.patient = true;
         for users in users.chunks(AT_ONCE) {
-            sql("update p set grouped = 1
+            sql("update u set grouped = 1
                  from openjson(@P1) with (id uniqueidentifier '$') i
                      join provisioned_users p on p.id = i.id
-                 where p.grouped = 0 option (loop join)")
+                     join users u on u.id = p.person
+                 where u.grouped = 0 option (loop join)")
             .bind(Json(users))
             .run(&mut self.db)
             .await?;
@@ -196,7 +197,7 @@ impl GroupProvisioning for Session {
                  from openjson(@P1) with (id uniqueidentifier '$') i
                      join provisioned_users p on p.id = i.id
                      join users u on u.id = p.person
-                 where p.grouped = 1 option (loop join)")
+                 where u.grouped = 1 option (loop join)")
             .bind(Json(users))
             .run(&mut self.db)
             .await?;

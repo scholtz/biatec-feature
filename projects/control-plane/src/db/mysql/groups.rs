@@ -147,7 +147,8 @@ impl GroupProvisioning for Session {
 
     async fn add_members(&mut self, group: Uuid, users: &[Uuid]) -> Result<()> {
         sqlx::query(
-            "update provisioned_users set grouped = true where not grouped and id in (
+            "update users u join provisioned_users p on p.person = u.id set u.grouped = true
+             where not u.grouped and p.id in (
                  select uuid_to_bin(x) from json_table(?, '$[*]' columns (x char(36) path '$')) i)",
         )
         .bind(Json(users))
@@ -187,7 +188,7 @@ impl GroupProvisioning for Session {
                      select g.external_key from provisioned_groups g
                          join provisioned_members m on m.group_id = g.id
                      where m.user_id = p.id and g.external_key is not null) n), json_array())
-             where p.grouped and p.id in (
+             where u.grouped and p.id in (
                  select uuid_to_bin(x) from json_table(?, '$[*]' columns (x char(36) path '$')) i)",
         )
         .bind(Json(users))

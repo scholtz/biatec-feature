@@ -1437,7 +1437,7 @@ async fn provisioned_accounts() {
     // It moves to another account, and the old one is nobody's.
     let other = sign_in("e3", "eva").await.0;
     let mut tx = db.begin().await.unwrap();
-    tx.retire_identity(eva, "retired").await.unwrap();
+    tx.retire_identity(eva, "retired", other).await.unwrap();
     let moved = UserToProvision { person: other, ..account(eva, "e3", "eva") };
     tx.update_provisioned(&moved).await.unwrap();
     tx.commit().await.unwrap();
@@ -1639,7 +1639,7 @@ async fn a_sign_in_waits_for_the_identity_provider() {
         let mut tx = db.begin().await.unwrap();
         if let Some((other, _)) = arrived.unwrap().unwrap() {
             assert_ne!(other, user.person, "it is not theirs any more");
-            tx.retire_identity(other, "nobody").await.unwrap();
+            tx.retire_identity(other, "nobody", user.person).await.unwrap();
         }
         let known = tx.identity("e3").await.unwrap().unwrap();
         assert!(known.person == user.person && known.provisioned == Some(user.id));

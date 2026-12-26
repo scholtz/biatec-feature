@@ -116,15 +116,8 @@ impl Accounts for Postgres {
         .bind(identity.display_name)
         .execute(&mut *tx)
         .await?;
-        // In the same way, those that the provider has put into groups.
-        sqlx::query(
-            "update users set groups = $2 where id = $1
-                 and not exists (select 1 from provisioned_users where person = $1 and grouped)",
-        )
-        .bind(id)
-        .bind(identity.groups)
-        .execute(&mut *tx)
-        .await?;
+        let groups = sqlx::query("update users set groups = $2 where id = $1 and not grouped");
+        groups.bind(id).bind(identity.groups).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok((id, disabled))
     }

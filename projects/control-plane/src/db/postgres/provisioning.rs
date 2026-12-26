@@ -133,7 +133,20 @@ impl Provisioning for Session {
         Ok(())
     }
 
-    async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()> {
+    async fn retire_identity(
+        &mut self,
+        person: Uuid,
+        external_id: &str,
+        successor: Uuid,
+    ) -> Result<()> {
+        sqlx::query(
+            "update users u set grouped = true from users old
+             where u.id = $2 and old.id = $1 and old.grouped",
+        )
+        .bind(person)
+        .bind(successor)
+        .execute(&mut *self.0)
+        .await?;
         let query = sqlx::query(
             "update users set external_id = $2, disabled = true, groups = '{}' where id = $1",
         );

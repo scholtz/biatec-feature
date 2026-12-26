@@ -3168,7 +3168,14 @@ async fn an_identity_provider_manages_groups() {
         groups.sort_by_key(|group| group.to_string());
         Value::from(groups)
     };
-    let may = async |user: &User| test.call(user, "GET", "/projects", json!({})).await.0 == 200;
+    // The list contains only what somebody has a role for.
+    test.ok(&admin, "POST", "/projects", json!({"key": "web", "name": "Web"})).await;
+    let may = async |user: &User| {
+        let projects = test.ok(user, "GET", "/projects", json!({})).await;
+        !projects.as_array().unwrap().is_empty()
+    };
+    let stranger = test.arrives("stranger", "stranger", &["other"]).await.unwrap();
+    assert!(!may(&stranger).await);
 
     // The groups of the token count until the provider says something about the person.
     let empty = json!({"displayName": "Empty"});
@@ -3232,8 +3239,28 @@ async fn an_identity_provider_manages_groups() {
     assert!(evas.contains(&(&json!(true), &json!([]))), "{evas:?}");
     assert!(evas.contains(&(&json!(false), &json!(["staff"]))), "{evas:?}");
 
-    // Somebody leaves, and then the group goes.
+    // Also when it takes her out of all groups before it finds that out.
+    let members =
+        |op: &str| patch_op(json!([{"op": op, "path": "members", "value": [{"value": eva_id}]}]));
+    assert_eq!(test.scim(&entra, "PATCH", &path, members("remove")).await.0, 200);
+    let third = test.arrives("third-eva", "eva3", &["Staff"]).await.unwrap();
+    assert!(may(&third).await);
+    let rename = json!([{"op": "replace", "path": "externalId", "value": "third-eva"}]);
+    assert_eq!(test.scim(&entra, "PATCH", &user, patch_op(rename)).await.0, 200);
+    let third = test.arrives("third-eva", "eva3", &["Staff"]).await.unwrap();
+    assert!(!may(&third).await);
+
+    // Somebody leaves, comes back, and is still only in the groups of the provider.
     assert_eq!(test.scim(&entra, "DELETE", &user, Value::Null).await.0, 204);
+    let back = json!({"userName": "eva", "externalId": "third-eva", "active": true});
+    let (status, back) = test.scim(&entra, "POST", "/Users", back).await;
+    assert_eq!(status, 201);
+    let third = test.arrives("third-eva", "eva3", &["Staff"]).await.unwrap();
+    assert!(!may(&third).await);
+    let user = format!("/Users/{}", back["id"].as_str().unwrap());
+    assert_eq!(test.scim(&entra, "DELETE", &user, Value::Null).await.0, 204);
+
+    // Then the group goes.
     let (_, group) = test.scim(&entra, "GET", &path, Value::Null).await;
     assert_eq!(group["members"][0]["value"], *bob_id, "{group}");
     assert_eq!(group["members"].as_array().unwrap().len(), 1);
