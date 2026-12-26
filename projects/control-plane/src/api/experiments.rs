@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -8,6 +8,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use biatec_proto::MAX_METRIC_VALUE;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::installation::own_flag;

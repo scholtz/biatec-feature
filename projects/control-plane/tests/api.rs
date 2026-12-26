@@ -2,6 +2,7 @@
 //! databases can be created; every test gets its own.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -19,6 +20,7 @@ use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::{App, api, internal, setup};
 use biatec_engine::FlagSet;
+use biatec_proto::clock::{Clock, SystemClock};
 use biatec_proto::sha256;
 use biatec_proto::sync::sync_service_server::SyncService;
 use biatec_proto::sync::{
@@ -79,6 +81,7 @@ impl Test {
             providers: Default::default(),
             self_environment: config.self_environment.into(),
             turns: Default::default(),
+            clock: Arc::new(SystemClock),
         };
         let test = Self { direct, router: api::router(app.clone()), app, _own: own };
         let admin = test.login("admin").await;
@@ -693,6 +696,45 @@ async fn experiment_from_start_to_result() {
     assert_eq!(test.direct.number(unrelated).await, 0);
     test.ok(&admin, "POST", &format!("{experiments}/cta/stop"), json!({})).await;
     test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=1"), split(60_000)).await;
+}
+
+/// In seconds. Stands still until a test sets it.
+#[derive(Default)]
+struct Stopped(AtomicI64);
+
+impl Clock for Stopped {
+    fn unix_ms(&self) -> i64 {
+        self.0.load(Ordering::Relaxed) * 1000
+    }
+}
+
+#[tokio::test]
+async fn trials_and_own_flags_follow_the_clock() {
+    let (mut test, admin) = Test::new().await;
+    let clock = Arc::new(Stopped::default());
+    test.app.clock = clock.clone();
+    test.app.self_environment = "development".into();
+    test.router = api::router(test.app.clone());
+    let own = "/projects/biatec-feature";
+    let flag = json!({"key": "timed", "type": "boolean"});
+    test.ok(&admin, "POST", &format!("{own}/flags"), flag).await;
+    let config = json!({"enabled": true, "fallthrough": {"variant": "off"}, "rules": [
+        {"conditions": [
+            {"attribute": "$flagd.timestamp", "operator": "greater_or_equal", "values": [100]}],
+         "serve": {"variant": "on"}}]});
+    let path = format!("{own}/flags/timed/environments/development?version=0");
+    test.ok(&admin, "PUT", &path, config).await;
+    test.app.hub.refresh().await.unwrap();
+    for (time, expected) in [(99, "off"), (100, "on")] {
+        clock.0.store(time, Ordering::Relaxed);
+        let trial = json!({"environment": "development", "flag": "timed", "context": {}});
+        let result = test.ok(&admin, "POST", &format!("{own}/evaluate"), trial).await;
+        assert_eq!(result["variant"], expected);
+        let all = test.ok(&admin, "POST", "/self/ofrep/v1/evaluate/flags", json!({})).await;
+        let flags = all["flags"].as_array().unwrap();
+        let timed = flags.iter().find(|flag| flag["key"] == "timed").unwrap();
+        assert_eq!(timed["variant"], expected);
+    }
 }
 
 #[tokio::test]

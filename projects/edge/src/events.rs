@@ -5,10 +5,10 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
 
+use biatec_proto::clock::Clock;
 use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
 use biatec_proto::{MAX_MESSAGE_BYTES, sha256};
 use prost::Message;
@@ -120,8 +120,8 @@ impl Default for Buffer {
     }
 }
 
-#[derive(Default)]
 pub struct Events {
+    clock: Arc<dyn Clock>,
     buffer: Mutex<Buffer>,
     pub dropped: AtomicU64,
 }
@@ -132,11 +132,11 @@ pub fn unit(project: &str, targeting_key: &str) -> String {
     hash[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
 impl Events {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self { clock, buffer: Mutex::default(), dropped: AtomicU64::default() }
+    }
+
     pub fn count(&self, project: &str, flag: &str, variant: Option<&str>) {
         let key = (project.to_owned(), flag.to_owned(), variant.unwrap_or_default().to_owned());
         *lock(&self.buffer).counts.entry(key).or_default() += 1;
@@ -145,7 +145,7 @@ impl Events {
     pub fn exposure(&self, project: &str, experiment_id: &str, unit: String, variant: &str) {
         let mut buffer = lock(&self.buffer);
         let key = (experiment_id.to_owned(), unit, variant.to_owned());
-        if buffer.exposures.add(project, key, now_ms()) {
+        if buffer.exposures.add(project, key, self.clock.unix_ms()) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -154,8 +154,13 @@ impl Events {
         let mut buffer = lock(&self.buffer);
         buffer.next_metric += 1;
         let number = buffer.next_metric;
-        let metric =
-            MetricEvent { project: project.to_owned(), name, unit, value, timestamp_ms: now_ms() };
+        let metric = MetricEvent {
+            project: project.to_owned(),
+            name,
+            unit,
+            value,
+            timestamp_ms: self.clock.unix_ms(),
+        };
         if buffer.metrics.add(project, number, metric) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -201,8 +206,42 @@ impl Events {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    use std::sync::atomic::AtomicI64;
+
     use super::*;
+
+    /// In milliseconds. Stands still until a test sets it.
+    #[derive(Default)]
+    pub struct Stopped(pub AtomicI64);
+
+    impl Clock for Stopped {
+        fn unix_ms(&self) -> i64 {
+            self.0.load(Ordering::Relaxed)
+        }
+    }
+
+    impl Default for Events {
+        fn default() -> Self {
+            Self::new(Arc::new(Stopped::default()))
+        }
+    }
+
+    #[test]
+    fn the_first_exposure_and_every_metric_have_their_time() {
+        let clock = Arc::new(Stopped::default());
+        let events = Events::new(clock.clone());
+        for time in [1_000, 2_000] {
+            clock.0.store(time, Ordering::Relaxed);
+            events.exposure("p", "e", unit("p", "u"), "on");
+            events.metric("p", "m".into(), unit("p", "u"), 1.0);
+        }
+        let batch = events.next_batch().unwrap();
+        assert_eq!(batch.exposures.iter().map(|e| e.timestamp_ms).collect::<Vec<_>>(), [1_000]);
+        let mut metrics: Vec<_> = batch.metrics.iter().map(|m| m.timestamp_ms).collect();
+        metrics.sort();
+        assert_eq!(metrics, [1_000, 2_000]);
+    }
 
     #[test]
     fn batches_are_retried_unchanged_until_confirmed() {

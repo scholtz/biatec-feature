@@ -311,7 +311,7 @@ pub async fn own_flags(
     let mut flags = Vec::new();
     if let Some(set) = own_flag_set(&app) {
         for key in set.keys() {
-            if let Ok(e) = set.evaluate(key, &context, 0) {
+            if let Ok(e) = set.evaluate(key, &context, app.clock.unix()) {
                 let mut flag = json!({ "key": key, "reason": e.reason.as_str() });
                 if let (Some(value), Some(variant)) = (e.value, e.variant) {
                     flag["value"] = value.clone();
@@ -334,6 +334,6 @@ fn own_flag_set(app: &App) -> Option<FlagSet> {
 pub fn own_flag(app: &App, key: &str, default: bool) -> bool {
     let context = json!({});
     own_flag_set(app)
-        .and_then(|set| set.evaluate(key, &context, 0).ok()?.value?.as_bool())
+        .and_then(|set| set.evaluate(key, &context, app.clock.unix()).ok()?.value?.as_bool())
         .unwrap_or(default)
 }

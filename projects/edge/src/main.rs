@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use biatec_proto::clock::{Clock, SystemClock};
 use biatec_proto::flagd::evaluation_v1::service_server::ServiceServer as EvaluationV1;
 use biatec_proto::flagd::evaluation_v2::service_server::ServiceServer as EvaluationV2;
 use biatec_proto::flagd::sync::flag_sync_service_server::FlagSyncServiceServer;
@@ -50,7 +51,8 @@ async fn main() -> Result<()> {
         cache,
         store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },
     ));
-    let events = Arc::new(events::Events::default());
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let events = Arc::new(events::Events::new(clock.clone()));
     let source: Arc<dyn Source> =
         Arc::new(Grpc::new(&config.upstream_url, config.upstream_ca.as_deref(), &config.edge_key)?);
     let upstream = Arc::new(upstream::Upstream::new(
@@ -77,6 +79,7 @@ async fn main() -> Result<()> {
         refetches: Arc::new(http::refetches(config.rate_limit)),
         streams: limit::Streams::new(config.streams),
         context_values: context_values.clone(),
+        clock: clock.clone(),
     };
     let serve = |name: &'static str, addr, router: axum::Router, stop: watch::Receiver<bool>| async move {
         let listener = TcpListener::bind(addr).await.with_context(|| format!("{name} {addr}"))?;
@@ -112,7 +115,7 @@ async fn main() -> Result<()> {
         let Some(addr) = config.flagd_addr else { return Ok(()) };
         info!(%addr, require_key = config.flagd_require_key, "flagd listening");
         let require_key = config.flagd_require_key;
-        let service = flagd::Flagd { store, events, require_key, context_values };
+        let service = flagd::Flagd { store, events, require_key, context_values, clock };
         Server::builder()
             .http2_keepalive_interval(Some(Duration::from_secs(20)))
             .add_service(FlagSyncServiceServer::new(service.clone()))

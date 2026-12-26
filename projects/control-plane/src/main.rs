@@ -13,6 +13,7 @@ use biatec_control_plane::{
     internal, logging, setup,
 };
 use biatec_proto::MAX_MESSAGE_BYTES;
+use biatec_proto::clock::SystemClock;
 use biatec_proto::sync::sync_service_server::SyncServiceServer;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -64,6 +65,7 @@ async fn main() -> Result<()> {
         providers: providers(config.providers),
         self_environment: config.self_environment.into(),
         turns: Default::default(),
+        clock: Arc::new(SystemClock),
     };
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {
