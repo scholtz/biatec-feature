@@ -988,9 +988,7 @@ mod tests {
     async fn in_process_exposures_with_a_context_count_only_for_participants() {
         let app = app(0, json!({}));
         app.store.install(with_experiment(), false).unwrap();
-        let event = |key: &str, context: Value| {
-            json!({"flag": "public", "variant": "on", "targetingKey": key, "context": context})
-        };
+        let event = |key: &str, context: Value| json!({"flag": "public", "variant": "on", "targetingKey": key, "context": context});
         let body = json!({"exposures": [
             event("u", json!({"plan": "pro"})),
             event("s", json!({"staff": true})),

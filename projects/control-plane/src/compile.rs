@@ -743,7 +743,11 @@ mod tests {
 
         source.experiments.clear();
         assert!(!marked(&compile(&source).unwrap()));
-        source.experiments.push(RunningExperiment { id: "1".into(), key: "e".into(), flag: "f".into() });
+        source.experiments.push(RunningExperiment {
+            id: "1".into(),
+            key: "e".into(),
+            flag: "f".into(),
+        });
         source.flags[0].config.enabled = false;
         assert!(!marked(&compile(&source).unwrap()), "a disabled flag has no metadata");
         source.flags[0].metadata.insert(EXPOSURE_MARKER.into(), json!(true));
