@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/organization', component: () => import('./views/OrganizationView.vue') },
     { path: '/invitation', component: () => import('./views/InvitationView.vue') },
     { path: '/access', component: () => import('./views/AccessView.vue') },
+    { path: '/webhooks', component: () => import('./views/WebhooksView.vue') },
     { path: '/audit', component: () => import('./views/AuditView.vue') },
     {
       path: '/projects/:project',

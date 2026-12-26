@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::Router;
@@ -2549,7 +2549,12 @@ impl Test {
     /// The address, and the event with what has changed, of everything that is due.
     async fn heard(&self) -> Vec<(String, String)> {
         let (post, receiver) = self.post();
-        while post.send_one().await.unwrap() {}
+        // The clock of the database can go back a little, and then nothing is due for a moment.
+        let waiting = "select count(*) from webhook_deliveries where next_at is not null";
+        let end = Instant::now() + Duration::from_secs(20);
+        while post.send_one().await.unwrap() || self.direct.number(waiting).await > 0 {
+            assert!(Instant::now() < end, "messages are still waiting");
+        }
         let messages = std::mem::take(&mut *receiver.messages.lock().unwrap());
         let heard = messages.into_iter().map(|message| {
             let (event, target) = (&message.body["type"], &message.body["data"]["target"]);

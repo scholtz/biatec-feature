@@ -6,7 +6,7 @@ import type { AuditEntry } from '../api';
 import { attempt } from '../state';
 import PersonBadge from '../components/PersonBadge.vue';
 import ChangeDiff from '../components/ChangeDiff.vue';
-import { isMessage, t, time } from '../i18n';
+import { actionLabel, t, time } from '../i18n';
 
 const props = defineProps<{ project?: string }>();
 const entries = ref<AuditEntry[]>([]);
@@ -29,11 +29,6 @@ async function load() {
   });
 }
 onMounted(load);
-// Actions of a newer server are shown as they are.
-function actionLabel(action: string) {
-  const key = `action.${action}`;
-  return isMessage(key) ? t(key) : action;
-}
 </script>
 
 <template>

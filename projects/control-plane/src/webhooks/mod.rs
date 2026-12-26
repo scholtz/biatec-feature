@@ -186,7 +186,13 @@ impl Post {
                 Ok(Some(claim)) => {
                     let post = self.clone();
                     let organization = claim.organization.clone();
-                    sending.add(organization, async move { post.deliver(claim).await });
+                    sending.add(organization, async move {
+                        let webhook = claim.webhook;
+                        if let Err(error) = post.deliver(claim).await {
+                            // The lease ends, and then it is sent again.
+                            warn!(%error, %webhook, "the result of a message is lost");
+                        }
+                    });
                     continue;
                 }
                 Ok(None) => IDLE,
@@ -208,12 +214,12 @@ impl Post {
         let claim = self.db.claim(&TERMS).await?;
         let found = claim.is_some();
         if let Some(claim) = claim {
-            self.deliver(claim).await;
+            self.deliver(claim).await?;
         }
         Ok(found)
     }
 
-    async fn deliver(&self, claim: Claim) {
+    async fn deliver(&self, claim: Claim) -> Result<()> {
         let answer = match message(&claim, self.clock.unix()) {
             Some(message) => self.sender.send(&message).await,
             None => Answer::Failed(Problem::Other),
@@ -221,10 +227,15 @@ impl Post {
         let (attempt, disable) = judge(&claim, &answer, rand::rng().random_range(0.8..1.2));
         // Without the address, which can be a secret.
         info!(webhook = %claim.webhook, delivery = claim.delivery, ?attempt, "message sent");
-        if let Err(error) = self.settle(&claim, &attempt, disable).await {
-            // The lease ends, and then it is sent again.
-            warn!(%error, webhook = %claim.webhook, "the result of a message is lost");
+        // Otherwise the receiver would get a message again that it has accepted.
+        for _ in 0..2 {
+            match self.settle(&claim, &attempt, disable).await {
+                Ok(()) => return Ok(()),
+                Err(error) => warn!(%error, webhook = %claim.webhook, "storing a result failed"),
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
+        self.settle(&claim, &attempt, disable).await
     }
 
     async fn settle(&self, claim: &Claim, attempt: &Attempt, disable: bool) -> Result<()> {

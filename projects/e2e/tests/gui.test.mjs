@@ -1,6 +1,7 @@
 // Uses the GUI in Chrome like a person. SCREENSHOTS=<directory> keeps pictures.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Session, adminPassword, edge, evaluate, inGroups, unique, until } from '../lib.mjs';
@@ -17,8 +18,8 @@ async function signIn(username, password) {
   opened.setDefaultTimeout(8000);
   opened.on('dialog', (dialog) => dialog.accept());
   opened.on('pageerror', (e) => problems.push(e.message));
-  // The browser logs expected answers such as 401 before the sign-in, 409 for approvals and 422 for mistakes.
-  opened.on('console', (m) => m.type() === 'error' && !/status of (401|409|422)/.test(m.text()) && problems.push(m.text()));
+  // The browser logs expected answers such as 401 before the sign-in, 404 for things that somebody else deleted, 409 for approvals and 422 for mistakes.
+  opened.on('console', (m) => m.type() === 'error' && !/status of (401|404|409|422)/.test(m.text()) && problems.push(m.text()));
   await opened.goto(`${base}/projects/${project}/flags`);
   await opened.getByLabel('User name').waitFor();
   if (await opened.getByText('Local account').isVisible()) await opened.getByText('Local account').click();
@@ -258,6 +259,79 @@ test('users, roles, tokens and edge keys', async () => {
   await page.getByRole('combobox', { name: 'Environment', exact: true }).selectOption('staging');
   await page.getByRole('button', { name: 'Create key' }).click();
   await secret('bfe');
+});
+
+test('a webhook with a test message', async () => {
+  const messages = [];
+  let answer = 204;
+  const receiver = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    messages.push(JSON.parse(body));
+    // Slow enough to see the page while the message is on its way.
+    setTimeout(() => response.writeHead(answer).end(), 4000);
+  });
+  await new Promise((resolve) => receiver.listen(0, '0.0.0.0', resolve));
+  try {
+    const name = unique('tickets');
+    await page.getByRole('link', { name: 'Webhooks' }).click();
+    await page.getByRole('button', { name: 'New webhook' }).click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Address').fill(`http://host.docker.internal:${receiver.address().port}/secret-path`);
+    // The server would take an empty list for all changes.
+    await page.getByLabel('Only these changes').check();
+    const flags = page.getByRole('checkbox', { name: 'Flags', exact: true });
+    assert.ok(await flags.evaluate((input) => input.validity.valueMissing));
+    await flags.check();
+    await page.getByLabel('Only these projects').check();
+    await page.locator(`input[value="${project}"]`).check();
+    await picture('new-webhook');
+    await page.getByRole('button', { name: 'Create webhook' }).click();
+    assert.match(await page.getByRole('textbox', { name: 'Secret' }).inputValue(), /^whsec_/);
+    await page.getByRole('button', { name: 'Close' }).first().click();
+
+    const row = page.getByRole('row').filter({ hasText: name }).first();
+    await row.getByRole('cell', { name: 'Flags', exact: true }).waitFor();
+    assert.equal(await page.getByText('secret-path').count(), 0, 'the path can be a secret');
+    await row.getByRole('button', { name: 'Send test' }).click();
+    await page.getByText('Attempts: 1').waitFor();
+    assert.equal(await page.getByText('Next attempt').count(), 0, 'it is being sent now');
+    await page.getByText('Delivered', { exact: true }).waitFor();
+    assert.deepEqual(messages.map(({ type, data }) => [type, data.target]), [['webhook.test', name]]);
+    await picture('webhooks');
+
+    await row.getByRole('button', { name: 'Edit' }).click();
+    assert.ok(await flags.isChecked());
+    // Somebody else changes the projects meanwhile, and that stays.
+    const admin = await Session.login('admin', adminPassword);
+    const { id } = (await admin.call('GET', '/webhooks')).find((w) => w.name === name);
+    await admin.call('PATCH', `/webhooks/${id}`, { projects: [] });
+    await page.getByLabel('All changes').check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await row.getByRole('cell', { name: 'All changes' }).waitFor();
+    await row.getByRole('cell', { name: 'All projects' }).waitFor();
+    // The receiver does not want any more messages, and the server turns the webhook off.
+    answer = 410;
+    await row.getByRole('button', { name: 'Send test' }).click();
+    await page.getByText('HTTP 410').waitFor({ timeout: 15_000 });
+    await until('the server to turn it off', async () => !(await row.getByRole('switch').isChecked()));
+    await row.getByRole('switch').click();
+    await until('the switch', () => row.getByRole('switch').isChecked());
+    await row.getByRole('switch').click();
+    await page.getByText('Webhook turned off').first().waitFor();
+    await until('the switch', async () => !(await row.getByRole('switch').isChecked()));
+    assert.ok(await row.getByRole('button', { name: 'Send test' }).isDisabled());
+    // Somebody else deletes it while its messages are open.
+    await admin.call('DELETE', `/webhooks/${id}`);
+    await row.waitFor({ state: 'detached' });
+
+    await admin.call('POST', '/webhooks', { name, url: `http://host.docker.internal:${receiver.address().port}/` });
+    await page.reload();
+    await row.getByRole('button', { name: 'Delete' }).click();
+    await row.waitFor({ state: 'detached' });
+  } finally {
+    receiver.close();
+  }
 });
 
 test('segments, keys and all other pages', async () => {

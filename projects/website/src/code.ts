@@ -68,4 +68,21 @@ events.track('purchase', user.id);`,
     }
   }
 }`,
+  webhook: `{
+  "type": "flag.configure",
+  "timestamp": "2026-12-26T08:15:30+00:00",
+  "data": {
+    "organization": "default",
+    "project": "shop",
+    "environment": "production",
+    "target": "new-checkout",
+    "actor": "eva (local)"
+  }
+}`,
+  verify: `import { Webhook } from 'standardwebhooks';
+
+const webhook = new Webhook(process.env.WEBHOOK_SECRET); // whsec_…
+
+// Throws when the signature is wrong or the message is too old.
+const { type, data } = webhook.verify(body, request.headers);`,
 };
