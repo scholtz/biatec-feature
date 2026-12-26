@@ -7,6 +7,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 - **Works without the management server.** Every environment runs its own edges with a complete copy of its flags. New edges start from their peers when the control plane and the database are down.
 - **No SDK of its own.** Applications use the unmodified OpenFeature providers for OFREP or flagd.
 - **Made for companies.** Active Directory, OpenID Connect, roles by project and environment, approval by a second person, audit log.
+- **Open to AI assistants.** They can read, try out, change and propose over the Model Context Protocol (MCP), with the permissions of an API token. [How to connect](https://feature.biatec.io/docs/assistants)
 
 [Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 

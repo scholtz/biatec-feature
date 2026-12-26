@@ -7,6 +7,7 @@ mod access;
 mod experiments;
 mod flags;
 mod installation;
+mod mcp;
 mod organizations;
 mod projects;
 mod sign_in;
@@ -17,7 +18,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, FromRequest, Request};
+use axum::extract::{DefaultBodyLimit, Extension, FromRequest, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
@@ -34,6 +35,17 @@ use crate::messages::{self, Message};
 
 const BODY_TIME: Duration = Duration::from_secs(20);
 
+/// Crates that write what callers send into the log, several times per request.
+pub const TALKATIVE: [&str; 1] = ["rmcp"];
+
+/// The largest body, and how long it may take to arrive.
+fn body_limits(unlimited: bool) -> (usize, Duration) {
+    match unlimited {
+        true => (MAX_BODY_BYTES, 15 * BODY_TIME),
+        false => (BODY_BYTES, BODY_TIME),
+    }
+}
+
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
 
@@ -41,10 +53,7 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
     type Rejection = Error;
 
     async fn from_request(mut request: Request, app: &App) -> Result<Self, Error> {
-        let (limit, time) = match request.extensions().get::<Unlimited>() {
-            Some(_) => (MAX_BODY_BYTES, 15 * BODY_TIME),
-            None => (BODY_BYTES, BODY_TIME),
-        };
+        let (limit, time) = body_limits(request.extensions().get::<Unlimited>().is_some());
         DefaultBodyLimit::max(limit).apply(&mut request);
         let checked = request.extensions().get::<Checked>().cloned();
         let (parts, body) = request.into_parts();
@@ -241,6 +250,7 @@ routes! {
 
     post "/self/ofrep/v1/evaluate/flags" installation::own_flags, private,
         "Flags that control this product, in OFREP format";
+    post "/mcp" mcp::serve, private, "Tools for AI assistants, over the Model Context Protocol";
 }
 
 const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;
@@ -249,8 +259,9 @@ pub fn router(app: App) -> Router {
     Router::new()
         .nest("/api/v1", api())
         .fallback(|| async { Error::NotFound(Message::AddressNotFound) })
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES + mcp::ENVELOPE_BYTES))
         .layer(axum::middleware::from_fn(messages::localize))
+        .layer(Extension(mcp::service(app.clone())))
         .with_state(app)
 }
 

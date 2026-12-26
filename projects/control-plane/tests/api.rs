@@ -1624,6 +1624,205 @@ async fn sign_in_with_github() {
     }
 }
 
+impl Test {
+    /// A message of the Model Context Protocol, as clients sent it before July 2026.
+    async fn mcp(&self, headers: &[(&str, &str)], message: Value) -> (StatusCode, Value) {
+        let mut request = Request::post("/api/v1/mcp")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .header(header::HOST, "feature.example");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Body::from(message.to_string())).unwrap();
+        let (status, body, _) = self.send(request).await;
+        (status, body)
+    }
+
+    /// Whether the tool failed, and its answer.
+    async fn tool(&self, token: &str, name: &str, arguments: Value) -> (bool, Value) {
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}});
+        let bearer = format!("Bearer {token}");
+        let (status, body) = self.mcp(&[("authorization", &bearer)], message).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let result = &body["result"];
+        let text = result["content"][0]["text"].as_str().unwrap_or_else(|| panic!("{body}"));
+        let answer = serde_json::from_str(text).unwrap_or_else(|_| text.into());
+        (result["isError"].as_bool().unwrap_or(false), answer)
+    }
+
+    async fn token(&self, user: &User, role: &str, scope: Value) -> String {
+        let mut token = json!({"name": "assistant", "role": role});
+        token.as_object_mut().unwrap().extend(scope.as_object().unwrap().clone());
+        let created = self.ok(user, "POST", "/tokens", token).await;
+        created["token"].as_str().unwrap().to_owned()
+    }
+}
+
+#[tokio::test]
+async fn an_assistant_works_with_the_rights_of_its_token() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let editor = test.token(&admin, "editor", json!({"project": "shop"})).await;
+    let flag = json!({"project": "shop", "flag": "checkout"});
+    let (failed, read) = test.tool(&editor, "get_flag", flag.clone()).await;
+    assert!(!failed && read["environments"]["development"]["version"] == 0, "{read}");
+    let on = json!({"enabled": true, "fallthrough": {"variant": "on"}});
+    let configure = |environment: &str, version: i64| {
+        json!({"project": "shop", "flag": "checkout", "environment": environment,
+            "version": version, "config": on})
+    };
+    let done = (false, json!("Done"));
+    assert_eq!(test.tool(&editor, "configure_flag", configure("development", 0)).await, done);
+    let trial = json!({"environment": "development", "flag": "checkout"});
+    let (_, tried) =
+        test.tool(&editor, "evaluate_flag", json!({"project": "shop", "trial": trial})).await;
+    assert_eq!(tried["variant"], "on");
+
+    let refused = async |token: &str, tool: &str, arguments: Value, code: &str| {
+        let (failed, answer) = test.tool(token, tool, arguments).await;
+        assert!(failed && answer["error"]["code"] == code, "{tool}: {answer}");
+    };
+    refused(&editor, "configure_flag", configure("development", 0), "conflict").await;
+    refused(&editor, "configure_flag", configure("production", 0), "approval_required").await;
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "production",
+        "config": on, "version": 0.0});
+    let proposal = json!({"title": "Turn it on", "changes": [change]});
+    let (failed, proposed) = test
+        .tool(&editor, "propose_change", json!({"project": "shop", "proposal": proposal}))
+        .await;
+    assert!(!failed, "{proposed}");
+    let emergency = json!({"project": "shop", "flag": "checkout", "environment": "production"});
+    refused(&editor, "turn_off_flag", emergency.clone(), "forbidden").await;
+    let approver = test.token(&admin, "approver", json!({})).await;
+    assert_eq!(test.tool(&approver, "turn_off_flag", emergency).await, done);
+
+    let viewer = test.token(&admin, "viewer", json!({})).await;
+    assert!(!test.tool(&viewer, "get_flag", flag.clone()).await.0);
+    refused(&viewer, "configure_flag", configure("development", 1), "forbidden").await;
+    // Those of others are as good as not there.
+    let bob = stranger(&test, &admin, "bob").await;
+    let foreign = test.token(&bob, "admin", json!({})).await;
+    refused(&foreign, "get_flag", flag, "not_found").await;
+    let (_, projects) = test.tool(&foreign, "list_projects", json!({})).await;
+    assert_eq!(projects.as_array().unwrap().len(), 1);
+    let (failed, answer) = test.tool(&viewer, "get_flag", json!({"project": "shop"})).await;
+    assert_eq!((failed, answer), (true, json!("the argument 'flag' must be a text")));
+
+    let audit = test.ok(&admin, "GET", "/audit?target=checkout&environment=development", json!({}));
+    assert_eq!(audit.await[0]["actor"], "assistant (token)");
+
+    let mut mistake = configure("development", 1);
+    mistake["config"]["fallthrough"] = json!({"split": [{"variant": "on", "weight": 0.5}]});
+    refused(&editor, "configure_flag", mistake, "invalid").await;
+    // What one tool returns fits the arguments of the next one.
+    let split = json!({"split": [
+        {"variant": "on", "weight": 50_000.0}, {"variant": "off", "weight": 50_000.0}]});
+    let mut configure = configure("development", 1);
+    configure["config"]["fallthrough"] = split;
+    assert_eq!(test.tool(&editor, "configure_flag", configure).await, done);
+    let experiment = json!({"key": "cta", "name": "Button", "environment": "development",
+        "flag": "checkout", "control_variant": "off",
+        "metrics": [{"event": "purchase", "kind": "conversion"}]});
+    let experiment = json!({"project": "shop", "experiment": experiment});
+    assert!(!test.tool(&editor, "create_experiment", experiment).await.0);
+    let (_, listed) = test.tool(&editor, "list_experiments", json!({"project": "shop"})).await;
+    let planned = json!({"project": "shop", "experiment": listed[0]["key"]});
+    for tool in ["start_experiment", "get_experiment_results", "stop_experiment"] {
+        let (failed, answer) = test.tool(&editor, tool, planned.clone()).await;
+        assert!(!failed, "{tool}: {answer}");
+    }
+}
+
+#[tokio::test]
+async fn assistants_of_every_age_are_answered_without_a_session() {
+    let (test, admin) = Test::new().await;
+    let token = format!("Bearer {}", test.token(&admin, "viewer", json!({})).await);
+    let authorized = ("authorization", token.as_str());
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+
+    // Before July 2026, a client introduces itself.
+    let hello = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"}}});
+    let (_, answer) = test.mcp(&[authorized], hello).await;
+    assert_eq!(answer["result"]["protocolVersion"], "2025-06-18", "{answer}");
+    assert!(answer["result"]["capabilities"]["tools"].is_object());
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    assert_eq!(test.mcp(&[authorized], ready).await.0, StatusCode::ACCEPTED);
+    let (_, answer) =
+        test.mcp(&[authorized, ("mcp-protocol-version", "2025-06-18")], list.clone()).await;
+    let tools = answer["result"]["tools"].as_array().unwrap().len();
+    assert!(tools > 20);
+
+    // After that, every message stands for itself.
+    let version = "2026-07-28";
+    let mut modern = list.clone();
+    modern["params"] = json!({"_meta": {
+        "io.modelcontextprotocol/protocolVersion": version,
+        "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {}}});
+    let headers = [authorized, ("mcp-protocol-version", version), ("mcp-method", "tools/list")];
+    let (_, answer) = test.mcp(&headers, modern.clone()).await;
+    assert_eq!(answer["result"]["tools"].as_array().map(Vec::len), Some(tools), "{answer}");
+    modern["method"] = "server/discover".into();
+    let headers =
+        [authorized, ("mcp-protocol-version", version), ("mcp-method", "server/discover")];
+    let (_, answer) = test.mcp(&headers, modern).await;
+    let versions = answer["result"]["supportedVersions"].as_array();
+    assert!(versions.is_some_and(|v| v.contains(&json!(version))), "{answer}");
+
+    let unknown = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "approve_change", "arguments": {}}});
+    let (_, answer) = test.mcp(&[authorized], unknown).await;
+    assert_eq!(answer["error"]["code"], -32602, "{answer}");
+}
+
+#[tokio::test]
+async fn only_tokens_open_the_door_for_assistants() {
+    let (test, admin) = Test::new().await;
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let token = format!("Bearer {}", test.token(&admin, "viewer", json!({})).await);
+    let cookie = [("cookie", admin.0.as_str()), ("x-biatec-client", "test")];
+    for headers in [&[][..], &[("authorization", "Bearer bft_wrong")], &cookie] {
+        let (status, body) = test.mcp(headers, list.clone()).await;
+        assert_eq!(
+            (status, &body["error"]["code"]),
+            (StatusCode::UNAUTHORIZED, &json!("unauthorized"))
+        );
+    }
+    let website = [("authorization", token.as_str()), ("origin", "https://evil.example")];
+    assert_eq!(test.mcp(&website, list.clone()).await.0, StatusCode::FORBIDDEN);
+    let own = [("authorization", token.as_str())];
+    assert_eq!(test.mcp(&own, list).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn assistants_can_send_as_much_as_other_callers() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let users: Vec<_> = (0..20_000).map(|n| format!("customer-{n:06}")).collect();
+    let rule = json!({"attribute": "targetingKey", "operator": "one_of", "values": users});
+    let save = |project: &str| {
+        json!({"project": project, "segment": "many", "version": 0.0,
+            "definition": {"key": "many", "name": "Many", "rule": {"conditions": [rule]}}})
+    };
+    let operator = test.token(&admin, "admin", json!({})).await;
+    let (failed, answer) = test.tool(&operator, "save_segment", save("shop")).await;
+    assert!(!failed, "{answer}");
+
+    let bob = stranger(&test, &admin, "bob").await;
+    let token = format!("Bearer {}", test.token(&bob, "admin", json!({})).await);
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "save_segment", "arguments": save("bob.web")}});
+    let (status, body) = test.mcp(&[("authorization", &token)], message).await;
+    assert_eq!(
+        (status, &body["error"]["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid"))
+    );
+}
+
 /// Two tabs of one browser share the session, but not the organization.
 #[tokio::test]
 async fn a_page_acts_only_in_the_organization_that_it_shows() {

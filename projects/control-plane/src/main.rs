@@ -23,12 +23,10 @@ use tracing::{info, warn};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let quiet: Vec<_> = db::TALKATIVE.into_iter().chain(api::TALKATIVE).collect();
     tracing_subscriber::fmt()
         .json()
-        .with_env_filter(logging::filter(
-            &std::env::var("RUST_LOG").unwrap_or_default(),
-            &db::TALKATIVE,
-        ))
+        .with_env_filter(logging::filter(&std::env::var("RUST_LOG").unwrap_or_default(), &quiet))
         .init();
     biatec_control_plane::tls_provider()
         .install_default()
