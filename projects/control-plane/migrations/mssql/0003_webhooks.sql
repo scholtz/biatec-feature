@@ -2,7 +2,7 @@
 create table webhooks (
     id uniqueidentifier primary key,
     organization nvarchar(100) collate Latin1_General_100_BIN2 not null
-        references organizations index webhooks_by_organization,
+        references organizations on delete cascade index webhooks_by_organization,
     name nvarchar(max) collate Latin1_General_100_BIN2 not null,
     url nvarchar(max) collate Latin1_General_100_BIN2 not null,
     secret nvarchar(100) collate Latin1_General_100_BIN2 not null,

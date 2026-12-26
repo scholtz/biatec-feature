@@ -6,24 +6,32 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
+use crate::auth::OPERATOR;
+
 const LONGEST: usize = 2000;
 
-/// `private` allows private networks, and addresses without TLS.
+/// `private` allows private networks, and addresses without TLS, for the organization of the
+/// operator. The others may belong to anybody.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Targets {
     pub private: bool,
 }
 
 impl Targets {
+    pub fn allows_private(self, organization: &str) -> bool {
+        self.private && organization == OPERATOR
+    }
+
     /// `None` when messages may not go there. The address of a name is checked only when it is
     /// used, see `Public`.
-    pub fn check(self, url: &str) -> Option<Url> {
+    pub fn check(self, organization: &str, url: &str) -> Option<Url> {
+        let private = self.allows_private(organization);
         let url = Url::parse(url).ok().filter(|_| url.len() <= LONGEST)?;
         let host = url.host_str()?;
         // The parser has already replaced all other ways to write an address.
         let number = host.trim_matches(['[', ']']).parse::<IpAddr>().ok();
-        let place = self.private || number.is_none_or(is_public);
-        let scheme = url.scheme() == "https" || (self.private && url.scheme() == "http");
+        let place = private || number.is_none_or(is_public);
+        let scheme = url.scheme() == "https" || (private && url.scheme() == "http");
         let nobody = url.username().is_empty() && url.password().is_none();
         (place && scheme && nobody).then_some(url)
     }
@@ -104,7 +112,7 @@ mod tests {
             "https://[2606:4700::1111]/",
             "https://[64:ff9b::8.8.8.8]/",
         ] {
-            assert!(Targets::default().check(url).is_some(), "{url}");
+            assert!(Targets::default().check(OPERATOR, url).is_some(), "{url}");
         }
         for url in [
             "http://example.com/",
@@ -144,19 +152,21 @@ mod tests {
             "https://[fd00:ec2::254]/",
             "https://[ff02::1]/",
         ] {
-            assert!(Targets::default().check(url).is_none(), "{url}");
+            assert!(Targets::default().check(OPERATOR, url).is_none(), "{url}");
         }
         let long = format!("https://example.com/{}", "x".repeat(LONGEST));
-        assert!(Targets::default().check(&long).is_none());
+        assert!(Targets::default().check(OPERATOR, &long).is_none());
     }
 
     #[test]
     fn the_operator_can_allow_their_own_network() {
         let own = Targets { private: true };
-        assert!(own.check("http://receiver:8080/").is_some());
-        assert!(own.check("https://10.1.2.3/").is_some());
-        assert!(own.check("ftp://receiver/").is_none());
-        assert!(own.check("http://user:password@receiver/").is_none());
+        assert!(own.check(OPERATOR, "http://receiver:8080/").is_some());
+        assert!(own.check(OPERATOR, "https://10.1.2.3/").is_some());
+        assert!(own.check("acme", "http://receiver:8080/").is_none());
+        assert!(own.check("acme", "https://10.1.2.3/").is_none());
+        assert!(own.check(OPERATOR, "ftp://receiver/").is_none());
+        assert!(own.check(OPERATOR, "http://user:password@receiver/").is_none());
     }
 
     #[test]

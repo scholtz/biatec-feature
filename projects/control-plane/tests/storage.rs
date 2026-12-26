@@ -1156,6 +1156,19 @@ async fn a_webhook_gets_one_message_after_the_other() {
     assert_eq!(waiting, [(true, 0), (true, 1), (true, 1)]);
 }
 
+/// The next one can come after weeks, and then a single failure says nothing.
+#[tokio::test]
+async fn failures_are_forgotten_with_the_last_message() {
+    let (db, _own) = prepared().await;
+    webhook(&*db, "a", 2).await;
+    for (again, failing) in [(None, true), (None, false)] {
+        let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
+        assert!(settle(&*db, &claim, attempt(false, again)).await);
+        let stored = db.webhooks(OPERATOR).await.unwrap();
+        assert_eq!(stored[0].failing_since.is_some(), failing);
+    }
+}
+
 #[tokio::test]
 async fn a_lease_ends() {
     let (db, _own) = prepared().await;

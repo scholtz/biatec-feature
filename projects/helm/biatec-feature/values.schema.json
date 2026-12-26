@@ -233,7 +233,7 @@
       "properties": {
         "privateNetwork": {
           "type": "boolean",
-          "description": "Webhooks may reach private addresses, and addresses without TLS",
+          "description": "Webhooks of the operator's own organization may reach private addresses, and addresses without TLS",
           "default": false
         }
       }

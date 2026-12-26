@@ -29,6 +29,7 @@ pub trait Webhooks: Subscribers {
     /// Turns it off, and does not send what is waiting.
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()>;
     /// Locks the webhook. False when the claim is not valid any more, and nothing changes.
+    /// Failures are forgotten after a success, and when no message is waiting any more.
     async fn settle(&mut self, claim: &Claim, attempt: &Attempt) -> Result<bool>;
 }
 

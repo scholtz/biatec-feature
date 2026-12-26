@@ -40,6 +40,10 @@ const IDLE: Duration = Duration::from_secs(1);
 /// A message that could not be delivered for this long is given up, and a webhook for which
 /// nothing worked for this long is turned off.
 const PATIENCE_DAYS: i32 = 3;
+/// Failures in a row before a webhook is turned off. In a time without changes there are fewer.
+const FAILURES: i32 = 10;
+/// Characters of a name in a message. Some have no limit, and every webhook gets a copy.
+const NAME_CHARS: usize = 200;
 /// Seconds until a message is sent again. The last one repeats.
 const AGAIN: [u64; 7] = [5, 60, 300, 1_800, 7_200, 18_000, 36_000];
 /// The longest pause that a receiver can ask for.
@@ -76,12 +80,16 @@ pub fn new_secret() -> String {
 /// What a message says about a change. The values before and after it stay here: whoever may
 /// see them can ask for them.
 pub fn data(organization: &str, entry: &AuditEntry<'_>) -> Value {
+    let short = |name: &str| match name.char_indices().nth(NAME_CHARS) {
+        Some((end, _)) => format!("{}…", &name[..end]),
+        None => name.to_owned(),
+    };
     json!({
         "organization": organization,
         "project": entry.project,
         "environment": entry.environment,
-        "target": entry.target,
-        "actor": entry.actor,
+        "target": short(entry.target),
+        "actor": short(entry.actor),
     })
 }
 
@@ -199,7 +207,8 @@ fn message(claim: &Claim, now: i64) -> Option<Message> {
     });
     let body = body.to_string();
     let signature = sign(&claim.secret, &id, now, &body)?;
-    Some(Message { url: claim.url.clone(), id, timestamp: now, signature, body })
+    let (url, organization) = (claim.url.clone(), claim.organization.clone());
+    Some(Message { organization, url, id, timestamp: now, signature, body })
 }
 
 fn sign(secret: &str, id: &str, timestamp: i64, body: &str) -> Option<String> {
@@ -221,7 +230,8 @@ fn judge(claim: &Claim, answer: &Answer, spread: f64) -> (Attempt, bool) {
         return (Attempt { delivered: true, status, problem, again_in: None, pause }, false);
     }
     // Gone: the receiver does not want any more.
-    let disable = status == Some(410) || claim.failing_long;
+    let hopeless = claim.failing_long && claim.failures + 1 >= FAILURES;
+    let disable = status == Some(410) || hopeless;
     let wish = wish.unwrap_or_default().min(LONGEST_PAUSE);
     let index = usize::try_from(claim.attempts - 1).unwrap_or(0).min(AGAIN.len() - 1);
     let again = Duration::from_secs(AGAIN[index]).mul_f64(spread).max(wish);
@@ -326,7 +336,18 @@ mod tests {
         let failing = Claim { failing_long: true, ..claim(9, 9) };
         assert!(judge(&failing, &status(500), 1.0).1);
         assert!(!judge(&failing, &status(200), 1.0).1);
+        let quiet = Claim { failing_long: true, ..claim(1, 3) };
+        assert!(!judge(&quiet, &status(500), 1.0).1, "few changes, and few attempts");
         assert!(judge(&claim(1, 0), &status(410), 1.0).1);
+    }
+
+    #[test]
+    fn long_names_are_cut() {
+        let long = "é".repeat(NAME_CHARS + 1);
+        let entry = AuditEntry { actor: &long[2..], target: &long, ..Default::default() };
+        let data = data("acme", &entry);
+        assert_eq!(data["actor"], long[2..]);
+        assert_eq!(data["target"], format!("{}…", &long[2..]));
     }
 
     #[test]

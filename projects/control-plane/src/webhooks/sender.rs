@@ -14,6 +14,7 @@ const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
 
 /// Not `Debug`, because the address can be a secret.
 pub struct Message {
+    pub organization: String,
     pub url: String,
     pub id: String,
     /// Of this attempt, in seconds since 1970.
@@ -57,23 +58,25 @@ pub trait Sender: Send + Sync {
 
 /// Does not follow redirects, and does not read what the receiver answers.
 pub struct Http {
-    client: Client,
+    /// Reaches only public addresses.
+    public: Client,
+    private: Client,
     targets: Targets,
 }
 
 impl Http {
     pub fn new(targets: Targets) -> reqwest::Result<Self> {
-        let mut client = Client::builder()
-            .user_agent("Biatec-Feature-Webhooks")
-            .redirect(redirect::Policy::none())
-            .connect_timeout(TIME_TO_CONNECT)
-            .timeout(TIME)
-            .pool_max_idle_per_host(0);
-        if !targets.private {
-            // A proxy would resolve the names itself.
-            client = client.no_proxy().dns_resolver(Arc::new(Public));
-        }
-        Ok(Self { client: client.build()?, targets })
+        let client = || {
+            Client::builder()
+                .user_agent("Biatec-Feature-Webhooks")
+                .redirect(redirect::Policy::none())
+                .connect_timeout(TIME_TO_CONNECT)
+                .timeout(TIME)
+                .pool_max_idle_per_host(0)
+        };
+        // A proxy would resolve the names itself.
+        let public = client().no_proxy().dns_resolver(Arc::new(Public)).build()?;
+        Ok(Self { public, private: client().build()?, targets })
     }
 }
 
@@ -82,11 +85,14 @@ impl Sender for Http {
     async fn send(&self, message: &Message) -> Answer {
         // The settings may have changed since it was stored. And a number as the host does not
         // go through the resolver.
-        let Some(url) = self.targets.check(&message.url) else {
+        let Some(url) = self.targets.check(&message.organization, &message.url) else {
             return Answer::Failed(Problem::Address);
         };
-        let request = self
-            .client
+        let client = match self.targets.allows_private(&message.organization) {
+            true => &self.private,
+            false => &self.public,
+        };
+        let request = client
             .post(url)
             .header(CONTENT_TYPE, "application/json")
             .header("webhook-id", &message.id)
@@ -148,7 +154,8 @@ mod tests {
 
     fn message(url: &str) -> Message {
         let (id, signature) = ("msg_1".into(), "v1,x".into());
-        Message { url: url.into(), id, timestamp: 12, signature, body: "{}".into() }
+        let organization = crate::auth::OPERATOR.into();
+        Message { organization, url: url.into(), id, timestamp: 12, signature, body: "{}".into() }
     }
 
     #[tokio::test]
@@ -179,6 +186,8 @@ mod tests {
         assert_eq!(sender(false).send(&message("https://127.0.0.1/")).await, private);
         // The name is fine, but not where it leads.
         assert_eq!(sender(false).send(&message("https://localhost/")).await, private);
+        let stranger = Message { organization: "acme".into(), ..message("https://localhost/") };
+        assert_eq!(sender(true).send(&stranger).await, private);
         let closed = Answer::Failed(Problem::Connection);
         assert_eq!(sender(true).send(&message("http://127.0.0.1:1/")).await, closed);
     }

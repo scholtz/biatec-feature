@@ -2677,7 +2677,7 @@ async fn a_webhook_that_does_not_work_is_turned_off() {
     test.ok(&acme, "PATCH", &path, json!({"enabled": true})).await;
     test.direct.run("delete from webhook_deliveries").await.unwrap();
     test.ok(&acme, "POST", &ask, json!({})).await;
-    let long_ago = "update webhooks set failures = 9, failing_since = '2020-01-01 00:00:00'";
+    let long_ago = "update webhooks set failures = 10, failing_since = '2020-01-01 00:00:00'";
     test.direct.run(long_ago).await.unwrap();
     receiver.answers.lock().unwrap().push(answer(500));
     assert!(post.send_one().await.unwrap());
@@ -2689,6 +2689,11 @@ async fn a_webhook_that_does_not_work_is_turned_off() {
     test.ok(&acme, "PATCH", &path, json!({"enabled": false})).await;
     test.ok(&acme, "PATCH", &path, json!({"enabled": true, "events": ["token"]})).await;
     assert!(test.heard().await.is_empty());
+
+    // Turning it off works also at the limit of a day.
+    test.fill_audit(1000, "flag.update", Some("change")).await;
+    test.fails(&acme, "PATCH", &path, json!({"enabled": false, "name": "y"}), "conflict").await;
+    test.ok(&acme, "PATCH", &path, json!({"enabled": false})).await;
     test.ok(&acme, "DELETE", &path, json!({})).await;
     assert_eq!(test.direct.number("select count(*) from webhook_deliveries").await, 0);
 }

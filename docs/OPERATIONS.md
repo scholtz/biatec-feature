@@ -110,7 +110,7 @@ Assistants connect to `/api/v1/mcp` with an API token. Nothing has to be switche
 
 The administrators of an organization create webhooks, see [section 4.11 of the specification](SPECIFICATION.md#411-webhooks). The control plane needs a way out to the receivers: DNS, and HTTPS to the internet.
 
-It sends only to public addresses and only with TLS, so that nobody can use it to reach your network. For receivers in your own network set `webhooks.privateNetwork=true`. This also allows `http://`, and the proxy in `HTTPS_PROXY` and `HTTP_PROXY`. Do not combine it with `signUp.enabled`.
+It sends only to public addresses and only with TLS, so that nobody can use it to reach your network. For receivers in your own network set `webhooks.privateNetwork=true`. This also allows `http://`, and the proxy in `HTTPS_PROXY` and `HTTP_PROXY`. It applies only to your own organization, `default`: others who sign up still reach only public addresses.
 
 If your cluster or cloud has services on public addresses that trust the control plane because of its address, block them in a network policy.
 

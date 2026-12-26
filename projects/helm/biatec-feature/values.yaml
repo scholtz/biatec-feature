@@ -70,8 +70,8 @@ signUp:
   privacyUrl: ""
 
 webhooks:
-  # Lets webhooks reach private addresses, and addresses without TLS. Every administrator of
-  # an organization can then send requests into your network, so not for a public sign-up.
+  # Lets the webhooks of your own organization (`default`) reach private addresses, and
+  # addresses without TLS. Others who sign up never can.
   privateNetwork: false
 
 # Address of the edges for applications, shown in the examples of the GUI.

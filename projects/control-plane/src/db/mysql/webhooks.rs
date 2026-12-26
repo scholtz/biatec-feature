@@ -125,6 +125,14 @@ impl Webhooks for Session {
         .bind(claim.delivery)
         .execute(&mut *self.0)
         .await?;
+        if attempt.again_in.is_none() {
+            let quiet = sqlx::query(
+                "update webhooks set failures = 0, failing_since = null
+                 where id = ? and not exists (select 1 from webhook_deliveries
+                                               where webhook = webhooks.id and next_at is not null)",
+            );
+            quiet.bind(claim.webhook).execute(&mut *self.0).await?;
+        }
         Ok(true)
     }
 }

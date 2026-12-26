@@ -24,8 +24,8 @@ pub struct Config {
     pub self_environment: String,
     /// `SIGNING_KEY`: signs the snapshots, 32 random bytes in Base64.
     pub signer: Option<Signer>,
-    /// `WEBHOOK_PRIVATE_NETWORK`: webhooks may also reach private addresses, and without TLS.
-    /// Not for an installation that others can sign up for.
+    /// `WEBHOOK_PRIVATE_NETWORK`: webhooks of the operator's own organization may also reach
+    /// private addresses, and without TLS.
     pub webhook_targets: Targets,
     pub auth: AuthConfig,
     pub providers: ProviderConfig,

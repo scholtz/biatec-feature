@@ -119,6 +119,12 @@ impl Webhooks for Session {
         .bind(attempt.again_in.map(|again| again.as_secs() as i32))
         .run(&mut self.db)
         .await?;
+        if attempt.again_in.is_none() {
+            let quiet = sql("update webhooks set failures = 0, failing_since = null
+                 where id = @P1 and not exists (select 1 from webhook_deliveries
+                                               where webhook = webhooks.id and next_at is not null)");
+            quiet.bind(claim.webhook).run(&mut self.db).await?;
+        }
         Ok(true)
     }
 }

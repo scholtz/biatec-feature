@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use reqwest::Url;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -51,9 +52,9 @@ pub struct WebhookUpdate {
     enabled: Option<bool>,
 }
 
-fn valid_url(targets: Targets, url: &str) -> Result<String> {
+fn valid_url(targets: Targets, organization: &str, url: &str) -> Result<String> {
     let url = url.trim();
-    targets.check(url).ok_or(Error::Invalid(Message::WebhookUrlInvalid))?;
+    targets.check(organization, url).ok_or(Error::Invalid(Message::WebhookUrlInvalid))?;
     Ok(url.to_owned())
 }
 
@@ -76,8 +77,8 @@ async fn own_projects(
 }
 
 /// For the audit log. The rest of the address can be a secret.
-fn summary(targets: Targets, webhook: &WebhookSettings<'_>) -> Value {
-    let url = targets.check(webhook.url);
+fn summary(webhook: &WebhookSettings<'_>) -> Value {
+    let url = Url::parse(webhook.url).ok();
     json!({
         "host": url.as_ref().and_then(|url| url.host_str()),
         "events": webhook.events,
@@ -115,7 +116,7 @@ pub async fn create(
     principal.require(Role::Admin, None, None)?;
     let organization = &principal.organization;
     let label = super::valid_name(&body.name)?;
-    let url = valid_url(app.webhook_targets, &body.url)?;
+    let url = valid_url(app.webhook_targets, organization, &body.url)?;
     let events = names(body.events)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
@@ -128,7 +129,7 @@ pub async fn create(
         projects: &projects,
         enabled: true,
     };
-    let after = summary(app.webhook_targets, &settings);
+    let after = summary(&settings);
     let (id, secret) = (Uuid::new_v4(), webhooks::new_secret());
     let created_by = &principal.name;
     let webhook = WebhookToInsert { id, organization, settings, secret: &secret, created_by };
@@ -159,8 +160,20 @@ pub async fn update(
     limits::lock(&mut *tx, organization, None).await?;
     principal.still_administrator(&mut *tx, None, None).await?;
     let old = tx.webhook(organization, id).await?;
+    // Works also at the limit of a day, like turning off a flag.
+    let turns_off = old.enabled
+        && matches!(
+            body,
+            WebhookUpdate {
+                name: None,
+                url: None,
+                events: None,
+                projects: None,
+                enabled: Some(false)
+            }
+        );
     let label = body.name.as_deref().map(super::valid_name).transpose()?.unwrap_or(&old.name);
-    let url = body.url.map(|url| valid_url(app.webhook_targets, &url)).transpose()?;
+    let url = body.url.map(|url| valid_url(app.webhook_targets, organization, &url)).transpose()?;
     let events = body.events.map(names).transpose()?;
     let projects = match body.projects {
         Some(projects) => Some(own_projects(&mut *tx, organization, projects).await?),
@@ -187,10 +200,10 @@ pub async fn update(
     let entry = AuditEntry {
         organization: Some(organization),
         actor: &principal.name,
-        action: "webhook.update",
+        action: if turns_off { "webhook.disable" } else { "webhook.update" },
         target: label,
-        before: Some(summary(app.webhook_targets, &before)),
-        after: Some(summary(app.webhook_targets, &after)),
+        before: Some(summary(&before)),
+        after: Some(summary(&after)),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
