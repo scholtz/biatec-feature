@@ -517,7 +517,7 @@
     "Pilih bahasa GUI di bagian bawah menu atau di halaman masuk. Pada awalnya, bahasa mengikuti browser Anda. API menjawab dengan pesan kesalahan dalam bahasa dari header `Accept-Language`. Skrip sebaiknya memeriksa `error.code`, yang sama di semua bahasa."
   ],
   "docs.scim.title": "Akun melalui SCIM",
-  "docs.scim.description": "Biarkan penyedia identitas Anda membuat akun, mengelola grup, dan mengakhiri akses saat seseorang keluar, misalnya dengan Entra ID atau Okta.",
+  "docs.scim.description": "Biarkan penyedia identitas Anda membuat akun, mengelola grup, dan menonaktifkan akun saat seseorang keluar, misalnya dengan Entra ID atau Okta.",
   "docs.scim": [
     "# Akun melalui SCIM",
     "> Penyedia identitas Anda membuat akun sebelum pengguna pertama kali masuk, dan menonaktifkannya saat seseorang keluar.",

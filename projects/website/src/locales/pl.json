@@ -517,7 +517,7 @@
     "Język GUI wybierzesz na dole menu lub na stronie logowania. Początkowo jest zgodny z językiem przeglądarki. API zwraca komunikaty o błędach w języku z nagłówka `Accept-Language`. Skrypty powinny sprawdzać `error.code`, który jest taki sam we wszystkich językach."
   ],
   "docs.scim.title": "Konta przez SCIM",
-  "docs.scim.description": "Pozwól dostawcy tożsamości tworzyć konta, zarządzać grupami i odbierać dostęp, gdy ktoś odchodzi, na przykład z Entra ID lub Okta.",
+  "docs.scim.description": "Pozwól dostawcy tożsamości tworzyć konta, zarządzać grupami i dezaktywować konta osób, które odchodzą, na przykład z Entra ID lub Okta.",
   "docs.scim": [
     "# Konta przez SCIM",
     "> Dostawca tożsamości tworzy konta jeszcze przed pierwszym logowaniem i dezaktywuje je, gdy ktoś odchodzi.",

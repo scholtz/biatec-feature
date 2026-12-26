@@ -517,7 +517,7 @@
     "Choisissez la langue de l’interface graphique en bas du menu ou sur la page de connexion. Au départ, elle suit celle de votre navigateur. L’API répond avec des messages d’erreur dans la langue de l’en-tête `Accept-Language`. Les scripts doivent vérifier `error.code`, qui est identique dans toutes les langues."
   ],
   "docs.scim.title": "Comptes par SCIM",
-  "docs.scim.description": "Laissez votre fournisseur d’identité créer les comptes, gérer les groupes et mettre fin aux accès en cas de départ, par exemple avec Entra ID ou Okta.",
+  "docs.scim.description": "Laissez votre fournisseur d’identité créer les comptes, gérer les groupes et désactiver les comptes en cas de départ, par exemple avec Entra ID ou Okta.",
   "docs.scim": [
     "# Comptes par SCIM",
     "> Votre fournisseur d’identité crée les comptes avant la première connexion et les désactive quand quelqu’un part.",

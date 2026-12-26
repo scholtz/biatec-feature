@@ -517,7 +517,7 @@
     "Elija el idioma de la GUI en la parte inferior del menú o en la página de inicio de sesión. Al principio se usa el de su navegador. La API responde con mensajes de error en el idioma del encabezado `Accept-Language`. Los scripts deben comprobar `error.code`, que es igual en todos los idiomas."
   ],
   "docs.scim.title": "Cuentas mediante SCIM",
-  "docs.scim.description": "Deje que su proveedor de identidad cree cuentas, gestione grupos y retire el acceso cuando alguien se va, por ejemplo con Entra ID u Okta.",
+  "docs.scim.description": "Deje que su proveedor de identidad cree cuentas, gestione grupos y desactive las cuentas cuando alguien se va, por ejemplo con Entra ID u Okta.",
   "docs.scim": [
     "# Cuentas mediante SCIM",
     "> Su proveedor de identidad crea las cuentas antes del primer inicio de sesión y las desactiva cuando alguien se va.",

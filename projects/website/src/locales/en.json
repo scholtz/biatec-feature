@@ -502,7 +502,7 @@
     "Choose the language of the GUI at the bottom of the menu or on the sign-in page. At first it follows your browser. The API answers with error messages in the language of the `Accept-Language` header. Scripts should check `error.code`, which is the same in all languages."
   ],
   "docs.scim.title": "Accounts through SCIM",
-  "docs.scim.description": "Let your identity provider create accounts, manage groups and end access when somebody leaves, for example with Entra ID or Okta.",
+  "docs.scim.description": "Let your identity provider create accounts, manage groups and disable accounts when somebody leaves, for example with Entra ID or Okta.",
   "docs.scim": [
     "# Accounts through SCIM",
     "> Your identity provider creates accounts before the first sign-in, and disables them when somebody leaves.",

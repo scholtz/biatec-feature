@@ -517,7 +517,7 @@
     "Wählen Sie die Sprache der GUI unten im Menü oder auf der Anmeldeseite. Anfangs richtet sie sich nach Ihrem Browser. Die API antwortet mit Fehlermeldungen in der Sprache des Headers `Accept-Language`. Skripte sollten `error.code` prüfen, der in allen Sprachen gleich ist."
   ],
   "docs.scim.title": "Konten über SCIM",
-  "docs.scim.description": "Lassen Sie Ihren Identitätsanbieter Konten erstellen, Gruppen verwalten und den Zugriff beenden, wenn jemand ausscheidet, zum Beispiel mit Entra ID oder Okta.",
+  "docs.scim.description": "Lassen Sie Ihren Identitätsanbieter Konten erstellen, Gruppen verwalten und Konten deaktivieren, wenn jemand ausscheidet, zum Beispiel mit Entra ID oder Okta.",
   "docs.scim": [
     "# Konten über SCIM",
     "> Ihr Identitätsanbieter erstellt Konten schon vor der ersten Anmeldung und deaktiviert sie, wenn jemand ausscheidet.",

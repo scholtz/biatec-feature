@@ -517,7 +517,7 @@
     "Jazyk GUI vyberiete v spodnej časti menu alebo na prihlasovacej stránke. Na začiatku sa riadi vaším prehliadačom. API vracia chybové správy v jazyku podľa hlavičky `Accept-Language`. Skripty by mali kontrolovať `error.code`, ktorý je vo všetkých jazykoch rovnaký."
   ],
   "docs.scim.title": "Účty cez SCIM",
-  "docs.scim.description": "Nechajte poskytovateľa identity vytvárať účty, spravovať skupiny a ukončiť prístup pri odchode človeka, napríklad s Entra ID alebo Okta.",
+  "docs.scim.description": "Nechajte poskytovateľa identity vytvárať účty, spravovať skupiny a blokovať účty ľudí, ktorí odídu, napríklad s Entra ID alebo Okta.",
   "docs.scim": [
     "# Účty cez SCIM",
     "> Poskytovateľ identity vytvorí účty ešte pred prvým prihlásením a zablokuje ich, keď niekto odíde.",

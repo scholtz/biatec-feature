@@ -517,7 +517,7 @@
     "您可以在菜单底部或登录页面选择 GUI 的语言。最初会跟随浏览器的语言设置。API 会以 `Accept-Language` 标头指定的语言返回错误消息。脚本应检查 `error.code`，它在所有语言中都相同。"
   ],
   "docs.scim.title": "通过 SCIM 管理账号",
-  "docs.scim.description": "让您的身份提供商（例如 Entra ID 或 Okta）创建账号、管理组，并在人员离开时终止访问。",
+  "docs.scim.description": "让您的身份提供商（例如 Entra ID 或 Okta）创建账号、管理组，并在人员离开时停用其账号。",
   "docs.scim": [
     "# 通过 SCIM 管理账号",
     "> 身份提供商在用户首次登录之前创建账号，并在人员离开时停用账号。",

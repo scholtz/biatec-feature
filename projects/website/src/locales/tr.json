@@ -517,7 +517,7 @@
     "Arayüzün dilini menünün altından veya oturum açma sayfasından seçin. Başlangıçta tarayıcınızın dili kullanılır. API, hata mesajlarını `Accept-Language` başlığındaki dilde döndürür. Betikler, tüm dillerde aynı olan `error.code` değerini denetlemelidir."
   ],
   "docs.scim.title": "SCIM ile hesaplar",
-  "docs.scim.description": "Hesapları kimlik sağlayıcınız oluştursun, grupları yönetsin ve biri ayrıldığında erişimini sonlandırsın; örneğin Entra ID veya Okta ile.",
+  "docs.scim.description": "Hesapları kimlik sağlayıcınız oluştursun, grupları yönetsin ve biri ayrıldığında hesabını devre dışı bıraksın; örneğin Entra ID veya Okta ile.",
   "docs.scim": [
     "# SCIM ile hesaplar",
     "> Kimlik sağlayıcınız hesapları ilk oturum açmadan önce oluşturur ve biri ayrıldığında devre dışı bırakır.",
