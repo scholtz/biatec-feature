@@ -282,9 +282,9 @@ This table is the source of truth for claims on the website.
 | MCP endpoint for AI assistants | ✔ | |
 | Webhooks | ✔ | |
 | Accounts and groups through SCIM 2.0 | ✔ | |
+| Terraform and OpenTofu provider, built from the source, not yet in a registry | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout | | ✔ |
-| Terraform provider | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |
 
