@@ -18,8 +18,8 @@ async function signIn(username, password) {
   opened.setDefaultTimeout(8000);
   opened.on('dialog', (dialog) => dialog.accept());
   opened.on('pageerror', (e) => problems.push(e.message));
-  // The browser logs expected answers such as 401 before the sign-in, 409 for approvals and 422 for mistakes.
-  opened.on('console', (m) => m.type() === 'error' && !/status of (401|409|422)/.test(m.text()) && problems.push(m.text()));
+  // The browser logs expected answers such as 401 before the sign-in, 404 for things that somebody else deleted, 409 for approvals and 422 for mistakes.
+  opened.on('console', (m) => m.type() === 'error' && !/status of (401|404|409|422)/.test(m.text()) && problems.push(m.text()));
   await opened.goto(`${base}/projects/${project}/flags`);
   await opened.getByLabel('User name').waitFor();
   if (await opened.getByText('Local account').isVisible()) await opened.getByText('Local account').click();
@@ -321,6 +321,12 @@ test('a webhook with a test message', async () => {
     await page.getByText('Webhook turned off').first().waitFor();
     await until('the switch', async () => !(await row.getByRole('switch').isChecked()));
     assert.ok(await row.getByRole('button', { name: 'Send test' }).isDisabled());
+    // Somebody else deletes it while its messages are open.
+    await admin.call('DELETE', `/webhooks/${id}`);
+    await row.waitFor({ state: 'detached' });
+
+    await admin.call('POST', '/webhooks', { name, url: `http://host.docker.internal:${receiver.address().port}/` });
+    await page.reload();
     await row.getByRole('button', { name: 'Delete' }).click();
     await row.waitFor({ state: 'detached' });
   } finally {

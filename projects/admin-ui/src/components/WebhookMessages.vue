@@ -6,17 +6,30 @@ import { attempt } from '../state';
 import { actionLabel, isMessage, t, time } from '../i18n';
 
 const props = defineProps<{ webhook: string }>();
-/** The result of a message can also have turned the webhook off. */
+/** The webhook can be turned off by the result of a message, or be gone. */
 const emit = defineEmits<{ loaded: [] }>();
 const messages = ref<Delivery[]>();
 
 async function load() {
   messages.value = await get<Delivery[]>(`/webhooks/${props.webhook}/deliveries`);
-  emit('loaded');
 }
-onMounted(() => attempt(load));
-const timer = setInterval(() => load().catch(() => {}), 3000);
-onUnmounted(() => clearInterval(timer));
+let timer: ReturnType<typeof setTimeout> | undefined;
+let closed = false;
+/** The next request waits for the answer to this one, so that none is overtaken. */
+async function poll() {
+  await load().catch(() => {});
+  next();
+}
+function next() {
+  if (closed) return;
+  emit('loaded');
+  timer = setTimeout(poll, 3000);
+}
+onMounted(() => attempt(load).then(next));
+onUnmounted(() => {
+  closed = true;
+  clearTimeout(timer);
+});
 
 /** While a message is being sent, the server still has the time of this attempt. */
 const waits = ({ next_at }: Delivery) => !!next_at && Date.parse(next_at) > Date.now();

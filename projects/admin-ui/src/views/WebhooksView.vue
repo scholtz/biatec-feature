@@ -45,12 +45,15 @@ const events = computed(() => [
 const projects = computed(() => [...new Set([...state.projects.map((p) => p.key), ...(stored.value?.projects ?? [])])]);
 const projectName = (key: string) => state.projects.find((p) => p.key === key)?.name ?? key;
 
-let latest = 0;
+let asked = 0;
+let shown = 0;
 async function load() {
-  const turn = ++latest;
+  const turn = ++asked;
   const list = await getNew<Webhook>('/webhooks');
   // A slower answer must not bring back an older state.
-  if (turn === latest) webhooks.value = list;
+  if (turn < shown) return;
+  shown = turn;
+  webhooks.value = list;
 }
 const follow = () => load().catch(() => {});
 onMounted(() => attempt(load));
