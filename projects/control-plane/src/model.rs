@@ -170,7 +170,11 @@ impl<'de> Deserialize<'de> for Serve {
         }
         match Fields::deserialize(deserializer)? {
             Fields { variant: None, split: Some(split), bucket_by } => {
-                Ok(Self::Split { split, bucket_by })
+                // Without a name it would be the whole context, which differs in every request.
+                Ok(Self::Split {
+                    split,
+                    bucket_by: bucket_by.filter(|name| !name.trim().is_empty()),
+                })
             }
             Fields { variant: Some(variant), split: None, bucket_by: None } => {
                 Ok(Self::Variant { variant })
@@ -361,6 +365,10 @@ mod tests {
             let serve: Serve = serde_json::from_value(right.clone()).unwrap();
             assert_eq!(serde_json::to_value(serve).unwrap(), right);
         }
+        let unnamed = json!({"split": split, "bucket_by": " "});
+        let Serve::Split { bucket_by: None, .. } = serde_json::from_value(unnamed).unwrap() else {
+            panic!("the users would change groups with every request")
+        };
         for (wrong, problem) in [
             (json!({}), "either `variant` or `split`"),
             (json!({"variant": "on", "split": split}), "either `variant` or `split`"),
