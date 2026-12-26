@@ -215,11 +215,6 @@ func (r *flagEnvironments) Delete(ctx context.Context, req resource.DeleteReques
 	initial := configJSON{Fallthrough: first, Rules: []ruleJSON{}}
 	address := api.Path("projects", state.Project.ValueString(), "flags", state.Flag.ValueString(), "environments", state.Environment.ValueString())
 	if err := r.client.Call(ctx, "PUT", address+"?version="+version(current.Version), initial, nil); err != nil && !api.IsNotFound(err) {
-		if api.NeedsApproval(err) {
-			// Only the reset is refused; the resource leaves the state, and the flag can still be deleted.
-			resp.Diagnostics.AddWarning("The environment was not reset", "Flag "+state.Flag.ValueString()+" in "+state.Environment.ValueString()+" is protected, so its configuration stays as it is.")
-			return
-		}
 		refused(&resp.Diagnostics, "Flag "+state.Flag.ValueString()+" in "+state.Environment.ValueString(), err)
 	}
 }
