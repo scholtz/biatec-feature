@@ -79,7 +79,7 @@ func (r *segments) Create(ctx context.Context, req resource.CreateRequest, resp 
 	}
 	address := api.Path("projects", plan.Project.ValueString(), "segments", plan.Key.ValueString())
 	if err := r.client.Call(ctx, "PUT", address+"?version=0", plan.body(), nil); err != nil {
-		if api.IsOutdated(err) {
+		if found, lookup := r.find(ctx, plan.Project.ValueString(), plan.Key.ValueString()); api.IsOutdated(err) && lookup == nil && found != nil {
 			resp.Diagnostics.AddError("The segment exists", "Segment "+plan.Key.ValueString()+" exists already. Import it with `terraform import`, or choose another key.")
 			return
 		}

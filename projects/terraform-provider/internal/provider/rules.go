@@ -210,7 +210,11 @@ func serveSchema(what string) schema.SingleNestedAttribute {
 				MarkdownDescription: "Shares of the variants.",
 			},
 			"bucket_by": schema.StringAttribute{
-				Optional:            true,
+				Optional: true,
+				Validators: []validator.String{
+					stringvalidator.LengthAtLeast(1),
+					stringvalidator.AlsoRequires(path.MatchRelative().AtParent().AtName("split")),
+				},
 				MarkdownDescription: "Attribute that is kept together with a `split`. By default the targeting key.",
 			},
 		},

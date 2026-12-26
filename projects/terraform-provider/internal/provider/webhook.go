@@ -158,6 +158,9 @@ func (r *webhooks) Update(ctx context.Context, req resource.UpdateRequest, resp 
 	if plan.Name.Equal(state.Name) && plan.URL.Equal(state.URL) && plan.Events.Equal(state.Events) && plan.Projects.Equal(state.Projects) {
 		body = map[string]any{}
 	}
+	if plan.Secret.IsUnknown() {
+		plan.Secret = state.Secret // null after an import
+	}
 	body["enabled"] = plan.Enabled.ValueBool()
 	if err := r.client.Call(ctx, "PATCH", api.Path("webhooks", plan.ID.ValueString()), body, nil); err != nil {
 		refused(&resp.Diagnostics, "Webhook "+plan.Name.ValueString(), err)
