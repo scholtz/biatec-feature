@@ -26,6 +26,9 @@ impl Housekeeping for Postgres {
             Outdated::Invitations => {
                 "delete from invitations where expires_at < now() - make_interval(days => $1)"
             }
+            Outdated::Deliveries => {
+                "delete from webhook_deliveries where created_at < now() - make_interval(days => $1)"
+            }
             Outdated::EventCounts => "delete from stored_events where day < current_date - $1",
             Outdated::Metrics => {
                 "delete from metric_events m using projects p

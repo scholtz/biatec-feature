@@ -136,6 +136,7 @@ impl Quotas for Session {
                 "select count(*) from invitations
                  where organization = @P1 and expires_at > sysutcdatetime()"
             }
+            Limit::Webhooks => "select count(*) from webhooks where organization = @P1",
             Limit::Flags => "select count(*) from flags where project = @P1",
             Limit::Segments => "select count(*) from segments where project = @P1",
             Limit::SdkKeys => "select count(*) from sdk_keys where project = @P1",

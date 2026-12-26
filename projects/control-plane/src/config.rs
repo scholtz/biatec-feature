@@ -3,6 +3,8 @@ use std::net::SocketAddr;
 use anyhow::{Context, Result, bail};
 use biatec_signing::Signer;
 
+use crate::webhooks::Targets;
+
 /// Settings, read from environment variables.
 pub struct Config {
     /// `DATABASE_URL`
@@ -22,6 +24,9 @@ pub struct Config {
     pub self_environment: String,
     /// `SIGNING_KEY`: signs the snapshots, 32 random bytes in Base64.
     pub signer: Option<Signer>,
+    /// `WEBHOOK_PRIVATE_NETWORK`: webhooks may also reach private addresses, and without TLS.
+    /// Not for an installation that others can sign up for.
+    pub webhook_targets: Targets,
     pub auth: AuthConfig,
     pub providers: ProviderConfig,
 }
@@ -186,6 +191,7 @@ impl Config {
             admin_group: var("ADMIN_GROUP"),
             self_environment: var("SELF_ENVIRONMENT").unwrap_or_else(|| "production".into()),
             signer: signer_from_env()?,
+            webhook_targets: Targets { private: flag("WEBHOOK_PRIVATE_NETWORK", false)? },
             auth: AuthConfig {
                 cookie_secure: flag("COOKIE_SECURE", true)?,
                 sign_up: flag("SIGN_UP", false)?,

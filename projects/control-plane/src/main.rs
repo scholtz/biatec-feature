@@ -11,6 +11,7 @@ use biatec_control_plane::{
     grpc::SyncApi,
     hub::Hub,
     internal, logging, setup,
+    webhooks::{Http, Post},
 };
 use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::clock::SystemClock;
@@ -55,6 +56,9 @@ async fn main() -> Result<()> {
     let mut background = tokio::task::JoinSet::new();
     background.spawn(hub.clone().run());
     background.spawn(setup::housekeeping(db.clone()));
+    let clock = Arc::new(SystemClock);
+    let sender = Arc::new(Http::new(config.webhook_targets).context("webhooks")?);
+    background.spawn(Arc::new(Post { db: db.clone(), sender, clock: clock.clone() }).run());
 
     let app = App {
         db: db.clone(),
@@ -63,7 +67,8 @@ async fn main() -> Result<()> {
         providers: providers(config.providers),
         self_environment: config.self_environment.into(),
         turns: Default::default(),
-        clock: Arc::new(SystemClock),
+        clock,
+        webhook_targets: config.webhook_targets,
     };
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {

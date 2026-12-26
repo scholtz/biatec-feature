@@ -51,6 +51,24 @@ impl Catalog for Postgres {
         Ok(rows.bind(organization).fetch_all(&self.pool).await?)
     }
 
+    async fn webhooks(&self, organization: &str) -> Result<Vec<WebhookRecord>> {
+        let rows = sqlx::query_as(
+            "select id, name, url, events, projects, enabled, failing_since, created_by, created_at
+             from webhooks where organization = $1 order by created_at, id",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn deliveries(&self, organization: &str, webhook: Uuid) -> Result<Vec<DeliveryRecord>> {
+        let rows = sqlx::query_as(
+            "select d.id, d.event, d.data, d.created_at, d.next_at, d.attempts, d.sent_at, d.delivered,
+                 d.status, d.problem
+             from webhook_deliveries d join webhooks w on w.id = d.webhook
+             where w.organization = $1 and w.id = $2 order by d.id desc limit 50",
+        );
+        Ok(rows.bind(organization).bind(webhook).fetch_all(&self.pool).await?)
+    }
+
     async fn organizations_of(&self, person: Uuid) -> Result<Vec<Membership>> {
         let rows = sqlx::query_as(
             "select key, name, approvals from organizations

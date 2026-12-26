@@ -18,6 +18,9 @@ use biatec_control_plane::db::{
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
+use biatec_control_plane::webhooks::{
+    Answer, Category, Message as Delivery, Post, Problem, Sender,
+};
 use biatec_control_plane::{App, api, internal, setup};
 use biatec_engine::FlagSet;
 use biatec_proto::clock::{Clock, SystemClock};
@@ -63,6 +66,7 @@ impl Test {
             admin_group: None,
             self_environment: "production".into(),
             signer: None,
+            webhook_targets: Default::default(),
             auth: AuthConfig {
                 cookie_secure: true,
                 sign_up: true,
@@ -82,6 +86,7 @@ impl Test {
             self_environment: config.self_environment.into(),
             turns: Default::default(),
             clock: Arc::new(SystemClock),
+            webhook_targets: config.webhook_targets,
         };
         let test = Self { direct, router: api::router(app.clone()), app, _own: own };
         let admin = test.login("admin").await;
@@ -125,8 +130,17 @@ impl Test {
 
     /// Every row of every table that belongs to an organization or its projects.
     async fn everything(&self, organization: &str) -> String {
-        let own = ["projects", "organization_roles", "organization_tokens", "invitations", "audit"]
-            .map(|table| (table, format!("organization = '{organization}'")));
+        let own = [
+            "projects",
+            "organization_roles",
+            "organization_tokens",
+            "invitations",
+            "webhooks",
+            "audit",
+        ]
+        .map(|table| (table, format!("organization = '{organization}'")));
+        let messages =
+            format!("webhook in (select id from webhooks where organization = '{organization}')");
         let in_projects = [
             "flags",
             "flag_configs",
@@ -137,7 +151,8 @@ impl Test {
             "snapshots",
         ]
         .map(|table| (table, format!("project like '{organization}.%'")));
-        let tables: Vec<_> = own.into_iter().chain(in_projects).collect();
+        let tables: Vec<_> =
+            own.into_iter().chain(in_projects).chain([("webhook_deliveries", messages)]).collect();
         let itself = self.app.db.begin().await.unwrap().organization(organization).await.ok();
         format!("{itself:?} {}", self.direct.dump(&tables).await)
     }
@@ -1056,12 +1071,16 @@ async fn furnish(test: &Test, user: &User, project: &str) -> Vec<(&'static str, 
     let token = id(test.ok(user, "POST", "/tokens", token).await);
     let invitation = json!({"role": "viewer", "project": project});
     let invitation = id(test.ok(user, "POST", "/invitations", invitation).await);
+    let webhook = json!({"name": "secret-webhook", "url": "https://example.com"});
+    let webhook = id(test.ok(user, "POST", "/webhooks", webhook).await);
+    test.ok(user, "POST", &format!("/webhooks/{webhook}/test"), json!({})).await;
     let binding = test.ok(user, "GET", "/role-bindings", json!({})).await;
     vec![
         ("sdk-keys", sdk_key),
         ("change-requests", request),
         ("tokens", token),
         ("invitations", invitation),
+        ("webhooks", webhook),
         ("role-bindings", id(binding[0].clone())),
         ("users", binding[0]["user_id"].as_str().unwrap().to_owned()),
     ]
@@ -1098,6 +1117,8 @@ fn body_of(method: &str, path: &str) -> Value {
         ("post", "/role-bindings") => json!({"group_name": "x", "role": "admin"}),
         ("post", "/tokens") => json!({"name": "x", "role": "admin", "project": "acme.web"}),
         ("post", "/invitations") => json!({"role": "admin", "project": "acme.web"}),
+        ("post", "/webhooks") => json!({"name": "x", "url": "https://example.com"}),
+        ("patch", "/webhooks/{id}") => json!({"enabled": false}),
         ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
         ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
         ("patch", "/all-organizations/{organization}") => json!({"blocked": true}),
@@ -2488,4 +2509,226 @@ async fn lists_are_complete() {
     test.ok(&acme, "POST", "/tokens", token).await;
     let tokens = test.ok(&acme, "GET", "/tokens", none.clone()).await;
     assert_eq!(tokens[1]["expires_at"], "9999-12-31T23:59:59.999999+00:00");
+}
+
+/// Keeps the messages, and gives these answers.
+#[derive(Default)]
+struct Receiver {
+    messages: std::sync::Mutex<Vec<Received>>,
+    answers: std::sync::Mutex<Vec<Answer>>,
+}
+
+struct Received {
+    url: String,
+    id: String,
+    signed: (i64, String),
+    body: Value,
+}
+
+#[async_trait]
+impl Sender for Receiver {
+    async fn send(&self, message: &Delivery) -> Answer {
+        self.messages.lock().unwrap().push(Received {
+            url: message.url.clone(),
+            id: message.id.clone(),
+            signed: (message.timestamp, message.signature.clone()),
+            body: serde_json::from_str(&message.body).unwrap(),
+        });
+        let ok = Answer::Status { status: 204, retry_after: None };
+        self.answers.lock().unwrap().pop().unwrap_or(ok)
+    }
+}
+
+impl Test {
+    fn post(&self) -> (Post, Arc<Receiver>) {
+        let sender = Arc::new(Receiver::default());
+        let (db, clock) = (self.app.db.clone(), self.app.clock.clone());
+        (Post { db, sender: sender.clone(), clock }, sender)
+    }
+
+    /// The address, and the event with what has changed, of everything that is due.
+    async fn heard(&self) -> Vec<(String, String)> {
+        let (post, receiver) = self.post();
+        while post.send_one().await.unwrap() {}
+        let messages = std::mem::take(&mut *receiver.messages.lock().unwrap());
+        let heard = messages.into_iter().map(|message| {
+            let (event, target) = (&message.body["type"], &message.body["data"]["target"]);
+            (message.url, format!("{} {}", event.as_str().unwrap(), target.as_str().unwrap()))
+        });
+        heard.collect()
+    }
+
+    async fn webhook(&self, user: &User, settings: Value) -> String {
+        let made = self.ok(user, "POST", "/webhooks", settings).await;
+        made["id"].as_str().unwrap().to_owned()
+    }
+}
+
+#[tokio::test]
+async fn webhooks_hear_about_the_changes_that_they_want() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let other = stranger(&test, &operator, "other").await;
+    let project = json!({"key": "api", "name": "x"});
+    test.ok(&acme, "POST", "/projects", project).await;
+    let url = |name: &str| format!("https://{name}.example.com/hook");
+    let hook = |name: &str, settings: Value| {
+        let mut all = json!({"name": name, "url": url(name)});
+        all.as_object_mut().unwrap().extend(settings.as_object().unwrap().clone());
+        all
+    };
+    test.webhook(&acme, hook("flags", json!({"events": ["flag"]}))).await;
+    test.webhook(&acme, hook("web", json!({"projects": ["acme.web"]}))).await;
+    test.webhook(&other, hook("other", json!({"events": ["flag"]}))).await;
+    let flag = json!({"key": "a", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+    let flag = json!({"key": "b", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.api/flags", flag).await;
+    test.ok(&acme, "PATCH", "/projects/acme.web", json!({"name": "y"})).await;
+    // Nothing was changed.
+    let wrong = json!({"key": "a", "type": "boolean"});
+    test.fails(&acme, "POST", "/projects/acme.web/flags", wrong, "conflict").await;
+
+    let mut heard = test.heard().await;
+    heard.sort();
+    let expected = [
+        ("flags", "flag.create a"),
+        ("flags", "flag.create b"),
+        ("web", "flag.create a"),
+        ("web", "project.update acme.web"),
+    ];
+    assert_eq!(heard, expected.map(|(name, what)| (url(name), what.to_owned())));
+    assert!(test.heard().await.is_empty(), "only once");
+}
+
+#[tokio::test]
+async fn a_message_is_sent_until_it_arrives() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let settings = json!({"name": "chat", "url": "https://example.com/secret-path"});
+    let made = test.ok(&acme, "POST", "/webhooks", settings).await;
+    let (id, secret) = (made["id"].as_str().unwrap(), made["secret"].as_str().unwrap());
+    let messages = format!("/webhooks/{id}/deliveries");
+    test.ok(&acme, "POST", &format!("/webhooks/{id}/test"), json!({})).await;
+
+    let (post, receiver) = test.post();
+    receiver.answers.lock().unwrap().push(Answer::Failed(Problem::Connection));
+    // The webhook hears about itself too.
+    test.direct.run("delete from webhook_deliveries where event <> 'webhook.test'").await.unwrap();
+    assert!(post.send_one().await.unwrap());
+    assert!(!post.send_one().await.unwrap(), "not again at once");
+    let list = test.ok(&acme, "GET", &messages, json!({})).await;
+    assert_eq!((&list[0]["attempts"], &list[0]["delivered"]), (&json!(1), &json!(false)));
+    assert_eq!((&list[0]["problem"], &list[0]["status"]), (&json!("connection"), &Value::Null));
+    assert!(list[0]["next_at"].is_string() && list[0]["sent_at"].is_string());
+    let failing = test.ok(&acme, "GET", "/webhooks", json!({})).await;
+    assert!(failing[0]["failing_since"].is_string());
+
+    let due = "update webhook_deliveries set next_at = created_at";
+    let free = "update webhooks set free_at = created_at";
+    test.direct.run(due).await.unwrap();
+    test.direct.run(free).await.unwrap();
+    assert!(post.send_one().await.unwrap() && !post.send_one().await.unwrap());
+    let list = test.ok(&acme, "GET", &messages, json!({})).await;
+    assert_eq!((&list[0]["attempts"], &list[0]["status"]), (&json!(2), &json!(204)));
+    assert_eq!((&list[0]["delivered"], &list[0]["next_at"]), (&json!(true), &Value::Null));
+
+    let received = std::mem::take(&mut *receiver.messages.lock().unwrap());
+    assert_eq!(received.len(), 2);
+    assert_eq!((&received[0].id, &received[0].body), (&received[1].id, &received[1].body));
+    assert_eq!(received[0].body["data"]["organization"], "acme");
+    assert!(received.iter().all(|message| message.signed.1.starts_with("v1,")));
+    assert!((SystemClock.unix() - received[1].signed.0).abs() < 60);
+    // The secret is shown once, and the log does not have the address.
+    let shown = test.ok(&acme, "GET", "/webhooks", json!({})).await;
+    assert!(shown[0]["failing_since"].is_null() && !shown.to_string().contains(secret));
+    let log = test.ok(&acme, "GET", "/audit", json!({})).await.to_string();
+    assert!(log.contains("webhook.create") && log.contains("example.com"));
+    assert!(!log.contains("secret-path") && !log.contains(secret));
+}
+
+#[tokio::test]
+async fn a_webhook_that_does_not_work_is_turned_off() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let settings = |name: &str| json!({"name": name, "url": "https://example.com"});
+    let id = test.webhook(&acme, settings("gone")).await;
+    let ask = format!("/webhooks/{id}/test");
+    test.ok(&acme, "POST", &ask, json!({})).await;
+    test.ok(&acme, "POST", &ask, json!({})).await;
+    let (post, receiver) = test.post();
+    let answer = |status| Answer::Status { status, retry_after: None };
+    receiver.answers.lock().unwrap().push(answer(410));
+    assert!(post.send_one().await.unwrap() && !post.send_one().await.unwrap());
+    let enabled =
+        async || test.ok(&acme, "GET", "/webhooks", json!({})).await[0]["enabled"].clone();
+    assert_eq!(enabled().await, json!(false));
+    let waiting = "select count(*) from webhook_deliveries where next_at is not null";
+    assert_eq!(test.direct.number(waiting).await, 0);
+    let log = test.ok(&acme, "GET", "/audit?limit=1", json!({})).await;
+    assert_eq!(
+        (&log[0]["action"], &log[0]["actor"]),
+        (&json!("webhook.disable"), &json!("system"))
+    );
+    test.fails(&acme, "POST", &ask, json!({}), "conflict").await;
+
+    // After days without a success.
+    let path = format!("/webhooks/{id}");
+    test.ok(&acme, "PATCH", &path, json!({"enabled": true})).await;
+    test.direct.run("delete from webhook_deliveries").await.unwrap();
+    test.ok(&acme, "POST", &ask, json!({})).await;
+    let long_ago = "update webhooks set failures = 9, failing_since = '2020-01-01 00:00:00'";
+    test.direct.run(long_ago).await.unwrap();
+    receiver.answers.lock().unwrap().push(answer(500));
+    assert!(post.send_one().await.unwrap());
+    assert_eq!(enabled().await, json!(false));
+
+    // What waits is not sent any more, also not later.
+    test.ok(&acme, "PATCH", &path, json!({"enabled": true})).await;
+    test.ok(&acme, "POST", &ask, json!({})).await;
+    test.ok(&acme, "PATCH", &path, json!({"enabled": false})).await;
+    test.ok(&acme, "PATCH", &path, json!({"enabled": true, "events": ["token"]})).await;
+    assert!(test.heard().await.is_empty());
+    test.ok(&acme, "DELETE", &path, json!({})).await;
+    assert_eq!(test.direct.number("select count(*) from webhook_deliveries").await, 0);
+}
+
+#[tokio::test]
+async fn webhooks_belong_to_administrators() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let hook = |url: &str| json!({"name": "x", "url": url});
+    let private = hook("https://169.254.169.254/latest");
+    test.fails(&acme, "POST", "/webhooks", private, "invalid").await;
+    test.fails(&acme, "POST", "/webhooks", hook("http://example.com"), "invalid").await;
+    let unnamed = json!({"name": " ", "url": "https://example.com"});
+    test.fails(&acme, "POST", "/webhooks", unnamed, "invalid").await;
+    let foreign =
+        json!({"name": "x", "url": "https://example.com", "projects": ["biatec-feature"]});
+    test.fails(&acme, "POST", "/webhooks", foreign, "not_found").await;
+    for _ in 0..5 {
+        test.webhook(&acme, hook("https://example.com")).await;
+    }
+    test.fails(&acme, "POST", "/webhooks", hook("https://example.com"), "conflict").await;
+    let editor = test.token(&acme, "editor", json!({})).await;
+    let web = test.token(&acme, "admin", json!({"project": "acme.web"})).await;
+    for token in [editor, web] {
+        test.fails(&User(token), "GET", "/webhooks", json!({}), "forbidden").await;
+    }
+    // Its messages go with the organization.
+    test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
+    assert_eq!(test.direct.number("select count(*) from webhook_deliveries").await, 0);
+}
+
+/// Everything in the audit log can be chosen.
+#[tokio::test]
+async fn every_action_has_a_category() {
+    let (test, operator) = Test::new().await;
+    furnish(&test, &operator, "biatec-feature").await;
+    let actions = test.direct.texts("select distinct action from audit").await;
+    assert!(actions.len() > 8, "{actions:?}");
+    for action in actions {
+        let category = action.split('.').next().unwrap();
+        serde_json::from_value::<Category>(category.into()).expect(&action);
+    }
 }

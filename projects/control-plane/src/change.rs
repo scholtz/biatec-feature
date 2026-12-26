@@ -24,6 +24,7 @@ use crate::messages::{Message, Part};
 use crate::model::{
     Change, FlagConfig, FlagType, FlagUpdate, NewFlag, Segment, Serve, valid_flag_key, valid_key,
 };
+use crate::webhooks;
 
 const KEPT_SNAPSHOTS: i64 = 50;
 /// The rest of a message is for the names around the content.
@@ -260,6 +261,7 @@ pub async fn audit(tx: &mut dyn AuditLog, entry: AuditEntry<'_>) -> Result<()> {
         true => None,
         false => limits::quota(tx, &organization, entry.urgent).await?,
     };
+    webhooks::tell(tx, &organization, &entry).await?;
     Ok(tx.append(&organization, entry, quota).await?)
 }
 

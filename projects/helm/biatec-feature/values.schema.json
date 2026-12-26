@@ -226,6 +226,18 @@
         }
       }
     },
+    "webhooks": {
+      "type": "object",
+      "description": "Messages about changes to other systems",
+      "additionalProperties": false,
+      "properties": {
+        "privateNetwork": {
+          "type": "boolean",
+          "description": "Webhooks may reach private addresses, and addresses without TLS",
+          "default": false
+        }
+      }
+    },
     "signUp": {
       "type": "object",
       "description": "Organizations for everybody who can sign in",

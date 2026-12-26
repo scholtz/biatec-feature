@@ -88,6 +88,11 @@ impl Organizations for Session {
             "delete from organization_roles where organization = @P1",
             "delete from organization_tokens where organization = @P1",
             "delete from invitations where organization = @P1",
+            // A webhook is locked before its deliveries.
+            "select 1 from webhooks with (updlock, rowlock) where organization = @P1 order by id",
+            "delete from webhook_deliveries
+             where webhook in (select id from webhooks where organization = @P1)",
+            "delete from webhooks where organization = @P1",
             "delete from projects where organization = @P1",
             "delete from organizations where [key] = @P1",
             // A trigger refuses to delete audit entries without this.

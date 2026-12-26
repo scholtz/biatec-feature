@@ -6,8 +6,8 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use super::{
-    EnvironmentRecord, ExperimentRecord, FlagRecord, ProjectRecord, Result, RoleRecord,
-    SegmentRecord, Timestamp,
+    DeliveryRecord, EnvironmentRecord, ExperimentRecord, FlagRecord, ProjectRecord, Result,
+    RoleRecord, SegmentRecord, Timestamp, WebhookRecord,
 };
 
 /// Lists for the management API. Secrets are in none of them.
@@ -20,6 +20,10 @@ pub trait Catalog: Send + Sync {
     async fn tokens(&self, organization: &str) -> Result<Vec<TokenRecord>>;
     /// Those that are still valid.
     async fn invitations(&self, organization: &str) -> Result<Vec<InvitationRecord>>;
+
+    async fn webhooks(&self, organization: &str) -> Result<Vec<WebhookRecord>>;
+    /// The newest messages to a webhook.
+    async fn deliveries(&self, organization: &str, webhook: Uuid) -> Result<Vec<DeliveryRecord>>;
 
     async fn organizations_of(&self, person: Uuid) -> Result<Vec<Membership>>;
     async fn all_organizations(&self) -> Result<Vec<OrganizationSummary>>;

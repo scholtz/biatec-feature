@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Body, created};
+use super::{Body, created, valid_name};
 use crate::App;
 use crate::auth::{self, OPERATOR, Principal, Role, SESSION_COOKIE, secret};
 use crate::change::{AuditEntry, audit, name, republish};
@@ -35,14 +35,6 @@ fn person(principal: &Principal) -> Result<Uuid> {
 async fn enter(tx: &mut dyn Transaction, headers: &HeaderMap, organization: &str) -> Result<()> {
     let session = sha256(auth::cookie(headers, SESSION_COOKIE).ok_or(Error::Unauthorized)?);
     Ok(tx.enter_organization(&session, organization).await?)
-}
-
-fn valid_name(name: &str) -> Result<&str> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 100 {
-        return Err(Error::Invalid(Message::OrganizationNameLength));
-    }
-    Ok(name)
 }
 
 /// The organizations of the caller.

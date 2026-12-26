@@ -31,9 +31,12 @@ x-control-plane: &control-plane
     GITHUB_API_URL: http://github:8095
     SIGN_UP: ${SIGN_UP:-false}
     SIGNING_KEY: ${SIGNING_KEY:-}
+    WEBHOOK_PRIVATE_NETWORK: "true"
   volumes: ["./projects/e2e/.tmp:/certificates:ro"]
   depends_on: { database: { condition: service_healthy } }
   restart: unless-stopped
+  # For webhooks to a program on this computer, also on Linux.
+  extra_hosts: ["host.docker.internal:host-gateway"]
   networks:
     default: { aliases: [control-plane] }
 

@@ -17,6 +17,7 @@ pub mod messages;
 pub mod model;
 pub mod setup;
 pub mod stats;
+pub mod webhooks;
 
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ pub struct App {
     pub self_environment: Arc<str>,
     pub turns: Arc<limits::Turns>,
     pub clock: Arc<dyn Clock>,
+    pub webhook_targets: webhooks::Targets,
 }
 
 /// `ring` builds without extra tools on all platforms. Its lack of

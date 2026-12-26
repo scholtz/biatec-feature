@@ -213,7 +213,7 @@ One installation can serve many organizations. A self-hosted installation has on
 - **Accounts** belong to a person, not to an organization. Membership is a role binding. Directory groups give roles only in `default`.
 - **Sign-up** (`SIGN_UP=true`): sign-in with GitHub, then the person creates an organization or follows an invitation. The server asks GitHub only for the public profile. Invitations are links with a secret, valid once, for seven days, and only as long as their author is an administrator. No mail is sent.
 - **Approval by a second person** is a setting of each organization, off for a new one: a person alone could otherwise never change production.
-- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment, or 1 MiB of memory with all segments written out, disabled flags included; 128 KiB per request, 120 KiB for the configuration of a flag in one environment, 4 requests at a time in each replica (others wait), and besides them the results of one experiment, which may take 20 seconds, 1,000 changes and 10 MiB of audit entries in 24 hours, 20 metrics per experiment, and 20,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit, and proposals to do so have 200 changes and 10 MiB of their own, and up to 200 requests can be open with them. One person can create 3 organizations, and an installation closes the sign-up at 200 (`MAX_ORGANIZATIONS`). Edges limit requests per key, and share their buffer for events fairly between projects.
+- **Limits** per organization outside `default`: 5 projects, 25 members, 20 API tokens, 5 webhooks and 25 open invitations; per project 200 flags, 50 segments, 20 SDK keys, 20 experiments and 50 open change requests; 256 KiB of compiled flags per project and environment, or 1 MiB of memory with all segments written out, disabled flags included; 128 KiB per request, 120 KiB for the configuration of a flag in one environment, 4 requests at a time in each replica (others wait), and besides them the results of one experiment, which may take 20 seconds, 1,000 changes and 10 MiB of audit entries in 24 hours, 20 metrics per experiment, and 20,000 stored exposures and metrics per project and day. Turning a flag off is never refused because of a limit, and proposals to do so have 200 changes and 10 MiB of their own, and up to 200 requests can be open with them. One person can create 3 organizations, and an installation closes the sign-up at 200 (`MAX_ORGANIZATIONS`). Edges limit requests per key, and share their buffer for events fairly between projects.
 - **Blocking**: the operator can block an organization with `PATCH /all-organizations/{organization}`. Nobody can work in it then, its tokens and SDK keys do not work, and its administrators cannot create another one.
 - **Leaving**: an administrator can delete the organization with everything in it, including its audit entries. Events of experiments are deleted in the background right after that.
 
@@ -227,10 +227,22 @@ Every route of the management API is tested with a member of another organizatio
 - Only API tokens are accepted, never the cookie of a browser, and requests with an `Origin` header are refused.
 - No tool shows or creates a key or token, manages members, approves a change or deletes something. An assistant can propose to delete a segment, and a person decides.
 
+### 4.11 Webhooks
+
+An administrator of an organization can have its changes sent to an address, with a POST request for each entry of the audit log. The format is that of [Standard Webhooks](https://www.standardwebhooks.com), so receivers can check the signature with its libraries.
+
+- **Choice**: all changes, or only some kinds and projects. A kind is the part of the action before the dot, such as `flag`. A webhook for certain projects does not hear about changes that belong to no project.
+- **Content**: `type` is the action, such as `flag.update`, `timestamp` the time of the change, and `data` has the organization, project, environment, target and actor. The values before and after the change are not sent. Whoever may see them can ask the API.
+- **Delivery**: a change and its messages are stored in one transaction. A message can arrive more than once, always with the same `webhook-id`, and in another order. Each webhook gets one message at a time and has 15 seconds to answer with a status from 200 to 299. Redirects are not followed.
+- **Failures**: a message is sent again after 5 seconds, 1, 5 and 30 minutes, 2 and 5 hours, and then every 10 hours, or later if the receiver asks for it with `Retry-After`. After three days it is given up. A webhook for which nothing has worked for three days is turned off, and so is one that answers with 410. The audit log says so. Changes are not kept for a webhook that is turned off.
+- **Secret**: the server creates it and shows it once. It signs with HMAC-SHA256, so it is stored readable. To replace it, create a second webhook and delete the first one.
+- **Addresses**: only `https://` and only public addresses, checked again for each connection, unless the operator allows their own network (`WEBHOOK_PRIVATE_NETWORK`). Only administrators see the address, because it can contain a secret. The audit log has its host.
+- The newest 50 messages of the last seven days can be read with their results, and a test message can be sent at any time.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
-- **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
+- **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored except for those that sign webhooks, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
 - **Observability**: `/livez`, `/readyz`, Prometheus `/metrics`, structured JSON logs.
 - **Languages**: the GUI, the website and the error messages of the management API exist in 17 languages: Arabic, Chinese (simplified), Czech, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Slovak, Spanish and Turkish. The API follows `Accept-Language`; error codes do not change. Logs, the actions in the audit log, the API description and messages of the edge stay English. The suggested title of a change request is in the language of the person who proposes it. The person can change it, and it is stored as written, also in the audit log.
 - **Compatibility**: PostgreSQL 15+, MySQL 8.4 or SQL Server 2022, Kubernetes 1.30+.
@@ -267,8 +279,9 @@ This table is the source of truth for claims on the website.
 | Organizations, sign-up with GitHub, invitations, limits | ✔ | |
 | Signed snapshots (Falcon-1024) | ✔ | |
 | MCP endpoint for AI assistants | ✔ | |
+| Webhooks | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
-| Scheduled changes, automatic progressive rollout, webhooks | | ✔ |
+| Scheduled changes, automatic progressive rollout | | ✔ |
 | Terraform provider, SCIM | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |

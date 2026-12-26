@@ -1,0 +1,184 @@
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::Value;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use super::{MySql, Session};
+use crate::db::{
+    Attempt, Claim, NewWebhook, Outbox, Result, Subscribers, Subscription, WebhookRecord,
+    WebhookSettings, Webhooks,
+};
+
+#[async_trait]
+impl Subscribers for Session {
+    async fn subscriptions(&mut self, organization: &str) -> Result<Vec<Subscription>> {
+        let rows = sqlx::query_as(
+            "select id, events, projects from webhooks where organization = ? and enabled",
+        );
+        Ok(rows.bind(organization).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn insert_delivery(&mut self, webhook: Uuid, event: &str, data: &Value) -> Result<()> {
+        let query = "insert into webhook_deliveries (webhook, event, data) values (?, ?, ?)";
+        let query = sqlx::query(query).bind(webhook).bind(event).bind(Json(data));
+        query.execute(&mut *self.0).await?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Webhooks for Session {
+    async fn insert_webhook(&mut self, webhook: &NewWebhook<'_>) -> Result<()> {
+        sqlx::query(
+            "insert into webhooks (id, organization, name, url, events, projects, enabled, secret,
+                 created_by)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(webhook.id)
+        .bind(webhook.organization)
+        .bind(webhook.settings.name)
+        .bind(webhook.settings.url)
+        .bind(Json(webhook.settings.events))
+        .bind(Json(webhook.settings.projects))
+        .bind(webhook.settings.enabled)
+        .bind(webhook.secret)
+        .bind(webhook.created_by)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn webhook(&mut self, organization: &str, id: Uuid) -> Result<WebhookRecord> {
+        let row = sqlx::query_as(
+            "select id, name, url, events, projects, enabled, failing_since, created_by, created_at
+             from webhooks where organization = ? and id = ? for update",
+        );
+        Ok(row.bind(organization).bind(id).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn update_webhook(&mut self, id: Uuid, webhook: &WebhookSettings<'_>) -> Result<()> {
+        sqlx::query(
+            "update webhooks set name = ?, url = ?, events = ?, projects = ?, enabled = ?,
+                 lease = null, free_at = now(6), failures = 0, failing_since = null
+             where id = ?",
+        )
+        .bind(webhook.name)
+        .bind(webhook.url)
+        .bind(Json(webhook.events))
+        .bind(Json(webhook.projects))
+        .bind(webhook.enabled)
+        .bind(id)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_webhook(&mut self, id: Uuid) -> Result<()> {
+        for query in [
+            "delete from webhooks where id = ?",
+            "delete from webhook_deliveries where webhook = ?",
+        ] {
+            sqlx::query(query).bind(id).execute(&mut *self.0).await?;
+        }
+        Ok(())
+    }
+
+    async fn disable_webhook(&mut self, id: Uuid) -> Result<()> {
+        for query in [
+            "update webhooks set enabled = false, lease = null where id = ?",
+            "update webhook_deliveries set next_at = null
+             where webhook = ? and next_at is not null",
+        ] {
+            sqlx::query(query).bind(id).execute(&mut *self.0).await?;
+        }
+        Ok(())
+    }
+
+    async fn settle(&mut self, claim: &Claim, attempt: &Attempt) -> Result<bool> {
+        let settled = sqlx::query(
+            "update webhooks set lease = null, free_at = now(6) + interval ? second,
+                 failures = if(?, 0, failures + 1),
+                 failing_since = if(?, null, coalesce(failing_since, now(6)))
+             where id = ? and lease = ?",
+        )
+        .bind(attempt.pause.as_secs() as i64)
+        .bind(attempt.delivered)
+        .bind(attempt.delivered)
+        .bind(claim.webhook)
+        .bind(claim.lease)
+        .execute(&mut *self.0)
+        .await?;
+        if settled.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query(
+            "update webhook_deliveries set delivered = ?, status = ?, problem = ?,
+                 next_at = now(6) + interval ? second
+             where id = ?",
+        )
+        .bind(attempt.delivered)
+        .bind(attempt.status.map(i32::from))
+        .bind(attempt.problem)
+        .bind(attempt.again_in.map(|again| again.as_secs() as i64))
+        .bind(claim.delivery)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(true)
+    }
+}
+
+#[async_trait]
+impl Outbox for MySql {
+    async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>> {
+        let mut tx = self.pool.begin().await?;
+        let waiting: Option<Uuid> = sqlx::query_scalar(
+            "select id from webhooks w where enabled and free_at <= now(6)
+                 and exists (select 1 from webhook_deliveries
+                             where webhook = w.id and next_at <= now(6))
+                 and not exists (select 1 from organizations
+                                 where `key` = w.organization and blocked)
+             order by free_at limit 1",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(webhook) = waiting else { return Ok(None) };
+        // Another replica may have been faster.
+        let number = Uuid::new_v4();
+        let claimed = sqlx::query(
+            "update webhooks set lease = ?, free_at = now(6) + interval ? second
+             where id = ? and enabled and free_at <= now(6)",
+        )
+        .bind(number)
+        .bind(lease.as_secs() as i64)
+        .bind(webhook)
+        .execute(&mut *tx)
+        .await?;
+        if claimed.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let next: Option<i64> = sqlx::query_scalar(
+            "select id from webhook_deliveries where webhook = ? and next_at <= now(6)
+             order by next_at, id limit 1",
+        )
+        .bind(webhook)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(delivery) = next else { return Ok(None) };
+        let query = "update webhook_deliveries set attempts = attempts + 1, sent_at = now(6)
+             where id = ?";
+        sqlx::query(query).bind(delivery).execute(&mut *tx).await?;
+        let claim = sqlx::query_as(
+            "select w.lease, w.id as webhook, w.organization, w.name, w.url, w.secret, w.failures,
+                 coalesce(w.failing_since < now(6) - interval ? day, false) as failing_long,
+                 d.id as delivery, d.event, d.data, d.created_at, d.attempts,
+                 d.created_at < now(6) - interval ? day as old
+             from webhook_deliveries d join webhooks w on w.id = d.webhook where d.id = ?",
+        );
+        let claim = claim.bind(patience_days).bind(patience_days).bind(delivery);
+        let claim = claim.fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(claim)
+    }
+}

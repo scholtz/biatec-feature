@@ -40,6 +40,7 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 | `signUp.enabled` | `false` | Everybody who can sign in may create an organization of their own |
 | `signUp.maxOrganizations` | `200` | Sign-up closes at this number. Give every edge 10 MiB of memory for each organization, and every replica of the control plane 5 MiB |
 | `publicEdgeUrl` | | Address of the edges for applications, shown in the examples of the GUI. `{environment}` is replaced |
+| `webhooks.privateNetwork` | `false` | Webhooks may reach private addresses, and addresses without TLS. Not together with a public sign-up |
 | `controlPlane.adminGroup` | | Directory group whose members are administrators |
 | `controlPlane.cookieSecure` | `true` | Set to `false` only when the GUI is used without TLS |
 | `networkPolicy.syncFrom` | every source | Who may reach the gRPC port |

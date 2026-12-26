@@ -106,6 +106,16 @@ To change the key, first give the edges both public keys, then change `SIGNING_K
 
 Assistants connect to `/api/v1/mcp` with an API token. Nothing has to be switched on, and a proxy needs no sticky sessions. Give each assistant a token of its own, with the smallest role that does its work: the audit log then shows its name, and revoking the token ends its access.
 
+### Webhooks
+
+The administrators of an organization create webhooks, see [section 4.11 of the specification](SPECIFICATION.md#411-webhooks). The control plane needs a way out to the receivers: DNS, and HTTPS to the internet.
+
+It sends only to public addresses and only with TLS, so that nobody can use it to reach your network. For receivers in your own network set `webhooks.privateNetwork=true`. This also allows `http://`, and the proxy in `HTTPS_PROXY` and `HTTP_PROXY`. Do not combine it with `signUp.enabled`.
+
+If your cluster or cloud has services on public addresses that trust the control plane because of its address, block them in a network policy.
+
+The secrets of webhooks are readable in the database and its backups, because they sign each message. Whoever has one can imitate Biatec Feature towards that receiver, and nothing else.
+
 ### Access to flagd ports
 
 The flagd protocol has no authentication, so the listener is off by default. Before you set `flagd.enabled=true`, limit `networkPolicy.flagdFrom` to the applications that use it. Everyone who reaches the port can read all flags of the environment.

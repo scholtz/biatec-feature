@@ -18,6 +18,7 @@ mod requests;
 mod row;
 mod snapshots;
 mod telemetry;
+mod webhooks;
 
 use std::time::Duration;
 

@@ -167,6 +167,7 @@ pub enum Limit {
     Members,
     Tokens,
     Invitations,
+    Webhooks,
     // In a project
     Flags,
     Segments,
@@ -180,7 +181,7 @@ pub enum Limit {
 impl Limit {
     pub fn max(self) -> i64 {
         match self {
-            Self::Projects => 5,
+            Self::Projects | Self::Webhooks => 5,
             Self::Tokens | Self::SdkKeys | Self::Experiments => 20,
             Self::Members | Self::Invitations => 25,
             Self::Segments | Self::ChangeRequests => 50,

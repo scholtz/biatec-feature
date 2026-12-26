@@ -29,6 +29,8 @@ pub enum Outdated {
     Edges,
     Usage,
     Invitations,
+    /// Messages to webhooks, also those that were never sent.
+    Deliveries,
     /// Counts of the events that a project has stored in a day.
     EventCounts,
     /// The operator's own experiments may run longer, so these two are only the events of
@@ -42,7 +44,7 @@ pub enum Outdated {
 }
 
 impl Outdated {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Sessions,
         Self::Flows,
         Self::SignInFailures,
@@ -50,6 +52,7 @@ impl Outdated {
         Self::Edges,
         Self::Usage,
         Self::Invitations,
+        Self::Deliveries,
         Self::EventCounts,
         Self::Metrics,
         Self::Exposures,
@@ -63,6 +66,7 @@ impl Outdated {
             Self::Sessions | Self::Flows | Self::Invitations | Self::EventCounts => 0,
             Self::SignInFailures | Self::Edges | Self::Erasures => 1,
             Self::EventBatches => 2,
+            Self::Deliveries => 7,
             Self::People => 30,
             Self::Metrics | Self::Exposures => 90,
             Self::Usage => 400,
