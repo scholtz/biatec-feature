@@ -15,6 +15,8 @@ codecov:
 fixes:
   - "^src/::projects/events-js/src/"
 
+# Focus: engine and edge. Their component statuses fail when coverage drops; everything else
+# (the default patch status and the other components) only informs.
 coverage:
   precision: 1
   round: down
@@ -50,9 +52,20 @@ component_management:
         threshold: 1%
         informational: true
   individual_components:
-    - { component_id: engine, name: Engine, paths: [projects/engine/] }
+    # The engine and the edge decide every flag evaluation: their statuses are binding.
+    - component_id: engine
+      name: Engine
+      paths: [projects/engine/]
+      statuses:
+        - { type: project, target: auto, threshold: 0.5% }
+        - { type: patch, target: 85% }
+    - component_id: edge
+      name: Edge
+      paths: [projects/edge/]
+      statuses:
+        - { type: project, target: auto, threshold: 0.5% }
+        - { type: patch, target: 85% }
     - { component_id: control-plane, name: Control plane, paths: [projects/control-plane/] }
-    - { component_id: edge, name: Edge, paths: [projects/edge/] }
     - { component_id: proto, name: Protocol, paths: [projects/proto/] }
     - { component_id: signing, name: Signing, paths: [projects/signing/] }
     - { component_id: events-js, name: Events for JavaScript, paths: [projects/events-js/] }
