@@ -1,0 +1,66 @@
+# Coverage on pull requests and on main. CI uploads three reports, each with a flag:
+#   rust                cargo llvm-cov over the whole workspace (all crates below)
+#   events-js           the tests of projects/events-js, measured on src/index.ts
+#   terraform-provider  go test of projects/terraform-provider; acceptance tests need
+#                       Terraform and run in the end-to-end job, so they are not counted
+#
+# Left out on purpose, because they have no unit tests of their own: admin-ui and website
+# (browser tests in projects/e2e cover them), and the harnesses e2e, comparison, benchmarks.
+# helm and the .proto files are no code.
+codecov:
+  require_ci_to_pass: true
+  notify:
+    # Three uploads come from three jobs. Without this, a comment appears after the first.
+    after_n_builds: 3
+
+coverage:
+  precision: 1
+  round: down
+  range: "70...95"
+  status:
+    # The total of three languages says little. Every component below has its own status.
+    project: off
+    patch:
+      default:
+        target: 80%
+        threshold: 2%
+
+flag_management:
+  default_rules:
+    carryforward: false
+  individual_flags:
+    - name: rust
+      paths: [projects/engine/, projects/proto/, projects/signing/, projects/control-plane/, projects/edge/]
+    - name: events-js
+      paths: [projects/events-js/src/]
+    - name: terraform-provider
+      paths: [projects/terraform-provider/]
+
+component_management:
+  default_rules:
+    statuses:
+      - type: project
+        target: auto
+        threshold: 1%
+  individual_components:
+    - { component_id: engine, name: Engine, paths: [projects/engine/] }
+    - { component_id: control-plane, name: Control plane, paths: [projects/control-plane/] }
+    - { component_id: edge, name: Edge, paths: [projects/edge/] }
+    - { component_id: proto, name: Protocol, paths: [projects/proto/] }
+    - { component_id: signing, name: Signing, paths: [projects/signing/] }
+    - { component_id: events-js, name: Events for JavaScript, paths: [projects/events-js/] }
+    - { component_id: terraform-provider, name: Terraform provider, paths: [projects/terraform-provider/] }
+
+comment:
+  layout: "condensed_header, condensed_files, condensed_footer"
+  require_changes: "coverage_drop"
+
+ignore:
+  - "projects/*/tests/**"
+  - "**/*_test.go"
+  - "projects/e2e/**"
+  - "projects/comparison/**"
+  - "projects/benchmarks/**"
+  - "projects/admin-ui/**"
+  - "projects/website/**"
+  - "projects/helm/**"

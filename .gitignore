@@ -6,3 +6,5 @@ dist/
 .env
 .DS_Store
 projects/terraform-provider/terraform-provider-*
+lcov.info
+coverage.out
