@@ -1,10 +1,15 @@
 //! Changes of a part of a resource, section 3.5.2 of RFC 7644.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use super::filter::Path;
 use super::schema::{Attribute, Document, Schema, is_empty};
 use super::{Kind, Problem, Result};
+
+/// Changes in one request. They happen while others wait.
+const MOST_OPERATIONS: usize = 1000;
 
 const MESSAGE: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
@@ -33,6 +38,10 @@ pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Docu
     }
     let operations = field(message, "Operations").and_then(Value::as_array);
     let operations = operations.filter(|operations| !operations.is_empty());
+    if operations.is_some_and(|operations| operations.len() > MOST_OPERATIONS) {
+        let detail = format!("a request can have {MOST_OPERATIONS} operations");
+        return Err(Problem::new(Kind::InvalidValue, detail));
+    }
     let mut after = before.clone();
     for change in operations.ok_or_else(|| syntax("'Operations' has to be a list"))? {
         let change = change.as_object().ok_or_else(|| syntax("an operation is an object"))?;
@@ -113,6 +122,7 @@ fn change_at(
             false => set_values(&mut values, operation, path, value.unwrap_or(&Value::Null))?,
         }
         values.retain(|value| !is_empty(value));
+        attribute.limit(&values)?;
         if !values.is_empty() {
             resource.insert(attribute.name.into(), values.into());
         }
@@ -184,16 +194,15 @@ fn remove_values(values: &mut Vec<Value>, path: &Path, listed: Option<&Value>) -
         (Some(listed), Some(sub)) => Some(sub.read(listed)?.unwrap_or_default()),
         (None, _) => None,
     };
+    // Those with a `value` are known by it.
+    let name_of = |value: &Value| value.get("value").unwrap_or(value).clone();
+    let whole: HashSet<Value> =
+        listed.iter().filter_map(Value::as_array).flatten().map(name_of).collect();
     for value in values {
         let chosen = match (&path.filter, &listed, path.sub) {
             (Some(filter), ..) => filter.matches(value),
             (None, Some(listed), Some(sub)) => value.get(sub.name) == Some(listed),
-            (None, Some(listed), None) => listed.as_array().is_some_and(|listed| {
-                listed.iter().any(|other| match other.get("value") {
-                    Some(name) => value.get("value") == Some(name),
-                    None => other == value,
-                })
-            }),
+            (None, Some(_), None) => whole.contains(&name_of(value)),
             (None, None, _) => true,
         };
         if chosen {
@@ -215,16 +224,14 @@ fn set_values(
         if operation == Operation::Replace {
             values.clear();
         }
-        let new = match attribute.read(value)? {
+        let mut new = match attribute.read(value)? {
             Some(Value::Array(new)) => new,
             _ => vec![],
         };
-        for new in new {
-            if !values.contains(&new) {
-                changed.push(values.len());
-                values.push(new);
-            }
-        }
+        let known: HashSet<_> = values.iter().collect();
+        new.retain(|value| !known.contains(value));
+        changed.extend(values.len()..values.len() + new.len());
+        values.append(&mut new);
     } else {
         for (index, target) in values.iter_mut().enumerate() {
             if path.filter.as_ref().is_none_or(|filter| filter.matches(target)) {
@@ -394,6 +401,23 @@ mod tests {
         let change = json!({"op": "replace", "path": "emails.value", "value": "a"});
         let after = apply(&USER, &user, &json!({ "Operations": [change] })).unwrap();
         assert_eq!(after["emails"], json!([{"value": "a"}]));
+    }
+
+    #[test]
+    fn large_requests_are_refused() {
+        let emails = |range: std::ops::Range<usize>| -> Value {
+            range.map(|n| json!({"value": n.to_string()})).collect()
+        };
+        let add = |values| json!({"op": "add", "path": "emails", "value": values});
+        for (operations, expected) in [
+            (json!([add(emails(0..998))]), None),
+            (json!([add(emails(0..999))]), Some(Kind::InvalidValue)),
+            (json!([add(emails(0..1001))]), Some(Kind::InvalidValue)),
+            (vec![add(emails(0..1)); 1000].into(), None),
+            (vec![add(emails(0..1)); 1001].into(), Some(Kind::InvalidValue)),
+        ] {
+            assert_eq!(patch(operations).err().map(|problem| problem.kind), expected);
+        }
     }
 
     #[test]

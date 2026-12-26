@@ -8,6 +8,9 @@ use super::{Kind, Problem, Result};
 
 pub type Document = Map<String, Value>;
 
+/// In one attribute. The changes of a list are compared while others wait.
+const MOST_VALUES: usize = 1000;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Type {
     Text,
@@ -206,11 +209,19 @@ impl Attribute {
             Value::Array(values) => values.as_slice(),
             one => std::slice::from_ref(one),
         };
+        self.limit(given)?;
         let (mut read, mut known) = (vec![], HashSet::new());
         for value in given {
             read.extend(self.read_one(value)?.filter(|value| known.insert(value.clone())));
         }
         Ok((!read.is_empty()).then(|| read.into()))
+    }
+
+    pub fn limit(&self, values: &[Value]) -> Result<()> {
+        match values.len() > MOST_VALUES {
+            true => Err(self.wrong(&format!("at most {MOST_VALUES} values"))),
+            false => Ok(()),
+        }
     }
 
     fn describe(&self) -> Value {
