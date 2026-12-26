@@ -44,6 +44,9 @@ pub const OPERATOR: &str = "default";
 const SESSION_HOURS: i32 = 12;
 const MAX_FAILURES: i64 = 10;
 const FAILURE_MINUTES: i32 = 15;
+/// Characters. Longer than an email address or the name of a directory entry, and short
+/// enough for the index of every database.
+pub const LONGEST_NAME: usize = 400;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -391,7 +394,9 @@ impl Guess<'_> {
 pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
     let username = username.trim().to_lowercase();
     // LDAP treats a bind without password as anonymous and lets it succeed.
-    if username.is_empty() || password.is_empty() {
+    // And a name that is too long to store its failures is nobody's.
+    let nobody = username.is_empty() || username.chars().count() > LONGEST_NAME;
+    if nobody || password.is_empty() {
         return Err(Error::InvalidCredentials);
     }
     let guess = Guess { accounts: &*app.db, username: &username, password };
@@ -405,7 +410,10 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
                 .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
             match register(&*app.db, identity).await {
                 // Disabled here. The password may still be right elsewhere.
-                Err(Error::InvalidCredentials) => Err(guess.fail(&account).await),
+                Err(Error::InvalidCredentials) => {
+                    guess.settle(&account, false).await?;
+                    Err(Error::InvalidCredentials)
+                }
                 result => result,
             }
         }
@@ -423,6 +431,8 @@ async fn login_local(guess: &Guess<'_>) -> Result<SignedIn> {
         .await
         .map_err(|_| Error::Unavailable("too many sign-ins at once".into()))?
         .map_err(|e| Error::Internal(e.to_string()))?;
+    // Others may have reached the limit during the wait.
+    guess.allow(guess.username).await?;
     // Hashing is slow on purpose and must not block other requests.
     let check = move || {
         let _permit = permit;

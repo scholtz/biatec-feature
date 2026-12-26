@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{OPERATOR, Principal, Role, hash_password, hint, secret};
+use crate::auth::{LONGEST_NAME, OPERATOR, Principal, Role, hash_password, hint, secret};
 use crate::change::{AuditEntry, audit, name};
 use crate::db::{
     MemberRecord, NewRole, NewToken as TokenToInsert, NewUser as UserToInsert, RoleBinding,
@@ -57,6 +57,9 @@ pub async fn create_user(
     let username = body.username.trim().to_lowercase();
     if username.is_empty() {
         return Err(Error::Invalid(Message::UserNameRequired));
+    }
+    if username.chars().count() > LONGEST_NAME {
+        return Err(Error::Invalid(Message::ValueNotStorable));
     }
     let hash = hash_password(&body.password)?;
     let mut tx = app.db.begin().await?;

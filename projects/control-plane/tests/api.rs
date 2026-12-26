@@ -411,6 +411,13 @@ async fn sign_in_is_hardened() {
         assert_eq!(test.send(login("admin", "wrong")).await.0, StatusCode::UNAUTHORIZED);
     }
     assert_eq!(test.send(login("admin", PASSWORD)).await.0, StatusCode::TOO_MANY_REQUESTS);
+    // Nobody can have a name for which failures could not be stored.
+    let long = "\u{1f680}".repeat(400);
+    assert_eq!(test.send(login(&long, "wrong")).await.0, StatusCode::UNAUTHORIZED);
+    let long = format!("{long}x");
+    assert_eq!(test.send(login(&long, "wrong")).await.0, StatusCode::UNAUTHORIZED);
+    let user = json!({"username": long, "password": PASSWORD});
+    test.fails(&admin, "POST", "/users", user, "invalid").await;
     // Also for a right guess among many that arrive before the first one has failed.
     let user = json!({"username": "eva", "password": PASSWORD});
     test.ok(&admin, "POST", "/users", user).await;
