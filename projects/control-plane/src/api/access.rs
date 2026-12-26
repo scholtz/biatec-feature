@@ -266,6 +266,7 @@ pub async fn create_token(
         project: body.project.as_deref(),
         environment: body.environment.as_deref(),
         created_by: &principal.name,
+        owner: &principal.person,
         expires_in_days: body.expires_in_days,
     };
     tx.insert_token(&row).await?;

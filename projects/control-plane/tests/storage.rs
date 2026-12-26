@@ -58,6 +58,56 @@ async fn migrations_can_run_again() {
     assert!(db.connections().open > 0 && exists(&*db, "a").await);
 }
 
+/// An upgrade finds the person behind each token by the name that people read.
+#[tokio::test]
+async fn tokens_of_the_previous_version_get_an_owner() {
+    let (db, direct, _own) = database::create().await;
+    let (ann, token, unknown) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut tx = db.begin().await.unwrap();
+    tx.insert_project(&project("a")).await.unwrap();
+    let user = NewUser { id: ann, username: "Ann", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    for (id, created_by) in [(token, "Ann (local)"), (unknown, "ci (token)")] {
+        let new = NewToken {
+            id,
+            organization: OPERATOR,
+            name: "",
+            hash: id.as_bytes(),
+            hint: "",
+            role: "editor",
+            project: None,
+            environment: None,
+            created_by,
+            owner: "",
+            expires_in_days: None,
+        };
+        tx.insert_token(&new).await.unwrap();
+        let author_id = format!("token:{id}");
+        let (project, title, changes, author) = ("a", "", &[][..], "x");
+        let request = NewRequest { id, project, title, changes, author_id: &author_id, author };
+        tx.insert_request(&request).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    direct.run("alter table organization_tokens drop column owner").await.unwrap();
+    let forget = match database::engine() {
+        database::Engine::Postgres => "delete from _sqlx_migrations where version = 4",
+        database::Engine::MySql => "delete from _sqlx_migrations where version = 2",
+        database::Engine::SqlServer => "delete from schema_versions where version = 2",
+    };
+    direct.run(forget).await.unwrap();
+    db.migrate().await.unwrap();
+
+    let owner = format!("user:{ann}");
+    let holder = async |id: Uuid| db.token(id.as_bytes()).await.unwrap().unwrap().owner;
+    assert_eq!(holder(token).await.as_deref(), Some(owner.as_str()));
+    assert_eq!(holder(unknown).await, None);
+    let mut tx = db.begin().await.unwrap();
+    for (id, author) in [(token, owner), (unknown, format!("token:{unknown}"))] {
+        assert_eq!(tx.open_request("a", id).await.unwrap().unwrap().author_id, author);
+    }
+}
+
 #[tokio::test]
 async fn only_a_commit_changes_something() {
     let (db, _own) = prepared().await;
@@ -530,6 +580,7 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
         project: None,
         environment: Some("development"),
         created_by: "",
+        owner: "user:x",
         expires_in_days: None,
     };
     tx.insert_token(&new).await.unwrap();

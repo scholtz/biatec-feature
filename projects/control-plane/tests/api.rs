@@ -296,6 +296,56 @@ async fn protected_environment_needs_a_second_person() {
     assert_eq!(test.served("production", json!({})).await.1, None);
 }
 
+/// A token is not a second person: it counts as the one who created it.
+#[tokio::test]
+async fn nobody_approves_their_own_change_with_a_token() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let bob = test.user(&admin, "bob", "admin", json!({})).await;
+
+    let requests = "/projects/shop/change-requests";
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "production",
+        "config": on(), "version": 0});
+    let proposal = json!({"title": "Launch", "changes": [change]});
+    let send = async |token: &str, path: &str, body: &Value| {
+        let request = Request::post(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, body, _) = test.send(request).await;
+        (status, body)
+    };
+    let decide = |id: &Value, what: &str| format!("{requests}/{}/{what}", id.as_str().unwrap());
+
+    let first = test.token(&admin, "admin", json!({})).await;
+    // One that was created with the other one belongs to the same person.
+    let body = json!({"name": "second", "role": "admin"});
+    let second = send(&first, "/tokens", &body).await.1;
+    let secret = second["token"].as_str().unwrap();
+
+    let own = test.ok(&admin, "POST", requests, proposal.clone()).await["id"].clone();
+    for token in [&first, secret] {
+        let (status, body) = send(token, &decide(&own, "approve"), &json!({})).await;
+        assert_eq!((status, &body["error"]["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")));
+    }
+    let proposed = send(secret, requests, &proposal).await.1["id"].clone();
+    let revoke = format!("/tokens/{}", second["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &revoke, json!({})).await;
+    test.fails(&admin, "POST", &decide(&proposed, "approve"), json!({}), "forbidden").await;
+    // They can take it back.
+    test.ok(&admin, "POST", &decide(&proposed, "reject"), json!({})).await;
+    let listed = test.ok(&admin, "GET", requests, json!({})).await;
+    let listed = listed.as_array().unwrap().iter().find(|r| r["id"] == proposed).unwrap();
+    assert_eq!(
+        (&listed["status"], &listed["author"]),
+        (&json!("cancelled"), &json!("second (token)"))
+    );
+
+    let token = test.token(&bob, "approver", json!({})).await;
+    assert_eq!(send(&token, &decide(&own, "approve"), &json!({})).await.0, StatusCode::NO_CONTENT);
+}
+
 #[tokio::test]
 async fn protection_covers_indirect_changes() {
     let (test, admin) = Test::new().await;

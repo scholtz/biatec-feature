@@ -156,6 +156,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 - In a *protected* environment changes need a change request approved by a different person with the approver role. This covers flag configuration, variants, metadata, client visibility and segments that are used there.
 - **Kill switch**: an approver may switch a flag off immediately in a protected environment. It is audited.
 - **Audit log**: append-only record of every change with before and after values.
+- An API token counts as the person who created it, also after it was revoked. Nobody can approve their own change with a token, or approve what their token or assistant proposed.
 
 ### 4.6 Experiments
 

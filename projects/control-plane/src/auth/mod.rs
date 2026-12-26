@@ -73,8 +73,11 @@ pub struct Grant {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Principal {
-    /// Stable identity, for the four-eyes check.
+    /// Stable identity.
     pub id: String,
+    /// The identity of the person who acts, also with a token: for the four-eyes check.
+    #[serde(skip)]
+    pub person: String,
     /// Shown in the audit log.
     pub name: String,
     /// Every request acts in one organization.
@@ -268,8 +271,10 @@ impl TryFrom<GrantRecord> for Grant {
 
 async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
     let token = accounts.token(&sha256(token)).await?.ok_or(Error::Unauthorized)?;
+    let id = format!("token:{}", token.id);
     Ok(Principal {
-        id: format!("token:{}", token.id),
+        person: token.owner.unwrap_or_else(|| id.clone()),
+        id,
         name: format!("{} (token)", token.name),
         grants: vec![token.grant.try_into()?],
         projects: accounts.projects_of(&token.organization).await?,
@@ -287,8 +292,10 @@ async fn from_session(
     // Without any membership there are no grants either.
     let organization = person.organization.unwrap_or_else(|| OPERATOR.into());
     let grants = accounts.grants(person.id, &organization).await?;
+    let id = format!("user:{}", person.id);
     Ok(Principal {
-        id: format!("user:{}", person.id),
+        person: id.clone(),
+        id,
         name: format!("{} ({})", person.username, person.provider),
         grants: grants.into_iter().map(Grant::try_from).collect::<Result<_>>()?,
         projects: accounts.projects_of(&organization).await?,
@@ -563,6 +570,7 @@ mod tests {
         };
         Principal {
             id: String::new(),
+            person: String::new(),
             name: String::new(),
             organization: "acme".into(),
             grants: vec![grant],

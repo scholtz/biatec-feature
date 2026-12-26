@@ -464,7 +464,7 @@ pub async fn propose(
         project: &project,
         title: body.title.trim(),
         changes: &body.changes,
-        author_id: &principal.id,
+        author_id: &principal.person,
         author: &principal.name,
     };
     tx.insert_request(&request).await?;
@@ -506,7 +506,7 @@ pub async fn approve(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
-    if request.author_id == principal.id {
+    if request.author_id == principal.person {
         return Err(Error::Forbidden(Message::SecondPersonRequired));
     }
     for change in &request.changes {
@@ -536,7 +536,7 @@ pub async fn reject(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let request = find_request(&mut *tx, &project, id).await?;
-    let status = if request.author_id == principal.id {
+    let status = if request.author_id == principal.person {
         "cancelled"
     } else {
         for change in &request.changes {

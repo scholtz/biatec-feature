@@ -3,7 +3,10 @@ use super::statement::sql;
 use crate::db::{Error, Result};
 
 /// In order. A file that was released does not change any more.
-const ALL: &[&str] = &[include_str!("../../../migrations/mssql/0001_initial.sql")];
+const ALL: &[&str] = &[
+    include_str!("../../../migrations/mssql/0001_initial.sql"),
+    include_str!("../../../migrations/mssql/0002_token_owner.sql"),
+];
 
 pub async fn run(mut db: Connection) -> Result<()> {
     // It may wait for another replica, and change large tables.

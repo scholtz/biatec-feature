@@ -76,7 +76,10 @@ pub struct NewToken<'a> {
     pub role: &'a str,
     pub project: Option<&'a str>,
     pub environment: Option<&'a str>,
+    /// For people to read.
     pub created_by: &'a str,
+    /// The person behind it, see `auth::Principal`.
+    pub owner: &'a str,
     /// `None` for one that does not expire.
     pub expires_in_days: Option<i32>,
 }

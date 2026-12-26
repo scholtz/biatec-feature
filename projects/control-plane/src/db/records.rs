@@ -64,7 +64,7 @@ macro_rules! records {
             SessionHolder { id, username, provider, organization };
             StoredConfig { version } json { config };
             StoredSnapshot { schema_version, checksum, content, published_at };
-            TokenHolder { id, name, organization } flatten { grant };
+            TokenHolder { id, name, organization, owner } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,
                 created_by, created_at, expires_at };
             UsageRecord { environment, variant, day, count };
