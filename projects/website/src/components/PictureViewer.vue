@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from '@lucide/vue';
+import { useSite } from '../i18n';
+
+/**
+ * A picture with `data-lightbox` on its link opens here, large, over the page.
+ * Without JavaScript the link still leads to the picture itself.
+ */
+const { t } = useSite();
+const box = ref<HTMLDialogElement>();
+const stage = ref<HTMLElement>();
+const pictures = ref<{ src: string; alt: string }[]>([]);
+const index = ref(0);
+const full = ref(false);
+let opener: HTMLElement | undefined;
+
+const picture = computed(() => pictures.value[index.value]);
+const many = computed(() => pictures.value.length > 1);
+
+const collect = () =>
+  [...document.querySelectorAll<HTMLAnchorElement>('a[data-lightbox]')].map((a) => ({
+    src: a.href,
+    alt: a.querySelector('img')?.alt ?? '',
+  }));
+
+function open(anchor: HTMLAnchorElement) {
+  const all = [...document.querySelectorAll<HTMLAnchorElement>('a[data-lightbox]')];
+  pictures.value = collect();
+  index.value = Math.max(0, all.indexOf(anchor));
+  full.value = false;
+  opener = anchor;
+  box.value?.showModal();
+}
+
+function onClick(event: MouseEvent) {
+  // Let the browser do its own thing for "open in a new tab" and the like.
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-lightbox]');
+  if (!anchor || !box.value) return;
+  event.preventDefault();
+  open(anchor);
+}
+
+function go(step: number) {
+  const count = pictures.value.length;
+  if (count < 2) return;
+  index.value = (index.value + step + count) % count;
+  full.value = false;
+  nextTick(() => stage.value?.scrollTo(0, 0));
+}
+
+const close = () => box.value?.close();
+// The browser returns the focus by itself, but not in every one.
+const closed = () => opener?.focus({ preventScroll: true });
+
+function onKey(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const rtl = box.value ? getComputedStyle(box.value).direction === 'rtl' : false;
+  if (event.key === 'ArrowRight') go(rtl ? -1 : 1);
+  else if (event.key === 'ArrowLeft') go(rtl ? 1 : -1);
+  else if (event.key === 'Home' && many.value) go(-index.value);
+  else if (event.key === 'End' && many.value) go(pictures.value.length - 1 - index.value);
+  else return;
+  event.preventDefault();
+}
+
+// A click beside the picture closes it. In full size the empty part is the scroll bar.
+function onBackdrop(event: MouseEvent) {
+  if (event.target === box.value || (event.target === stage.value && !full.value)) close();
+}
+
+onMounted(() => document.addEventListener('click', onClick));
+onBeforeUnmount(() => document.removeEventListener('click', onClick));
+</script>
+
+<template>
+  <dialog ref="box" class="viewer" :aria-label="picture?.alt || undefined" @click="onBackdrop" @keydown="onKey" @close="closed">
+    <template v-if="picture">
+      <div ref="stage" class="stage" :class="{ full }">
+        <img :src="picture.src" :alt="picture.alt" :class="full ? 'out' : 'in'" @click="full = !full" />
+      </div>
+      <p class="caption"><span v-if="many" class="count">{{ index + 1 }} / {{ pictures.length }}</span>{{ picture.alt }}</p>
+      <div class="tools">
+        <button type="button" :aria-pressed="full" :title="full ? t('lightbox.fit') : t('lightbox.full')" :aria-label="full ? t('lightbox.fit') : t('lightbox.full')" @click="full = !full">
+          <Minimize2 v-if="full" :size="22" aria-hidden="true" /><Maximize2 v-else :size="22" aria-hidden="true" />
+        </button>
+        <button type="button" class="close" :title="t('lightbox.close')" :aria-label="t('lightbox.close')" autofocus @click="close"><X :size="24" aria-hidden="true" /></button>
+      </div>
+      <template v-if="many">
+        <button type="button" class="step before" :title="t('lightbox.previous')" :aria-label="t('lightbox.previous')" @click="go(-1)"><ChevronLeft :size="30" aria-hidden="true" /></button>
+        <button type="button" class="step after" :title="t('lightbox.next')" :aria-label="t('lightbox.next')" @click="go(1)"><ChevronRight :size="30" aria-hidden="true" /></button>
+      </template>
+    </template>
+  </dialog>
+</template>
+
+<style>
+a[data-lightbox] { cursor: zoom-in; }
+html:has(dialog.viewer[open]) { overflow: hidden; }
+</style>
+
+<style scoped>
+.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0a1002fa; color: #fff; overflow: hidden; }
+.viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.viewer::backdrop { background: none; }
+.stage { grid-row: 1; display: flex; overflow: auto; padding: 64px 72px 8px; overscroll-behavior: contain; }
+.stage img { margin: auto; display: block; border-radius: 6px; background: #fff; box-shadow: 0 20px 60px -20px #000; }
+.stage img.in { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
+.stage img.out { max-width: none; cursor: zoom-out; }
+.caption { grid-row: 2; pointer-events: none; margin: 0; padding: 10px 72px 18px; text-align: center; color: #d9e3c4; font-size: 0.95rem; }
+.count { color: var(--tint); font-variant-numeric: tabular-nums; margin-inline-end: 12px; }
+button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #ffffff1f; color: #fff; cursor: pointer; transition: background 0.15s; }
+button:hover { background: #ffffff3d; }
+button:focus-visible { outline-color: var(--tint); }
+.tools { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; display: flex; gap: 10px; }
+.step { position: absolute; inset-block-start: 50%; translate: 0 -50%; }
+.before { inset-inline-start: 12px; }
+.after { inset-inline-end: 12px; }
+.viewer:dir(rtl) .step svg { scale: -1 1; }
+@media (max-width: 640px) {
+  .stage { padding: 62px 8px 8px; }
+  .caption { padding-inline: 16px; }
+  .step { inset-block-start: auto; inset-block-end: 56px; translate: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .viewer[open] { animation: show 0.16s ease-out; }
+  .stage img { transition: opacity 0.12s; }
+}
+@keyframes show { from { opacity: 0; } }
+@media (forced-colors: active) { button { border: 1px solid ButtonText; } }
+</style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, provide } from 'vue';
 import LanguageMenu from './components/LanguageMenu.vue';
+import PictureViewer from './components/PictureViewer.vue';
 import { createSite, siteKey } from './i18n';
 import type { Catalog, Language, TextKey } from './i18n';
 import { pages } from './pages';
@@ -41,6 +42,7 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
       <span><a :href="link('/terms')">{{ t('legal.terms') }}</a> <a :href="link('/privacy')">{{ t('legal.privacy') }}</a> <a :href="`${repository}/blob/main/docs/SPECIFICATION.md`">{{ t('footer.specification') }}</a> <a :href="`${repository}/issues`">{{ t('footer.problem') }}</a></span>
     </div>
   </footer>
+  <PictureViewer />
 </template>
 
 <style scoped>

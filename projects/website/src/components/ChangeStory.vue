@@ -23,7 +23,7 @@ const say = (id: string, part: string) => t(`home.story.${id}.${part}` as TextKe
         <h3>{{ say(step.id, 'title') }}</h3>
         <p>{{ say(step.id, 'text') }}</p>
       </div>
-      <a :href="step.picture" class="reveal"><img :src="step.picture" :alt="say(step.id, 'title')" width="1920" height="1200" loading="lazy" /></a>
+      <a :href="step.picture" class="reveal" data-lightbox aria-haspopup="dialog"><img :src="step.picture" :alt="say(step.id, 'title')" width="1920" height="1200" loading="lazy" /></a>
     </li>
   </ol>
 </template>
