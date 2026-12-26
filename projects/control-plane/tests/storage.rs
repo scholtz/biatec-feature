@@ -11,7 +11,7 @@ use biatec_control_plane::db::{
     Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewDelivery, NewEdgeKey,
     NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole,
     NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
-    Published, Task, Timestamp, Transaction, WebhookSettings,
+    Published, Task, Terms, Timestamp, Transaction, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};
@@ -1095,16 +1095,21 @@ async fn large_rows_can_be_listed() {
 }
 
 const LEASE: Duration = Duration::from_secs(60);
+const TERMS: Terms = Terms { lease: LEASE, patience_days: 3, places: 2 };
 
 fn message(webhook: Uuid, data: &serde_json::Value) -> NewDelivery<'_> {
     NewDelivery { webhook, message: Uuid::new_v4(), event: "flag.update", data }
 }
 
 async fn webhook(db: &dyn Database, name: &str, messages: usize) -> Uuid {
+    webhook_of(db, OPERATOR, name, messages).await
+}
+
+async fn webhook_of(db: &dyn Database, organization: &str, name: &str, messages: usize) -> Uuid {
     let id = Uuid::new_v4();
     let settings =
         WebhookSettings { name, url: "https://a", events: &[], projects: &[], enabled: true };
-    let (organization, secret, created_by) = (OPERATOR, "whsec_", "x");
+    let (secret, created_by) = ("whsec_", "x");
     let mut tx = db.begin().await.unwrap();
     let webhook = NewWebhook { id, organization, settings, secret, created_by };
     tx.insert_webhook(&webhook).await.unwrap();
@@ -1133,9 +1138,9 @@ async fn a_webhook_gets_one_message_after_the_other() {
     webhook(&*db, "a", 3).await;
     webhook(&*db, "b", 3).await;
     // Many replicas at the same moment.
-    let claims = futures::future::join_all((0..8).map(|_| db.claim(LEASE, 3))).await;
+    let claims = futures::future::join_all((0..8).map(|_| db.claim(&TERMS))).await;
     let mut claims: Vec<_> = claims.into_iter().filter_map(Result::unwrap).collect();
-    while let Some(claim) = db.claim(LEASE, 3).await.unwrap() {
+    while let Some(claim) = db.claim(&TERMS).await.unwrap() {
         claims.push(claim);
     }
     claims.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1148,13 +1153,13 @@ async fn a_webhook_gets_one_message_after_the_other() {
     assert!(settle(&*db, &claims[0], attempt(true, None)).await);
     assert!(!settle(&*db, &claims[0], attempt(false, Some(LEASE))).await, "only once");
     for number in 1..3 {
-        let next = db.claim(LEASE, 3).await.unwrap().unwrap();
+        let next = db.claim(&TERMS).await.unwrap().unwrap();
         assert_eq!((next.name.as_str(), next.data["number"].as_i64()), ("a", Some(number)));
         assert!(settle(&*db, &next, attempt(true, None)).await);
     }
     // The one that has failed comes later.
     assert!(settle(&*db, &claims[1], attempt(false, Some(LEASE))).await);
-    let next = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let next = db.claim(&TERMS).await.unwrap().unwrap();
     assert_eq!((next.data["number"].as_i64(), next.failures), (Some(1), 1));
     let list = db.deliveries(OPERATOR, claims[1].webhook).await.unwrap();
     let waiting: Vec<_> = list.iter().map(|d| (d.next_at.is_some(), d.attempts)).collect();
@@ -1167,7 +1172,7 @@ async fn failures_are_forgotten_with_the_last_message() {
     let (db, _own) = prepared().await;
     webhook(&*db, "a", 2).await;
     for (again, failing) in [(None, true), (None, false)] {
-        let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
+        let claim = db.claim(&TERMS).await.unwrap().unwrap();
         assert!(settle(&*db, &claim, attempt(false, again)).await);
         let stored = db.webhooks(OPERATOR).await.unwrap();
         assert_eq!(stored[0].failing_since.is_some(), failing);
@@ -1178,24 +1183,28 @@ async fn failures_are_forgotten_with_the_last_message() {
 async fn a_lease_ends() {
     let (db, _own) = prepared().await;
     webhook(&*db, "a", 1).await;
-    let lost = db.claim(Duration::ZERO, 0).await.unwrap().unwrap();
-    let next = db.claim(LEASE, 0).await.unwrap().unwrap();
+    let lost = db
+        .claim(&Terms { lease: Duration::ZERO, patience_days: 0, ..TERMS })
+        .await
+        .unwrap()
+        .unwrap();
+    let next = db.claim(&Terms { patience_days: 0, ..TERMS }).await.unwrap().unwrap();
     assert_eq!((next.delivery, next.attempts), (lost.delivery, 2));
     assert!(next.old, "nobody has patience");
     let mut tx = db.begin().await.unwrap();
     assert!(!tx.settle(&lost, &attempt(true, None)).await.unwrap());
     assert!(tx.settle(&next, &attempt(true, None)).await.unwrap());
     tx.commit().await.unwrap();
-    assert!(db.claim(LEASE, 3).await.unwrap().is_none());
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
 }
 
 #[tokio::test]
 async fn a_changed_webhook_forgets_what_is_being_sent() {
     let (db, _own) = prepared().await;
     let id = webhook(&*db, "a", 2).await;
-    let failed = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let failed = db.claim(&TERMS).await.unwrap().unwrap();
     assert!(settle(&*db, &failed, attempt(false, Some(LEASE))).await);
-    let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let claim = db.claim(&TERMS).await.unwrap().unwrap();
     let mut tx = db.begin().await.unwrap();
     let (events, projects) = (["flag".to_owned()], ["a".to_owned()]);
     let settings = WebhookSettings {
@@ -1214,11 +1223,11 @@ async fn a_changed_webhook_forgets_what_is_being_sent() {
     assert!(!tx.settle(&claim, &attempt(true, None)).await.unwrap());
     assert!(matches!(tx.webhook("another", id).await, Err(Error::NotFound)));
     tx.commit().await.unwrap();
-    let again = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let again = db.claim(&TERMS).await.unwrap().unwrap();
     assert_eq!((again.delivery, again.url.as_str()), (failed.delivery, "https://b"));
     assert_eq!((again.message, again.failures), (failed.message, 0));
     assert!(settle(&*db, &again, attempt(true, None)).await);
-    let again = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let again = db.claim(&TERMS).await.unwrap().unwrap();
     assert_eq!(again.delivery, claim.delivery);
 
     let mut tx = db.begin().await.unwrap();
@@ -1226,7 +1235,30 @@ async fn a_changed_webhook_forgets_what_is_being_sent() {
     tx.drop_deliveries(id).await.unwrap();
     assert!(tx.subscriptions(OPERATOR).await.unwrap().is_empty());
     tx.commit().await.unwrap();
-    assert!(db.claim(LEASE, 3).await.unwrap().is_none());
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn slow_receivers_of_one_organization_leave_places_for_others() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    let creator = Uuid::new_v4();
+    let user = NewUser { id: creator, username: "eva", display_name: "Eva", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "Acme", false, creator).await.unwrap();
+    tx.commit().await.unwrap();
+    for name in ["a", "b", "c"] {
+        webhook(&*db, name, 1).await;
+    }
+    let mut claims = vec![];
+    for _ in 0..TERMS.places {
+        claims.push(db.claim(&TERMS).await.unwrap().unwrap());
+    }
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
+    webhook_of(&*db, "acme", "other", 1).await;
+    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().name, "other");
+    assert!(settle(&*db, &claims[0], attempt(true, None)).await);
+    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().name, "c");
 }
 
 /// Deleting a large organization can take long, and locks its webhooks first.
@@ -1237,9 +1269,9 @@ async fn a_locked_webhook_holds_up_no_other() {
     webhook(&*db, "b", 1).await;
     let mut long = db.begin().await.unwrap();
     long.webhook(OPERATOR, first).await.unwrap();
-    let claim = timeout(SOON, db.claim(LEASE, 3)).await.unwrap().unwrap().unwrap();
+    let claim = timeout(SOON, db.claim(&TERMS)).await.unwrap().unwrap().unwrap();
     assert_eq!(claim.name, "b");
-    assert!(timeout(SOON, db.claim(LEASE, 3)).await.unwrap().unwrap().is_none());
+    assert!(timeout(SOON, db.claim(&TERMS)).await.unwrap().unwrap().is_none());
     drop(long);
 }
 
@@ -1247,10 +1279,10 @@ async fn a_locked_webhook_holds_up_no_other() {
 async fn one_message_can_go_first() {
     let (db, direct, _own) = database::create().await;
     let id = webhook(&*db, "a", 2).await;
-    let claim = db.claim(LEASE, 3).await.unwrap().unwrap();
+    let claim = db.claim(&TERMS).await.unwrap().unwrap();
     let pause = Attempt { pause: LEASE, ..attempt(false, Some(LEASE)) };
     assert!(settle(&*db, &claim, pause).await);
-    assert!(db.claim(LEASE, 3).await.unwrap().is_none(), "a pause");
+    assert!(db.claim(&TERMS).await.unwrap().is_none(), "a pause");
     // The others have waited for nearly as long as they are kept.
     let days = i128::from(Outdated::Deliveries.days()) * 24 * 3600 * 1_000_000;
     let now = i128::from(SystemClock.unix_ms()) * 1_000;
@@ -1263,12 +1295,12 @@ async fn one_message_can_go_first() {
     tx.insert_delivery(&urgent).await.unwrap();
     tx.send_first(id, urgent.message).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(db.claim(LEASE, 3).await.unwrap().unwrap().message, urgent.message);
+    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().message, urgent.message);
     // Still only one at a time.
     let mut tx = db.begin().await.unwrap();
     tx.send_first(id, urgent.message).await.unwrap();
     tx.commit().await.unwrap();
-    assert!(db.claim(LEASE, 3).await.unwrap().is_none());
+    assert!(db.claim(&TERMS).await.unwrap().is_none());
 }
 
 /// A change stores its messages while others are sent.
@@ -1280,7 +1312,7 @@ async fn changes_do_not_wait_for_webhooks() {
     change.subscriptions(OPERATOR).await.unwrap();
     let data = json!({});
     change.insert_delivery(&message(id, &data)).await.unwrap();
-    let claim = timeout(SOON, db.claim(LEASE, 3)).await.unwrap().unwrap().unwrap();
+    let claim = timeout(SOON, db.claim(&TERMS)).await.unwrap().unwrap().unwrap();
     let mut settling = db.begin().await.unwrap();
     assert!(timeout(SOON, settling.settle(&claim, &attempt(true, None))).await.unwrap().unwrap());
     let next = message(id, &data);
@@ -1288,5 +1320,5 @@ async fn changes_do_not_wait_for_webhooks() {
     timeout(SOON, more).await.unwrap().unwrap();
     settling.commit().await.unwrap();
     change.commit().await.unwrap();
-    assert!(db.claim(LEASE, 3).await.unwrap().is_some());
+    assert!(db.claim(&TERMS).await.unwrap().is_some());
 }

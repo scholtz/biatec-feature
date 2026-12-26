@@ -41,9 +41,19 @@ pub trait Webhooks: Subscribers {
 #[async_trait]
 pub trait Outbox: Send + Sync {
     /// The next message that is due, of the webhook that has waited longest. For the time of
-    /// `lease`, nobody else gets a message for the same webhook. Does not wait for one that
+    /// `terms.lease`, nobody else gets a message for the same webhook. Does not wait for one that
     /// somebody is changing.
-    async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>>;
+    async fn claim(&self, terms: &Terms) -> Result<Option<Claim>>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Terms {
+    pub lease: Duration,
+    /// For `Claim::old` and `Claim::failing_long`.
+    pub patience_days: i32,
+    /// Messages of one organization that are sent at the same time, so that slow receivers of
+    /// one do not hold up the others.
+    pub places: i64,
 }
 
 pub struct NewDelivery<'a> {

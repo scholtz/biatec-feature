@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use async_trait::async_trait;
 use uuid::Uuid;
 
@@ -7,8 +5,8 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, sql};
 use crate::db::{
-    Attempt, Claim, NewDelivery, NewWebhook, Outbox, Result, Subscribers, Subscription, UnitOfWork,
-    WebhookRecord, WebhookSettings, Webhooks,
+    Attempt, Claim, NewDelivery, NewWebhook, Outbox, Result, Subscribers, Subscription, Terms,
+    UnitOfWork, WebhookRecord, WebhookSettings, Webhooks,
 };
 
 #[async_trait]
@@ -152,20 +150,23 @@ impl Webhooks for Session {
 
 #[async_trait]
 impl Outbox for SqlServer {
-    async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>> {
+    async fn claim(&self, terms: &Terms) -> Result<Option<Claim>> {
         let waiting = sql("select top (1) id from webhooks w with (updlock, rowlock, readpast)
              where enabled = 1 and free_at <= sysutcdatetime()
                  and exists (select 1 from webhook_deliveries
                              where webhook = w.id and next_at <= sysutcdatetime())
                  and not exists (select 1 from organizations
                                  where [key] = w.organization and blocked = 1)
+                 and (select count(*) from webhooks
+                      where organization = w.organization and lease is not null
+                          and free_at > sysutcdatetime()) < @P1
              order by free_at");
         let mut tx = self.session().await?;
-        let waiting = waiting.optional::<Uuid>(&mut tx.db).await?;
+        let waiting = waiting.bind(terms.places).optional::<Uuid>(&mut tx.db).await?;
         let Some(webhook) = waiting else { return Ok(None) };
         let query = sql("update webhooks set lease = @P2,
                  free_at = dateadd(second, @P3, sysutcdatetime()) where id = @P1");
-        let query = query.bind(webhook).bind(Uuid::new_v4()).bind(lease.as_secs() as i32);
+        let query = query.bind(webhook).bind(Uuid::new_v4()).bind(terms.lease.as_secs() as i32);
         query.run(&mut tx.db).await?;
         let next = sql("select top (1) id from webhook_deliveries
              where webhook = @P1 and next_at <= sysutcdatetime() order by next_at, id");
@@ -182,7 +183,7 @@ impl Outbox for SqlServer {
                  cast(iif(d.created_at < dateadd(day, -@P2, sysutcdatetime()), 1, 0) as bit) as old
              from webhook_deliveries d join webhooks w on w.id = d.webhook where d.id = @P1",
         );
-        let claim = claim.bind(delivery).bind(patience_days).optional(&mut tx.db).await?;
+        let claim = claim.bind(delivery).bind(terms.patience_days).optional(&mut tx.db).await?;
         tx.commit().await?;
         Ok(claim)
     }

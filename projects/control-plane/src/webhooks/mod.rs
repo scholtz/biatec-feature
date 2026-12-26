@@ -25,7 +25,7 @@ use uuid::Uuid;
 pub use self::sender::{Answer, Http, Message, Problem, Sender};
 pub use self::target::Targets;
 use crate::change::{AuditEntry, audit};
-use crate::db::{Attempt, AuditLog, Claim, Database, NewDelivery, Subscription};
+use crate::db::{Attempt, AuditLog, Claim, Database, NewDelivery, Subscription, Terms};
 use crate::error::Result;
 
 /// The event of a message that somebody asks for, to see whether the webhook works.
@@ -33,14 +33,17 @@ pub const TEST: &str = "webhook.test";
 const SECRET_PREFIX: &str = "whsec_";
 /// Messages that a replica sends at the same moment.
 const PLACES: usize = 16;
-/// Much longer than an attempt can take. If the replica stops meanwhile, another one sends the
-/// message again after this time.
-const LEASE: Duration = Duration::from_secs(60);
 /// How often to look for new messages.
 const IDLE: Duration = Duration::from_secs(1);
-/// A message that could not be delivered for this long is given up, and a webhook for which
-/// nothing worked for this long is turned off.
-const PATIENCE_DAYS: i32 = 3;
+const TERMS: Terms = Terms {
+    // Much longer than an attempt can take. If the replica stops meanwhile, another one sends
+    // the message again after this time.
+    lease: Duration::from_secs(60),
+    // A message that could not be delivered for this long is given up, and a webhook for which
+    // nothing worked for this long is turned off.
+    patience_days: 3,
+    places: 2,
+};
 /// Failures in a row before a webhook is turned off. In a time without changes there are fewer.
 const FAILURES: i32 = 10;
 /// Characters of a name in a message. Some have no limit, and every webhook gets a copy.
@@ -145,7 +148,7 @@ impl Post {
                 sending.join_next().await;
                 continue;
             }
-            let pause = match self.db.claim(LEASE, PATIENCE_DAYS).await {
+            let pause = match self.db.claim(&TERMS).await {
                 Ok(Some(claim)) => {
                     let post = self.clone();
                     sending.spawn(async move { post.deliver(claim).await });
@@ -167,7 +170,7 @@ impl Post {
 
     /// Sends the next message, for tests. False when none is due.
     pub async fn send_one(&self) -> Result<bool> {
-        let claim = self.db.claim(LEASE, PATIENCE_DAYS).await?;
+        let claim = self.db.claim(&TERMS).await?;
         let found = claim.is_some();
         if let Some(claim) = claim {
             self.deliver(claim).await;

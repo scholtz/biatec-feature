@@ -1,12 +1,10 @@
-use std::time::Duration;
-
 use async_trait::async_trait;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{MySql, Session};
 use crate::db::{
-    Attempt, Claim, NewDelivery, NewWebhook, Outbox, Result, Subscribers, Subscription,
+    Attempt, Claim, NewDelivery, NewWebhook, Outbox, Result, Subscribers, Subscription, Terms,
     WebhookRecord, WebhookSettings, Webhooks,
 };
 
@@ -165,7 +163,7 @@ impl Webhooks for Session {
 
 #[async_trait]
 impl Outbox for MySql {
-    async fn claim(&self, lease: Duration, patience_days: i32) -> Result<Option<Claim>> {
+    async fn claim(&self, terms: &Terms) -> Result<Option<Claim>> {
         let mut tx = self.pool.begin().await?;
         let waiting: Option<Uuid> = sqlx::query_scalar(
             "select id from webhooks w where enabled and free_at <= now(6)
@@ -173,8 +171,12 @@ impl Outbox for MySql {
                              where webhook = w.id and next_at <= now(6))
                  and not exists (select 1 from organizations
                                  where `key` = w.organization and blocked)
+                 and (select count(*) from webhooks
+                      where organization = w.organization and lease is not null
+                          and free_at > now(6)) < ?
              order by free_at limit 1 for update of w skip locked",
         )
+        .bind(terms.places)
         .fetch_optional(&mut *tx)
         .await?;
         let Some(webhook) = waiting else { return Ok(None) };
@@ -182,7 +184,7 @@ impl Outbox for MySql {
             "update webhooks set lease = ?, free_at = now(6) + interval ? second where id = ?",
         )
         .bind(Uuid::new_v4())
-        .bind(lease.as_secs() as i64)
+        .bind(terms.lease.as_secs() as i64)
         .bind(webhook)
         .execute(&mut *tx)
         .await?;
@@ -204,7 +206,7 @@ impl Outbox for MySql {
                  d.created_at < now(6) - interval ? day as old
              from webhook_deliveries d join webhooks w on w.id = d.webhook where d.id = ?",
         );
-        let claim = claim.bind(patience_days).bind(patience_days).bind(delivery);
+        let claim = claim.bind(terms.patience_days).bind(terms.patience_days).bind(delivery);
         let claim = claim.fetch_optional(&mut *tx).await?;
         tx.commit().await?;
         Ok(claim)
