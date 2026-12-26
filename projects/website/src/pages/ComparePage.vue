@@ -76,8 +76,8 @@ const seen = all.map(([id, p]) => ({
     <h2 id="improve">{{ t('compare.improve') }}</h2>
     <p>{{ t('compare.improveText') }}</p>
     <ol class="improve"><li v-for="id in improvements" :key="id"><b>{{ t(key('improve', id, 'title')) }}</b> <RichText :text="t(key('improve', id, 'text'))" /></li></ol>
-    <h3>{{ t('compare.missing') }}</h3>
-    <ul><li v-for="row in planned" :key="row.id">{{ t(text(row, 'name')) }}</li></ul>
+    <h3 v-if="planned.length > 0">{{ t('compare.missing') }}</h3>
+    <ul v-if="planned.length > 0"><li v-for="row in planned" :key="row.id">{{ t(text(row, 'name')) }}</li></ul>
     <p><RichText :text="t('compare.status')" /></p>
 
     <h2 id="free">{{ t('compare.freeHeading') }}</h2>

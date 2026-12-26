@@ -93,15 +93,14 @@ export const product: Group[] = [
       { id: 'schedule', status: 'partial', evidence: 'projects/e2e/tests/schedules.test.mjs' },
       { id: 'exposure', status: 'full', evidence: 'projects/e2e/tests/experiment.test.mjs' },
       { id: 'warehouse', status: 'partial', evidence: 'projects/control-plane/tests/api.rs' },
+      { id: 'importers', status: 'partial', evidence: 'projects/e2e/tests/importers.test.mjs' },
       { id: 'helm', status: 'full', evidence: 'projects/e2e/kubernetes.mjs' },
       { id: 'languages', status: 'full', evidence: 'scripts/check-locales.mjs' },
     ],
   },
   {
     id: 'planned',
-    rows: [
-      { id: 'importers', status: 'none' },
-    ],
+    rows: [],
   },
 ];
 

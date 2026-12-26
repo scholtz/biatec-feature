@@ -256,6 +256,17 @@ A change can wait for its time. A rollout raises the share of a variant in steps
 - **Limits**: 200 waiting schedules per project. The 50 newest finished ones are listed, and they are deleted after 90 days. A rollout of 20 steps needs 20 change requests where approval is needed.
 - The tools `list_scheduled_changes`, `schedule_change` and `plan_rollout` are available to AI assistants. They cannot cancel.
 
+### 4.13 Importers
+
+`projects/importer` (`@biatec/feature-import`, TypeScript, MIT) reads an export of Unleash, LaunchDarkly or Flagsmith and creates flags and segments through the public API. It has no access to the database and no rights of its own: it uses an API token with the role editor, given in the variable `BIATEC_FEATURE_TOKEN` and never on the command line.
+
+- **Plan first**: without `--apply` nothing is changed, and the tool prints the plan with a remark for each thing that does not carry over (levels info, warning, review, skipped). `--json` prints the plan itself.
+- **Nothing is widened**: what cannot be mapped faithfully (a prerequisite, a context kind other than the user, an unknown operator, a segment without its rules, a second percentage rollout in one rule) is imported switched off in that environment and marked REVIEW. A flag never reaches more people than in the source.
+- **Existing is left alone**: flags and segments are created, and a `409` means that they exist, so they are not changed. Configurations are set with the version of the flag, so a change by another person is not overwritten.
+- **Environments**: `--map source=target` names the environments. A Flagsmith export is one environment, given with `--environment`.
+- **Formats**: LaunchDarkly (flags, segments, with the weights of 100000), Unleash (the export of features, strategies and segments, where segments carry no constraints), Flagsmith (the document of an environment, or the export of features). The input is limited to 8 MiB.
+- **Known differences**: percentages are decided by the hash of Biatec Feature, so some people are in another group than in the source. Unleash variants are not imported. Some operator and parameter names of the formats are inferred from documentation and are not verified against every version.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
@@ -300,7 +311,7 @@ This table is the source of truth for claims on the website.
 | Accounts and groups through SCIM 2.0 | ✔ | |
 | Terraform and OpenTofu provider, built from the source, not yet in a registry | ✔ | |
 | Scheduled changes, rollouts in steps by time | ✔ | |
-| Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
+| Importers for Unleash, LaunchDarkly and Flagsmith exports | ✔ | |
 | CUPED, exposures and events for a data warehouse | ✔ | |
 | Automatic exposure for in-process providers | ✔ | |
 

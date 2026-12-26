@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+import { readFile, stat } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { apply } from './apply.js';
+import { fromFlagsmith } from './flagsmith.js';
+import { fromLaunchDarkly } from './launchdarkly.js';
+import { MAX_INPUT_BYTES, type Plan } from './plan.js';
+import { fromUnleash } from './unleash.js';
+
+const USAGE = `Imports an export of another product into Biatec Feature.
+
+  biatec-feature-import <unleash|launchdarkly|flagsmith> <file> [options]
+
+  --segments <file>      LaunchDarkly: segments of one environment, as the API returns them
+  --environment <name>   Flagsmith: the environment that the file is from (default: production)
+  --map <from=to>        Environment of the export to environment of the project, repeatable
+  --url <address>        Address of the control plane, for example https://feature.example.com
+  --project <key>        Project to import into
+  --apply                Create what is missing. Without it nothing is changed.
+  --json                 Print the plan as JSON
+
+The API token with the role editor is read from the variable BIATEC_FEATURE_TOKEN.
+Flags, segments and configurations that exist already are never changed.`;
+
+async function read(path: string): Promise<unknown> {
+  const { size } = await stat(path);
+  if (size > MAX_INPUT_BYTES) throw new Error(`${path} is larger than ${MAX_INPUT_BYTES / 1024 / 1024} MiB.`);
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new Error(`${path} is not JSON.`);
+  }
+}
+
+function report(plan: Plan): void {
+  const environments = new Set(plan.flags.flatMap((f) => Object.keys(f.environments)));
+  console.log(`From ${plan.source}: ${plan.flags.length} flags, ${plan.segments.length} segments, environments: ${[...environments].join(', ') || 'none'}.`);
+  const marks = { info: 'note   ', warning: 'warning', review: 'REVIEW ', skipped: 'SKIPPED' } as const;
+  for (const r of plan.remarks) {
+    const where = [r.flag, r.environment].filter(Boolean).join(' / ');
+    console.log(`  ${marks[r.level]} ${where ? `${where}: ` : ''}${r.message}`);
+  }
+  const review = plan.remarks.filter((r) => r.level === 'review').length;
+  if (review > 0) console.log(`\n${review} configurations are switched off until somebody has looked at them.`);
+}
+
+async function main(): Promise<number> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      segments: { type: 'string' },
+      environment: { type: 'string', default: 'production' },
+      map: { type: 'string', multiple: true },
+      url: { type: 'string' },
+      project: { type: 'string' },
+      apply: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      help: { type: 'boolean', default: false },
+    },
+  });
+  const [source, file] = positionals;
+  if (values.help || !source || !file) {
+    console.log(USAGE);
+    return values.help ? 0 : 2;
+  }
+  const input = await read(file);
+  let plan: Plan;
+  switch (source) {
+    case 'unleash':
+      plan = fromUnleash(input);
+      break;
+    case 'launchdarkly': {
+      const segments = values.segments ? await read(values.segments) : [];
+      const flags = Array.isArray(input) ? input : ((input as { items?: unknown[] })?.items ?? input);
+      plan = fromLaunchDarkly(values.segments ? { flags, segments: Array.isArray(segments) ? segments : ((segments as { items?: unknown[] })?.items ?? []) } : input);
+      break;
+    }
+    case 'flagsmith':
+      plan = fromFlagsmith(input, values.environment);
+      break;
+    default:
+      console.error(`Unknown source '${source}'.\n\n${USAGE}`);
+      return 2;
+  }
+  if (values.json) console.log(JSON.stringify(plan, null, 2));
+  else report(plan);
+  if (!values.url || !values.project) {
+    if (values.apply) {
+      console.error('\n--apply needs --url and --project.');
+      return 2;
+    }
+    return 0;
+  }
+  const token = process.env.BIATEC_FEATURE_TOKEN;
+  if (!token) {
+    console.error('\nSet the variable BIATEC_FEATURE_TOKEN to an API token.');
+    return 2;
+  }
+  const environments = Object.fromEntries((values.map ?? []).map((m) => m.split('=', 2) as [string, string]));
+  const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments, dryRun: !values.apply });
+  const verb = values.apply ? 'Created' : 'Would create';
+  console.log(`\n${verb}: ${outcome.segments.created.length} segments, ${outcome.flags.created.length} flags.`);
+  for (const key of outcome.flags.existing) console.log(`  exists already, not changed: ${key}`);
+  for (const key of outcome.segments.existing) console.log(`  exists already, not changed: segment ${key}`);
+  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) console.log(`  FAILED ${failure}`);
+  for (const c of outcome.configurations) console.log(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
+  if (!values.apply) console.log('\nNothing was changed. Add --apply to do it.');
+  const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
+  return failed > 0 ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  },
+);

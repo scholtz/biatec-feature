@@ -1,0 +1,119 @@
+/** What every converter produces, in the shape that the API of Biatec Feature takes. */
+
+export type FlagType = 'boolean' | 'string' | 'number' | 'object';
+export type FlagKind = 'release' | 'experiment' | 'ops' | 'permission';
+
+export interface Condition {
+  attribute: string;
+  operator: string;
+  values: unknown[];
+}
+
+export interface Matcher {
+  match: 'all' | 'any';
+  conditions: Condition[];
+}
+
+export type Serve = { variant: string | null } | { split: { variant: string; weight: number }[]; bucket_by?: string };
+
+export type Rule = Matcher & { name: string; serve: Serve };
+
+export interface Config {
+  enabled: boolean;
+  off_variant?: string | null;
+  rules: Rule[];
+  fallthrough: Serve;
+}
+
+export interface PlannedFlag {
+  key: string;
+  type: FlagType;
+  kind: FlagKind;
+  description: string;
+  tags: string[];
+  /** Without it, a boolean flag has `on` and `off`. */
+  variants?: Record<string, unknown>;
+  /** By the name of the environment in the export. */
+  environments: Record<string, Config>;
+}
+
+export interface PlannedSegment {
+  key: string;
+  name: string;
+  description: string;
+  rule: Matcher;
+}
+
+/**
+ * `review`: imported, but switched off in that environment because something could
+ * not be mapped faithfully. `warning`: imported, and behaves a little differently.
+ * `skipped`: not imported at all. `info`: a note.
+ */
+export type Level = 'info' | 'warning' | 'review' | 'skipped';
+
+export interface Remark {
+  level: Level;
+  flag?: string;
+  environment?: string;
+  message: string;
+}
+
+export interface Plan {
+  source: 'unleash' | 'launchdarkly' | 'flagsmith';
+  segments: PlannedSegment[];
+  flags: PlannedFlag[];
+  remarks: Remark[];
+}
+
+/** Raised by a converter for something that cannot be mapped without widening or changing the audience. */
+export class Unmappable extends Error {}
+
+export const MAX_INPUT_BYTES = 8 * 1024 * 1024;
+
+const SEGMENT_KEY = /^[a-z0-9][a-z0-9-]{0,99}$/;
+const FLAG_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+
+/** A key of a segment that the API accepts, from any name. */
+export function slug(text: string, fallback: string): string {
+  const key = text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .replace(/-+$/, '')
+    .slice(0, 100);
+  return SEGMENT_KEY.test(key) ? key : fallback;
+}
+
+/** Flag keys keep their name if the API takes it. */
+export function flagKey(name: string): string | undefined {
+  return FLAG_KEY.test(name) ? name : undefined;
+}
+
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+export function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** A disabled configuration, which serves the variant that means "off". */
+export function disabled(off: string): Config {
+  return { enabled: false, off_variant: off, rules: [], fallthrough: { variant: off } };
+}
+
+export function weights(parts: { variant: string; share: number }[]): { variant: string; weight: number }[] {
+  // Thousandths of a percent that add up to 100000, the rest goes to the largest.
+  const split = parts.map((p) => ({ variant: p.variant, weight: Math.max(0, Math.round(p.share * 1000)) }));
+  const total = split.reduce((sum, p) => sum + p.weight, 0);
+  const largest = split.reduce((best, p, i) => (p.weight > (split[best]?.weight ?? -1) ? i : best), 0);
+  const target = split[largest];
+  if (target) target.weight += 100_000 - total;
+  return split;
+}
