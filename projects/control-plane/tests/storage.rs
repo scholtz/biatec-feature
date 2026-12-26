@@ -1173,6 +1173,19 @@ async fn a_webhook_gets_one_message_after_the_other() {
     assert_eq!(waiting, [(true, 0), (true, 1), (true, 1)]);
 }
 
+/// The clock of a database can stand still between two statements, and round what it stores.
+#[tokio::test]
+async fn a_message_that_is_due_does_not_wait() {
+    let (db, _own) = prepared().await;
+    webhook(&*db, "a", 100).await;
+    for number in 0..100 {
+        let next = db.claim(&TERMS).await.unwrap();
+        let next = next.unwrap_or_else(|| panic!("message {number} is due"));
+        assert_eq!(next.data["number"], number);
+        assert!(settle(&*db, &next, attempt(true, None)).await);
+    }
+}
+
 /// The next one can come after weeks, and then a single failure says nothing.
 #[tokio::test]
 async fn failures_are_forgotten_with_the_last_message() {
