@@ -31,6 +31,7 @@ use crate::model::{NewExperiment, Serve, valid_key};
 use crate::stats::{Paired, SRM_THRESHOLD, Sample, compare, cuped, sample_ratio};
 
 /// What the unit did in these days before its exposure explains what it does after.
+/// The texts of the GUI, the guide and the specification say 14 as well.
 const BEFORE_DAYS: i64 = 14;
 
 pub async fn list(
@@ -293,7 +294,8 @@ async fn calculate(
                 });
                 json!({ "variant": variant, "units": sample.units, "mean": sample.mean(),
                         "units_with_history": covered.get(variant).copied().unwrap_or(0),
-                        "comparison": comparison, "adjusted": adjusted, "verdict": verdict })
+                        "comparison": comparison, "adjusted": adjusted, "verdict": verdict,
+                        "verdict_basis": if adjusted.is_some() { "cuped" } else { "plain" } })
             })
             .collect();
         out.push(json!({ "metric": metric, "variants": variants }));

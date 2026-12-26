@@ -95,7 +95,7 @@ const probability = (p: number) => (p < 0.001 ? leftToRight(`< ${number(0.001)}`
             </tbody>
           </table>
         </div>
-        <p v-for="v in m.variants.filter((x) => x.adjusted)" :key="v.variant" class="pad muted">{{ t('experiment.cuped', { variant: v.variant, theta: v.adjusted!.theta.toFixed(2), correlation: v.adjusted!.correlation.toFixed(2) }) }}</p>
+        <p v-for="v in m.variants.filter((x) => x.adjusted)" :key="v.variant" class="pad muted">{{ t('experiment.cuped', { variant: v.variant, theta: number(v.adjusted!.theta, { maximumFractionDigits: 2 }), correlation: number(v.adjusted!.correlation, { maximumFractionDigits: 2 }) }) }}</p>
       </section>
       <p class="hint">{{ t('experiment.explanation') }}</p>
     </template>

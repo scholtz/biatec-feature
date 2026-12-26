@@ -170,6 +170,8 @@ export interface Results {
       mean: number;
       units_with_history: number;
       verdict: 'better' | 'worse' | 'inconclusive' | null;
+      /** Which comparison the verdict follows. */
+      verdict_basis: 'cuped' | 'plain';
       comparison: Comparison | null;
       /** The same difference with CUPED, which uses what the units did before. */
       adjusted: { comparison: Comparison; theta: number; correlation: number } | null;
