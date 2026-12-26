@@ -58,7 +58,10 @@ function go(step: number) {
 
 const close = () => box.value?.close();
 // The browser returns the focus by itself, but not in every one.
-const closed = () => opener?.focus({ preventScroll: true });
+const closed = () => {
+  opener?.focus({ preventScroll: true });
+  opener?.scrollIntoView({ block: 'nearest' });
+};
 
 function onKey(event: KeyboardEvent) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -95,7 +98,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick));
       </div>
       <p class="caption"><span v-if="many" class="count">{{ index + 1 }} / {{ pictures.length }}</span>{{ picture.alt }}</p>
       <div class="tools">
-        <button type="button" :aria-pressed="full" :title="full ? t('lightbox.fit') : t('lightbox.full')" :aria-label="full ? t('lightbox.fit') : t('lightbox.full')" @click="full = !full">
+        <button type="button" :title="full ? t('lightbox.fit') : t('lightbox.full')" :aria-label="full ? t('lightbox.fit') : t('lightbox.full')" @click="full = !full">
           <Minimize2 v-if="full" :size="22" aria-hidden="true" /><Maximize2 v-else :size="22" aria-hidden="true" />
         </button>
         <button type="button" class="close" :title="t('lightbox.close')" :aria-label="t('lightbox.close')" autofocus @click="close"><X :size="24" aria-hidden="true" /></button>
@@ -110,18 +113,19 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick));
 
 <style>
 html.viewer-ready a[data-lightbox] { cursor: zoom-in; }
+html { scrollbar-gutter: stable; }
 html:has(dialog.viewer[open]) { overflow: hidden; }
 </style>
 
 <style scoped>
-.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0a1002fa; color: #fff; overflow: hidden; }
+.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--deep); color: #fff; overflow: hidden; }
 .viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .viewer::backdrop { background: none; }
 .stage { grid-row: 1; display: flex; overflow: auto; padding: 64px 72px 8px; overscroll-behavior: contain; }
 .stage img { margin: auto; display: block; border-radius: 6px; background: #fff; box-shadow: 0 20px 60px -20px #000; }
 .stage img.in { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
 .stage img.out { max-width: none; cursor: zoom-out; }
-.caption { grid-row: 2; pointer-events: none; margin: 0; padding: 10px 72px 18px; text-align: center; color: #d9e3c4; font-size: 0.95rem; }
+.caption { grid-row: 2; pointer-events: none; margin: 0; padding: 10px 72px 18px; text-align: center; color: var(--tint); font-size: 0.95rem; }
 .count { color: var(--tint); font-variant-numeric: tabular-nums; margin-inline-end: 12px; }
 button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #ffffff1f; color: #fff; cursor: pointer; transition: background 0.15s; }
 button:hover { background: #ffffff3d; }
@@ -133,12 +137,11 @@ button:focus-visible { outline-color: var(--tint); }
 .viewer:dir(rtl) .step svg { scale: -1 1; }
 @media (max-width: 640px) {
   .stage { padding: 62px 8px 8px; }
-  .caption { padding-inline: 16px; }
-  .step { inset-block-start: auto; inset-block-end: 56px; translate: none; }
+  .caption { padding: 12px 66px 18px; min-height: 76px; }
+  .step { inset-block-start: auto; inset-block-end: 14px; translate: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .viewer[open] { animation: show 0.16s ease-out; }
-  .stage img { transition: opacity 0.12s; }
 }
 @keyframes show { from { opacity: 0; } }
 @media (forced-colors: active) { button { border: 1px solid ButtonText; } }
