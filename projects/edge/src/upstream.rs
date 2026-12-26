@@ -1,4 +1,4 @@
-//! Connection to the control plane (or a parent edge) and peer bootstrap.
+//! Follows the control plane (or a parent edge), and copies from peers.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -6,59 +6,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
+use biatec_proto::SCHEMA_VERSION;
 use biatec_proto::backoff::Backoff;
-use biatec_proto::sync::sync_service_client::SyncServiceClient;
 use biatec_proto::sync::watch_response::Message;
-use biatec_proto::sync::{ReportStatusRequest, WatchRequest, WatchResponse};
+use biatec_proto::sync::{ReportStatusRequest, WatchRequest};
 use biatec_proto::watch::{HEARTBEAT, signature_hash};
-use biatec_proto::{MAX_MESSAGE_BYTES, SCHEMA_VERSION};
+use futures::StreamExt;
+use futures::stream::BoxStream;
 use tokio::time::{sleep, timeout};
-use tonic::codec::CompressionEncoding;
-use tonic::metadata::{Ascii, MetadataValue};
-use tonic::service::interceptor::InterceptedService;
-use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
-use tonic::{Request, Status, Streaming};
 use tracing::{info, warn};
 
-use crate::config::Config;
 use crate::events::Events;
+use crate::source::{self, Error, Peers, Source};
 use crate::store::Store;
 
-#[derive(Clone)]
-pub struct EdgeKey(MetadataValue<Ascii>);
-
-impl tonic::service::Interceptor for EdgeKey {
-    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
-        request.metadata_mut().insert("authorization", self.0.clone());
-        Ok(request)
-    }
-}
-
-pub type Client = SyncServiceClient<InterceptedService<Channel, EdgeKey>>;
-
-/// Creates a client that connects on first use.
-pub fn client(url: &str, ca: Option<&str>, key: &str) -> Result<Client> {
-    let mut endpoint = Endpoint::from_shared(url.to_owned())?
-        .connect_timeout(Duration::from_secs(5))
-        .http2_keep_alive_interval(Duration::from_secs(20))
-        .keep_alive_timeout(Duration::from_secs(10))
-        .keep_alive_while_idle(true);
-    if url.starts_with("https://") {
-        let mut tls = ClientTlsConfig::new().with_native_roots();
-        if let Some(ca) = ca {
-            tls = tls.ca_certificate(Certificate::from_pem(ca));
-        }
-        endpoint = endpoint.tls_config(tls)?;
-    }
-    let mut value: MetadataValue<Ascii> = format!("Bearer {key}").parse()?;
-    value.set_sensitive(true);
-    Ok(SyncServiceClient::with_interceptor(endpoint.connect_lazy(), EdgeKey(value))
-        .accept_compressed(CompressionEncoding::Gzip)
-        .max_decoding_message_size(MAX_MESSAGE_BYTES))
-}
-
 pub struct Upstream {
-    pub client: Client,
+    source: Arc<dyn Source>,
     pub connected: AtomicBool,
     instance_id: String,
     store: Arc<Store>,
@@ -66,14 +29,13 @@ pub struct Upstream {
 }
 
 impl Upstream {
-    pub fn new(config: &Config, store: Arc<Store>, events: Arc<Events>) -> Result<Self> {
-        Ok(Self {
-            client: client(&config.upstream_url, config.upstream_ca.as_deref(), &config.edge_key)?,
-            connected: AtomicBool::new(false),
-            instance_id: config.instance_id.clone(),
-            store,
-            events,
-        })
+    pub fn new(
+        source: Arc<dyn Source>,
+        instance_id: String,
+        store: Arc<Store>,
+        events: Arc<Events>,
+    ) -> Self {
+        Self { source, connected: AtomicBool::new(false), instance_id, store, events }
     }
 
     fn revisions(&self) -> HashMap<String, u64> {
@@ -116,9 +78,8 @@ impl Upstream {
     }
 
     async fn follow_once(&self, backoff: &mut Backoff) -> Result<()> {
-        let mut client = self.client.clone();
-        let request = client.watch(self.watch_request());
-        let mut stream = timeout(Duration::from_secs(15), request).await??.into_inner();
+        let request = self.source.watch(self.watch_request());
+        let mut stream = timeout(Duration::from_secs(15), request).await??;
         while let Some(message) = next(&mut stream).await? {
             if !self.connected.swap(true, Ordering::Relaxed) {
                 info!("connected to upstream");
@@ -160,22 +121,17 @@ impl Upstream {
                 revisions: self.revisions(),
                 last_error: self.store.last_error(),
             };
-            let mut client = self.client.clone();
-            let _ = timeout(Duration::from_secs(5), client.report_status(status)).await;
+            let _ = timeout(Duration::from_secs(5), self.source.report_status(status)).await;
         }
     }
 
     pub async fn flush(&self) {
         while let Some(batch) = self.events.next_batch() {
-            let mut client = self.client.clone();
-            match timeout(Duration::from_secs(10), client.report_events(batch)).await {
-                Ok(Ok(_)) => self.events.confirm(),
+            match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
+                Ok(Ok(())) => self.events.confirm(),
                 // The upstream will never accept this batch.
-                Ok(Err(status))
-                    if [tonic::Code::InvalidArgument, tonic::Code::OutOfRange]
-                        .contains(&status.code()) =>
-                {
-                    warn!(%status, "event batch rejected");
+                Ok(Err(Error::Refused(reason))) => {
+                    warn!(reason, "event batch rejected");
                     self.events.dropped.fetch_add(1, Ordering::Relaxed);
                     self.events.confirm();
                 }
@@ -185,29 +141,27 @@ impl Upstream {
     }
 
     /// Gets the first state from another replica while the upstream is down.
-    pub async fn bootstrap_from_peers(self: Arc<Self>, peers: String, key: String) {
+    pub async fn bootstrap_from(self: Arc<Self>, peers: Arc<dyn Peers>) {
         loop {
             sleep(Duration::from_secs(2)).await;
             if self.store.is_ready() {
                 return;
             }
-            let Ok(addresses) = tokio::net::lookup_host(&peers).await else { continue };
-            for address in addresses {
-                match self.copy_from(&format!("http://{address}"), &key).await {
+            for (address, peer) in peers.find().await {
+                match self.copy_from(&*peer).await {
                     Ok(()) => {
-                        info!(%address, "state copied from peer");
+                        info!(address, "state copied from peer");
                         return;
                     }
-                    Err(error) => info!(%address, "peer not usable: {error:#}"),
+                    Err(error) => info!(address, "peer not usable: {error:#}"),
                 }
             }
         }
     }
 
-    async fn copy_from(&self, url: &str, key: &str) -> Result<()> {
-        let mut client = client(url, None, key)?;
-        let request = client.watch(self.watch_request());
-        let mut stream = timeout(Duration::from_secs(5), request).await??.into_inner();
+    async fn copy_from(&self, peer: &dyn Source) -> Result<()> {
+        let request = peer.watch(self.watch_request());
+        let mut stream = timeout(Duration::from_secs(5), request).await??;
         while let Some(message) = next(&mut stream).await? {
             match message {
                 Message::Snapshot(snapshot) => {
@@ -229,16 +183,23 @@ impl Upstream {
 }
 
 /// Next message; silence for three heartbeats means that the peer is gone.
-async fn next(stream: &mut Streaming<WatchResponse>) -> Result<Option<Message>> {
-    let message =
-        timeout(HEARTBEAT * 3, stream.message()).await.context("upstream is silent")??;
-    Ok(message.map(|m| m.message.unwrap_or(Message::Heartbeat(Default::default()))))
+async fn next(stream: &mut BoxStream<'static, source::Result<Message>>) -> Result<Option<Message>> {
+    let message = timeout(HEARTBEAT * 3, stream.next()).await.context("upstream is silent")?;
+    Ok(message.transpose()?)
 }
 
 #[cfg(test)]
 pub mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+    use biatec_proto::sync::SyncComplete;
+    use tokio::time::Instant;
+
     use super::*;
+    use crate::grpc::{Grpc, Replicas};
     use crate::relay::Relay;
+    use crate::source::tests::Script;
     use crate::store::tests::{FLAGS, signed, signer, snapshot};
     use biatec_proto::sha256;
     use biatec_proto::sync::sync_service_server::SyncServiceServer;
@@ -248,37 +209,20 @@ pub mod tests {
 
     const KEY: &str = "edge-key";
 
-    pub fn upstream(address: &str, key: &str) -> Arc<Upstream> {
-        let any = "127.0.0.1:0".parse().unwrap();
-        let config = Config {
-            upstream_url: format!("http://{address}"),
-            upstream_ca: None,
-            edge_key: key.into(),
-            trusted_keys: Default::default(),
-            environment: None,
-            instance_id: "test".into(),
-            data_dir: None,
-            peers: None,
-            http_addr: any,
-            internal_addr: any,
-            sync_addr: any,
-            flagd_addr: None,
-            flagd_require_key: false,
-            cors_origins: vec![],
-            rate_limit: 0,
-            streams: 0,
-            context_values: Default::default(),
-        };
-        let store = Arc::new(Store::open(None));
-        Arc::new(Upstream::new(&config, store, Arc::default()).unwrap())
+    pub fn upstream(source: Arc<dyn Source>) -> Arc<Upstream> {
+        let store = Arc::new(Store::empty());
+        Arc::new(Upstream::new(source, "test".into(), store, Arc::default()))
     }
 
-    /// An edge that serves others, without an upstream of its own.
-    async fn parent(store: Arc<Store>) -> String {
+    fn grpc(address: &str, key: &str) -> Arc<Grpc> {
+        Arc::new(Grpc::new(&format!("http://{address}"), None, key).unwrap())
+    }
+
+    /// An edge that serves others. Its own upstream has only these answers.
+    async fn parent(store: Arc<Store>, upstream: Script) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let nowhere = client("http://127.0.0.1:1", None, KEY).unwrap();
-        let relay = Relay { store, upstream: nowhere, key_hash: sha256(KEY) };
+        let relay = Relay { store, upstream: Arc::new(upstream), key_hash: sha256(KEY) };
         let server = tonic::transport::Server::builder().add_service(SyncServiceServer::new(relay));
         tokio::spawn(server.serve_with_incoming(TcpListenerStream::new(listener)));
         address
@@ -296,11 +240,13 @@ pub mod tests {
 
     #[tokio::test]
     async fn an_edge_follows_another_one() {
-        let store = Arc::new(Store::open(None));
+        let store = Arc::new(Store::empty());
         store.install(snapshot("a", 1, FLAGS), false).unwrap();
         store.install(snapshot("b", 1, FLAGS), false).unwrap();
         store.retain(&["a".into(), "b".into()]).unwrap();
-        let child = upstream(&parent(store.clone()).await, KEY);
+        let answers = [failed(), refused(), Ok(())];
+        let script = Script { answers: Mutex::new(answers.into()), ..Default::default() };
+        let child = upstream(grpc(&parent(store.clone(), script).await, KEY));
         tokio::spawn(child.clone().follow());
         until("first state", || child.store.is_ready()).await;
         assert_eq!(child.store.projects().len(), 2, "ready means that all projects are there");
@@ -340,26 +286,118 @@ pub mod tests {
         child.events.count("a", "f", None);
         child.flush().await;
         assert!(child.events.next_batch().is_some());
+        // The answers of the control plane reach the child.
+        child.flush().await;
+        assert!(child.events.next_batch().is_none());
+        assert_eq!(child.events.dropped.load(Ordering::Relaxed), 1);
+        child.events.count("a", "f", None);
+        child.flush().await;
+        assert!(child.events.next_batch().is_none());
+        assert_eq!(child.events.dropped.load(Ordering::Relaxed), 1);
     }
 
     #[tokio::test]
     async fn a_new_replica_copies_the_state_of_its_neighbour() {
-        let store = Arc::new(Store::open(None));
-        let address = parent(store.clone()).await;
-        let replica = upstream("127.0.0.1:1", KEY);
-        let url = format!("http://{address}");
-        assert!(replica.copy_from(&url, KEY).await.is_err(), "the neighbour is empty itself");
+        let store = Arc::new(Store::empty());
+        let address = parent(store.clone(), Script::default()).await;
+        let replica = upstream(Arc::new(Script::default()));
+        let empty = replica.copy_from(&*grpc(&address, KEY)).await;
+        assert!(empty.is_err(), "the neighbour is empty itself");
         store.install(snapshot("a", 3, FLAGS), false).unwrap();
         store.set_ready();
-        assert!(replica.copy_from(&url, "wrong").await.is_err());
+        assert!(replica.copy_from(&*grpc(&address, "wrong")).await.is_err());
         assert!(!replica.store.is_ready());
-        replica.clone().bootstrap_from_peers(address, KEY.into()).await;
+        replica.clone().bootstrap_from(Arc::new(Replicas::new(address, KEY.into()))).await;
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
+    }
+
+    fn failed() -> source::Result<()> {
+        Err(Error::Failed("no".into()))
+    }
+
+    fn refused() -> source::Result<()> {
+        Err(Error::Refused("never".into()))
+    }
+
+    fn complete(projects: &[&str]) -> Message {
+        let projects = projects.iter().map(|p| (*p).into()).collect();
+        Message::SyncComplete(SyncComplete { projects, incomplete: false })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_outage_of_the_upstream_does_not_change_the_flags() {
+        let first = vec![Message::Snapshot(snapshot("a", 1, FLAGS)), complete(&["a"])];
+        let second = vec![Message::Snapshot(snapshot("a", 2, FLAGS)), complete(&["a"])];
+        let watches = [Ok(first), Err(Error::Failed("down".into())), Ok(second)];
+        let script = Arc::new(Script { watches: Mutex::new(watches.into()), ..Default::default() });
+        let edge = upstream(script.clone());
+        let revision = || edge.store.project("a").map(|p| p.snapshot.revision);
+        tokio::spawn(edge.clone().follow());
+        sleep(HEARTBEAT * 3 - Duration::from_secs(1)).await;
+        assert!(edge.connected.load(Ordering::Relaxed) && edge.store.state().is_complete());
+        // The connection is still open, but nothing comes any more.
+        sleep(Duration::from_millis(1_100)).await;
+        assert!(!edge.connected.load(Ordering::Relaxed) && !edge.store.state().is_complete());
+        assert_eq!((revision(), edge.store.is_ready()), (Some(1), true));
+        // It tries again soon, also when the first attempt fails.
+        sleep(Duration::from_secs(3)).await;
+        assert_eq!(revision(), Some(2));
+        assert!(edge.connected.load(Ordering::Relaxed) && edge.store.state().is_complete());
+        // From now on, nobody even answers.
+        sleep(Duration::from_secs(300)).await;
+        assert!(!edge.connected.load(Ordering::Relaxed));
+        assert_eq!((revision(), edge.store.is_ready()), (Some(2), true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn events_are_sent_again_until_there_is_an_answer() {
+        let script = Arc::new(Script::default());
+        let edge = upstream(script.clone());
+        edge.events.count("a", "f", None);
+        let answer = |answer| script.answers.lock().unwrap().push_back(answer);
+        // Without any answer it gives up after a while.
+        edge.flush().await;
+        answer(failed());
+        edge.flush().await;
+        answer(Ok(()));
+        edge.flush().await;
+        let sent = std::mem::take(&mut *script.events.lock().unwrap());
+        // With the same id, so that the control plane can tell that it has them.
+        assert!(sent.len() == 3 && sent.iter().all(|batch| *batch == sent[0]));
+        assert!(edge.events.next_batch().is_none());
+        assert_eq!(edge.events.dropped.load(Ordering::Relaxed), 0);
+        // One that is refused for good does not hold up the others.
+        edge.events.count("a", "f", None);
+        answer(refused());
+        edge.flush().await;
+        assert!(edge.events.next_batch().is_none());
+        assert_eq!(edge.events.dropped.load(Ordering::Relaxed), 1);
+    }
+
+    struct Neighbours(Vec<Arc<Script>>);
+
+    #[async_trait]
+    impl Peers for Neighbours {
+        async fn find(&self) -> Vec<(String, Arc<dyn Source>)> {
+            self.0.iter().map(|peer| ("peer".into(), peer.clone() as _)).collect()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_neighbour_that_does_not_answer_is_left_out() {
+        let good = vec![Message::Snapshot(snapshot("a", 3, FLAGS)), complete(&["a"])];
+        let watches = Mutex::new([Ok(good)].into());
+        let good = Arc::new(Script { watches, ..Default::default() });
+        let replica = upstream(Arc::new(Script::default()));
+        let start = Instant::now();
+        replica.clone().bootstrap_from(Arc::new(Neighbours(vec![Arc::default(), good]))).await;
+        assert_eq!(start.elapsed().as_secs(), 7, "2 before the start and 5 for the silent one");
+        assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
+        assert!(replica.store.is_ready());
     }
 
     #[tokio::test]
     async fn only_clients_that_understand_it_hear_of_an_unknown_state() {
-        use futures::StreamExt;
         for (accepts_incomplete, expected) in [(true, vec![true, false]), (false, vec![false])] {
             let known = Arc::new(AtomicBool::new(false));
             let (changes, receiver) = tokio::sync::watch::channel(0);

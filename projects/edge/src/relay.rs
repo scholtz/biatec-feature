@@ -11,12 +11,12 @@ use biatec_proto::watch::{self, WatchStream};
 use biatec_proto::{auth, sha256};
 use tonic::{Request, Response, Status};
 
+use crate::source::Source;
 use crate::store::Store;
-use crate::upstream::Client;
 
 pub struct Relay {
     pub store: Arc<Store>,
-    pub upstream: Client,
+    pub upstream: Arc<dyn Source>,
     /// Hash of this edge's own key. Peers and children share it.
     pub key_hash: Vec<u8>,
 }
@@ -55,7 +55,8 @@ impl SyncService for Relay {
         request: Request<ReportEventsRequest>,
     ) -> Result<Response<ReportEventsResponse>, Status> {
         self.authorize(&request)?;
-        self.upstream.clone().report_events(request.into_inner()).await
+        self.upstream.report_events(request.into_inner()).await?;
+        Ok(Response::new(ReportEventsResponse {}))
     }
 
     async fn report_status(
@@ -63,6 +64,7 @@ impl SyncService for Relay {
         request: Request<ReportStatusRequest>,
     ) -> Result<Response<ReportStatusResponse>, Status> {
         self.authorize(&request)?;
-        self.upstream.clone().report_status(request.into_inner()).await
+        self.upstream.report_status(request.into_inner()).await?;
+        Ok(Response::new(ReportStatusResponse {}))
     }
 }

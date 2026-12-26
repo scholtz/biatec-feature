@@ -1,7 +1,6 @@
-//! In-memory state with a last-known-good copy on disk.
+//! In-memory state with a last-known-good copy in a cache.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -15,6 +14,8 @@ use prost::Message;
 use serde_json::Value;
 use tokio::sync::{Semaphore, watch};
 use tracing::{error, info, warn};
+
+use crate::cache::Cache;
 
 pub struct Experiment {
     pub id: String,
@@ -176,53 +177,50 @@ pub struct Store {
     /// Serialises writers; readers never wait.
     write: Mutex<()>,
     changes: watch::Sender<u64>,
-    dir: Option<PathBuf>,
+    cache: Option<Box<dyn Cache>>,
     trust: Trust,
     /// By `id` of the project. An empty one stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
 }
 
 impl Store {
-    #[cfg(test)]
-    pub fn open(dir: Option<PathBuf>) -> Self {
-        Self::with_trust(dir, Trust::default())
-    }
-
-    pub fn with_trust(dir: Option<PathBuf>, trust: Trust) -> Self {
+    /// Starts with what is in the cache.
+    pub fn new(cache: Option<Box<dyn Cache>>, trust: Trust) -> Self {
         let store = Self {
             state: ArcSwap::default(),
             write: Mutex::new(()),
             changes: watch::Sender::new(0),
-            dir,
+            cache,
             trust,
             errors: Mutex::default(),
         };
-        store.load_from_disk();
+        store.load_from_cache();
         store
     }
 
-    fn load_from_disk(&self) {
-        let Some(dir) = &self.dir else { return };
-        if let Err(error) = std::fs::create_dir_all(dir) {
-            error!(%error, "data directory is not usable, continuing without it");
-            return;
-        }
-        let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path());
-        for path in files.filter(|p| p.extension().is_some_and(|e| e == "snap")) {
-            let loaded = std::fs::read(&path)
+    fn load_from_cache(&self) {
+        let Some(cache) = &self.cache else { return };
+        let ids = match cache.ids() {
+            Ok(ids) => ids,
+            Err(error) => {
+                error!(%error, "stored snapshots are not usable, continuing without them");
+                return;
+            }
+        };
+        for id in ids {
+            let loaded = cache
+                .read(&id)
                 .context("read")
                 .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
                 .and_then(|snapshot| Project::load(snapshot, &self.trust))
                 .and_then(|project| self.activate(project, false));
             if let Err(error) = loaded {
-                warn!(path = %path.display(), "ignoring stored snapshot: {error:#}");
-                // The name of the file is the id, also when nothing in it can be read.
-                let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                warn!(id, "ignoring stored snapshot: {error:#}");
                 lock(&self.errors).insert(id, format!("stored snapshot refused: {error:#}"));
             }
         }
         self.set_ready();
-        info!(projects = self.projects().len(), "loaded snapshots from disk");
+        info!(projects = self.projects().len(), "loaded stored snapshots");
     }
 
     pub fn state(&self) -> Arc<State> {
@@ -326,7 +324,7 @@ impl Store {
                 }
                 keep
             });
-            self.remove_files_except(names);
+            self.forget_except(names);
             state.rejected.retain(|name| names.contains(name));
             // The upstream has sent everything that differs. What it did not send again
             // is in order.
@@ -344,24 +342,21 @@ impl Store {
 
     /// Also those of projects that were refused at the start: with other keys they
     /// would come back.
-    fn remove_files_except(&self, names: &[String]) {
-        let Some(dir) = self.dir.as_ref().filter(|_| !names.is_empty()) else { return };
-        let kept: HashSet<PathBuf> = names.iter().filter_map(|name| self.path(name)).collect();
-        for file in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path()) {
-            if file.extension().is_some_and(|e| e == "snap") && !kept.contains(&file) {
-                let _ = std::fs::remove_file(file);
+    fn forget_except(&self, names: &[String]) {
+        let Some(cache) = self.cache.as_ref().filter(|_| !names.is_empty()) else { return };
+        let kept: HashSet<String> = names.iter().map(|name| id(name)).collect();
+        for id in cache.ids().unwrap_or_default() {
+            if !kept.contains(&id) {
+                let _ = cache.remove(&id);
             }
         }
     }
 
-    fn path(&self, project: &str) -> Option<PathBuf> {
-        self.dir.as_ref().map(|dir| dir.join(id(project) + ".snap"))
-    }
-
+    /// The snapshot is used also when it cannot be stored.
     fn persist(&self, snapshot: &Snapshot) {
-        let Some(path) = self.path(&snapshot.project) else { return };
-        if let Err(error) = write_atomically(&path, &snapshot.encode_to_vec()) {
-            error!(%error, "snapshot could not be stored on disk");
+        let Some(cache) = &self.cache else { return };
+        if let Err(error) = cache.write(&id(&snapshot.project), &snapshot.encode_to_vec()) {
+            error!(%error, "snapshot could not be stored");
         }
     }
 
@@ -427,18 +422,9 @@ impl Store {
     }
 }
 
-/// Hashing keeps names from upstream out of the file system.
+/// In the cache. Hashing keeps names from upstream out of the file system.
 fn id(project: &str) -> String {
     sha256(project)[..16].iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let temporary = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&temporary)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    std::fs::rename(temporary, path)
 }
 
 /// The guarded values stay consistent even if a holder panicked.
@@ -453,8 +439,23 @@ pub fn unix_now() -> i64 {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
+
     use biatec_proto::sync::SdkKey;
     use biatec_signing::Signer;
+
+    use crate::cache::{Files, tests::Memory};
+
+    impl Store {
+        /// Checks no signatures and forgets everything.
+        pub fn empty() -> Self {
+            Self::new(None, Trust::default())
+        }
+
+        fn with(cache: impl Cache + 'static) -> Self {
+            Self::new(Some(Box::new(cache)), Trust::default())
+        }
+    }
 
     pub fn snapshot(project: &str, revision: u64, flags: &str) -> Snapshot {
         let key = |key: &str, kind: SdkKeyKind| SdkKey { hash: sha256(key), kind: kind.into() };
@@ -498,16 +499,17 @@ pub mod tests {
         "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".parse().unwrap()
     }
 
-    pub fn trusting(signer: &Signer, dir: Option<PathBuf>) -> Store {
+    fn trusting(signer: &Signer, cache: &Memory) -> Store {
         let keys = signer.public_key().to_string().parse().unwrap();
-        Store::with_trust(dir, Trust { keys, environment: Some("test".into()) })
+        let trust = Trust { keys, environment: Some("test".into()) };
+        Store::new(Some(Box::new(cache.clone())), trust)
     }
 
     #[test]
     fn only_signed_snapshots_of_the_environment_are_used() {
         let signer = signer();
-        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let store = trusting(&signer, Some(dir.clone()));
+        let cache = Memory::default();
+        let store = trusting(&signer, &cache);
         store.install(signed(snapshot("shop", 1, FLAGS), &signer), true).unwrap();
 
         let mut relabelled = signed(snapshot("shop", 2, FLAGS), &signer);
@@ -528,20 +530,19 @@ pub mod tests {
             assert_eq!(store.project("shop").unwrap().snapshot.revision, 1);
         }
 
-        // The disk is checked as well.
-        let from_disk = || {
-            let restarted = trusting(&signer, Some(dir.clone()));
+        // The cache is checked as well.
+        let from_cache = || {
+            let restarted = trusting(&signer, &cache);
             let count = restarted.projects().len();
             assert_eq!(restarted.last_error().is_empty(), count > 0);
             count
         };
-        assert_eq!(from_disk(), 1);
-        Store::open(Some(dir.clone())).install(snapshot("shop", 9, FLAGS), true).unwrap();
-        assert_eq!(from_disk(), 0);
-        // The project is deleted while its file is not trusted.
-        trusting(&signer, Some(dir.clone())).retain(&["other".into()]).unwrap();
-        assert_eq!(Store::open(Some(dir.clone())).projects().len(), 0);
-        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(from_cache(), 1);
+        Store::with(cache.clone()).install(snapshot("shop", 9, FLAGS), true).unwrap();
+        assert_eq!(from_cache(), 0);
+        // The project is deleted while its entry is not trusted.
+        trusting(&signer, &cache).retain(&["other".into()]).unwrap();
+        assert_eq!(Store::with(cache).projects().len(), 0);
     }
 
     pub const FLAGS: &str = r#"{"flags":{
@@ -550,7 +551,7 @@ pub mod tests {
 
     #[test]
     fn invalid_snapshots_never_replace_good_ones() {
-        let store = Store::open(None);
+        let store = Store::empty();
         store.install(snapshot("shop", 1, FLAGS), false).unwrap();
         let mut tampered = snapshot("shop", 2, FLAGS);
         tampered.content.push(0);
@@ -578,7 +579,7 @@ pub mod tests {
 
     #[test]
     fn unknown_keys_are_certain_only_with_the_state_of_the_upstream() {
-        let store = Store::open(None);
+        let store = Store::empty();
         store.install(snapshot("a", 1, FLAGS), false).unwrap();
         store.set_ready();
         assert!(!store.state().is_complete(), "from the disk or a peer");
@@ -606,7 +607,7 @@ pub mod tests {
 
     #[test]
     fn an_edge_without_usable_flags_is_not_ready() {
-        let store = Store::open(None);
+        let store = Store::empty();
         store.set_ready();
         assert!(!store.is_ready());
         store.install(snapshot("a", 1, "{"), false).unwrap_err();
@@ -615,14 +616,14 @@ pub mod tests {
         store.install(snapshot("a", 2, FLAGS), false).unwrap();
         assert!(store.is_ready());
 
-        let nothing = Store::open(None);
+        let nothing = Store::empty();
         nothing.retain(&[]).unwrap();
         assert!(nothing.is_ready(), "a new installation has no projects");
     }
 
     #[test]
     fn a_peer_only_fills_gaps() {
-        let store = Store::open(None);
+        let store = Store::empty();
         store.install(snapshot("a", 5, FLAGS), false).unwrap();
         store.install_missing(snapshot("a", 4, FLAGS)).unwrap();
         assert_eq!(store.project("a").unwrap().snapshot.revision, 5);
@@ -638,26 +639,46 @@ pub mod tests {
     #[test]
     fn restart_uses_disk_and_skips_corrupt_files() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let store = Store::open(Some(dir.clone()));
+        let store = Store::with(Files::new(dir.clone()));
         store.install(snapshot("a", 7, FLAGS), true).unwrap();
         store.install(snapshot("b", 1, FLAGS), true).unwrap();
         assert!(!store.is_ready(), "the upstream may have more projects");
         std::fs::write(dir.join("broken.snap"), b"garbage").unwrap();
 
-        let restarted = Store::open(Some(dir.clone()));
+        let restarted = Store::with(Files::new(dir.clone()));
         assert!(restarted.is_ready());
         assert_eq!(restarted.project("a").unwrap().snapshot.revision, 7);
         assert!(restarted.authenticate("server-b").is_some());
 
         restarted.retain(&["a".into()]).unwrap();
         assert!(restarted.authenticate("server-b").is_none());
-        assert_eq!(Store::open(Some(dir.clone())).projects().len(), 1);
+        assert_eq!(Store::with(Files::new(dir.clone())).projects().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The edge serves what it has. After a restart it starts with what was stored last.
+    #[test]
+    fn a_full_disk_does_not_stop_changes() {
+        let cache = Memory::default();
+        let store = Store::with(cache.clone());
+        store.install(snapshot("a", 1, FLAGS), true).unwrap();
+        cache.full.store(true, Ordering::Relaxed);
+        store.install(snapshot("a", 2, FLAGS), true).unwrap();
+        store.install_missing(snapshot("b", 1, FLAGS)).unwrap();
+        assert_eq!(store.project("a").unwrap().snapshot.revision, 2);
+        assert!(store.project("b").is_some() && store.last_error().is_empty());
+        let restarted = Store::with(cache.clone());
+        assert_eq!(restarted.projects().len(), 1);
+        assert_eq!(restarted.project("a").unwrap().snapshot.revision, 1);
+
+        cache.full.store(false, Ordering::Relaxed);
+        store.install(snapshot("a", 3, FLAGS), true).unwrap();
+        assert_eq!(Store::with(cache).project("a").unwrap().snapshot.revision, 3);
     }
 
     #[test]
     fn an_empty_upstream_does_not_erase_flags() {
-        let store = Store::open(None);
+        let store = Store::empty();
         store.install(snapshot("shop", 1, FLAGS), false).unwrap();
         assert!(store.retain(&[]).is_err());
         assert_eq!(store.projects().len(), 1);

@@ -584,6 +584,7 @@ async fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::tests::Script;
     use crate::store::tests::{FLAGS, snapshot};
     use axum::body::Body as HttpBody;
     use axum::http::Request;
@@ -592,7 +593,7 @@ mod tests {
     fn app(limit: u32, context: Value) -> App {
         App {
             store: {
-                let store = Store::open(None);
+                let store = Store::empty();
                 store.retain(&[]).unwrap();
                 Arc::new(store)
             },
@@ -638,7 +639,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_edge_without_flags_asks_to_try_again() {
-        let app = App { store: Arc::new(Store::open(None)), ..app(0, json!({})) };
+        let app = App { store: Arc::new(Store::empty()), ..app(0, json!({})) };
         // Valid, but its project has not arrived yet.
         app.store.install(snapshot("other", 1, FLAGS), false).unwrap();
         for path in [ONE, ALL, "/v1/events"] {
@@ -946,7 +947,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_stream_announces_changes_until_the_key_is_revoked() {
         use futures::StreamExt;
-        let app = App { store: Arc::new(Store::open(None)), ..app(0, json!({})) };
+        let app = App { store: Arc::new(Store::empty()), ..app(0, json!({})) };
         let open = |key: &str| {
             let request = Request::get(format!("/ofrep/v1/stream?key={key}"));
             router(app.clone(), &["https://example.com".into()])
@@ -975,7 +976,7 @@ mod tests {
     async fn metrics_describe_the_edge() {
         let app = app(3, json!({}));
         app.store.install(snapshot("shop", 5, FLAGS), false).unwrap();
-        let upstream = crate::upstream::tests::upstream("127.0.0.1:1", "key");
+        let upstream = crate::upstream::tests::upstream(Arc::new(Script::default()));
         let get = |path: &str| {
             let request = Request::get(path).body(HttpBody::empty()).unwrap();
             internal(app.clone(), upstream.clone()).oneshot(request)
