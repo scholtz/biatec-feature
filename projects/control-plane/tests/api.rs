@@ -833,6 +833,12 @@ async fn experiment_from_start_to_result() {
     test.ok(&admin, "POST", &import, event(json!({"unit": hashed, "value": 2.5}))).await;
     let stored = format!("select count(*) from metric_events where unit = '{hashed}'");
     assert_eq!(test.direct.number(&stored).await, 2);
+    // A lost answer and a second try add nothing.
+    let mut again = event(json!({"unit": hashed}));
+    again["batch"] = json!("7b0a4ae8-3c58-4a86-bb7d-0a4c1f0e8a99");
+    test.ok(&admin, "POST", &import, again.clone()).await;
+    test.ok(&admin, "POST", &import, again).await;
+    assert_eq!(test.direct.number(&stored).await, 3);
     for bad in [
         event(json!({})),
         event(json!({"targeting_key": "a", "unit": hashed})),

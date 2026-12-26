@@ -271,7 +271,11 @@ async fn calculate(
                 let comparison = treated.then(|| compare(baseline.outcome, sample)).flatten();
                 // With what the units did before, the same difference is more certain.
                 let adjusted = treated.then(|| cuped(baseline, paired)).flatten().and_then(|a| {
-                    let comparison = compare(a.control, a.treatment)?;
+                    let mut comparison = compare(a.control, a.treatment)?;
+                    // The adjusted mean of the control is not what it did, so the lift
+                    // relates to the real one.
+                    let real = baseline.outcome.mean();
+                    comparison.lift = (real != 0.0).then(|| comparison.difference / real.abs());
                     Some((a, comparison))
                 });
                 let decisive = adjusted.as_ref().map(|(_, c)| c).or(comparison.as_ref());
@@ -344,6 +348,8 @@ const AHEAD: i64 = 86_400;
 #[serde(deny_unknown_fields)]
 pub struct Import {
     events: Vec<ImportedEvent>,
+    /// Sending the same batch again, after a lost answer, adds nothing.
+    batch: Option<Uuid>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -369,6 +375,7 @@ pub async fn import(
     Path((project, key)): Path<(String, String)>,
     Body(body): Body<Import>,
 ) -> Result<StatusCode> {
+    principal.require_view(&project)?;
     if body.events.is_empty() || body.events.len() > MAX_IMPORT {
         return Err(Error::Invalid(Message::ImportEvents { max: MAX_IMPORT.to_string().into() }));
     }
@@ -420,8 +427,12 @@ pub async fn import(
             timestamp_ms,
         });
     }
+    // The store has its own transaction, and this one must not hold a connection meanwhile.
+    drop(tx);
     let request = ReportEventsRequest { metrics, ..Default::default() };
-    crate::events::store(&*app.db, Uuid::new_v4(), &state.environment, request).await?;
+    let batch = body.batch.unwrap_or_else(Uuid::new_v4);
+    crate::events::store(&*app.db, batch, &state.environment, request).await?;
+    let mut tx = app.db.begin().await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "experiment.import",
