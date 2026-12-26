@@ -507,6 +507,7 @@
   "webhooks.confirmDelete": "{name} webhook'u silinsin mi? Hâlâ bekleyen mesajlar gönderilmez.",
   "webhooks.create": "Webhook oluştur",
   "webhooks.delivered": "Teslim edildi",
+  "webhooks.editTitle": "{name} webhook'unu düzenle",
   "webhooks.empty": "Henüz webhook yok.",
   "webhooks.failed": "Teslim edilemedi",
   "webhooks.failing": "{time} tarihinden beri başarısız",

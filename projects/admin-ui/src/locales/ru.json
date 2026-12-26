@@ -512,6 +512,7 @@
   "webhooks.confirmDelete": "Удалить вебхук {name}? Сообщения, которые ещё ожидают, не будут отправлены.",
   "webhooks.create": "Создать вебхук",
   "webhooks.delivered": "Доставлено",
+  "webhooks.editTitle": "Изменить вебхук {name}",
   "webhooks.empty": "Вебхуков пока нет.",
   "webhooks.failed": "Не доставлено",
   "webhooks.failing": "Не работает с {time}",

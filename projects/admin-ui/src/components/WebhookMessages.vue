@@ -6,15 +6,23 @@ import { attempt } from '../state';
 import { actionLabel, isMessage, t, time } from '../i18n';
 
 const props = defineProps<{ webhook: string }>();
+/** Something was sent, which can also have turned the webhook off. */
+const emit = defineEmits<{ progress: [] }>();
 const messages = ref<Delivery[]>();
+let seen: string | undefined;
 
 async function load() {
   messages.value = await get<Delivery[]>(`/webhooks/${props.webhook}/deliveries`);
+  const state = JSON.stringify(messages.value);
+  if (seen !== undefined && seen !== state) emit('progress');
+  seen = state;
 }
 onMounted(() => attempt(load));
 const timer = setInterval(() => load().catch(() => {}), 3000);
 onUnmounted(() => clearInterval(timer));
 
+/** While a message is being sent, the server still has the time of this attempt. */
+const waits = ({ next_at }: Delivery) => !!next_at && Date.parse(next_at) > Date.now();
 /** Why the last attempt failed. */
 function reason({ status, problem }: Delivery) {
   if (status) return `HTTP ${status}`;
@@ -36,7 +44,7 @@ function reason({ status, problem }: Delivery) {
           <span v-else-if="m.next_at" class="tag warn">{{ t('webhooks.waiting') }}</span>
           <span v-else class="tag bad">{{ t('webhooks.failed') }}</span>
           <div v-if="m.attempts" class="hint">{{ [m.delivered ? null : reason(m), t('webhooks.attempts', { count: m.attempts })].filter(Boolean).join(' · ') }}</div>
-          <div v-if="m.attempts && m.next_at" class="hint">{{ t('webhooks.next', { time: time(m.next_at) }) }}</div>
+          <div v-if="m.attempts && waits(m)" class="hint">{{ t('webhooks.next', { time: time(m.next_at) }) }}</div>
         </td>
       </tr>
     </tbody>

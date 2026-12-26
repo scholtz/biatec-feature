@@ -512,6 +512,7 @@
   "webhooks.confirmDelete": "Odstrániť webhook {name}? Správy, ktoré ešte čakajú, sa neodošlú.",
   "webhooks.create": "Vytvoriť webhook",
   "webhooks.delivered": "Doručené",
+  "webhooks.editTitle": "Upraviť webhook {name}",
   "webhooks.empty": "Zatiaľ žiadne webhooky.",
   "webhooks.failed": "Nedoručené",
   "webhooks.failing": "Nefunguje od {time}",

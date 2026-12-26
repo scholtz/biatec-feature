@@ -507,6 +507,7 @@
   "webhooks.confirmDelete": "Supprimer le webhook {name} ? Les messages encore en attente ne seront pas envoyés.",
   "webhooks.create": "Créer le webhook",
   "webhooks.delivered": "Livré",
+  "webhooks.editTitle": "Modifier le webhook {name}",
   "webhooks.empty": "Aucun webhook pour l’instant.",
   "webhooks.failed": "Non livré",
   "webhooks.failing": "En échec depuis {time}",

@@ -507,6 +507,7 @@
   "webhooks.confirmDelete": "Webhook {name} मिटाएँ? जो मैसेज अभी इंतज़ार में हैं, वे नहीं भेजे जाएँगे।",
   "webhooks.create": "Webhook बनाएँ",
   "webhooks.delivered": "पहुँच गया",
+  "webhooks.editTitle": "Webhook {name} बदलें",
   "webhooks.empty": "अभी कोई webhook नहीं है।",
   "webhooks.failed": "नहीं पहुँचा",
   "webhooks.failing": "{time} से काम नहीं कर रहा",

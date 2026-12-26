@@ -502,6 +502,7 @@
   "webhooks.confirmDelete": "{name} 웹훅을 삭제할까요? 아직 대기 중인 메시지는 전송되지 않습니다.",
   "webhooks.create": "웹훅 만들기",
   "webhooks.delivered": "전달됨",
+  "webhooks.editTitle": "{name} 웹훅 편집",
   "webhooks.empty": "아직 웹훅이 없습니다.",
   "webhooks.failed": "전달되지 않음",
   "webhooks.failing": "{time}부터 실패 중",

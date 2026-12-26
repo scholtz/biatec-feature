@@ -502,6 +502,7 @@
   "webhooks.confirmDelete": "Webhook「{name}」を削除しますか？待機中のメッセージは送信されません。",
   "webhooks.create": "Webhookを作成する",
   "webhooks.delivered": "配信済み",
+  "webhooks.editTitle": "Webhook「{name}」を編集",
   "webhooks.empty": "Webhookはまだありません。",
   "webhooks.failed": "未配信",
   "webhooks.failing": "{time}から失敗しています",

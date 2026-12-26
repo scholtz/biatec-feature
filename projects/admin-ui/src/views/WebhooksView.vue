@@ -45,9 +45,14 @@ const events = computed(() => [
 const projects = computed(() => [...new Set([...state.projects.map((p) => p.key), ...(stored.value?.projects ?? [])])]);
 const projectName = (key: string) => state.projects.find((p) => p.key === key)?.name ?? key;
 
+let latest = 0;
 async function load() {
-  webhooks.value = await getNew<Webhook>('/webhooks');
+  const turn = ++latest;
+  const list = await getNew<Webhook>('/webhooks');
+  // A slower answer must not bring back an older state.
+  if (turn === latest) webhooks.value = list;
 }
+const follow = () => load().catch(() => {});
 onMounted(() => attempt(load));
 
 function edit(webhook: Webhook | 'new') {
@@ -65,12 +70,19 @@ async function run(action: () => Promise<unknown>, message: string) {
   return done;
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b);
 async function save() {
+  const webhook = editing.value;
+  if (!webhook) return;
   const body = { name: form.name, url: form.url, events: form.allEvents ? [] : form.events, projects: form.allProjects ? [] : form.projects };
-  const done = stored.value
-    ? await run(() => request('PATCH', `/webhooks/${stored.value!.id}`, body), t('common.saved'))
+  // Only what was changed here, because somebody else may have changed the rest.
+  const changes = webhook === 'new' ? body : Object.fromEntries(Object.entries(body).filter(([key, value]) => !same(value, webhook[key as keyof typeof body])));
+  if (!Object.keys(changes).length) return void (editing.value = null);
+  const done = webhook !== 'new'
+    ? await run(() => request('PATCH', `/webhooks/${webhook.id}`, changes), t('common.saved'))
     : await run(async () => (secret.value = (await request<{ secret: string }>('POST', '/webhooks', body)).secret), t('action.webhook.create'));
-  if (done) editing.value = null;
+  // Another one may be open by now.
+  if (done && editing.value === webhook) editing.value = null;
 }
 const toggle = ({ id, enabled }: Webhook) =>
   run(() => request('PATCH', `/webhooks/${id}`, { enabled: !enabled }), t(enabled ? 'action.webhook.disable' : 'webhooks.turnedOn'));
@@ -87,7 +99,7 @@ const host = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 <template>
   <div class="spread">
     <div><h1>{{ t('webhooks.title') }}</h1><p class="muted">{{ t('webhooks.subtitle') }}</p></div>
-    <button class="primary" @click="edit('new')">{{ t('webhooks.new') }}</button>
+    <button class="primary" :disabled="busy" @click="edit('new')">{{ t('webhooks.new') }}</button>
   </div>
   <div class="panel scroll">
     <table v-if="webhooks?.length">
@@ -105,18 +117,18 @@ const host = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
             <td class="actions">
               <button class="quiet" :aria-expanded="open === w.id" @click="open = open === w.id ? null : w.id">{{ t('webhooks.messages') }}</button>
               <button class="quiet" :disabled="busy || !w.enabled" @click="test(w)">{{ t('webhooks.test') }}</button>
-              <button class="quiet" @click="edit(w)">{{ t('segments.edit') }}</button>
+              <button class="quiet" :disabled="busy" @click="edit(w)">{{ t('segments.edit') }}</button>
               <button class="quiet" :disabled="busy" @click="remove(w)">{{ t('common.delete') }}</button>
             </td>
           </tr>
-          <tr v-if="open === w.id"><td colspan="5"><WebhookMessages :webhook="w.id" /></td></tr>
+          <tr v-if="open === w.id"><td colspan="5"><WebhookMessages :webhook="w.id" @progress="follow" /></td></tr>
         </template>
       </tbody>
     </table>
     <p v-else-if="webhooks" class="empty"><WebhookIcon />{{ t('webhooks.empty') }}</p>
   </div>
 
-  <ModalDialog v-if="editing" :title="stored ? t('segments.editTitle', { segment: stored.name }) : t('webhooks.new')" @close="editing = null">
+  <ModalDialog v-if="editing" :title="stored ? t('webhooks.editTitle', { name: stored.name }) : t('webhooks.new')" @close="editing = null">
     <form class="stack" @submit.prevent="save">
       <label class="field">{{ t('common.name') }}<input v-model="form.name" required autofocus /></label>
       <label class="field">{{ t('webhooks.address') }}<input v-model="form.url" type="url" class="mono" placeholder="https://" required autocomplete="off" /><small>{{ t('webhooks.addressHint') }}</small></label>

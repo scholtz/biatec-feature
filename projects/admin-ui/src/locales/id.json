@@ -502,6 +502,7 @@
   "webhooks.confirmDelete": "Hapus webhook {name}? Pesan yang masih menunggu tidak akan dikirim.",
   "webhooks.create": "Buat webhook",
   "webhooks.delivered": "Terkirim",
+  "webhooks.editTitle": "Edit webhook {name}",
   "webhooks.empty": "Belum ada webhook.",
   "webhooks.failed": "Tidak terkirim",
   "webhooks.failing": "Gagal sejak {time}",

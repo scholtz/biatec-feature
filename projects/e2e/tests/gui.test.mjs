@@ -263,11 +263,13 @@ test('users, roles, tokens and edge keys', async () => {
 
 test('a webhook with a test message', async () => {
   const messages = [];
+  let answer = 204;
   const receiver = createServer(async (request, response) => {
     let body = '';
     for await (const part of request) body += part;
     messages.push(JSON.parse(body));
-    response.writeHead(204).end();
+    // Slow enough to see the page while the message is on its way.
+    setTimeout(() => response.writeHead(answer).end(), 4000);
   });
   await new Promise((resolve) => receiver.listen(0, '0.0.0.0', resolve));
   try {
@@ -292,15 +294,29 @@ test('a webhook with a test message', async () => {
     await row.getByRole('cell', { name: 'Flags', exact: true }).waitFor();
     assert.equal(await page.getByText('secret-path').count(), 0, 'the path can be a secret');
     await row.getByRole('button', { name: 'Send test' }).click();
+    await page.getByText('Attempts: 1').waitFor();
+    assert.equal(await page.getByText('Next attempt').count(), 0, 'it is being sent now');
     await page.getByText('Delivered', { exact: true }).waitFor();
     assert.deepEqual(messages.map(({ type, data }) => [type, data.target]), [['webhook.test', name]]);
     await picture('webhooks');
 
     await row.getByRole('button', { name: 'Edit' }).click();
     assert.ok(await flags.isChecked());
+    // Somebody else changes the projects meanwhile, and that stays.
+    const admin = await Session.login('admin', adminPassword);
+    const { id } = (await admin.call('GET', '/webhooks')).find((w) => w.name === name);
+    await admin.call('PATCH', `/webhooks/${id}`, { projects: [] });
     await page.getByLabel('All changes').check();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await row.getByRole('cell', { name: 'All changes' }).waitFor();
+    await row.getByRole('cell', { name: 'All projects' }).waitFor();
+    // The receiver does not want any more messages, and the server turns the webhook off.
+    answer = 410;
+    await row.getByRole('button', { name: 'Send test' }).click();
+    await page.getByText('HTTP 410').waitFor({ timeout: 15_000 });
+    await until('the server to turn it off', async () => !(await row.getByRole('switch').isChecked()));
+    await row.getByRole('switch').click();
+    await until('the switch', () => row.getByRole('switch').isChecked());
     await row.getByRole('switch').click();
     await page.getByText('Webhook turned off').first().waitFor();
     await until('the switch', async () => !(await row.getByRole('switch').isChecked()));

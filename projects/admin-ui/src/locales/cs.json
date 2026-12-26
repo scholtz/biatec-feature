@@ -512,6 +512,7 @@
   "webhooks.confirmDelete": "Smazat webhook {name}? Zprávy, které ještě čekají, se neodešlou.",
   "webhooks.create": "Vytvořit webhook",
   "webhooks.delivered": "Doručeno",
+  "webhooks.editTitle": "Upravit webhook {name}",
   "webhooks.empty": "Zatím žádné webhooky.",
   "webhooks.failed": "Nedoručeno",
   "webhooks.failing": "Nefunguje od {time}",

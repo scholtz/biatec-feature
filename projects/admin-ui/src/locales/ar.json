@@ -527,6 +527,7 @@
   "webhooks.confirmDelete": "هل تريد حذف خطاف الويب {name}؟ لن تُرسَل الرسائل التي ما زالت تنتظر.",
   "webhooks.create": "إنشاء الخطاف",
   "webhooks.delivered": "تم التسليم",
+  "webhooks.editTitle": "تعديل خطاف الويب {name}",
   "webhooks.empty": "لا توجد خطافات ويب بعد.",
   "webhooks.failed": "لم تُسلَّم",
   "webhooks.failing": "متعطل منذ {time}",

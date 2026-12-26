@@ -512,6 +512,7 @@
   "webhooks.confirmDelete": "Usunąć webhook {name}? Wiadomości, które jeszcze czekają, nie zostaną wysłane.",
   "webhooks.create": "Utwórz webhook",
   "webhooks.delivered": "Dostarczono",
+  "webhooks.editTitle": "Edytuj webhook {name}",
   "webhooks.empty": "Nie ma jeszcze webhooków.",
   "webhooks.failed": "Nie dostarczono",
   "webhooks.failing": "Nie działa od {time}",
