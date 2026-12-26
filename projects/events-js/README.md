@@ -1,6 +1,6 @@
 # @biatec/feature-events
 
-Reports experiment exposures and metrics to Biatec Feature. You only need it for A/B tests. It works next to any OpenFeature provider for OFREP.
+Reports experiment exposures and metrics to Biatec Feature. You only need it for A/B tests. It works next to any OpenFeature provider for OFREP, and next to flagd providers that evaluate in the application.
 
 The package is not on npm yet. Install it from this directory, after `npm ci && npm run build`.
 
@@ -21,6 +21,6 @@ await OpenFeature.setProviderAndWait(events.withTracking(new OFREPWebProvider({ 
 OpenFeature.getClient().track('purchase', { value: 49.9 });
 ```
 
-On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge.
+On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. With a flagd provider in in-process mode, the hook sends the context of the evaluation together with the exposure, and the edge decides who takes part in the experiment. Leave out of the context what must not leave your application: it is sent only for flags with a running experiment, up to 8 KiB. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge.
 
 Free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

@@ -20,6 +20,8 @@ interface Exposure {
   flag: string;
   variant: string;
   targetingKey: string;
+  /** Only from in-process evaluation: the edge decides who takes part. */
+  context?: Record<string, unknown>;
 }
 
 interface Metric {
@@ -31,7 +33,18 @@ interface Metric {
 const MAX_BATCH = 1000;
 const MAX_QUEUE = 10_000;
 const MAX_VALUE = 1e15;
+const MAX_CONTEXT = 8_192;
 const utf8 = new TextEncoder();
+
+/** A copy that the edge can read, or nothing if it would be too large. */
+function readable(context: Readonly<Record<string, unknown>>): Record<string, unknown> | undefined {
+  try {
+    const text = JSON.stringify(context);
+    return text.length <= MAX_CONTEXT ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Collects experiment data in the background. Errors never reach the
@@ -54,16 +67,23 @@ export class FeatureEvents {
   readonly hook: BaseHook<FlagValue, Record<string, unknown>, void, void> = {
     after: (context: Readonly<HookContext>, details: EvaluationDetails<FlagValue>) => {
       const { targetingKey } = context.context;
-      if (!details.flagMetadata?.experiment || !details.variant || !targetingKey || typeof targetingKey !== 'string') return;
+      if (!details.variant || !targetingKey || typeof targetingKey !== 'string') return;
+      // The edge has decided if the answer says so. An in-process provider
+      // only knows that an experiment is running, and the edge decides on the
+      // context that it gets here.
+      const decided = Boolean(details.flagMetadata?.experiment);
+      if (!decided && details.flagMetadata?.biatecExposure !== true) return;
       const id = JSON.stringify([details.flagKey, details.variant, targetingKey]);
       if (this.seen.has(id)) return;
+      const exposure: Exposure = { flag: details.flagKey, variant: details.variant, targetingKey };
+      if (!decided) {
+        const attributes = readable(context.context);
+        if (!attributes) return;
+        exposure.context = attributes;
+      }
       if (this.seen.size >= MAX_QUEUE) this.seen.clear();
       this.seen.add(id);
-      this.push(this.exposures, {
-        flag: details.flagKey,
-        variant: details.variant,
-        targetingKey,
-      });
+      this.push(this.exposures, exposure);
     },
   };
 

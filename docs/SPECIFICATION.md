@@ -162,7 +162,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 ### 4.6 Experiments
 
 - The fallthrough split of a flag defines the allocation. Starting an experiment freezes that split.
-- Exposure is recorded when the edge evaluates one flag for a unit that reaches the fallthrough split. Bulk evaluation does not count as exposure; web applications report exposure through the OpenFeature hook in `projects/events-js`.
+- Exposure is recorded when the edge evaluates one flag for a unit that reaches the fallthrough split. Bulk evaluation does not count as exposure; applications report exposure through the OpenFeature hook in `projects/events-js`. For in-process providers the definition of a flag with a running experiment has the metadata `biatecExposure`, which no answer of the edge contains. The hook then sends the context with the exposure to `/v1/events`, and the edge checks it against the eligibility of the experiment, as for single evaluations. Starting an experiment does not need an approval for this marker.
 - Unit keys are hashed in the edge. Raw user identifiers do not reach the control plane.
 - Metrics: conversion rate or mean value per unit, optionally as a guardrail.
 - Results show lift, 95% confidence interval, p-value, an always-valid sequential p-value (mSPRT) that is safe to check continuously, and a sample-ratio-mismatch test. Units seen in more than one variant are excluded and counted.
@@ -195,7 +195,7 @@ The bulk `ETag` is derived from the evaluated response, so it changes when flags
 
 **flagd provider versions.** flagd changed the hash input of `fractional` in 2026. Biatec Feature implements the current algorithm, the one in `@openfeature/flagd-core` 5. In-process providers with an older core put users into other groups than the edge does. Use a current core, or OFREP or RPC, where evaluation always happens in the edge.
 
-**Usage and exposure.** The edge counts single evaluations. It cannot see evaluations of in-process providers, and it does not count bulk requests, because those evaluate every flag whether the application uses it or not.
+**Usage and exposure.** The edge counts single evaluations. It cannot see evaluations of in-process providers, which report exposure through the hook (the usage of flags stays unknown), and it does not count bulk requests, because those evaluate every flag whether the application uses it or not.
 
 The flagd protocol does not define authentication. The listener is off by default. When enabled, restrict it with a NetworkPolicy or require a server key in metadata. A selector (`flagSetId=<project>`) picks the project.
 
@@ -300,6 +300,6 @@ This table is the source of truth for claims on the website.
 | Scheduled changes, rollouts in steps by time | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
-| Automatic exposure for in-process providers | | ✔ |
+| Automatic exposure for in-process providers | ✔ | |
 
 The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code. The comparison with other products comes from the tests in `projects/comparison`, which write `projects/website/src/comparison.json`.

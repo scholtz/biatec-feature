@@ -120,3 +120,23 @@ test('events are delivered by themselves', async () => {
   assert.equal(requests.length, 1);
   await events.close();
 });
+
+test('an in-process provider sends its context, so that the edge can decide who takes part', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  const circular = {};
+  circular.self = circular;
+  events.hook.after({ context: { targetingKey: 'u1', plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after({ context: { targetingKey: 'u1', plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  // An answer of the edge says it already, and keeps its context to itself.
+  events.hook.after({ context: { targetingKey: 'u2', plan: 'pro' } }, { flagKey: 'f', variant: 'on', flagMetadata: { experiment: 'e', biatecExposure: true } });
+  // Nothing that the edge could read, or too much of it.
+  events.hook.after({ context: { targetingKey: 'u3', circular } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after({ context: { targetingKey: 'u4', text: 'x'.repeat(9000) } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after({ context: { targetingKey: 'u5' } }, { flagKey: 'f', variant: 'on', flagMetadata: { biatecExposure: false } });
+  await events.close();
+  assert.deepEqual(requests[0].exposures, [
+    { flag: 'f', variant: 'on', targetingKey: 'u1', context: { targetingKey: 'u1', plan: 'pro' } },
+    { flag: 'f', variant: 'on', targetingKey: 'u2' },
+  ]);
+});
