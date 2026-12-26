@@ -68,7 +68,7 @@ impl Accounts for SqlServer {
     }
 
     async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
-        sql("update users set external_id = @P3
+        let renamed = sql("update users set external_id = @P3
              where provider = @P1 and external_id = @P2
                  and external_bytes = cast(@P2 as varbinary(1400))
                  and not exists (select 1 from users where provider = @P1 and external_id = @P3
@@ -77,8 +77,9 @@ impl Accounts for SqlServer {
         .bind(Text(from))
         .bind(Text(to))
         .run(&mut self.connection().await?)
-        .await?;
-        Ok(())
+        .await;
+        // The other one can be added at the same moment.
+        added(renamed).map(|_| ())
     }
 
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {

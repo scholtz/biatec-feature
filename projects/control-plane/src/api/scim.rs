@@ -504,6 +504,12 @@ async fn unmanaged(tx: &mut dyn Transaction, external_id: &str) -> Result<Option
     }
 }
 
+/// Whether to do it once more: somebody can sign in for the first time between two statements,
+/// and then this finds their account.
+fn is_taken<T>(result: &Result<T>) -> bool {
+    matches!(result, Err(Failure { kind: Some(Kind::Uniqueness), .. }))
+}
+
 async fn create(
     State(app): State<App>,
     caller: Caller,
@@ -511,7 +517,20 @@ async fn create(
     Message(message): Message,
 ) -> Result<Response> {
     let wanted = Wanted::new(USER.read(&message)?)?;
-    let mut tx = begin(&app, &caller).await?;
+    let mut added = add(&app, &caller, &wanted).await;
+    if is_taken(&added) {
+        added = add(&app, &caller, &wanted).await;
+    }
+    let user = added?;
+    let mut response = answer(StatusCode::CREATED, &caller, &parameters, &user).into_response();
+    if let Ok(location) = HeaderValue::from_str(&location(&caller.base, user.id)) {
+        response.headers_mut().insert(header::LOCATION, location);
+    }
+    Ok(response)
+}
+
+async fn add(app: &App, caller: &Caller, wanted: &Wanted) -> Result<ProvisionedUser> {
+    let mut tx = begin(app, caller).await?;
     // Somebody who has signed in before, or was provisioned before.
     let known = match &wanted.external_id {
         Some(id) => unmanaged(&mut *tx, id).await?,
@@ -534,14 +553,10 @@ async fn create(
     }
     let action = if known.is_some() { "user.update" } else { "user.create" };
     let after = json!({ "provisioned": true, "disabled": disabled });
-    log(&mut *tx, &caller, action, &wanted.name, after).await?;
+    log(&mut *tx, caller, action, &wanted.name, after).await?;
     let user = tx.provisioned_user(id).await?;
     tx.commit().await?;
-    let mut response = answer(StatusCode::CREATED, &caller, &parameters, &user).into_response();
-    if let Ok(location) = HeaderValue::from_str(&location(&caller.base, id)) {
-        response.headers_mut().insert(header::LOCATION, location);
-    }
-    Ok(response)
+    Ok(user)
 }
 
 /// Changes what `new` returns for the attributes that there are.
@@ -549,7 +564,17 @@ async fn update(
     app: &App,
     caller: &Caller,
     id: Uuid,
-    new: impl FnOnce(&Document) -> Result<Document, Problem> + Send,
+    new: impl Fn(&Document) -> Result<Document, Problem> + Send + Sync,
+) -> Result<ProvisionedUser> {
+    let changed = update_once(app, caller, id, &new).await;
+    if is_taken(&changed) { update_once(app, caller, id, &new).await } else { changed }
+}
+
+async fn update_once(
+    app: &App,
+    caller: &Caller,
+    id: Uuid,
+    new: &(impl Fn(&Document) -> Result<Document, Problem> + Send + Sync),
 ) -> Result<ProvisionedUser> {
     let mut tx = begin(app, caller).await?;
     let before = found(tx.provisioned_user(id).await)?;
@@ -611,7 +636,7 @@ async fn replace(
 ) -> Result<Answer> {
     let id = id_of(&id)?;
     let new = USER.read(&message)?;
-    let user = update(&app, &caller, id, |_| Ok(new)).await?;
+    let user = update(&app, &caller, id, |_| Ok(new.clone())).await?;
     Ok(answer(StatusCode::OK, &caller, &parameters, &user))
 }
 

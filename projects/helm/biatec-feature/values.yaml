@@ -53,7 +53,8 @@ oidc:
   issuer: ""
   clientId: ""
   groupsClaim: groups
-  # What a person is known by. For SCIM with Entra ID: oid.
+  # What a person is known by. For SCIM with Entra ID: oid. Do not change it back to sub:
+  # everybody would get a new account.
   idClaim: sub
   scopes: "openid profile email"
 

@@ -77,7 +77,7 @@ impl Accounts for MySql {
 
     async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
         // An `update` cannot read the same table in a condition, but in a join.
-        sqlx::query(
+        let renamed = sqlx::query(
             "update users u left join users other
                  on other.provider = u.provider and other.external_id = ?
              set u.external_id = ?
@@ -88,8 +88,9 @@ impl Accounts for MySql {
         .bind(provider)
         .bind(from)
         .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await;
+        // The other one can be added at the same moment.
+        added(renamed).map(|_| ())
     }
 
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {

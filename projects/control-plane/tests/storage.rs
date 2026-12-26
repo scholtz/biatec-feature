@@ -1467,14 +1467,22 @@ async fn a_sign_in_waits_for_the_identity_provider() {
         display_name: "token",
         groups: &[],
     };
+    let former = NewIdentity { external_id: "e0", ..identity };
+    let old = db.save_identity(&former).await.unwrap().0;
     let mut tx = db.begin().await.unwrap();
     tx.insert_identity(&user).await.unwrap();
     tx.insert_provisioned(&user).await.unwrap();
-    let mut sign_in = db.save_identity(&identity);
-    assert!(timeout(WHILE, &mut sign_in).await.is_err());
+    // The second one may wait, or find the account that is there already.
+    let renamed = db.rename_identity("oidc", "e0", "e1");
+    let mut both = futures::future::join(db.save_identity(&identity), renamed);
+    assert!(timeout(WHILE, &mut both).await.is_err());
     tx.commit().await.unwrap();
-    assert_eq!(timeout(SOON, sign_in).await.unwrap().unwrap(), (user.person, false));
-    assert_eq!(db.users().await.unwrap()[0].username, "Eva");
+    let (saved, renamed) = timeout(SOON, both).await.unwrap();
+    assert_eq!(saved.unwrap(), (user.person, false));
+    renamed.unwrap();
+    let users = db.users().await.unwrap();
+    let name = |id| &users.iter().find(|account| account.id == id).unwrap().username;
+    assert_eq!((name(user.person).as_str(), name(old).as_str()), ("Eva", "token"));
 
     // Both at once, many times: neither gives up.
     let change = async {

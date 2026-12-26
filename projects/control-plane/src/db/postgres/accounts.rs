@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::Postgres;
-use crate::db::{Accounts, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
 
 #[async_trait]
 impl Accounts for Postgres {
@@ -75,7 +75,7 @@ impl Accounts for Postgres {
     }
 
     async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
-        sqlx::query(
+        let renamed = sqlx::query(
             "update users set external_id = $3 where provider = $1 and external_id = $2
                  and not exists (select 1 from users where provider = $1 and external_id = $3)",
         )
@@ -83,8 +83,12 @@ impl Accounts for Postgres {
         .bind(from)
         .bind(to)
         .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await;
+        match renamed.map_err(Error::from) {
+            // The other one was added at the same moment.
+            Ok(_) | Err(Error::Unique(_)) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
