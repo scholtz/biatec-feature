@@ -568,7 +568,9 @@ async fn collect(
     let project = &caller.project.snapshot.project;
     let now = app.clock.unix();
     // Checking who takes part costs as much as evaluating, and all events of a
-    // request share what one evaluation may use.
+    // request share the capacity of a bulk evaluation. The SDK sends few of
+    // them at a time; what exceeds it does not count, because the rule is too
+    // expensive to check.
     let (mut left, started) = (BULK_STEPS, BULK_STEPS);
     for event in batch.exposures {
         if caller.may_see(&event.flag)
@@ -591,12 +593,6 @@ async fn collect(
         }
     }
     app.charge(&caller, started - left);
-    if left == 0 {
-        // Exposures are counted once per unit, so sending them again does no
-        // harm. Metrics are not recorded yet.
-        let message = "checking who takes part used all the capacity of this request";
-        return Err((StatusCode::TOO_MANY_REQUESTS, message).into_response());
-    }
     // The control plane stores only what a running experiment uses.
     let metrics = match caller.project.has_experiments() {
         true => batch.metrics,

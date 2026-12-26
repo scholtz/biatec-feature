@@ -150,9 +150,14 @@ test('a request stays small enough for the edge, and another context is another 
   events.hook.after({ context: { targetingKey: 'big', text: 'é'.repeat(5000) } }, { flagKey: 'f', variant: 'on', ...marked });
   events.hook.after(context('u0', 'free'), { flagKey: 'f', variant: 'on', ...marked });
   events.hook.after(context('u0', 'free'), { flagKey: 'f', variant: 'on', ...marked });
+  // Contexts that change all the time do not make an exposure each time.
+  for (let i = 0; i < 10; i++) events.hook.after({ context: { targetingKey: 'busy', now: i } }, { flagKey: 'f', variant: 'on', ...marked });
   await events.close();
   assert.ok(requests.length > 1);
+  assert.equal(requests.flatMap((r) => r.exposures).filter((e) => e.targetingKey === 'busy').length, 3);
   assert.deepEqual(requests.flatMap((r) => r.exposures.map((e) => e.targetingKey)).filter((k) => k === 'big'), []);
-  assert.equal(requests.flatMap((r) => r.exposures).length, 101);
+  assert.equal(requests.flatMap((r) => r.exposures).length, 104);
+  assert.equal(events.dropped, 1);
+  for (const r of requests) assert.ok(r.exposures.length <= 50);
   for (const r of requests) assert.ok(JSON.stringify(r).length < 200_000);
 });

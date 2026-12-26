@@ -36,17 +36,23 @@ const MAX_VALUE = 1e15;
 const MAX_CONTEXT = 8_192;
 // The edge refuses 256 KiB, and a browser sends at most 64 KiB with keepalive.
 const MAX_REQUEST = 200_000;
+// The edge checks each of them, and a request has a limit for that.
+const MAX_CHECKED = 50;
+const MAX_QUEUED_CONTEXTS = 1_000;
+const MAX_TRIES = 3;
 const MAX_KEEPALIVE = 60_000;
 const utf8 = new TextEncoder();
 
 /** Takes events from the front of a queue, as many as one request may have. */
-function take<T>(queue: T[], room: { events: number; bytes: number }): T[] {
+function take<T extends object>(queue: T[], room: { events: number; bytes: number; checked: number }): T[] {
   let count = 0;
   while (count < queue.length && count < room.events) {
     const size = utf8.encode(JSON.stringify(queue[count])).length + 1;
+    const checked = (queue[count] as { context?: unknown }).context ? 1 : 0;
     // One event always fits, whatever its size.
-    if (room.bytes < size && count > 0) break;
+    if ((room.bytes < size || room.checked < checked) && count > 0) break;
     room.bytes -= size;
+    room.checked -= checked;
     count++;
   }
   room.events -= count;
@@ -78,6 +84,10 @@ export class FeatureEvents {
   private exposures: Exposure[] = [];
   private metrics: Metric[] = [];
   private readonly seen = new Set<string>();
+  private readonly tries = new Map<string, number>();
+  private queuedContexts = 0;
+  /** Exposures that were left out because the context could not be sent. */
+  dropped = 0;
   private readonly tracked = new WeakSet<object>();
   private readonly timer: ReturnType<typeof setInterval>;
 
@@ -100,12 +110,24 @@ export class FeatureEvents {
       const exposure: Exposure = { flag: details.flagKey, variant: details.variant, targetingKey };
       if (!decided) {
         const attributes = readable(context.context);
-        if (!attributes) return;
+        if (!attributes) {
+          this.dropped++;
+          return;
+        }
         exposure.context = attributes;
       }
-      // The edge decides on the context, so another context is another try.
-      const id = JSON.stringify([details.flagKey, details.variant, targetingKey, exposure.context && fingerprint(JSON.stringify(exposure.context))]);
+      const base = JSON.stringify([details.flagKey, details.variant, targetingKey]);
+      // The edge decides on the context, so another context is another try, a
+      // few times.
+      const id = exposure.context ? JSON.stringify([base, fingerprint(JSON.stringify(exposure.context))]) : base;
       if (this.seen.has(id)) return;
+      if (exposure.context) {
+        const tries = this.tries.get(base) ?? 0;
+        if (tries >= MAX_TRIES || this.queuedContexts >= MAX_QUEUED_CONTEXTS) return;
+        if (this.tries.size >= MAX_QUEUE) this.tries.clear();
+        this.tries.set(base, tries + 1);
+        this.queuedContexts++;
+      }
       if (this.seen.size >= MAX_QUEUE) this.seen.clear();
       this.seen.add(id);
       this.push(this.exposures, exposure);
@@ -138,9 +160,10 @@ export class FeatureEvents {
   }
 
   async flush(): Promise<void> {
-    const room = { events: MAX_BATCH, bytes: MAX_REQUEST };
+    const room = { events: MAX_BATCH, bytes: MAX_REQUEST, checked: MAX_CHECKED };
     const exposures = take(this.exposures, room);
     const metrics = take(this.metrics, room);
+    this.queuedContexts -= exposures.filter((e) => e.context).length;
     if (exposures.length + metrics.length === 0) return;
     const body = JSON.stringify({ exposures, metrics });
     try {
@@ -160,6 +183,7 @@ export class FeatureEvents {
     } catch {
       // Network problem, handled below.
     }
+    this.queuedContexts += exposures.filter((e) => e.context).length;
     this.exposures.unshift(...exposures);
     this.metrics.unshift(...metrics);
   }
