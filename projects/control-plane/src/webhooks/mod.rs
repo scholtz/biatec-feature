@@ -7,6 +7,7 @@
 mod sender;
 mod target;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ use ring::hmac;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::task::JoinSet;
+use tokio::task::{Id, JoinSet};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -33,16 +34,18 @@ pub const TEST: &str = "webhook.test";
 const SECRET_PREFIX: &str = "whsec_";
 /// Messages that a replica sends at the same moment.
 const PLACES: usize = 16;
+/// Those of one organization, so that its slow receivers do not hold up the others.
+const PLACES_OF_ONE: usize = 2;
 /// How often to look for new messages.
 const IDLE: Duration = Duration::from_secs(1);
-const TERMS: Terms = Terms {
+const TERMS: Terms<'static> = Terms {
     // Much longer than an attempt can take. If the replica stops meanwhile, another one sends
     // the message again after this time.
     lease: Duration::from_secs(60),
     // A message that could not be delivered for this long is given up, and a webhook for which
     // nothing worked for this long is turned off.
     patience_days: 3,
-    places: 2,
+    without: &[],
 };
 /// Failures in a row before a webhook is turned off. In a time without changes there are fewer.
 const FAILURES: i32 = 10;
@@ -132,6 +135,37 @@ pub async fn tell(tx: &mut dyn AuditLog, organization: &str, entry: &AuditEntry<
     Ok(())
 }
 
+/// The organizations of the messages that are being sent.
+#[derive(Default)]
+struct Sending {
+    tasks: JoinSet<()>,
+    organizations: HashMap<Id, String>,
+}
+
+impl Sending {
+    fn add(&mut self, organization: String, work: impl Future<Output = ()> + Send + 'static) {
+        self.organizations.insert(self.tasks.spawn(work).id(), organization);
+    }
+
+    /// Those that have to wait until one of their messages is sent.
+    fn full(&self) -> Vec<String> {
+        let mut counts = HashMap::new();
+        for organization in self.organizations.values() {
+            *counts.entry(organization).or_insert(0) += 1;
+        }
+        let full = counts.into_iter().filter(|(_, count)| *count >= PLACES_OF_ONE);
+        full.map(|(organization, _)| organization.clone()).collect()
+    }
+
+    /// Waits for the end of one. `None` when there is none.
+    async fn next(&mut self) -> Option<()> {
+        let ended = self.tasks.join_next_with_id().await?;
+        let id = ended.map_or_else(|error| error.id(), |(id, ())| id);
+        self.organizations.remove(&id);
+        Some(())
+    }
+}
+
 /// Sends what is waiting.
 pub struct Post {
     pub db: Arc<dyn Database>,
@@ -142,16 +176,17 @@ pub struct Post {
 impl Post {
     /// Safe to run on every replica. Never returns.
     pub async fn run(self: Arc<Self>) {
-        let mut sending = JoinSet::new();
+        let mut sending = Sending::default();
         loop {
-            if sending.len() >= PLACES {
-                sending.join_next().await;
+            if sending.organizations.len() >= PLACES {
+                sending.next().await;
                 continue;
             }
-            let pause = match self.db.claim(&TERMS).await {
+            let pause = match self.db.claim(&Terms { without: &sending.full(), ..TERMS }).await {
                 Ok(Some(claim)) => {
                     let post = self.clone();
-                    sending.spawn(async move { post.deliver(claim).await });
+                    let organization = claim.organization.clone();
+                    sending.add(organization, async move { post.deliver(claim).await });
                     continue;
                 }
                 Ok(None) => IDLE,
@@ -163,7 +198,7 @@ impl Post {
             tokio::select! {
                 () = tokio::time::sleep(pause) => {}
                 // There may be more for the same webhook.
-                Some(_) = sending.join_next() => {}
+                Some(()) = sending.next() => {}
             }
         }
     }
@@ -356,6 +391,25 @@ mod tests {
         let quiet = Claim { failing_long: true, ..claim(1, 3) };
         assert!(!judge(&quiet, &status(500), 1.0).1, "few changes, and few attempts");
         assert!(judge(&claim(1, 0), &status(410), 1.0).1);
+    }
+
+    #[tokio::test]
+    async fn an_organization_has_its_own_places() {
+        let mut sending = Sending::default();
+        for _ in 0..PLACES_OF_ONE {
+            assert!(sending.full().is_empty());
+            sending.add("acme".into(), async {});
+        }
+        sending.add("other".into(), std::future::pending());
+        assert_eq!(sending.full(), ["acme"]);
+        sending.next().await.unwrap();
+        assert!(sending.full().is_empty());
+        // Also after a panic.
+        sending.next().await.unwrap();
+        sending.add("other".into(), async { panic!("a mistake") });
+        assert_eq!(sending.full(), ["other"]);
+        sending.next().await.unwrap();
+        assert!(sending.full().is_empty());
     }
 
     #[test]

@@ -1095,7 +1095,7 @@ async fn large_rows_can_be_listed() {
 }
 
 const LEASE: Duration = Duration::from_secs(60);
-const TERMS: Terms = Terms { lease: LEASE, patience_days: 3, places: 2 };
+const TERMS: Terms<'static> = Terms { lease: LEASE, patience_days: 3, without: &[] };
 
 fn message(webhook: Uuid, data: &serde_json::Value) -> NewDelivery<'_> {
     NewDelivery { webhook, message: Uuid::new_v4(), event: "flag.update", data }
@@ -1239,7 +1239,7 @@ async fn a_changed_webhook_forgets_what_is_being_sent() {
 }
 
 #[tokio::test]
-async fn slow_receivers_of_one_organization_leave_places_for_others() {
+async fn organizations_can_be_left_out() {
     let (db, _own) = prepared().await;
     let mut tx = db.begin().await.unwrap();
     let creator = Uuid::new_v4();
@@ -1247,18 +1247,13 @@ async fn slow_receivers_of_one_organization_leave_places_for_others() {
     tx.insert_user(&user).await.unwrap();
     tx.insert_organization("acme", "Acme", false, creator).await.unwrap();
     tx.commit().await.unwrap();
-    for name in ["a", "b", "c"] {
-        webhook(&*db, name, 1).await;
-    }
-    let mut claims = vec![];
-    for _ in 0..TERMS.places {
-        claims.push(db.claim(&TERMS).await.unwrap().unwrap());
-    }
-    assert!(db.claim(&TERMS).await.unwrap().is_none());
+    webhook(&*db, "own", 1).await;
     webhook_of(&*db, "acme", "other", 1).await;
-    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().name, "other");
-    assert!(settle(&*db, &claims[0], attempt(true, None)).await);
-    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().name, "c");
+    let both = [OPERATOR.to_owned(), "acme".to_owned()];
+    assert!(db.claim(&Terms { without: &both, ..TERMS }).await.unwrap().is_none());
+    let claim = db.claim(&Terms { without: &both[..1], ..TERMS }).await.unwrap();
+    assert_eq!(claim.unwrap().name, "other");
+    assert_eq!(db.claim(&TERMS).await.unwrap().unwrap().name, "own");
 }
 
 /// Deleting a large organization can take long, and locks its webhooks first.

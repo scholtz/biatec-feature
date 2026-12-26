@@ -163,7 +163,7 @@ impl Webhooks for Session {
 
 #[async_trait]
 impl Outbox for MySql {
-    async fn claim(&self, terms: &Terms) -> Result<Option<Claim>> {
+    async fn claim(&self, terms: &Terms<'_>) -> Result<Option<Claim>> {
         let mut tx = self.pool.begin().await?;
         let waiting: Option<Uuid> = sqlx::query_scalar(
             "select id from webhooks w where enabled and free_at <= now(6)
@@ -171,12 +171,10 @@ impl Outbox for MySql {
                              where webhook = w.id and next_at <= now(6))
                  and not exists (select 1 from organizations
                                  where `key` = w.organization and blocked)
-                 and (select count(*) from webhooks
-                      where organization = w.organization and lease is not null
-                          and free_at > now(6)) < ?
+                 and not json_contains(?, json_quote(w.organization))
              order by free_at limit 1 for update of w skip locked",
         )
-        .bind(terms.places)
+        .bind(Json(terms.without))
         .fetch_optional(&mut *tx)
         .await?;
         let Some(webhook) = waiting else { return Ok(None) };

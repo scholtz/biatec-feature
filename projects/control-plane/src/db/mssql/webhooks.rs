@@ -150,19 +150,18 @@ impl Webhooks for Session {
 
 #[async_trait]
 impl Outbox for SqlServer {
-    async fn claim(&self, terms: &Terms) -> Result<Option<Claim>> {
+    async fn claim(&self, terms: &Terms<'_>) -> Result<Option<Claim>> {
         let waiting = sql("select top (1) id from webhooks w with (updlock, rowlock, readpast)
              where enabled = 1 and free_at <= sysutcdatetime()
                  and exists (select 1 from webhook_deliveries
                              where webhook = w.id and next_at <= sysutcdatetime())
                  and not exists (select 1 from organizations
                                  where [key] = w.organization and blocked = 1)
-                 and (select count(*) from webhooks
-                      where organization = w.organization and lease is not null
-                          and free_at > sysutcdatetime()) < @P1
+                 and w.organization not in (select value collate Latin1_General_100_BIN2
+                                            from openjson(@P1))
              order by free_at");
         let mut tx = self.session().await?;
-        let waiting = waiting.bind(terms.places).optional::<Uuid>(&mut tx.db).await?;
+        let waiting = waiting.bind(Json(terms.without)).optional::<Uuid>(&mut tx.db).await?;
         let Some(webhook) = waiting else { return Ok(None) };
         let query = sql("update webhooks set lease = @P2,
                  free_at = dateadd(second, @P3, sysutcdatetime()) where id = @P1");
