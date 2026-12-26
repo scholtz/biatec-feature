@@ -90,9 +90,12 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci && npm run coverage
         working-directory: projects/events-js
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # Each project reports even when the other one fails.
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
-      - run: go test ./... -coverprofile=coverage.out
+      - if: ${{ !cancelled() }}
+        run: go test ./... -coverprofile=coverage.out
         working-directory: projects/terraform-provider
       - name: Coverage of events-js to Codecov
         if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
