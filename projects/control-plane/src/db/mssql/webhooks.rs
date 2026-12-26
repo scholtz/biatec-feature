@@ -151,10 +151,13 @@ impl Webhooks for Session {
 #[async_trait]
 impl Outbox for SqlServer {
     async fn claim(&self, terms: &Terms<'_>) -> Result<Option<Claim>> {
+        // The columns have fewer decimals than the clock, so what they store is rounded, and can
+        // be later than a clock that moves only every few milliseconds. "Now" is rounded too.
         let waiting = sql("select top (1) id from webhooks w with (updlock, rowlock, readpast)
-             where enabled = 1 and free_at <= sysutcdatetime()
+             where enabled = 1 and free_at <= cast(sysutcdatetime() as datetime2(6))
                  and exists (select 1 from webhook_deliveries
-                             where webhook = w.id and next_at <= sysutcdatetime())
+                             where webhook = w.id
+                                 and next_at <= cast(sysutcdatetime() as datetime2(6)))
                  and not exists (select 1 from organizations
                                  where [key] = w.organization and blocked = 1)
                  and w.organization not in (select value collate Latin1_General_100_BIN2
@@ -168,7 +171,8 @@ impl Outbox for SqlServer {
         let query = query.bind(webhook).bind(Uuid::new_v4()).bind(terms.lease.as_secs() as i32);
         query.run(&mut tx.db).await?;
         let next = sql("select top (1) id from webhook_deliveries
-             where webhook = @P1 and next_at <= sysutcdatetime() order by next_at, id");
+             where webhook = @P1 and next_at <= cast(sysutcdatetime() as datetime2(6))
+             order by next_at, id");
         let next = next.bind(webhook).optional::<i64>(&mut tx.db).await?;
         let Some(delivery) = next else { return Ok(None) };
         let query = sql("update webhook_deliveries
@@ -179,7 +183,8 @@ impl Outbox for SqlServer {
                  cast(iif(w.failing_since < dateadd(day, -@P2, sysutcdatetime()), 1, 0) as bit)
                      as failing_long,
                  d.id as delivery, d.message, d.event, d.data, d.created_at, d.attempts,
-                 cast(iif(d.created_at < dateadd(day, -@P2, sysutcdatetime()), 1, 0) as bit) as old
+                 cast(iif(d.created_at <= dateadd(day, -@P2, cast(sysutcdatetime() as datetime2(6))), 1, 0)
+                     as bit) as old
              from webhook_deliveries d join webhooks w on w.id = d.webhook where d.id = @P1",
         );
         let claim = claim.bind(delivery).bind(terms.patience_days).optional(&mut tx.db).await?;
