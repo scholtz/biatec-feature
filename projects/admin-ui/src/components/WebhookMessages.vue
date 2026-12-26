@@ -6,16 +6,13 @@ import { attempt } from '../state';
 import { actionLabel, isMessage, t, time } from '../i18n';
 
 const props = defineProps<{ webhook: string }>();
-/** Something was sent, which can also have turned the webhook off. */
-const emit = defineEmits<{ progress: [] }>();
+/** The result of a message can also have turned the webhook off. */
+const emit = defineEmits<{ loaded: [] }>();
 const messages = ref<Delivery[]>();
-let seen: string | undefined;
 
 async function load() {
   messages.value = await get<Delivery[]>(`/webhooks/${props.webhook}/deliveries`);
-  const state = JSON.stringify(messages.value);
-  if (seen !== undefined && seen !== state) emit('progress');
-  seen = state;
+  emit('loaded');
 }
 onMounted(() => attempt(load));
 const timer = setInterval(() => load().catch(() => {}), 3000);

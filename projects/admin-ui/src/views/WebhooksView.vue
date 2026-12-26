@@ -93,7 +93,7 @@ function remove({ id, name }: Webhook) {
   if (confirm(t('webhooks.confirmDelete', { name }))) void run(() => request('DELETE', `/webhooks/${id}`), t('common.deleted'));
 }
 /** The rest of an address can be a secret, which nobody should read over a shoulder. */
-const host = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
+const host = (url: string) => new URL(url).host;
 </script>
 
 <template>
@@ -121,7 +121,7 @@ const host = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
               <button class="quiet" :disabled="busy" @click="remove(w)">{{ t('common.delete') }}</button>
             </td>
           </tr>
-          <tr v-if="open === w.id"><td colspan="5"><WebhookMessages :webhook="w.id" @progress="follow" /></td></tr>
+          <tr v-if="open === w.id"><td colspan="5"><WebhookMessages :webhook="w.id" @loaded="follow" /></td></tr>
         </template>
       </tbody>
     </table>
