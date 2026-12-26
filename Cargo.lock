@@ -280,6 +280,7 @@ dependencies = [
  "prost",
  "rand 0.10.5",
  "reqwest",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "schemars",

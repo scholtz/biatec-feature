@@ -1,5 +1,6 @@
 //! Identities, sessions and permissions.
 
+pub mod directory;
 pub mod github;
 pub mod ldap;
 pub mod oidc;
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use async_trait::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
@@ -23,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use self::directory::Directory;
 use crate::App;
 use crate::change::{AuditEntry, audit};
 use crate::db::{Access, Accounts, GrantRecord, NewIdentity, NewSession};
@@ -331,7 +334,26 @@ fn verify_password(password: &str, hash: Option<&str>) -> bool {
     Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok() && hash.is_some()
 }
 
-/// A person confirmed by a directory.
+/// Where people sign in, besides the local accounts. Only `main` chooses what is behind it.
+#[derive(Clone, Default)]
+pub struct Providers {
+    pub directory: Option<Arc<dyn Directory>>,
+    pub oidc: Option<Arc<dyn Provider>>,
+    pub github: Option<Arc<dyn Provider>>,
+}
+
+/// Signs people in on its own page.
+#[async_trait]
+pub trait Provider: Send + Sync {
+    /// Address for the browser.
+    async fn start(&self, flow: &Flow) -> Result<String>;
+
+    /// Exchanges the code that the browser came back with.
+    async fn finish(&self, flow: &Flow, code: &str) -> Result<Identity>;
+}
+
+/// A person confirmed by a provider.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Identity {
     pub provider: &'static str,
     pub external_id: String,
@@ -394,27 +416,16 @@ impl Guess<'_> {
 /// Checks a password against the directory or the local accounts.
 pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
     let username = username.trim().to_lowercase();
-    // LDAP treats a bind without password as anonymous and lets it succeed.
-    // And a name that is too long to store its failures is nobody's.
+    // A name that is too long to store its failures is nobody's.
     let nobody = username.is_empty() || username.chars().count() > LONGEST_NAME;
     if nobody || password.is_empty() {
         return Err(Error::InvalidCredentials);
     }
     let guess = Guess { accounts: &*app.db, username: &username, password };
     guess.allow(&username).await?;
-    match (method, &app.auth.ldap) {
+    match (method, &app.providers.directory) {
         ("local", _) => login_local(&guess).await,
-        ("ldap", Some(config)) => {
-            let (account, identity) = ldap::authenticate(config, &guess).await?;
-            match register(&*app.db, identity).await {
-                // Disabled here. The password may still be right elsewhere.
-                Err(Error::InvalidCredentials) => {
-                    guess.settle(&account, false).await?;
-                    Err(Error::InvalidCredentials)
-                }
-                result => result,
-            }
-        }
+        ("ldap", Some(directory)) => directory::login(&**directory, &guess).await,
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     }
 }

@@ -26,6 +26,7 @@ pub struct App {
     pub db: Arc<dyn db::Database>,
     pub hub: Arc<hub::Hub>,
     pub auth: Arc<config::AuthConfig>,
+    pub providers: auth::Providers,
     pub self_environment: Arc<str>,
     pub turns: Arc<limits::Turns>,
 }
