@@ -230,7 +230,7 @@ function segments(input: unknown[], plan: Plan, keys: Map<string, string>): void
  * `input` is a flag, a list of flags, the answer of the list endpoint (`items`), or an
  * object `{ flags, segments }` where `segments` is a list of segments of one environment.
  */
-export function fromLaunchDarkly(input: unknown): Plan {
+export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): Plan {
   let flags: unknown[];
   let segmentList: unknown[] = [];
   if (Array.isArray(input)) flags = input;
@@ -283,6 +283,10 @@ export function fromLaunchDarkly(input: unknown): Plan {
       const local: Remark[] = [];
       try {
         flag.environments[env] = configure(config, parsed.names, { remarks: local, segments: keys });
+        // Segments are per environment in LaunchDarkly, and the file is of one.
+        if (segmentsEnvironment !== undefined && env !== segmentsEnvironment && /"(not_)?in_segment"/.test(JSON.stringify(flag.environments[env]))) {
+          throw new Unmappable(`it uses segments, and the segments are those of '${segmentsEnvironment}'`);
+        }
       } catch (error) {
         if (!(error instanceof Unmappable)) throw error;
         flag.environments[env] = disabled(parsed.names[typeof config.offVariation === 'number' ? config.offVariation : 0] ?? parsed.names[0] ?? 'off');
@@ -291,6 +295,12 @@ export function fromLaunchDarkly(input: unknown): Plan {
       plan.remarks.push(...local.map((r) => ({ ...r, flag: key, environment: env })));
     }
     plan.flags.push(flag);
+  }
+  if (segmentList.length > 0 && segmentsEnvironment === undefined && plan.flags.some((f) => Object.keys(f.environments).length > 1)) {
+    plan.remarks.push({
+      level: 'warning',
+      message: 'Segments are per environment in LaunchDarkly, and the file is used for all of them. Give --segments-environment so that other environments that use segments are switched off.',
+    });
   }
   if (plan.flags.length > 0) {
     plan.remarks.unshift({

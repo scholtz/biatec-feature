@@ -12,6 +12,9 @@ const USAGE = `Imports an export of another product into Biatec Feature.
   biatec-feature-import <unleash|launchdarkly|flagsmith> <file> [options]
 
   --segments <file>      LaunchDarkly: segments of one environment, as the API returns them
+  --segments-environment <name>
+                         LaunchDarkly: the environment of those segments. Flags of other
+                         environments that use segments are imported switched off.
   --environment <name>   Flagsmith: the environment that the file is from (default: production)
   --map <from=to>        Environment of the export to environment of the project, repeatable
   --url <address>        Address of the control plane, for example https://feature.example.com
@@ -49,6 +52,7 @@ async function main(): Promise<number> {
     allowPositionals: true,
     options: {
       segments: { type: 'string' },
+      'segments-environment': { type: 'string' },
       environment: { type: 'string', default: 'production' },
       map: { type: 'string', multiple: true },
       url: { type: 'string' },
@@ -76,7 +80,7 @@ async function main(): Promise<number> {
         const found = (value as Record<string, unknown> | null)?.[name] ?? (value as { items?: unknown } | null)?.items;
         return Array.isArray(found) ? found : [value];
       };
-      plan = fromLaunchDarkly(values.segments ? { flags: part(input, 'flags'), segments: part(segments, 'segments') } : input);
+      plan = fromLaunchDarkly(values.segments ? { flags: part(input, 'flags'), segments: part(segments, 'segments') } : input, values['segments-environment']);
       break;
     }
     case 'flagsmith':
@@ -101,7 +105,15 @@ async function main(): Promise<number> {
     console.error('\nSet the variable BIATEC_FEATURE_TOKEN to an API token.');
     return 2;
   }
-  const environments = Object.fromEntries((values.map ?? []).map((m) => m.split('=', 2) as [string, string]));
+  const environments: Record<string, string> = {};
+  for (const mapping of values.map ?? []) {
+    const parts = mapping.split('=');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      console.error(`--map wants from=to, for example production=prod, and not '${mapping}'.`);
+      return 2;
+    }
+    environments[parts[0]] = parts[1];
+  }
   const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments, dryRun: !values.apply });
   const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
   if (values.json) {
@@ -120,9 +132,11 @@ async function main(): Promise<number> {
 }
 
 main().then(
-  (code) => process.exit(code),
+  (code) => {
+    process.exitCode = code;
+  },
   (error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exit(2);
+    process.exitCode = 2;
   },
 );

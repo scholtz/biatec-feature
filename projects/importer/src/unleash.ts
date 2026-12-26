@@ -49,15 +49,11 @@ const OPERATORS: Record<string, string> = {
   SEMVER_LTE: 'semver_less_or_equal',
 };
 
-/** What `inverted` turns an operator into, where that holds also for a missing attribute. */
+/** What `inverted` turns an operator into, where that holds also for a missing attribute. A number that is missing is not compared in the other direction. */
 const INVERSE: Record<string, string> = {
   one_of: 'not_one_of',
   not_one_of: 'one_of',
   contains: 'not_contains',
-  greater_than: 'less_or_equal',
-  less_or_equal: 'greater_than',
-  less_than: 'greater_or_equal',
-  greater_or_equal: 'less_than',
 };
 
 const NUMERIC = new Set(['NUM_EQ', 'NUM_GT', 'NUM_GTE', 'NUM_LT', 'NUM_LTE']);

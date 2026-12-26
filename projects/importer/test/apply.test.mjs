@@ -5,12 +5,14 @@ import { apply, fromFlagsmith, fromLaunchDarkly, fromUnleash } from '../dist/ind
 const target = { baseUrl: 'https://feature.example.com', token: 'secret', project: 'p' };
 
 /** A control plane that remembers what it is given. */
-function server({ segments = [], flags = [] } = {}) {
+function server({ segments = [], flags = [], environments = ['production'], conflict = false } = {}) {
   const calls = [];
   const send = async (url, init) => {
-    const path = new URL(url).pathname.replace('/api/v1/projects/p', '');
+    const path = new URL(url).pathname.replace('/api/v1/projects/p', '').replace('/api/v1', '');
     calls.push(`${init.method} ${path}`);
     const answer = (status, body) => new Response(body === undefined ? '' : JSON.stringify(body), { status });
+    if (init.method === 'GET' && path === '/environments') return answer(200, environments.map((key) => ({ key })));
+    if (conflict && init.method !== 'GET') return answer(409, { error: { code: 'conflict', message: 'The daily limit is used up.' } });
     if (init.method === 'GET' && path === '/segments') return answer(200, segments);
     if (init.method === 'GET' && path === '/flags') return answer(200, flags);
     if (init.method === 'GET') return answer(200, { environments: { production: { version: 1 } } });
@@ -82,4 +84,51 @@ test('unleash: strategies that are all switched off give a flag that is off', ()
   });
   const config = p.flags[0].environments.production;
   assert.equal(config.enabled, false);
+});
+
+test('an environment that is not in the project stops everything before a flag is made', async () => {
+  const { send, calls } = server({ environments: ['prod'] });
+  await assert.rejects(apply(plan(), target, { fetch: send }), /no environment 'production'/);
+  assert.ok(calls.every((c) => c.startsWith('GET')));
+  await apply(plan(), target, { fetch: send, environments: { production: 'prod' } });
+});
+
+test('two environments of the export may not go to one', async () => {
+  const p = plan();
+  p.flags[0].environments.development = p.flags[0].environments.production;
+  const { send } = server({ environments: ['development', 'production'] });
+  await assert.rejects(apply(p, target, { fetch: send, environments: { production: 'development' } }), /both be written/);
+});
+
+test('a conflict is a failure, not a flag that exists', async () => {
+  const { send } = server({ conflict: true });
+  const outcome = await apply(plan(), target, { fetch: send });
+  assert.equal(outcome.segments.failed.length, 1);
+  assert.deepEqual(outcome.flags.existing, []);
+  assert.equal(outcome.flags.failed.length, 1);
+});
+
+test('launchdarkly: segments of another environment switch the flag off there', () => {
+  const input = {
+    flags: [{ key: 'nav', variations: [{ value: true }, { value: false }], environments: {
+      test: { on: true, offVariation: 1, rules: [{ clauses: [{ attribute: '', op: 'segmentMatch', values: ['staff'] }], variation: 0 }], fallthrough: { variation: 1 } },
+      production: { on: true, offVariation: 1, rules: [{ clauses: [{ attribute: '', op: 'segmentMatch', values: ['staff'] }], variation: 0 }], fallthrough: { variation: 1 } },
+    } }],
+    segments: [{ key: 'staff', rules: [{ clauses: [{ attribute: 'email', op: 'endsWith', values: ['@x.com'] }] }] }],
+  };
+  assert.ok(fromLaunchDarkly(input).remarks.some((r) => r.level === 'warning' && r.message.includes('--segments-environment')));
+  const p = fromLaunchDarkly(input, 'test');
+  assert.equal(p.flags[0].environments.test.enabled, true);
+  assert.equal(p.flags[0].environments.production.enabled, false);
+  assert.ok(p.remarks.some((r) => r.level === 'review' && r.environment === 'production'));
+});
+
+test('unleash: an inverted number comparison has no equivalent', () => {
+  const p = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'age', operator: 'NUM_GT', value: '18', inverted: true }] }],
+  });
+  assert.equal(p.flags[0].environments.production.enabled, false);
+  assert.ok(p.remarks.some((r) => r.level === 'review'));
 });

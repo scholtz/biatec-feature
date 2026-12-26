@@ -33,13 +33,14 @@ class Refused extends Error {
   }
 }
 
-function client(target: Target, send: typeof fetch) {
+function client(target: Target, send: typeof fetch, scope: 'project' | 'installation' = 'project') {
   const url = new URL(target.baseUrl);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
     throw new Error('The address has to start with https://. The token would be sent as it is.');
   }
-  const base = `${target.baseUrl.replace(/\/$/, '')}/api/v1/projects/${encodeURIComponent(target.project)}`;
+  const root = `${target.baseUrl.replace(/\/$/, '')}/api/v1`;
+  const base = scope === 'project' ? `${root}/projects/${encodeURIComponent(target.project)}` : root;
   return async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const response = await send(base + path, {
       method,
@@ -68,7 +69,7 @@ function created(flag: PlannedFlag) {
     key: flag.key,
     type: flag.type,
     kind: flag.kind,
-    description: flag.description.slice(0, 1000),
+    description: Array.from(flag.description).slice(0, 1000).join(''),
     tags: flag.tags,
     ...(flag.variants ? { variants: flag.variants } : {}),
   };
@@ -106,6 +107,26 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     configurations: [],
   };
   const dry = options.dryRun === true;
+  // An environment that is not there would leave every flag without its configuration, and what exists is not completed.
+  const wanted = new Map<string, string>();
+  for (const flag of plan.flags) {
+    for (const source of Object.keys(flag.environments)) {
+      const environment = options.environments?.[source] ?? source;
+      const other = wanted.get(environment);
+      if (other !== undefined && other !== source) {
+        throw new Error(`The environments '${other}' and '${source}' of the export would both be written to '${environment}'. Change --map.`);
+      }
+      wanted.set(environment, source);
+    }
+  }
+  if (wanted.size > 0) {
+    const environments = (await client(target, options.fetch ?? fetch, 'installation')('GET', '/environments')) as { key: string }[];
+    const known = new Set(environments.map((e) => e.key));
+    const missing = [...wanted].filter(([environment]) => !known.has(environment));
+    if (missing.length > 0) {
+      throw new Error(`The project has no environment ${missing.map(([e, s]) => (e === s ? `'${e}'` : `'${e}' (for '${s}')`)).join(', ')}. It has: ${[...known].join(', ') || 'none'}. Use --map from=to.`);
+    }
+  }
   // What is there already, so that a plan shows what would happen, and a segment of another meaning is seen.
   const there = new Map<string, string>();
   for (const s of (await call('GET', '/segments')) as { key: string; rule?: unknown }[]) there.set(s.key, canonical(s.rule));
@@ -132,11 +153,9 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
       if (!dry) await call('PUT', `/segments/${encodeURIComponent(segment.key)}?version=0`, segment);
       outcome.segments.created.push(segment.key);
     } catch (error) {
-      if (error instanceof Refused && error.status === 409) outcome.segments.existing.push(segment.key);
-      else {
-        unusable.set(segment.key, 'it could not be created');
-        outcome.segments.failed.push(`${segment.key}: ${(error as Error).message}`);
-      }
+      // A conflict can be a limit as well as a segment that is there since the list was read, so it is a failure.
+      unusable.set(segment.key, 'it could not be created');
+      outcome.segments.failed.push(`${segment.key}: ${(error as Error).message}`);
     }
   }
   for (const flag of plan.flags) {
@@ -154,8 +173,7 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
       if (!dry) await call('POST', '/flags', created(flag));
       outcome.flags.created.push(flag.key);
     } catch (error) {
-      if (error instanceof Refused && error.status === 409) outcome.flags.existing.push(flag.key);
-      else outcome.flags.failed.push(`${flag.key}: ${(error as Error).message}`);
+      outcome.flags.failed.push(`${flag.key}: ${(error as Error).message}`);
       continue;
     }
     if (dry) continue;
@@ -163,7 +181,8 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     try {
       current = (await call('GET', `/flags/${encodeURIComponent(flag.key)}`)) as typeof current;
     } catch (error) {
-      outcome.flags.failed.push(`${flag.key}: ${(error as Error).message}`);
+      // The flag is there, with its default configuration.
+      outcome.configurations.push({ flag: flag.key, environment: '*', problem: (error as Error).message });
       continue;
     }
     for (const [source, config] of Object.entries(flag.environments)) {
