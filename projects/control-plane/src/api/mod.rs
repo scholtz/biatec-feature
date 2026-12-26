@@ -35,6 +35,17 @@ use crate::messages::{self, Message};
 
 const BODY_TIME: Duration = Duration::from_secs(20);
 
+/// Crates that write what callers send into the log, several times per request.
+pub const TALKATIVE: [&str; 1] = ["rmcp"];
+
+/// The largest body, and how long it may take to arrive.
+fn body_limits(unlimited: bool) -> (usize, Duration) {
+    match unlimited {
+        true => (MAX_BODY_BYTES, 15 * BODY_TIME),
+        false => (BODY_BYTES, BODY_TIME),
+    }
+}
+
 /// JSON body whose problems are reported in the format of the API.
 pub struct Body<T>(pub T);
 
@@ -42,10 +53,7 @@ impl<T: DeserializeOwned + Send> FromRequest<App> for Body<T> {
     type Rejection = Error;
 
     async fn from_request(mut request: Request, app: &App) -> Result<Self, Error> {
-        let (limit, time) = match request.extensions().get::<Unlimited>() {
-            Some(_) => (MAX_BODY_BYTES, 15 * BODY_TIME),
-            None => (BODY_BYTES, BODY_TIME),
-        };
+        let (limit, time) = body_limits(request.extensions().get::<Unlimited>().is_some());
         DefaultBodyLimit::max(limit).apply(&mut request);
         let checked = request.extensions().get::<Checked>().cloned();
         let (parts, body) = request.into_parts();
@@ -251,7 +259,7 @@ pub fn router(app: App) -> Router {
     Router::new()
         .nest("/api/v1", api())
         .fallback(|| async { Error::NotFound(Message::AddressNotFound) })
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES + mcp::ENVELOPE_BYTES))
         .layer(axum::middleware::from_fn(messages::localize))
         .layer(Extension(mcp::service(app.clone())))
         .with_state(app)

@@ -1792,11 +1792,29 @@ async fn only_tokens_open_the_door_for_assistants() {
     let website = [("authorization", token.as_str()), ("origin", "https://evil.example")];
     assert_eq!(test.mcp(&website, list.clone()).await.0, StatusCode::FORBIDDEN);
     let own = [("authorization", token.as_str())];
-    assert_eq!(test.mcp(&own, list.clone()).await.0, StatusCode::OK);
-    let mut large = list;
-    large["params"] = json!({"cursor": "x".repeat(300 * 1024)});
-    let answer = test.mcp(&own, large).await;
-    assert_eq!(answer.0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(test.mcp(&own, list).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn assistants_can_send_as_much_as_other_callers() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let users: Vec<_> = (0..20_000).map(|n| format!("customer-{n:06}")).collect();
+    let rule = json!({"attribute": "targetingKey", "operator": "one_of", "values": users});
+    let save = |project: &str| {
+        json!({"project": project, "segment": "many", "version": 0.0,
+            "definition": {"key": "many", "name": "Many", "rule": {"conditions": [rule]}}})
+    };
+    let operator = test.token(&admin, "admin", json!({})).await;
+    let (failed, answer) = test.tool(&operator, "save_segment", save("shop")).await;
+    assert!(!failed, "{answer}");
+
+    let bob = stranger(&test, &admin, "bob").await;
+    let token = format!("Bearer {}", test.token(&bob, "admin", json!({})).await);
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "save_segment", "arguments": save("bob.web")}});
+    let (status, body) = test.mcp(&[("authorization", &token)], message).await;
+    assert_eq!((status, &body["error"]["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid")));
 }
 
 /// Two tabs of one browser share the session, but not the organization.

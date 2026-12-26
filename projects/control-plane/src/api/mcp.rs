@@ -27,14 +27,15 @@ use schemars::generate::SchemaSettings;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use super::{BODY_TIME, ROUTES, Route};
+use super::{MAX_BODY_BYTES, ROUTES, Route, body_limits};
 use crate::App;
 use crate::error::{Error, Result};
-use crate::limits::BODY_BYTES;
-use crate::messages;
+use crate::auth::OPERATOR;
+use crate::db::TokenHolder;
+use crate::messages::{self, Message};
 
-/// The arguments of a tool with the names around them.
-const MESSAGE_BYTES: usize = 2 * BODY_BYTES;
+/// For the names around the arguments of a tool. The route checks the size of the body itself.
+pub(super) const ENVELOPE_BYTES: usize = 64 * 1024;
 /// The largest answer of a route that a tool passes on. An assistant cannot read more.
 const ANSWER_BYTES: usize = 1024 * 1024;
 
@@ -249,10 +250,13 @@ impl Definition {
             path = path.replace(&format!("{{{name}}}"), &value);
         }
         let mut separator = '?';
-        for Parameter { name, required, .. } in self.query {
+        for Parameter { name, kind, required, .. } in self.query {
             let value = match arguments.get(*name) {
                 None | Some(Value::Null) if *required => return Err(missing(name)),
                 None | Some(Value::Null) => continue,
+                Some(value) if *kind == "integer" => whole(value)
+                    .ok_or_else(|| format!("the argument '{name}' must be a whole number"))?
+                    .to_string(),
                 Some(Value::String(text)) => text.clone(),
                 Some(other) => other.to_string(),
             };
@@ -270,6 +274,14 @@ impl Definition {
             .body(Body::from(body))
             .map_err(|error| error.to_string())
     }
+}
+
+/// Some clients keep every number with a fraction, and `1.0` is an integer in JSON Schema.
+fn whole(value: &Value) -> Option<i64> {
+    // Above this, not every whole number can be written with a fraction.
+    const EXACT: f64 = (1_i64 << 53) as f64;
+    let float = || value.as_f64().filter(|v| v.fract() == 0.0 && v.abs() <= EXACT);
+    value.as_i64().or_else(|| float().map(|v| v as i64))
 }
 
 /// Answers the messages of the protocol.
@@ -373,7 +385,7 @@ fn tools_of(api: Router) -> Service {
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
-        .with_max_request_body_bytes(MESSAGE_BYTES)
+        .with_max_request_body_bytes(MAX_BODY_BYTES + ENVELOPE_BYTES)
         // Requests need a token, which other websites do not have, whatever name they give to
         // the address of this server. Browsers are refused altogether.
         .disable_allowed_hosts()
@@ -382,10 +394,10 @@ fn tools_of(api: Router) -> Service {
 }
 
 /// Only with an API token. The session of a browser does not count here.
-async fn check_token(app: &App, headers: &HeaderMap) -> Result<()> {
+async fn holder(app: &App, headers: &HeaderMap) -> Result<TokenHolder> {
     let token = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
     let hash = sha256(strip_scheme(token.ok_or(Error::Unauthorized)?));
-    app.db.token(&hash).await?.map(|_| ()).ok_or(Error::Unauthorized)
+    app.db.token(&hash).await?.ok_or(Error::Unauthorized)
 }
 
 pub(super) async fn serve(
@@ -393,18 +405,25 @@ pub(super) async fn serve(
     Extension(service): Extension<Service>,
     request: Request,
 ) -> Response {
-    if let Err(error) = check_token(&app, request.headers()).await {
-        let mut response = error.into_response();
-        if response.status() == axum::http::StatusCode::UNAUTHORIZED {
-            let bearer = HeaderValue::from_static("Bearer");
-            response.headers_mut().insert(header::WWW_AUTHENTICATE, bearer);
+    let holder = match holder(&app, request.headers()).await {
+        Ok(holder) => holder,
+        Err(error) => {
+            let mut response = error.into_response();
+            if response.status() == axum::http::StatusCode::UNAUTHORIZED {
+                let bearer = HeaderValue::from_static("Bearer");
+                response.headers_mut().insert(header::WWW_AUTHENTICATE, bearer);
+            }
+            return response;
         }
-        return response;
-    }
+    };
+    let (limit, time) = body_limits(holder.organization == OPERATOR);
     let (parts, body) = request.into_parts();
-    let body = match tokio::time::timeout(BODY_TIME, to_bytes(body, MESSAGE_BYTES)).await {
+    let body = match tokio::time::timeout(time, to_bytes(body, limit + ENVELOPE_BYTES)).await {
         Ok(Ok(body)) => body,
-        Ok(Err(_)) => return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Ok(Err(problem)) => {
+            let detail = problem.to_string().into();
+            return Error::Invalid(Message::InvalidBody { detail }).into_response();
+        }
         Err(_) => return Error::TooSlow.into_response(),
     };
     let request = Request::from_parts(parts, Body::from(body));
@@ -492,6 +511,11 @@ mod tests {
         assert_eq!(audit.unwrap().uri(), "/api/v1/audit?target=a%26limit%3D9&limit=5");
         let unknown = request("get_audit_log", json!({"organization": "other"}));
         assert_eq!(unknown.unwrap_err(), "there is no argument 'organization'");
+        let page = |before: Value| request("get_audit_log", json!({ "before": before }));
+        assert_eq!(page(json!(7.0)).unwrap().uri(), "/api/v1/audit?before=7");
+        for wrong in [json!(7.5), json!("7"), json!(1e300), json!(true)] {
+            assert_eq!(page(wrong).unwrap_err(), "the argument 'before' must be a whole number");
+        }
         let config = json!({"project": "p", "flag": "f", "environment": "e", "config": {}});
         assert_eq!(
             request("configure_flag", config).unwrap_err(),
