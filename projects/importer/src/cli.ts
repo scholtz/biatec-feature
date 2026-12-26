@@ -96,6 +96,10 @@ async function main(): Promise<number> {
   const talking = !values.json;
   if (values.json && !(values.url && values.project)) console.log(JSON.stringify({ plan }, null, 2));
   else if (talking) report(plan);
+  if (Boolean(values.url) !== Boolean(values.project)) {
+    console.error('\n--url and --project belong together.');
+    return 2;
+  }
   if (!values.url || !values.project) {
     if (values.apply) {
       console.error('\n--apply needs --url and --project.');
@@ -129,7 +133,7 @@ async function main(): Promise<number> {
   for (const key of outcome.segments.existing) console.log(`  exists already, not changed: segment ${key}`);
   for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) console.log(`  FAILED ${failure}`);
   for (const c of outcome.configurations) console.log(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
-  if (outcome.configurations.length > 0) console.log('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Delete it and run again.');
+  if (outcome.configurations.length > 0) console.log('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Archive it, delete it, and run again.');
   if (!values.apply) console.log('\nNothing was changed. Add --apply to do it.');
   return failed > 0 ? 1 : 0;
 }

@@ -5,13 +5,13 @@ import { apply, fromFlagsmith, fromLaunchDarkly, fromUnleash } from '../dist/ind
 const target = { baseUrl: 'https://feature.example.com', token: 'secret', project: 'p' };
 
 /** A control plane that remembers what it is given. */
-function server({ segments = [], flags = [], environments = ['production'], conflict = false } = {}) {
+function server({ segments = [], flags = [], environments = ['production'], conflict = false, approval = [] } = {}) {
   const calls = [];
   const send = async (url, init) => {
     const path = new URL(url).pathname.replace('/api/v1/projects/p', '').replace('/api/v1', '');
     calls.push(`${init.method} ${path}`);
     const answer = (status, body) => new Response(body === undefined ? '' : JSON.stringify(body), { status });
-    if (init.method === 'GET' && path === '/environments') return answer(200, environments.map((key) => ({ key })));
+    if (init.method === 'GET' && path === '/environments') return answer(200, environments.map((key) => ({ key, needs_approval: approval.includes(key) })));
     if (conflict && init.method !== 'GET') return answer(409, { error: { code: 'conflict', message: 'The daily limit is used up.' } });
     if (init.method === 'GET' && path === '/segments') return answer(200, segments);
     if (init.method === 'GET' && path === '/flags') return answer(200, flags);
@@ -155,4 +155,26 @@ test('skipped environments leave the plan', async () => {
   const p = plan();
   p.flags[0].environments.staging = p.flags[0].environments.production;
   assert.deepEqual(Object.keys(without(p, ['staging']).flags[0].environments), ['production']);
+});
+
+test('a protected environment stops the import before a flag is made', async () => {
+  const { send, calls } = server({ approval: ['production'] });
+  await assert.rejects(apply(plan(), target, { fetch: send }), /needs approval/);
+  assert.ok(calls.every((c) => c.startsWith('GET')));
+});
+
+test('unleash: an export without strategies does not turn flags on for everybody', () => {
+  const p = fromUnleash({ features: [{ name: 'f' }], featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }] });
+  assert.equal(p.flags[0].environments.production.enabled, false);
+  const empty = fromUnleash({ features: [{ name: 'f' }], featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }], featureStrategies: [] });
+  assert.equal(empty.flags[0].environments.production.fallthrough.variant, 'on');
+});
+
+test('launchdarkly: names on and off are for true and false only, and a rollout by an attribute needs it', () => {
+  const inverted = fromLaunchDarkly([{ key: 'f', variations: [{ name: 'on', value: false }, { name: 'off', value: true }], environments: { production: { on: true, offVariation: 1, fallthrough: { variation: 0 } } } }]);
+  assert.deepEqual(Object.keys(inverted.flags[0].variants), ['on-0', 'off-1']);
+  const rolled = fromLaunchDarkly([{ key: 'g', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: 1,
+    rules: [{ clauses: [{ attribute: 'plan', op: 'in', values: ['pro'] }], rollout: { variations: [{ variation: 0, weight: 30000 }, { variation: 1, weight: 70000 }], bucketBy: 'org' } }],
+    fallthrough: { variation: 1 } } } }]);
+  assert.deepEqual(rolled.flags[0].environments.production.rules[0].conditions.map((c) => c.operator), ['one_of', 'exists']);
 });

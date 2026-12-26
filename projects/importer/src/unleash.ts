@@ -265,6 +265,10 @@ export function fromUnleash(input: unknown): Plan {
           }
           own = strategies.filter((s) => !text(s.environment));
         }
+        // Without a list of strategies in the export it is not known that there are none.
+        if (environment.enabled === true && own.length === 0 && !Array.isArray(environment.strategies) && !Array.isArray(input.featureStrategies)) {
+          throw new Unmappable('the export has no strategies, so it is not known whether the flag has rules');
+        }
         flag.environments[env] = configure(environment.enabled === true, own, context);
       } catch (error) {
         if (!(error instanceof Unmappable)) throw error;

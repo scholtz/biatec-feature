@@ -120,8 +120,12 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     }
   }
   if (wanted.size > 0) {
-    const environments = (await client(target, options.fetch ?? fetch, 'installation')('GET', '/environments')) as { key: string }[];
+    const environments = (await client(target, options.fetch ?? fetch, 'installation')('GET', '/environments')) as { key: string; needs_approval?: boolean }[];
     const known = new Set(environments.map((e) => e.key));
+    const protectedHere = [...wanted].filter(([environment]) => environments.some((e) => e.key === environment && e.needs_approval === true));
+    if (protectedHere.length > 0) {
+      throw new Error(`The environment ${protectedHere.map(([e]) => `'${e}'`).join(', ')} needs approval, so flags cannot be configured there by an import. Leave it out with --skip, and configure it by hand.`);
+    }
     const missing = [...wanted].filter(([environment]) => !known.has(environment));
     if (missing.length > 0) {
       throw new Error(`The project has no environment ${missing.map(([e, s]) => (e === s ? `'${e}'` : `'${e}' (for '${s}')`)).join(', ')}. It has: ${[...known].join(', ') || 'none'}. Use --map from=to.`);
@@ -142,11 +146,10 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     }
     seen.add(segment.key);
     if (there.has(segment.key)) {
-      outcome.segments.existing.push(segment.key);
       if (there.get(segment.key) !== canonical(segment.rule)) {
         unusable.set(segment.key, 'a segment with this key exists with other rules');
         outcome.segments.failed.push(`${segment.key}: a segment with this key exists with other rules, rename it or delete it`);
-      }
+      } else outcome.segments.existing.push(segment.key);
       continue;
     }
     try {

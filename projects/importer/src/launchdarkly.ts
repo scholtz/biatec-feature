@@ -146,6 +146,10 @@ function variations(raw: Record<string, unknown>): { names: string[]; values: un
     return name;
   });
   if (only === 'boolean' && values.length === 2 && values[0] === true && values[1] === false) names.splice(0, 2, 'on', 'off');
+  if (names.some((n) => n === 'on' || n === 'off') && !(names[0] === 'on' && names[1] === 'off' && values[0] === true && values[1] === false)) {
+    // The names are for true and false, and must not be for something else.
+    for (const [i, n] of names.entries()) if (n === 'on' || n === 'off') names[i] = `${n}-${i}`;
+  }
   return { names, values, type: only as FlagType };
 }
 
@@ -169,9 +173,15 @@ function configure(raw: Record<string, unknown>, names: string[], context: Conte
   }
   for (const [i, rule] of list(raw.rules).entries()) {
     if (!isObject(rule)) throw new Unmappable('a rule is not an object');
-    rules.push({ name: text(rule.description) || `rule ${i + 1}`, ...matcher(list(rule.clauses), context), serve: serve(rule, names, context) });
+    const matched = matcher(list(rule.clauses), context);
+    const served = serve(rule, names, context);
+    // A person without the attribute of a rollout is in the first variation in LaunchDarkly, and not so here.
+    if ('bucket_by' in served && served.bucket_by && matched.match === 'all') matched.conditions.push({ attribute: served.bucket_by, operator: 'exists', values: [] });
+    rules.push({ name: text(rule.description) || `rule ${i + 1}`, ...matched, serve: served });
   }
-  return { enabled: true, off_variant: off ?? null, rules, fallthrough: serve(raw.fallthrough, names, context) };
+  const fallthrough = serve(raw.fallthrough, names, context);
+  if ('bucket_by' in fallthrough && fallthrough.bucket_by) throw new Unmappable(`the default rule rolls out by the attribute '${fallthrough.bucket_by}', which people may not have`);
+  return { enabled: true, off_variant: off ?? null, rules, fallthrough };
 }
 
 /** Segments given as a list, from one environment. */
@@ -272,7 +282,7 @@ export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): 
       tags: list(raw.tags).filter((t): t is string => typeof t === 'string').slice(0, 20),
       environments: {},
     };
-    const onOff = parsed.type === 'boolean' && parsed.names[0] === 'on' && parsed.names[1] === 'off';
+    const onOff = parsed.type === 'boolean' && parsed.names[0] === 'on' && parsed.names[1] === 'off' && parsed.values[0] === true && parsed.values[1] === false;
     if (!onOff) flag.variants = Object.fromEntries(parsed.names.map((n, i) => [n, parsed.values[i]]));
     const environments = isObject(raw.environments) ? raw.environments : {};
     if (Object.keys(environments).length === 0) {

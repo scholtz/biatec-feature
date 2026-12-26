@@ -244,7 +244,10 @@ function exportPlan(input: unknown[], environment: string): Plan {
     try {
       const value = raw.value ?? raw.initial_value;
       const multivariate = list(raw.multivariate).filter(isObject).map((m) => ({ value: m.value, percentage: Number(m.percentage_allocation) }));
-      const state: Value = { enabled: raw.enabled === true, value: raw.type === 'int' && typeof value === 'string' ? Number(value) : value, multivariate };
+      const number = raw.type === 'int' && typeof value === 'string' ? Number(value) : value;
+      if (typeof number === 'number' && !Number.isFinite(number)) throw new Unmappable(`'${String(value)}' is not a number`);
+      if (multivariate.some((m) => m.value === undefined || m.value === null)) throw new Unmappable('an option of a multivariate feature has no value');
+      const state: Value = { enabled: raw.enabled === true, value: number, multivariate };
       const built = build(key, { default: state, overrides: [] }, plan.remarks, environment);
       plan.flags.push({ ...built.flag, environments: { [environment]: built.config } });
     } catch (error) {
