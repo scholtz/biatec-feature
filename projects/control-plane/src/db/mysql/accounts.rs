@@ -129,14 +129,17 @@ impl MySql {
         let mut tx = Session(self.pool.begin().await?);
         let known = tx.claim_identity(identity.provider, identity.external_id).await?;
         let Some(Known { id, disabled }) = known else { return Ok(None) };
-        sqlx::query("update users set `groups` = ? where id = ?")
-            .bind(Json(identity.groups))
-            .bind(id)
-            .execute(&mut *tx.0)
-            .await?;
-        // With the lock on the account, this sees whether it was provisioned meanwhile. It is a
+        // With the lock on the account, this sees what the provider has changed meanwhile. It is a
         // statement of its own, because an `update` would lock what it reads.
-        if tx.provisioned_as(id).await?.is_none() {
+        let provisioned = tx.provisioned_as(id).await?;
+        if !provisioned.is_some_and(|(_, grouped)| grouped) {
+            sqlx::query("update users set `groups` = ? where id = ?")
+                .bind(Json(identity.groups))
+                .bind(id)
+                .execute(&mut *tx.0)
+                .await?;
+        }
+        if provisioned.is_none() {
             sqlx::query("update users set username = ?, display_name = ? where id = ?")
                 .bind(identity.username)
                 .bind(identity.display_name)
@@ -173,8 +176,9 @@ impl Session {
         Ok(known.map(|(_, disabled)| Known { id, disabled }))
     }
 
-    pub(super) async fn provisioned_as(&mut self, person: Uuid) -> Result<Option<Uuid>> {
-        let row = sqlx::query_scalar("select id from provisioned_users where person = ?");
+    /// The id for the identity provider, and whether it has put them into groups.
+    pub(super) async fn provisioned_as(&mut self, person: Uuid) -> Result<Option<(Uuid, bool)>> {
+        let row = sqlx::query_as("select id, grouped from provisioned_users where person = ?");
         Ok(row.bind(person).fetch_optional(&mut *self.0).await?)
     }
 }

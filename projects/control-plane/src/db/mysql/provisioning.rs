@@ -61,7 +61,7 @@ impl Provisioning for Session {
     async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
         let known = self.claim_identity("oidc", external_id).await?;
         let Some(Known { id, disabled }) = known else { return Ok(None) };
-        let provisioned = self.provisioned_as(id).await?;
+        let provisioned = self.provisioned_as(id).await?.map(|(id, _)| id);
         Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 
@@ -130,14 +130,21 @@ impl Provisioning for Session {
     }
 
     async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()> {
-        let query = sqlx::query("update users set external_id = ?, disabled = true where id = ?");
+        let query = sqlx::query(
+            "update users set external_id = ?, disabled = true, `groups` = json_array() where id = ?",
+        );
         query.bind(external_id).bind(person).execute(&mut *self.0).await?;
         Ok(())
     }
 
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()> {
-        let query = sqlx::query("delete from provisioned_users where id = ?");
-        query.bind(id).execute(&mut *self.0).await?;
+        for query in [
+            "update users set `groups` = json_array()
+             where id = (select person from provisioned_users where id = ?)",
+            "delete from provisioned_users where id = ?",
+        ] {
+            sqlx::query(query).bind(id).execute(&mut *self.0).await?;
+        }
         Ok(())
     }
 }

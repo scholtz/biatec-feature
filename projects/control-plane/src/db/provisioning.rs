@@ -49,10 +49,10 @@ pub trait Provisioning: Send {
     /// Also when `person` is another account than before.
     async fn update_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()>;
 
-    /// Nobody can sign in to the account any more, and it has another id.
+    /// Nobody can sign in to the account any more, and it has another id, and no groups.
     async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()>;
 
-    /// The account stays, for the audit log and its roles.
+    /// The account stays, for the audit log and its roles, but it is in no group any more.
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()>;
 }
 

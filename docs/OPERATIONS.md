@@ -107,13 +107,25 @@ Make the change in this order:
 
 Let people sign in once before the provider creates accounts: otherwise they get a new one, and roles that were given to the person, not to a group, stay with the old one.
 
+#### Groups
+
+The provider can also manage who is in which group. Give roles to groups under *Access*, by their name or by their `externalId`, in upper or lower case. With Entra ID, roles that were given to the object ID of a group keep working, because this is what it sends as `externalId`.
+
+- The groups in the ID token count for a person until the provider puts them into a group here for the first time. From then on only the groups of SCIM count for this person, also when they are removed from the last one. So provision every group that has roles.
+- Changes apply at once, also to open sessions.
+- Two groups cannot have the same name, because both would get its roles.
+- Members are users that the provider has created here. Groups in groups are refused.
+- After a group is deleted, its roles stay under *Access*. A new group with the same name gets them, so remove them if you do not want that.
+- During an update from a version without groups, a replica of the old version still takes the groups from the token at a sign-in. Start to provision groups when all replicas are new.
+
+#### Good to know
+
 - The identity provider has the last word. With `active: true`, it enables an account again that you have disabled under *Access*.
 - After `DELETE`, the account is disabled and stays in the list, because the audit log refers to it. The same `externalId` with `active: true` brings it back.
 - Accounts that are local, or come from LDAP or GitHub, are never changed. Keep a local administrator as the way back in.
 - API tokens that somebody created keep working after their account is disabled. Revoke them under *Access*.
 - Somebody whom the identity provider lets sign in, but does not provision, still gets an account at the first sign-in, with the roles of their groups. Limit who is assigned to the application.
 - If `externalId` was mapped to the wrong attribute, correct the mapping and provision again. Somebody who has signed in meanwhile keeps the account that they work with, and the one that nobody can use is disabled.
-- Groups are still those of the ID token.
 
 ### Several organizations
 

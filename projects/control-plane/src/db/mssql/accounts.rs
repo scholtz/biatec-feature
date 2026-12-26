@@ -120,12 +120,13 @@ impl SqlServer {
         let mut tx = self.session().await?;
         let known = tx.claim_identity(identity.provider, identity.external_id).await?;
         let Some(Known { id, disabled }) = known else { return Ok(None) };
-        sql("update users set groups = @P2 where id = @P1")
-            .bind(id)
-            .bind(Json(identity.groups))
-            .run(&mut tx.db)
-            .await?;
-        // With the lock on the account, this sees whether it was provisioned meanwhile.
+        // With the lock on the account, these see what the provider has changed meanwhile.
+        sql("update users set groups = @P2 where id = @P1
+                 and not exists (select 1 from provisioned_users where person = @P1 and grouped = 1)")
+        .bind(id)
+        .bind(Json(identity.groups))
+        .run(&mut tx.db)
+        .await?;
         sql("update users set username = @P2, display_name = @P3 where id = @P1
                  and not exists (select 1 from provisioned_users where person = @P1)")
         .bind(id)

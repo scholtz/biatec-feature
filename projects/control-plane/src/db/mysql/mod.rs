@@ -5,6 +5,7 @@ mod accounts;
 mod catalog;
 mod experiments;
 mod flags;
+mod groups;
 mod housekeeping;
 mod installation;
 mod keys;

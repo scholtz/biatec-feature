@@ -131,13 +131,21 @@ impl Provisioning for Session {
     }
 
     async fn retire_identity(&mut self, person: Uuid, external_id: &str) -> Result<()> {
-        let query = sql("update users set external_id = @P2, disabled = 1 where id = @P1");
+        let query =
+            sql("update users set external_id = @P2, disabled = 1, groups = '[]' where id = @P1");
         query.bind(person).bind(Text(external_id)).run(&mut self.db).await?;
         Ok(())
     }
 
     async fn delete_provisioned(&mut self, id: Uuid) -> Result<()> {
-        sql("delete from provisioned_users where id = @P1").bind(id).run(&mut self.db).await?;
+        for query in [
+            "update users set groups = '[]'
+             where id = (select person from provisioned_users where id = @P1)",
+            "delete from provisioned_members where user_id = @P1",
+            "delete from provisioned_users where id = @P1",
+        ] {
+            sql(query).bind(id).run(&mut self.db).await?;
+        }
         Ok(())
     }
 }
