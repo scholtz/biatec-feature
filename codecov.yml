@@ -1,6 +1,7 @@
 # Coverage on pull requests and on main. CI uploads three reports, each with a flag:
 #   rust                cargo llvm-cov over the whole workspace (all crates below)
-#   events-js           the tests of projects/events-js, measured on src/index.ts
+#   events-js           the tests of projects/events-js, measured on src/index.ts with c8
+#                       (Node's own report counts the lines of types as not covered)
 #   terraform-provider  go test of projects/terraform-provider; acceptance tests need
 #                       Terraform and run in the end-to-end job, so they are not counted
 #
@@ -9,6 +10,10 @@
 # helm and the .proto files are no code.
 codecov:
   require_ci_to_pass: true
+
+# c8 writes paths relative to projects/events-js.
+fixes:
+  - "^src/::projects/events-js/src/"
 
 coverage:
   precision: 1
@@ -32,6 +37,8 @@ flag_management:
       paths: [projects/engine/, projects/proto/, projects/signing/, projects/control-plane/, projects/edge/]
     - name: events-js
       paths: [projects/events-js/src/]
+    # Only the unit tests: the acceptance tests need Terraform and run in the end-to-end job,
+    # so most of the provider counts as not covered.
     - name: terraform-provider
       paths: [projects/terraform-provider/]
 
