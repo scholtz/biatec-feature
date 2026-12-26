@@ -132,3 +132,27 @@ test('unleash: an inverted number comparison has no equivalent', () => {
   assert.equal(p.flags[0].environments.production.enabled, false);
   assert.ok(p.remarks.some((r) => r.level === 'review'));
 });
+
+test('unleash: a rollout by another attribute needs that attribute, and a list is no flag type', () => {
+  const p = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'flexibleRollout', parameters: { rollout: '50', stickiness: 'customerId' } }],
+  });
+  assert.deepEqual(p.flags[0].environments.production.rules[0].conditions.map((c) => c.operator), ['exists']);
+  const ld = fromLaunchDarkly([{ key: 'lists', variations: [{ value: [1] }, { value: [2] }], environments: {} }]);
+  assert.equal(ld.flags.length, 0);
+  assert.ok(ld.remarks.some((r) => r.level === 'skipped'));
+});
+
+test('flagsmith: a share that is not a number is a remark', () => {
+  const p = fromFlagsmith([{ name: 'x', enabled: true, type: 'multivariate', value: 'a', multivariate: [{ value: 'b' }] }], 'production');
+  assert.equal(p.flags[0].environments.production.enabled, false);
+});
+
+test('skipped environments leave the plan', async () => {
+  const { without } = await import('../dist/plan.js');
+  const p = plan();
+  p.flags[0].environments.staging = p.flags[0].environments.production;
+  assert.deepEqual(Object.keys(without(p, ['staging']).flags[0].environments), ['production']);
+});

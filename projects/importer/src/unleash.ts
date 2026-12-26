@@ -121,7 +121,8 @@ function strategy(raw: Record<string, unknown>, context: Context): { rule: Rule;
         context.remarks.push({ level: 'warning', message: "'random' stickiness is not possible, users are kept together by their targeting key" });
       }
       const split = weights([{ variant: 'on', share: rollout }, { variant: 'off', share: 100 - rollout }]);
-      return make([], bucket ? { split, bucket_by: bucket } : { split }, true);
+      // Somebody without the attribute is not in the rollout in Unleash, and would be put in by the targeting key here.
+      return make(bucket ? [{ attribute: bucket, operator: 'exists', values: [] }] : [], bucket ? { split, bucket_by: bucket } : { split }, true);
     }
     case 'userWithId': {
       const ids = text(parameters.userIds).split(',').map((id) => id.trim()).filter(Boolean);

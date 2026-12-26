@@ -15,6 +15,8 @@ Sources: `unleash`, `launchdarkly`, `flagsmith` (give its environment with `--en
 - What cannot be mapped faithfully is imported **switched off** and marked REVIEW. A flag never reaches more people than in the source.
 - Flags and segments that exist are not changed. A segment that exists with other rules is not used.
 - The environments of the project are checked before anything is created, so a wrong `--map` stops the run.
+- Environments of the export that the project does not have are left out with `--skip staging`.
+- A flag costs three requests or more, and the control plane publishes after each, so a thousand flags take a while and count against the daily limit of changes.
 - LaunchDarkly segments are per environment: name the one of the file with `--segments-environment`.
 - Percentages use the hash of Biatec Feature, so some people are in another group than before.
 - The token is read only from `BIATEC_FEATURE_TOKEN`.

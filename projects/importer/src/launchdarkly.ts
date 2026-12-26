@@ -132,7 +132,7 @@ function serve(raw: unknown, names: string[], context: Context): Serve {
 function variations(raw: Record<string, unknown>): { names: string[]; values: unknown[]; type: FlagType } {
   const values = list(raw.variations).map((v) => (isObject(v) ? v.value : undefined));
   if (values.length === 0) throw new Error('it has no variations');
-  const types = new Set(values.map((v) => (v === null || v === undefined ? 'none' : Array.isArray(v) ? 'object' : typeof v)));
+  const types = new Set(values.map((v) => (v === null || v === undefined ? 'none' : Array.isArray(v) ? 'list' : typeof v)));
   const [only] = [...types];
   if (types.size !== 1 || !only || !['boolean', 'string', 'number', 'object'].includes(only)) {
     throw new Error('its variations have different types, or none that is possible');

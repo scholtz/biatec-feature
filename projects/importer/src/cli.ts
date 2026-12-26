@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { apply } from './apply.js';
 import { fromFlagsmith } from './flagsmith.js';
 import { fromLaunchDarkly } from './launchdarkly.js';
-import { MAX_INPUT_BYTES, type Plan } from './plan.js';
+import { MAX_INPUT_BYTES, type Plan, without } from './plan.js';
 import { fromUnleash } from './unleash.js';
 
 const USAGE = `Imports an export of another product into Biatec Feature.
@@ -17,6 +17,7 @@ const USAGE = `Imports an export of another product into Biatec Feature.
                          environments that use segments are imported switched off.
   --environment <name>   Flagsmith: the environment that the file is from (default: production)
   --map <from=to>        Environment of the export to environment of the project, repeatable
+  --skip <environment>   Environment of the export that the project does not have, repeatable
   --url <address>        Address of the control plane, for example https://feature.example.com
   --project <key>        Project to import into
   --apply                Create what is missing. Without it nothing is changed.
@@ -55,6 +56,7 @@ async function main(): Promise<number> {
       'segments-environment': { type: 'string' },
       environment: { type: 'string', default: 'production' },
       map: { type: 'string', multiple: true },
+      skip: { type: 'string', multiple: true },
       url: { type: 'string' },
       project: { type: 'string' },
       apply: { type: 'boolean', default: false },
@@ -90,6 +92,7 @@ async function main(): Promise<number> {
       console.error(`Unknown source '${source}'.\n\n${USAGE}`);
       return 2;
   }
+  plan = without(plan, values.skip ?? []);
   const talking = !values.json;
   if (values.json && !(values.url && values.project)) console.log(JSON.stringify({ plan }, null, 2));
   else if (talking) report(plan);

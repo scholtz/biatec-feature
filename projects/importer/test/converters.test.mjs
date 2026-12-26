@@ -45,7 +45,7 @@ test('unleash: strategies become rules, and the share of users comes last', () =
   assert.deepEqual(production.rules[0].conditions, [{ attribute: 'targetingKey', operator: 'one_of', values: ['a', 'b'] }]);
   const rollout = production.rules[1];
   assert.deepEqual(rollout.serve, { split: [{ variant: 'on', weight: 25_000 }, { variant: 'off', weight: 75_000 }], bucket_by: 'targetingKey' });
-  assert.deepEqual(rollout.conditions, [{ attribute: 'country', operator: 'one_of', values: ['SK', 'CZ'] }]);
+  assert.deepEqual(rollout.conditions, [{ attribute: 'country', operator: 'one_of', values: ['SK', 'CZ'] }, { attribute: 'targetingKey', operator: 'exists', values: [] }]);
   assert.deepEqual(production.fallthrough, { variant: 'off' });
   assert.equal(checkout.environments.development.enabled, false);
 

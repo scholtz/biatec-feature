@@ -68,6 +68,17 @@ export interface Plan {
 /** Raised by a converter for something that cannot be mapped without widening or changing the audience. */
 export class Unmappable extends Error {}
 
+/** The plan without some environments of the export, for those that the project does not have. */
+export function without(plan: Plan, skipped: string[]): Plan {
+  if (skipped.length === 0) return plan;
+  const drop = new Set(skipped);
+  return {
+    ...plan,
+    flags: plan.flags.map((f) => ({ ...f, environments: Object.fromEntries(Object.entries(f.environments).filter(([name]) => !drop.has(name))) })),
+    remarks: plan.remarks.filter((r) => r.environment === undefined || !drop.has(r.environment)),
+  };
+}
+
 const NEGATING = new Set(['not_one_of', 'not_contains', 'not_starts_with', 'not_ends_with']);
 
 /**
@@ -126,6 +137,7 @@ export function disabled(off: string): Config {
 }
 
 export function weights(parts: { variant: string; share: number }[]): { variant: string; weight: number }[] {
+  if (parts.some((p) => !Number.isFinite(p.share) || p.share < 0)) throw new Unmappable('a share is not a number from 0 to 100');
   // Thousandths of a percent that add up to 100000, the rest goes to the largest.
   const split = parts.map((p) => ({ variant: p.variant, weight: Math.max(0, Math.round(p.share * 1000)) }));
   const total = split.reduce((sum, p) => sum + p.weight, 0);
