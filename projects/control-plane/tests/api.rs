@@ -3029,6 +3029,9 @@ async fn a_wrong_external_id_can_be_corrected() {
     assert_eq!(format!("/Users/{}", corrected["id"].as_str().unwrap()), paths[0]);
     assert_eq!(test.person(&stranger).await, None);
     assert_eq!(test.person(&eva).await, person, "she keeps her session");
+    let log = test.ok(&admin, "GET", "/audit?target=eva", json!({})).await;
+    let mut entries = log.as_array().unwrap().iter().map(|entry| &entry["after"]);
+    assert!(entries.any(|after| after["replacedBy"] == json!(person)), "{log}");
     // What the stranger gets now is another account, not the one that was Eva's.
     let again = test.arrives("eva", "x", &[]).await.unwrap();
     assert!(test.person(&again).await.is_some_and(|again| Some(&again) != person.as_ref()));
@@ -3112,7 +3115,11 @@ async fn scim_lists_and_describes_itself() {
     assert_eq!(names("?startIndex=-1&count=2").await, abc("ab", 3, 1));
     assert_eq!(names("?count=-5").await, abc("", 3, 1));
     assert_eq!(names("?startIndex=9").await, abc("", 3, 9));
-    assert_eq!(names("?filter=userName ge \"b\"&startIndex=2").await, abc("c", 2, 2));
+    // With a filter, in any order, but always the same one.
+    let some = async |page: &str| names(&format!("?filter=userName ge \"b\"{page}")).await;
+    let (first, second) = (some("&count=1").await, some("&startIndex=2").await);
+    assert_eq!(some("").await, (first.0.clone() + &second.0, 2, 1));
+    assert_eq!((first.0.len(), first.1, second.0.len(), second.1, second.2), (1, 2, 1, 2, 2));
     assert_eq!(names("?filter=emails[value eq \"b@x\"]&attributes=userName").await, abc("b", 1, 1));
 
     let mails = "/Users?attributes=emails.value&count=1";

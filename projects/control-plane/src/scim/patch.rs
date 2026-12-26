@@ -177,23 +177,23 @@ fn set_part(
 
 fn remove_values(values: &mut Vec<Value>, path: &Path, listed: Option<&Value>) -> Result<()> {
     // Entra ID names the members of a group that it removes in `value`.
-    let listed = match listed.filter(|value| !value.is_null()) {
-        Some(listed) if path.filter.is_none() && path.sub.is_none() => {
-            // Nothing that it could be: not the same as everything.
-            Some(path.attribute.read(listed)?.unwrap_or_default())
-        }
-        _ => None,
+    // Something that it cannot be is not the same as everything.
+    let listed = match (listed.filter(|value| !value.is_null()), path.sub) {
+        (Some(listed), None) => Some(path.attribute.read(listed)?.unwrap_or_default()),
+        (Some(listed), Some(sub)) => Some(sub.read(listed)?.unwrap_or_default()),
+        (None, _) => None,
     };
     for value in values {
-        let chosen = match (&path.filter, &listed) {
-            (Some(filter), _) => filter.matches(value),
-            (None, Some(listed)) => listed.as_array().is_some_and(|listed| {
+        let chosen = match (&path.filter, &listed, path.sub) {
+            (Some(filter), ..) => filter.matches(value),
+            (None, Some(listed), Some(sub)) => value.get(sub.name) == Some(listed),
+            (None, Some(listed), None) => listed.as_array().is_some_and(|listed| {
                 listed.iter().any(|other| match other.get("value") {
                     Some(name) => value.get("value") == Some(name),
                     None => other == value,
                 })
             }),
-            (None, None) => true,
+            (None, None, _) => true,
         };
         if chosen {
             remove_part(value, path.sub);
@@ -355,6 +355,16 @@ mod tests {
                 json!({"op": "remove", "path": "emails", "value": [{"value": "b"}]}),
                 "emails",
                 json!([{"value": "a", "type": "work", "primary": true}]),
+            ),
+            (
+                json!({"op": "remove", "path": "emails.value", "value": "b"}),
+                "emails",
+                json!([{"value": "a", "type": "work", "primary": true}]),
+            ),
+            (
+                json!({"op": "remove", "path": "emails.type"}),
+                "emails",
+                json!([{"value": "a", "primary": true}, {"value": "b"}]),
             ),
             (
                 json!({"op": "remove", "path": "emails", "value": [{"unknown": "b"}]}),

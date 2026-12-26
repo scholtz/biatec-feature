@@ -88,7 +88,7 @@ Members of `controlPlane.adminGroup` are administrators. Assign other groups und
 
 With SCIM 2.0, an identity provider creates accounts before the first sign-in, and disables them when somebody leaves, which ends their sessions at once. It works for accounts of OpenID Connect in your own organization, `default`, and there is nothing to switch on.
 
-1. Create an API token with the role Admin for the whole organization. Nothing else should use it.
+1. Create an API token with the role Admin for the whole organization. Nothing else should use it. The form suggests 90 days: clear the field, or replace the token in the identity provider before it expires. Without a valid token, nobody is disabled any more.
 2. In the identity provider, enter the address `https://<host>/api/v1/scim/v2` and the token as a bearer token.
 3. Map `externalId` to the claim that signs people in, `oidc.idClaim`. This connects an account with a person. User names and email addresses never do, because people may be able to change them.
 

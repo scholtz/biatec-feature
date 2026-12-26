@@ -611,10 +611,13 @@ async fn update_once(
     };
     // The person has signed in with the right id before the provider knew it, and works with
     // that account.
+    let person = existing.unwrap_or(before.person);
     if existing.is_some() {
         tx.retire_identity(before.person, &nobody(before.person)).await?;
+        let name = tx.person(before.person).await?.username;
+        let after = json!({ "account": before.person, "disabled": true, "replacedBy": person });
+        log(&mut *tx, caller, "user.update", &name, after).await?;
     }
-    let person = existing.unwrap_or(before.person);
     tx.update_provisioned(&wanted.account((id, person), external_id, disabled)).await?;
     // After the changes, which keep out new ones. Whoever was signed in may not be the person
     // that the account belongs to now.
