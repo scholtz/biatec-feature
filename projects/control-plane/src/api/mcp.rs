@@ -45,7 +45,8 @@ const INSTRUCTIONS: &str = "Feature flags of Biatec Feature. A project has flags
     in production, unless list_environments shows needs_approval for the environment. Then \
     changes of flags and segments that applications there could notice are refused with the \
     code approval_required: use propose_change, and a person approves it. Starting and stopping \
-    experiments, and turn_off_flag, never need approval. Try out rules with evaluate_flag.";
+    experiments, and turn_off_flag, never need approval. evaluate_flag tries out \
+    what is saved, so configure new rules in an environment such as development first.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Effect {
@@ -160,7 +161,9 @@ const TOOLS: &[Definition] = tools! {
         "Switch a flag off in one environment at once, for emergencies. Needs no approval, \
          also where other changes need one";
     evaluate_flag Reads post "/projects/{project}/evaluate" + trial,
-        "Try out which variant a flag gives for a context, such as a user. Counts nowhere";
+        "Try out which variant a flag gives for a context, such as a user, with the \
+         configuration that is saved for the environment. The rules of a flag that is off are \
+         not used. Counts nowhere";
 
     list_segments Reads get "/projects/{project}/segments",
         "List the segments of a project: groups of users that rules can refer to";
