@@ -207,6 +207,12 @@
           "description": "Claim that lists the groups or roles",
           "default": "groups"
         },
+        "idClaim": {
+          "type": "string",
+          "description": "Claim that identifies the person and never changes. With SCIM, externalId has to be the same",
+          "minLength": 1,
+          "default": "sub"
+        },
         "scopes": {
           "type": "string",
           "description": "Requested scopes, separated by spaces",

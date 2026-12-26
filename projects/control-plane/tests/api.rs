@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::auth::{Flow, Identity, Provider};
 use biatec_control_plane::change::AuditEntry;
-use biatec_control_plane::config::{AuthConfig, Config};
+use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
     EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
 };
@@ -21,7 +21,7 @@ use biatec_control_plane::hub::Hub;
 use biatec_control_plane::webhooks::{
     Answer, Category, Message as Delivery, Post, Problem, Sender,
 };
-use biatec_control_plane::{App, api, internal, setup};
+use biatec_control_plane::{App, api, auth, internal, setup};
 use biatec_engine::FlagSet;
 use biatec_proto::clock::{Clock, SystemClock};
 use biatec_proto::sha256;
@@ -51,30 +51,35 @@ struct Test {
 #[derive(Clone)]
 struct User(String);
 
+fn configuration(id_claim: IdClaim) -> Config {
+    Config {
+        database_url: String::new(),
+        http_addr: "127.0.0.1:0".parse().unwrap(),
+        grpc_addr: "127.0.0.1:0".parse().unwrap(),
+        internal_addr: "127.0.0.1:0".parse().unwrap(),
+        bootstrap_password: Some(PASSWORD.into()),
+        admin_group: None,
+        self_environment: "production".into(),
+        signer: None,
+        webhook_targets: Default::default(),
+        auth: AuthConfig {
+            cookie_secure: true,
+            sign_up: true,
+            max_organizations: 200,
+            links: Default::default(),
+            scim: Some(ScimConfig { url: SCIM.into(), id_claim }),
+        },
+        providers: Default::default(),
+    }
+}
+
 impl Test {
     async fn new() -> (Self, User) {
         // The reason of an internal error is only in the log.
         let log = tracing_subscriber::fmt().with_max_level(tracing::Level::ERROR);
         let _ = log.with_test_writer().try_init();
         let (db, direct, own) = database::create().await;
-        let config = Config {
-            database_url: String::new(),
-            http_addr: "127.0.0.1:0".parse().unwrap(),
-            grpc_addr: "127.0.0.1:0".parse().unwrap(),
-            internal_addr: "127.0.0.1:0".parse().unwrap(),
-            bootstrap_password: Some(PASSWORD.into()),
-            admin_group: None,
-            self_environment: "production".into(),
-            signer: None,
-            webhook_targets: Default::default(),
-            auth: AuthConfig {
-                cookie_secure: true,
-                sign_up: true,
-                max_organizations: 200,
-                links: Default::default(),
-            },
-            providers: Default::default(),
-        };
+        let config = configuration(IdClaim::default());
         // Twice, as with two replicas.
         setup::prepare(&*db, &config).await.unwrap();
         setup::prepare(&*db, &config).await.unwrap();
@@ -262,6 +267,8 @@ fn on() -> Value {
     json!({"enabled": true, "fallthrough": {"variant": "on"}})
 }
 
+/// Where identity providers reach the control plane.
+const SCIM: &str = "https://feature.example/api/v1/scim/v2";
 const PRODUCTION: &str = "/projects/shop/flags/checkout/environments/production";
 const DEVELOPMENT: &str = "/projects/shop/flags/checkout/environments/development";
 
@@ -1320,6 +1327,7 @@ fn closed() -> AuthConfig {
         sign_up: false,
         max_organizations: 200,
         links: Default::default(),
+        scim: None,
     }
 }
 
@@ -1669,6 +1677,7 @@ impl Provider for Stranger {
 
     async fn finish(&self, _: &Flow, code: &str) -> Result<Identity, Error> {
         let identity = Identity {
+            former_id: None,
             provider: "github",
             external_id: "7".into(),
             username: "admin".into(),
@@ -2793,5 +2802,433 @@ async fn every_action_has_a_category() {
     for action in actions {
         let category = action.split('.').next().unwrap();
         serde_json::from_value::<Category>(category.into()).expect(&action);
+    }
+}
+
+impl Test {
+    /// As an identity provider, with a token.
+    async fn scim(&self, user: &User, method: &str, path: &str, body: Value) -> (u16, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1/scim/v2{path}").replace(' ', "%20").replace('"', "%22"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", user.0))
+            .header(header::CONTENT_TYPE, "application/scim+json");
+        let body = if body.is_null() { Body::empty() } else { Body::from(body.to_string()) };
+        let response = self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        if status == 204 {
+            assert!(body.is_empty());
+            return (status, Value::Null);
+        }
+        assert_eq!(headers[header::CONTENT_TYPE], "application/scim+json", "{method} {path}");
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        if status == 201 {
+            assert_eq!(body["meta"]["location"], headers[header::LOCATION].to_str().unwrap());
+        }
+        if status >= 400 {
+            assert_eq!(body["status"], status.to_string(), "{method} {path}: {body}");
+            assert_eq!(body["schemas"][0], "urn:ietf:params:scim:api:messages:2.0:Error");
+        }
+        (status, body)
+    }
+
+    /// Signs in with OpenID Connect. `None` when the account is disabled.
+    async fn arrives(&self, id: &str, name: &str, groups: &[&str]) -> Option<User> {
+        let identity = Identity {
+            provider: "oidc",
+            external_id: id.into(),
+            former_id: Some(format!("former {id}")),
+            username: name.into(),
+            display_name: name.into(),
+            groups: groups.iter().map(|&group| group.into()).collect(),
+        };
+        self.arrives_as(identity).await
+    }
+
+    async fn arrives_as(&self, identity: Identity) -> Option<User> {
+        let person = auth::register(&*self.app.db, identity).await.ok()?;
+        let cookie = auth::start_session(&self.app, person).await.unwrap();
+        Some(User(cookie.split(';').next().unwrap().to_owned()))
+    }
+
+    /// The account of a session. `None` when it has ended.
+    async fn person(&self, user: &User) -> Option<String> {
+        let (status, me) = self.call(user, "GET", "/auth/me", json!({})).await;
+        let id = || me["id"].as_str().unwrap().trim_start_matches("user:").to_owned();
+        (status == StatusCode::OK).then(id)
+    }
+
+    async fn provider(&self, admin: &User) -> User {
+        User(self.token(admin, "admin", json!({})).await)
+    }
+}
+
+fn patch_op(operations: Value) -> Value {
+    json!({"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"], "Operations": operations})
+}
+
+/// Somebody starts, changes their name, leaves and comes back.
+#[tokio::test]
+async fn an_identity_provider_manages_accounts() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let eva = json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        "userName": "Eva@example.com", "externalId": "e1", "active": true,
+        "name": {"givenName": "Eva", "familyName": "Nová"}, "title": "ignored"});
+    let (status, created) = test.scim(&entra, "POST", "/Users", eva.clone()).await;
+    assert_eq!((status, &created["active"]), (201, &json!(true)), "{created}");
+    assert_eq!(created["title"], Value::Null);
+    let id = created["id"].as_str().unwrap().to_owned();
+    let path = format!("/Users/{id}");
+    assert_eq!(created["meta"]["location"], format!("{SCIM}{path}"));
+
+    // The same person signs in, and the token does not rename the account.
+    let session = test.arrives("e1", "other name", &["staff"]).await.unwrap();
+    let person = test.person(&session).await.unwrap();
+    let users = test.ok(&admin, "GET", "/users", json!({})).await;
+    let account = users.as_array().unwrap().iter().find(|user| user["id"] == person).unwrap();
+    assert_eq!(account["username"], "Eva@example.com");
+    assert_eq!(
+        (&account["display_name"], &account["groups"]),
+        (&json!("Eva Nová"), &json!(["staff"]))
+    );
+
+    // Entra ID looks for a person like this before it creates one.
+    for (filter, found) in [
+        ("userName eq \"eva@EXAMPLE.com\"", 1),
+        ("externalId eq \"e1\"", 1),
+        ("externalId eq \"E1\"", 0),
+        ("userName eq \"eva\"", 0),
+        ("userName sw \"eva\" and active eq true", 1),
+        ("id eq \"x\"", 0),
+    ] {
+        let list = test.scim(&entra, "GET", &format!("/Users?filter={filter}"), Value::Null).await;
+        assert_eq!((list.0, &list.1["totalResults"]), (200, &json!(found)), "{filter}: {}", list.1);
+    }
+    for (body, kind) in
+        [(eva.clone(), "uniqueness"), (json!({"userName": "eva@example.com"}), "uniqueness")]
+    {
+        let (status, body) = test.scim(&entra, "POST", "/Users", body).await;
+        assert_eq!((status, body["scimType"].as_str()), (409, Some(kind)));
+    }
+
+    let before = test.direct.number("select count(*) from audit").await;
+    let (status, same) = test.scim(&entra, "PUT", &path, eva.clone()).await;
+    assert_eq!((status, &same["meta"]), (200, &created["meta"]));
+    assert_eq!(test.direct.number("select count(*) from audit").await, before, "nothing changed");
+
+    let leave = patch_op(json!([{"op": "Replace", "path": "active", "value": "False"},
+        {"op": "Add", "path": "displayName", "value": "Eva N."}]));
+    let (status, left) = test.scim(&entra, "PATCH", &path, leave).await;
+    assert_eq!(
+        (status, &left["active"], &left["displayName"]),
+        (200, &json!(false), &json!("Eva N."))
+    );
+    assert_eq!(test.call(&session, "GET", "/auth/me", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    assert!(test.arrives("e1", "eva", &[]).await.is_none());
+    let last = test.ok(&admin, "GET", "/audit?limit=1", json!({})).await[0].clone();
+    assert_eq!(
+        (&last["action"], &last["target"]),
+        (&json!("user.update"), &json!("Eva@example.com"))
+    );
+    assert_eq!(last["after"], json!({"disabled": true, "changed": ["displayName"]}));
+    assert_eq!(last["actor"], "assistant (token)");
+
+    // Without `externalId`, a disabled person does not get a second account.
+    let anonymous = json!({"userName": "eva2", "active": false});
+    let (status, renamed) = test.scim(&entra, "PUT", &path, anonymous).await;
+    assert_eq!(
+        (status, &renamed["externalId"], &renamed["name"]),
+        (200, &Value::Null, &Value::Null)
+    );
+    assert!(test.arrives("e1", "eva", &[]).await.is_none());
+
+    assert_eq!(test.scim(&entra, "DELETE", &path, Value::Null).await.0, 204);
+    for method in ["GET", "DELETE"] {
+        assert_eq!(test.scim(&entra, method, &path, Value::Null).await.0, 404);
+    }
+    assert!(test.arrives("e1", "eva", &[]).await.is_none());
+    assert_eq!(test.scim(&entra, "POST", "/Users", eva).await.0, 201);
+    let again = test.arrives("e1", "eva", &[]).await.unwrap();
+    assert_eq!(test.person(&again).await.unwrap(), person, "the same account");
+}
+
+/// Local accounts and those of other providers are nothing that SCIM can see or take over.
+#[tokio::test]
+async fn an_identity_provider_reaches_only_its_own_accounts() {
+    let (mut test, admin) = Test::new().await;
+    let okta = test.provider(&admin).await;
+    let users = test.ok(&admin, "GET", "/users", json!({})).await;
+    let local = format!("/Users/{}", users[0]["id"].as_str().unwrap());
+    let off = patch_op(json!([{"op": "replace", "value": {"active": false}}]));
+    assert_eq!(test.scim(&okta, "PATCH", &local, off.clone()).await.0, 404);
+    assert_eq!(test.scim(&okta, "DELETE", &local, Value::Null).await.0, 404);
+    // An id that was removed still belongs to the account, and the provider learns to which.
+    let user = json!({"userName": "quiet", "externalId": "q"});
+    let quiet = test.scim(&okta, "POST", "/Users", user).await.1["id"].clone();
+    let path = format!("/Users/{}", quiet.as_str().unwrap());
+    test.scim(&okta, "PUT", &path, json!({"userName": "quiet"})).await;
+    let user = json!({"userName": "loud", "externalId": "q"});
+    let (status, problem) = test.scim(&okta, "POST", "/Users", user).await;
+    assert_eq!(status, 409);
+    assert!(problem["detail"].as_str().unwrap().contains(quiet.as_str().unwrap()), "{problem}");
+
+    let same_name = json!({"userName": " admin ", "externalId": "admin"});
+    let (status, other) = test.scim(&okta, "POST", "/Users", same_name).await;
+    assert_eq!(status, 201);
+    assert_ne!(format!("/Users/{}", other["id"].as_str().unwrap()), local);
+    test.login("admin").await;
+
+    // Somebody who has signed in before keeps the account, also when they were known by
+    // another claim.
+    let old = test.arrives("former x", "xena", &[]).await.unwrap();
+    let me = test.arrives("x", "xena", &[]).await.unwrap();
+    let person = test.person(&me).await;
+    assert!(person.is_some() && test.person(&old).await == person);
+    let xena = json!({"userName": "xena@example.com", "externalId": "x", "active": false});
+    assert_eq!(test.scim(&okta, "POST", "/Users", xena).await.0, 201);
+    assert_eq!(test.person(&me).await, None);
+    assert!(test.arrives("x", "xena", &[]).await.is_none());
+
+    // The id of an account that others cannot have.
+    let two = json!({"userName": "two", "externalId": "x"});
+    assert_eq!(test.scim(&okta, "POST", "/Users", two).await.0, 409);
+    let two = test.scim(&okta, "POST", "/Users", json!({"userName": "two"})).await.1;
+    let path = format!("/Users/{}", two["id"].as_str().unwrap());
+    for change in [json!({"externalId": "x"}), json!({"userName": "XENA@example.com"})] {
+        let change = patch_op(json!([{"op": "replace", "value": change}]));
+        let (status, problem) = test.scim(&okta, "PATCH", &path, change).await;
+        assert_eq!((status, &problem["scimType"]), (409, &json!("uniqueness")));
+    }
+
+    let editor = User(test.token(&admin, "editor", json!({})).await);
+    test.shop(&admin).await;
+    let project = User(test.token(&admin, "admin", json!({"project": "shop"})).await);
+    for (user, expected) in [(&editor, 403), (&project, 403), (&User("bft_x".into()), 401)] {
+        assert_eq!(test.scim(user, "GET", "/Users", Value::Null).await.0, expected);
+        assert_eq!(test.scim(user, "POST", "/Users", json!({"userName": "x"})).await.0, expected);
+    }
+    let organization = json!({"key": "acme", "name": "Acme"});
+    let owner = test.user(&admin, "owner", "viewer", json!({})).await;
+    test.ok(&owner, "POST", "/organizations", organization).await;
+    let foreign = User(test.token(&owner, "admin", json!({})).await);
+    assert_eq!(test.scim(&foreign, "GET", "/Users", Value::Null).await.0, 403);
+
+    test.app.auth = Arc::new(closed());
+    test.router = api::router(test.app.clone());
+    let (status, problem) = test.scim(&okta, "GET", "/Users", Value::Null).await;
+    assert!(status == 404 && problem["detail"].as_str().unwrap().contains("OpenID"));
+}
+
+/// Only when the provider says so, not because it leaves `active` out.
+#[tokio::test]
+async fn a_disabled_account_is_not_enabled_by_accident() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let disabled = async |id: &str| {
+        let user = test.arrives(id, id, &[]).await.unwrap();
+        let path = format!("/users/{}", test.person(&user).await.unwrap());
+        test.ok(&admin, "PATCH", &path, json!({"disabled": true})).await;
+    };
+    let active = json!({"op": "replace", "path": "active", "value": true});
+
+    disabled("new").await;
+    let user = json!({"userName": "new", "externalId": "new"});
+    let (status, new) = test.scim(&entra, "POST", "/Users", user).await;
+    assert_eq!((status, &new["active"]), (201, &json!(false)));
+    let path = format!("/Users/{}", new["id"].as_str().unwrap());
+    let (_, new) = test.scim(&entra, "PATCH", &path, patch_op(json!([active]))).await;
+    assert_eq!(new["active"], true);
+
+    for (id, says_so) in [("a", false), ("b", true)] {
+        disabled(id).await;
+        let user = json!({"userName": id, "externalId": format!("wrong {id}"), "active": true});
+        let wrong = test.scim(&entra, "POST", "/Users", user).await.1;
+        let path = format!("/Users/{}", wrong["id"].as_str().unwrap());
+        let mut changes = vec![json!({"op": "replace", "path": "externalId", "value": id})];
+        changes.extend(says_so.then(|| active.clone()));
+        let (status, right) = test.scim(&entra, "PATCH", &path, patch_op(changes.into())).await;
+        assert_eq!((status, &right["active"]), (200, &json!(says_so)), "{right}");
+        assert_eq!(test.arrives(id, id, &[]).await.is_some(), says_so);
+    }
+}
+
+/// The operator notices later that `externalId` was mapped to the wrong attribute.
+#[tokio::test]
+async fn a_wrong_external_id_can_be_corrected() {
+    let (mut test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let rename = |id: &str| patch_op(json!([{"op": "replace", "path": "externalId", "value": id}]));
+    let mut paths = vec![];
+    for name in ["eva", "bob"] {
+        let user = json!({"userName": name, "externalId": name});
+        let id = test.scim(&entra, "POST", "/Users", user).await.1["id"].clone();
+        paths.push(format!("/Users/{}", id.as_str().unwrap()));
+    }
+    // Eva already works with an account of her own. Somebody else got hers.
+    let eva = test.arrives("oid-eva", "eva", &[]).await.unwrap();
+    let person = test.person(&eva).await;
+    let stranger = test.arrives("eva", "x", &[]).await.unwrap();
+    let (status, corrected) = test.scim(&entra, "PATCH", &paths[0], rename("oid-eva")).await;
+    assert_eq!((status, &corrected["externalId"]), (200, &json!("oid-eva")), "{corrected}");
+    assert_eq!(format!("/Users/{}", corrected["id"].as_str().unwrap()), paths[0]);
+    assert_eq!(test.person(&stranger).await, None);
+    assert_eq!(test.person(&eva).await, person, "she keeps her session");
+    let log = test.ok(&admin, "GET", "/audit?target=eva", json!({})).await;
+    let mut entries = log.as_array().unwrap().iter().map(|entry| &entry["after"]);
+    assert!(entries.any(|after| after["replacedBy"] == json!(person)), "{log}");
+    // What the stranger gets now is another account, not the one that was Eva's.
+    let again = test.arrives("eva", "x", &[]).await.unwrap();
+    assert!(test.person(&again).await.is_some_and(|again| Some(&again) != person.as_ref()));
+    let off = patch_op(json!([{"op": "replace", "path": "active", "value": false}]));
+    assert_eq!(test.scim(&entra, "PATCH", &paths[0], off).await.0, 200);
+    assert_eq!(test.person(&eva).await, None);
+    assert!(test.arrives("oid-eva", "eva", &[]).await.is_none());
+
+    // Bob has not signed in with the right id yet, so that his account only gets another one.
+    let stranger = test.arrives("bob", "x", &[]).await.unwrap();
+    let account = test.person(&stranger).await;
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-eva")).await.0, 409);
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], rename("oid-bob")).await.0, 200);
+    assert_eq!(test.person(&stranger).await, None);
+    let bob = test.arrives("oid-bob", "bob", &[]).await.unwrap();
+    assert_eq!(test.person(&bob).await, account);
+
+    // The operator chooses another claim. Eva stays disabled, and the provider still finds her.
+    let claim: IdClaim = "oid".parse().unwrap();
+    let scim = Some(ScimConfig { url: SCIM.into(), id_claim: claim.clone() });
+    test.app.auth = Arc::new(AuthConfig { scim, ..closed() });
+    test.router = api::router(test.app.clone());
+    // Whoever is signed in has to do it again, and local accounts stay signed in.
+    let before = test.arrives("someone", "x", &[]).await.unwrap();
+    setup::prepare(&*test.app.db, &configuration(IdClaim::default())).await.unwrap();
+    assert!(test.person(&before).await.is_some());
+    setup::prepare(&*test.app.db, &configuration(claim.clone())).await.unwrap();
+    assert_eq!(test.person(&before).await, None);
+    assert!(test.person(&admin).await.is_some());
+    let identity = |id: &str, former: &str| Identity {
+        provider: "oidc",
+        external_id: claim.key(id),
+        former_id: Some(former.into()),
+        username: "eva".into(),
+        display_name: "eva".into(),
+        groups: vec![],
+    };
+    assert!(test.arrives_as(identity("new-eva", "oid-eva")).await.is_none());
+    let filter = "/Users?filter=externalId eq \"new-eva\"";
+    let list = test.scim(&entra, "GET", filter, Value::Null).await.1;
+    assert_eq!(list["Resources"][0]["externalId"], "new-eva", "{list}");
+    let (status, same) = test.scim(&entra, "PATCH", &paths[0], rename("new-eva")).await;
+    assert_eq!((status, &same["active"]), (200, &json!(false)));
+
+    // The ids of the two claims are not mixed up, whichever of two people comes first.
+    let other = test.arrives_as(identity("oid-bob", "new-eva")).await.unwrap();
+    assert!(test.person(&other).await.is_some_and(|other| Some(&other) != account.as_ref()));
+    // The provider does not see the id from the former claim, and sends the new one.
+    let bob = test.scim(&entra, "GET", &paths[1], Value::Null).await.1;
+    assert_eq!((&bob["userName"], &bob["externalId"]), (&json!("bob"), &Value::Null), "{bob}");
+    // Another change before that does not lose it.
+    let name = patch_op(json!([{"op": "replace", "path": "displayName", "value": "Bob"}]));
+    assert_eq!(test.scim(&entra, "PATCH", &paths[1], name).await.0, 200);
+    test.arrives_as(identity("bob-1", "oid-bob")).await.unwrap();
+    let filter = "/Users?filter=externalId eq \"bob-1\"";
+    let list = test.scim(&entra, "GET", filter, Value::Null).await.1;
+    assert_eq!(list["Resources"][0]["userName"], "bob", "{list}");
+    let (status, bob) = test.scim(&entra, "PATCH", &paths[1], rename("bob-2")).await;
+    assert_eq!((status, &bob["externalId"]), (200, &json!("bob-2")), "{bob}");
+    let bob = test.arrives_as(identity("bob-2", "unknown")).await.unwrap();
+    setup::prepare(&*test.app.db, &configuration(claim.clone())).await.unwrap();
+    assert_eq!(test.person(&bob).await, account);
+}
+
+#[tokio::test]
+async fn scim_lists_and_describes_itself() {
+    let (test, admin) = Test::new().await;
+    let okta = test.provider(&admin).await;
+    for name in ["a", "b", "c"] {
+        let user =
+            json!({"userName": name, "emails": [{"value": format!("{name}@x"), "type": "work"}]});
+        assert_eq!(test.scim(&okta, "POST", "/Users", user).await.0, 201);
+    }
+    let names = async |query: &str| {
+        let (status, list) = test.scim(&okta, "GET", &format!("/Users{query}"), Value::Null).await;
+        assert_eq!(status, 200, "{query}: {list}");
+        let found = list["Resources"].as_array().unwrap();
+        assert_eq!(list["itemsPerPage"], found.len());
+        let names: Vec<_> = found.iter().map(|user| user["userName"].as_str().unwrap()).collect();
+        (
+            names.concat(),
+            list["totalResults"].as_i64().unwrap(),
+            list["startIndex"].as_i64().unwrap(),
+        )
+    };
+    let abc = |names: &str, total, start| (names.to_owned(), total, start);
+    assert_eq!(names("").await, abc("abc", 3, 1));
+    assert_eq!(names("?startIndex=2&count=1").await, abc("b", 3, 2));
+    assert_eq!(names("?startIndex=-1&count=2").await, abc("ab", 3, 1));
+    assert_eq!(names("?count=-5").await, abc("", 3, 1));
+    assert_eq!(names("?startIndex=9").await, abc("", 3, 9));
+    // With a filter, in any order, but always the same one.
+    let some = async |page: &str| names(&format!("?filter=userName ge \"b\"{page}")).await;
+    let (first, second) = (some("&count=1").await, some("&startIndex=2").await);
+    assert_eq!(some("").await, (first.0.clone() + &second.0, 2, 1));
+    assert_eq!((first.0.len(), first.1, second.0.len(), second.1, second.2), (1, 2, 1, 2, 2));
+    assert_eq!(names("?filter=emails[value eq \"b@x\"]&attributes=userName").await, abc("b", 1, 1));
+
+    let mails = "/Users?attributes=emails.value&count=1";
+    let user = test.scim(&okta, "GET", mails, Value::Null).await.1["Resources"][0].clone();
+    assert_eq!((&user["emails"], &user["userName"]), (&json!([{"value": "a@x"}]), &Value::Null));
+    assert!(user["id"].is_string());
+
+    for (method, path, body, status, kind) in [
+        ("GET", "/Users?filter=x", Value::Null, 400, json!("invalidFilter")),
+        ("GET", "/Users?count=x", Value::Null, 400, json!("invalidValue")),
+        ("GET", "/Users/x", Value::Null, 404, Value::Null),
+        ("GET", "/Nothing", Value::Null, 404, Value::Null),
+        ("POST", "/Users", json!({}), 400, json!("invalidValue")),
+        ("POST", "/Users", json!([1]), 400, json!("invalidSyntax")),
+        ("POST", "/Users", Value::Null, 400, json!("invalidSyntax")),
+        ("POST", "/Users", json!({"userName": "x".repeat(401)}), 400, json!("invalidValue")),
+        (
+            "POST",
+            "/Users",
+            json!({"userName": "x", "externalId": "x".repeat(401)}),
+            400,
+            json!("invalidValue"),
+        ),
+        (
+            "POST",
+            "/Users",
+            json!({"userName": "x", "displayName": "x".repeat(70_000)}),
+            400,
+            json!("invalidValue"),
+        ),
+        ("DELETE", "/Users", Value::Null, 405, Value::Null),
+        ("POST", "/Schemas", json!({}), 405, Value::Null),
+        ("GET", "/Schemas?filter=x", Value::Null, 403, Value::Null),
+        ("GET", "/ResourceTypes/Group", Value::Null, 404, Value::Null),
+        ("GET", "/Schemas/x", Value::Null, 404, Value::Null),
+        ("POST", "/Bulk", json!({}), 501, Value::Null),
+    ] {
+        let (found, problem) = test.scim(&okta, method, path, body).await;
+        assert_eq!((found, &problem["scimType"]), (status, &kind), "{method} {path}: {problem}");
+    }
+    let id = user["id"].as_str().unwrap();
+    let refused = patch_op(json!([{"op": "remove", "path": "active"}]));
+    let (status, problem) = test.scim(&okta, "PATCH", &format!("/Users/{id}"), refused).await;
+    assert_eq!((status, &problem["scimType"]), (400, &json!("mutability")));
+
+    for address in [
+        "/ServiceProviderConfig",
+        "/ResourceTypes/User",
+        "/Schemas/urn:ietf:params:scim:schemas:core:2.0:User",
+    ] {
+        let (status, about) = test.scim(&okta, "GET", address, Value::Null).await;
+        assert_eq!((status, &about["meta"]["location"]), (200, &json!(format!("{SCIM}{address}"))));
+    }
+    for address in ["/ResourceTypes", "/Schemas"] {
+        assert_eq!(test.scim(&okta, "GET", address, Value::Null).await.1["totalResults"], 1);
     }
 }

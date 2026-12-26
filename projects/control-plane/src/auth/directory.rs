@@ -84,6 +84,7 @@ async fn check(
     guess.settle(&account, right).await?;
 
     let identity = Identity {
+        former_id: None,
         provider: "ldap",
         external_id: username.clone(),
         display_name: entry.display_name.clone().unwrap_or_else(|| username.clone()),
@@ -219,6 +220,10 @@ mod tests {
         async fn sign_in_failed(&self, username: &str) -> db::Result<()> {
             *self.failures.lock().unwrap().entry(username.into()).or_default() += 1;
             Ok(())
+        }
+
+        async fn rename_identity(&self, _: &str, _: &str, _: &str) -> db::Result<()> {
+            unreachable!()
         }
 
         async fn save_identity(&self, new: &NewIdentity<'_>) -> db::Result<(Uuid, bool)> {

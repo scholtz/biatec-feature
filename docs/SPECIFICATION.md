@@ -141,6 +141,7 @@ Keys are 256-bit random values. Only SHA-256 hashes are stored. Hashes of SDK ke
 - **Active Directory over LDAP(S)**: service bind, user search, user bind. Nested groups resolve through `LDAP_MATCHING_RULE_IN_CHAIN`.
 - **Entra ID and any OpenID Connect provider**: authorization code flow with PKCE.
 - **Local accounts** (Argon2id) for bootstrap and emergencies.
+- **SCIM 2.0** (RFC 7643 and 7644): the identity provider creates, changes and disables the accounts for OpenID Connect at `/api/v1/scim/v2`, with an administrator's token of the operator's organization. `externalId` has to be the claim that identifies the person at sign-in; names and email addresses never connect an account. Users only so far. Filters, pages, `PUT` and `PATCH` are supported; bulk requests, sorting, ETags and passwords are not, and `ServiceProviderConfig` says so. There is one deviation from the standard: `active` cannot be removed, because both answers to whether the person may sign in would be a guess.
 
 Roles are bound to a user or directory group, optionally limited to a project and an environment.
 

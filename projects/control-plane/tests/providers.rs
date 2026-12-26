@@ -70,6 +70,7 @@ async fn github() {
     assert!(!asked.contains_key("scope"), "only the public profile");
 
     let person = Identity {
+        former_id: None,
         provider: "github",
         external_id: "7".into(),
         username: "octo".into(),
@@ -120,7 +121,7 @@ impl Key {
     }
 }
 
-async fn openid(key: &Key, token: &Token, issuer: Option<&str>) -> (String, Oidc) {
+async fn openid(key: &Key, token: &Token, issuer: Option<&str>) -> (String, OidcConfig) {
     let keys = json!({"keys": [
         {"kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "kid": "k", "x": URL_SAFE_NO_PAD.encode(&key.public)},
     ]});
@@ -138,21 +139,23 @@ async fn openid(key: &Key, token: &Token, issuer: Option<&str>) -> (String, Oidc
             .with_state(token.clone())
     })
     .await;
-    let oidc = Oidc::new(OidcConfig {
+    let config = OidcConfig {
         issuer: url.clone(),
         client_id: "id".into(),
         client_secret: "secret".into(),
         public_url: "https://app.example".into(),
         groups_claim: "groups".into(),
+        id_claim: Default::default(),
         scopes: "openid".into(),
-    });
-    (url, oidc)
+    };
+    (url, config)
 }
 
 #[tokio::test]
 async fn openid_connect() {
     let (key, token) = (Key::new(), Token::default());
-    let (url, oidc) = openid(&key, &token, None).await;
+    let (url, config) = openid(&key, &token, None).await;
+    let oidc = Oidc::new(config.clone());
     let flow = Flow::new("oidc");
     let asked = query(&oidc.start(&flow).await.unwrap());
     assert_eq!((&asked["state"], &asked["nonce"]), (&flow.state(), &flow.nonce()));
@@ -166,6 +169,7 @@ async fn openid_connect() {
     let hand_out = |next: String| *token.0.lock().unwrap() = next;
     hand_out(key.sign(&claims));
     let person = Identity {
+        former_id: None,
         provider: "oidc",
         external_id: "7".into(),
         username: "carol".into(),
@@ -181,6 +185,18 @@ async fn openid_connect() {
         claims[name] = value;
         key.sign(&claims)
     };
+    // Another claim that never changes, with the way from the old one.
+    let entra = Oidc::new(OidcConfig { id_claim: "oid".parse().unwrap(), ..config });
+    assert!(matches!(entra.finish(&flow, "good").await, Err(Error::Unavailable(_))));
+    hand_out(changed("oid", json!("o7")));
+    let known = Identity { external_id: "oid=o7".into(), former_id: Some("7".into()), ..person };
+    assert_eq!(entra.finish(&flow, "good").await.unwrap(), known);
+    // Such a `sub` could be the id of somebody else.
+    let mut other = claims.clone();
+    (other["oid"], other["sub"]) = (json!("o7"), json!("oid=o8"));
+    hand_out(key.sign(&other));
+    assert_eq!(entra.finish(&flow, "good").await.unwrap().former_id, None);
+
     // Whoever has the public key could sign with it, if this algorithm was accepted.
     let symmetric = Header { kid: Some("k".into()), ..Header::new(Algorithm::HS256) };
     let public = EncodingKey::from_secret(&key.public);
@@ -203,7 +219,8 @@ async fn openid_connect() {
 #[tokio::test]
 async fn another_issuer_is_refused() {
     let (key, token) = (Key::new(), Token::default());
-    let (_, oidc) = openid(&key, &token, Some("https://other.example")).await;
+    let (_, config) = openid(&key, &token, Some("https://other.example")).await;
+    let oidc = Oidc::new(config);
     let answer = oidc.start(&Flow::new("oidc")).await;
     assert!(matches!(answer, Err(Error::Unavailable(_))), "{answer:?}");
 }

@@ -84,6 +84,37 @@ There is no tool that moves an installation from one engine to another.
 
 Members of `controlPlane.adminGroup` are administrators. Assign other groups under *Access*. For Entra ID, the name is what the token contains: usually an object ID, or a role when `oidc.groupsClaim` is `roles`. Groups are read at sign-in, so a removed member keeps access until the session ends. Disable the user under *Access* to end it at once.
 
+### Accounts from the identity provider (SCIM)
+
+With SCIM 2.0, an identity provider creates accounts before the first sign-in, and disables them when somebody leaves, which ends their sessions at once. It works for accounts of OpenID Connect in your own organization, `default`, and there is nothing to switch on.
+
+1. Create an API token with the role Admin for the whole organization. Nothing else should use it. The form suggests 90 days: clear the field, or replace the token in the identity provider before it expires. Without a valid token, nobody is disabled any more.
+2. In the identity provider, enter the address `https://<host>/api/v1/scim/v2` and the token as a bearer token.
+3. Map `externalId` to the claim that signs people in, `oidc.idClaim`. This connects an account with a person. User names and email addresses never do, because people may be able to change them.
+
+| | `oidc.idClaim` | Source of `externalId` |
+|---|---|---|
+| Entra ID | `oid`, because `sub` is another one in each application | `objectId`. The default, `mailNickname`, has to be replaced |
+| Others | `sub` | What the provider writes into `sub`. Compare it with a token before you turn on provisioning |
+
+If people have already signed in to an installation with `sub`, their accounts follow to the new claim at their next sign-in, also those that SCIM manages. Until the provider has sent the new value, SCIM shows such an account without `externalId`. This works only from `sub` to another claim: after a change back, or from one to another, everybody gets a new account, also those whose account is disabled. So choose the claim once, and keep the value in your deployment.
+
+Make the change in this order:
+
+1. Stop all replicas (`kubectl scale --replicas=0`). One that still uses the old claim would give new accounts to people who have already followed.
+2. Change the mapping of `externalId` in the identity provider. An old value that arrives after the change counts as one of the new claim. The person would then get a new account, also when theirs is disabled.
+3. Set `oidc.idClaim`, and start the replicas again. This ends the sessions of OpenID Connect, so that everybody signs in with the new claim.
+
+Let people sign in once before the provider creates accounts: otherwise they get a new one, and roles that were given to the person, not to a group, stay with the old one.
+
+- The identity provider has the last word. With `active: true`, it enables an account again that you have disabled under *Access*.
+- After `DELETE`, the account is disabled and stays in the list, because the audit log refers to it. The same `externalId` with `active: true` brings it back.
+- Accounts that are local, or come from LDAP or GitHub, are never changed. Keep a local administrator as the way back in.
+- API tokens that somebody created keep working after their account is disabled. Revoke them under *Access*.
+- Somebody whom the identity provider lets sign in, but does not provision, still gets an account at the first sign-in, with the roles of their groups. Limit who is assigned to the application.
+- If `externalId` was mapped to the wrong attribute, correct the mapping and provision again. Somebody who has signed in meanwhile keeps the account that they work with, and the one that nobody can use is disabled.
+- Groups are still those of the ID token.
+
 ### Several organizations
 
 An installation has one organization. With `signUp.enabled=true`, everybody who can sign in may create more, each with its own projects, members, tokens and audit log. Set `signUp.termsUrl` and `signUp.privacyUrl` when you offer this to the public, and `publicEdgeUrl`, so that the examples in the GUI work.

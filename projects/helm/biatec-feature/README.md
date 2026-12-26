@@ -35,7 +35,7 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 | `syncIngress.*` | disabled | gRPC for edges in other clusters; the ingress controller must support gRPC |
 | `database.caConfigMap` | | ConfigMap with `ca.crt`, for a database with a private CA. The file is `/etc/database-ca/ca.crt` |
 | `ldap.*` | | Sign-in with Active Directory |
-| `oidc.*` | | Sign-in with Entra ID, Keycloak or another OpenID Connect provider |
+| `oidc.*` | | Sign-in with Entra ID, Keycloak or another OpenID Connect provider. `oidc.idClaim` identifies the person: `sub`, or `oid` for SCIM with Entra ID |
 | `github.clientId` | | Sign-in with an OAuth app of GitHub |
 | `signUp.enabled` | `false` | Everybody who can sign in may create an organization of their own |
 | `signUp.maxOrganizations` | `200` | Sign-up closes at this number. Give every edge 10 MiB of memory for each organization, and every replica of the control plane 5 MiB |

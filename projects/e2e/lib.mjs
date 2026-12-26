@@ -109,6 +109,20 @@ export class Session {
   }
 }
 
+/** Follows the flow like a browser, up to the way back. Only this machine needs name mapping. */
+export async function openIdFlow(subject, claims) {
+  const local = (url) => url.replace('http://identity:8090', 'http://127.0.0.1:18090');
+  const start = await fetch(`${api[0]}/api/v1/auth/oidc/start`, { redirect: 'manual' });
+  const cookie = start.headers.get('set-cookie').split(';')[0];
+  const login = await fetch(local(start.headers.get('location')), {
+    method: 'POST',
+    redirect: 'manual',
+    body: new URLSearchParams({ username: subject, claims: JSON.stringify(claims) }),
+    headers: { Host: 'identity:8090' },
+  });
+  return { callback: login.headers.get('location'), cookie };
+}
+
 export async function evaluate(base, key, flag, context = {}) {
   const response = await fetch(`${base}/ofrep/v1/evaluate/flags/${flag}`, {
     method: 'POST',

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::Postgres;
-use crate::db::{Accounts, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
 
 #[async_trait]
 impl Accounts for Postgres {
@@ -74,13 +74,29 @@ impl Accounts for Postgres {
         Ok(row.bind(username).fetch_optional(&self.pool).await?)
     }
 
+    async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
+        let renamed = sqlx::query(
+            "update users set external_id = $3 where provider = $1 and external_id = $2
+                 and not exists (select 1 from users where provider = $1 and external_id = $3)",
+        )
+        .bind(provider)
+        .bind(from)
+        .bind(to)
+        .execute(&self.pool)
+        .await;
+        match renamed.map_err(Error::from) {
+            // The other one was added at the same moment.
+            Ok(_) | Err(Error::Unique(_)) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
+        let mut tx = self.pool.begin().await?;
         let row = sqlx::query_as(
             "insert into users (id, provider, external_id, username, display_name, groups)
              values ($1, $2, $3, $4, $5, $6)
-             on conflict (provider, external_id) do update
-             set username = excluded.username, display_name = excluded.display_name,
-                 groups = excluded.groups
+             on conflict (provider, external_id) do update set groups = excluded.groups
              returning id, disabled",
         )
         .bind(Uuid::new_v4())
@@ -89,7 +105,19 @@ impl Accounts for Postgres {
         .bind(identity.username)
         .bind(identity.display_name)
         .bind(identity.groups);
-        Ok(row.fetch_one(&self.pool).await?)
+        let (id, disabled) = row.fetch_one(&mut *tx).await?;
+        // With the lock on the account, this sees whether it was provisioned meanwhile.
+        sqlx::query(
+            "update users set username = $2, display_name = $3 where id = $1
+                 and not exists (select 1 from provisioned_users where person = $1)",
+        )
+        .bind(id)
+        .bind(identity.username)
+        .bind(identity.display_name)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok((id, disabled))
     }
 
     async fn finish_flow(&self, state_hash: &[u8]) -> Result<bool> {

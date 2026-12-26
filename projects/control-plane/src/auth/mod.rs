@@ -365,6 +365,8 @@ pub trait Provider: Send + Sync {
 pub struct Identity {
     pub provider: &'static str,
     pub external_id: String,
+    /// What the account was known by before the operator chose another claim.
+    pub former_id: Option<String>,
     pub username: String,
     pub display_name: String,
     pub groups: Vec<String>,
@@ -375,6 +377,8 @@ pub struct SignedIn {
     person: Uuid,
     /// Of a local account, the one that the password was compared with.
     password_hash: Option<String>,
+    /// Of others, what the provider knows the person by.
+    external_id: Option<String>,
 }
 
 /// A password that somebody tries, with the limit on wrong ones.
@@ -459,7 +463,9 @@ async fn login_local(guess: &Guess<'_>) -> Result<SignedIn> {
         tokio::task::spawn_blocking(check).await.map_err(|e| Error::Internal(e.to_string()))?;
     guess.settle(guess.username, id.is_some() && password_hash.is_some()).await?;
     match (id, password_hash) {
-        (Some(person), Some(password_hash)) => Ok(SignedIn { person, password_hash }),
+        (Some(person), Some(password_hash)) => {
+            Ok(SignedIn { person, password_hash, external_id: None })
+        }
         _ => Err(Error::InvalidCredentials),
     }
 }
@@ -467,6 +473,9 @@ async fn login_local(guess: &Guess<'_>) -> Result<SignedIn> {
 /// Creates or updates the account of a directory user.
 pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<SignedIn> {
     let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
+    if let Some(former) = &identity.former_id {
+        accounts.rename_identity(identity.provider, former, &identity.external_id).await?;
+    }
     let account = NewIdentity {
         provider: identity.provider,
         external_id: &identity.external_id,
@@ -477,7 +486,10 @@ pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<Sig
     let (id, disabled) = accounts.save_identity(&account).await?;
     match disabled {
         true => Err(Error::InvalidCredentials),
-        false => Ok(SignedIn { person: id, password_hash: None }),
+        false => {
+            let external_id = Some(identity.external_id);
+            Ok(SignedIn { person: id, password_hash: None, external_id })
+        }
     }
 }
 
@@ -490,6 +502,7 @@ pub async fn start_session(app: &App, who: SignedIn) -> Result<String> {
         hash: &sha256(&session),
         person: user,
         password_hash: who.password_hash.as_deref(),
+        external_id: who.external_id.as_deref(),
         hours: SESSION_HOURS,
     };
     if !tx.start_session(&new).await? {

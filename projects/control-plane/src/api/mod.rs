@@ -10,6 +10,7 @@ mod installation;
 mod mcp;
 mod organizations;
 mod projects;
+pub mod scim;
 mod sign_in;
 mod webhooks;
 
@@ -278,6 +279,7 @@ const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;
 pub fn router(app: App) -> Router {
     Router::new()
         .nest("/api/v1", api())
+        .nest(scim::PATH, scim::router())
         .fallback(|| async { Error::NotFound(Message::AddressNotFound) })
         .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES + mcp::ENVELOPE_BYTES))
         .layer(axum::middleware::from_fn(messages::localize))

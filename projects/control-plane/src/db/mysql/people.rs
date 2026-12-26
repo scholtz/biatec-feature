@@ -55,10 +55,12 @@ impl People for Session {
         // time would both have that lock and wait for each other.
         let seen = sqlx::query(
             "update users set last_login_at = now(6)
-             where id = ? and not disabled and (? is null or password_hash = ?)",
+             where id = ? and not disabled and (? is null or password_hash = ?)
+                 and (? is null or external_id = ?)",
         );
-        let hash = session.password_hash;
+        let (hash, external_id) = (session.password_hash, session.external_id);
         let seen = seen.bind(session.person).bind(hash).bind(hash);
+        let seen = seen.bind(external_id).bind(external_id);
         if seen.execute(&mut *self.0).await?.rows_affected() == 0 {
             return Ok(false);
         }

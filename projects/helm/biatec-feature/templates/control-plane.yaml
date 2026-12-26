@@ -58,6 +58,7 @@ spec:
             - { name: OIDC_ISSUER, value: {{ .issuer | quote }} }
             - { name: OIDC_CLIENT_ID, value: {{ required "oidc.clientId is required" .clientId | quote }} }
             - { name: OIDC_GROUPS_CLAIM, value: {{ .groupsClaim | quote }} }
+            - { name: OIDC_ID_CLAIM, value: {{ .idClaim | quote }} }
             - { name: OIDC_SCOPES, value: {{ .scopes | quote }} }
             {{- end }}
             {{- end }}

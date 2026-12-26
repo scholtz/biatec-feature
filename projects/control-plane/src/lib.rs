@@ -15,6 +15,7 @@ pub mod limits;
 pub mod logging;
 pub mod messages;
 pub mod model;
+pub mod scim;
 pub mod setup;
 pub mod stats;
 pub mod webhooks;

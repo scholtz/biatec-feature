@@ -20,7 +20,8 @@ pub trait People: Send {
     async fn person(&mut self, id: Uuid) -> Result<Person>;
 
     /// In the organization where the person has worked last. False when the account is disabled
-    /// or has another password by now: whoever changes that ends only the sessions that exist.
+    /// or has another password or external id by now: whoever changes that ends only the
+    /// sessions that exist.
     async fn start_session(&mut self, session: &NewSession<'_>) -> Result<bool>;
     async fn end_sessions_of(&mut self, person: Uuid) -> Result<()>;
 }
@@ -37,6 +38,8 @@ pub struct NewSession<'a> {
     pub person: Uuid,
     /// The one that was compared with the password of this sign-in, if any was.
     pub password_hash: Option<&'a str>,
+    /// The one that a provider confirmed, if any did.
+    pub external_id: Option<&'a str>,
     pub hours: i32,
 }
 

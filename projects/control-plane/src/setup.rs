@@ -76,6 +76,13 @@ pub async fn prepare(db: &dyn Database, config: &Config) -> Result<()> {
     if let Some(group) = &config.admin_group {
         tx.ensure_role(&administrator(None, Some(&group.to_lowercase()))).await?;
     }
+    if let Some(scim) = &config.auth.scim {
+        // After the operator chose another claim. At the next sign-in, people get the account
+        // that the identity provider manages. It could not end the sessions of another one.
+        for person in tx.signed_in_without(&scim.id_claim.key("")).await? {
+            tx.end_sessions_of(person).await?;
+        }
+    }
     tx.commit().await?;
     Ok(())
 }
