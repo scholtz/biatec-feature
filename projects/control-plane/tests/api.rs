@@ -3177,6 +3177,12 @@ async fn an_identity_provider_manages_groups() {
     let stranger = test.arrives("stranger", "stranger", &["other"]).await.unwrap();
     assert!(!may(&stranger).await);
 
+    // The list says who belongs to the provider.
+    let users = test.ok(&admin, "GET", "/users", json!({})).await;
+    let managed = users.as_array().unwrap().iter().filter(|user| user["provisioned"] == true);
+    let managed: Vec<_> = managed.map(|user| user["username"].as_str().unwrap()).collect();
+    assert_eq!(managed, ["bob", "eva"]);
+
     // The groups of the token count until the provider says something about the person.
     let empty = json!({"displayName": "Empty"});
     assert_eq!(test.scim(&entra, "POST", "/Groups", empty).await.0, 201);

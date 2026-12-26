@@ -62,6 +62,8 @@ pub struct UserRecord {
     pub created_at: Timestamp,
     pub last_login_at: Option<Timestamp>,
     pub last_organization: Option<String>,
+    /// The identity provider manages the account with SCIM.
+    pub provisioned: bool,
 }
 
 #[derive(Debug, Serialize)]

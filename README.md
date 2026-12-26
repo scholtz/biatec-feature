@@ -7,6 +7,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 - **Works without the management server.** Every environment runs its own edges with a complete copy of its flags. New edges start from their peers when the control plane and the database are down.
 - **No SDK of its own.** Applications use the unmodified OpenFeature providers for OFREP or flagd.
 - **Made for companies.** Active Directory, OpenID Connect, roles by project and environment, approval by a second person, audit log.
+- **Follows your identity provider.** With SCIM 2.0, it creates accounts and manages groups. When somebody leaves, it disables the account, which ends the sessions at once. [How to connect](https://feature.biatec.io/docs/scim)
 - **Open to AI assistants.** They can read, try out, change and propose over the Model Context Protocol (MCP), with the permissions of an API token. [How to connect](https://feature.biatec.io/docs/assistants)
 - **Tells your other systems.** Webhooks send each change as a signed message. [How it works](https://feature.biatec.io/docs/webhooks)
 

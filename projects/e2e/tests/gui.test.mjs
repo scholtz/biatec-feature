@@ -20,8 +20,14 @@ async function signIn(username, password) {
   opened.on('pageerror', (e) => problems.push(e.message));
   // The browser logs expected answers such as 401 before the sign-in, 404 for things that somebody else deleted, 409 for approvals and 422 for mistakes.
   opened.on('console', (m) => m.type() === 'error' && !/status of (401|404|409|422)/.test(m.text()) && problems.push(m.text()));
+  // Chrome starts together with the other test files, which takes long on a busy computer.
+  const open = new Set();
+  opened.on('request', (r) => open.add(r.url()));
+  for (const end of ['requestfinished', 'requestfailed']) opened.on(end, (r) => open.delete(r.url()));
   await opened.goto(`${base}/projects/${project}/flags`);
-  await opened.getByLabel('User name').waitFor();
+  await opened.getByLabel('User name').waitFor({ timeout: 20_000 }).catch((cause) => {
+    throw new Error(`No sign-in form. Requests without an answer: ${[...open].join(', ') || 'none'}`, { cause });
+  });
   if (await opened.getByText('Local account').isVisible()) await opened.getByText('Local account').click();
   await opened.getByLabel('User name').fill(username);
   await opened.getByLabel('Password').fill(password);

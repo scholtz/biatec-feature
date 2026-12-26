@@ -10,8 +10,10 @@ impl Catalog for SqlServer {
     async fn users(&self) -> Result<Vec<UserRecord>> {
         let rows =
             sql("select id, provider, external_id, username, display_name, groups, disabled,
-                 created_at, last_login_at, last_organization
-             from users order by username");
+                 created_at, last_login_at, last_organization,
+                 cast(iif(exists (select 1 from provisioned_users where person = u.id), 1, 0) as bit)
+                     as provisioned
+             from users u order by username");
         rows.all(&mut self.connection().await?).await
     }
 

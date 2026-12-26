@@ -35,6 +35,20 @@ for (const [username, display_name, role] of [['adam', 'Adam Kral', 'editor'], [
   await admin.call('POST', '/role-bindings', { user_id: id, role, project: 'shop' });
 }
 await admin.call('POST', '/role-bindings', { group_name: 'shop-developers', role: 'editor', project: 'shop' });
+// Two people and their group from an identity provider, with a token that the picture does not show.
+const { id: tokenId, token } = await admin.call('POST', '/tokens', { name: 'identity provider', role: 'admin' });
+const scim = async (path, body) => {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/scim+json' };
+  const response = await fetch(`${base}/api/v1/scim/v2${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (response.status !== 201) throw new Error(`${path}: ${await response.text()}`);
+  return { value: (await response.json()).id };
+};
+const members = [];
+for (const [userName, displayName] of [['jana', 'Jana Horak'], ['tomas', 'Tomas Urban']]) {
+  members.push(await scim('/Users', { userName, displayName, externalId: `id-${userName}` }));
+}
+await scim('/Groups', { displayName: 'shop-developers', members });
+await admin.call('DELETE', `/tokens/${tokenId}`);
 await admin.call('POST', '/tokens', { name: 'deployment pipeline', role: 'editor', project: 'shop', expires_in_days: 90 });
 
 await admin.call('POST', '/projects/shop/experiments', {
@@ -125,6 +139,9 @@ await reviewer.getByText('Nothing is waiting for approval').waitFor();
 
 await open('/access');
 await picture('access');
+await page.getByText('Managed through SCIM').first().waitFor();
+await page.getByRole('heading', { name: 'Users', exact: true }).evaluate((heading) => heading.closest('section').scrollIntoView());
+await picture('users');
 await open('/projects/shop/audit');
 await page.getByRole('button', { name: 'Details' }).first().click();
 await picture('audit');

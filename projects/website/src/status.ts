@@ -82,6 +82,7 @@ export const product: Group[] = [
       { id: 'logic', status: 'full', evidence: 'projects/e2e/tests/gui.test.mjs' },
       { id: 'edge', status: 'full', evidence: 'projects/e2e/outage.test.mjs' },
       { id: 'signIn', status: 'full', evidence: 'projects/e2e/tests/sign-in.test.mjs' },
+      { id: 'scim', status: 'full', evidence: 'projects/e2e/tests/scim.test.mjs' },
       { id: 'governance', status: 'full', evidence: 'projects/control-plane/tests/api.rs' },
       { id: 'experiments', status: 'full', evidence: experiment },
       { id: 'usage', status: 'full', evidence: experiment },

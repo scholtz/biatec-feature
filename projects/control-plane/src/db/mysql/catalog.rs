@@ -9,8 +9,9 @@ impl Catalog for MySql {
     async fn users(&self) -> Result<Vec<UserRecord>> {
         let rows = sqlx::query_as(
             "select id, provider, external_id, username, display_name, `groups`, disabled,
-                 created_at, last_login_at, last_organization
-             from users order by username",
+                 created_at, last_login_at, last_organization,
+                 exists (select 1 from provisioned_users where person = u.id) as provisioned
+             from users u order by username",
         );
         Ok(rows.fetch_all(&self.pool).await?)
     }
