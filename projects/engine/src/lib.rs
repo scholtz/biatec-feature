@@ -150,6 +150,10 @@ struct Flag {
     metadata: Map<String, Value>,
 }
 
+/// Metadata of a flag with a running experiment, in the definition for
+/// in-process providers only.
+pub const EXPOSURE_MARKER: &str = "biatecExposure";
+
 /// A validated, immutable set of flags.
 #[derive(Debug, Default)]
 pub struct FlagSet {
@@ -298,6 +302,9 @@ impl Flag {
         };
         let mut metadata = set_metadata.clone();
         metadata.extend(raw.metadata);
+        // For in-process providers. An answer from here already says whether
+        // the unit takes part.
+        metadata.remove(EXPOSURE_MARKER);
         Ok(Self {
             enabled: raw.state == State::Enabled,
             variants: raw.variants,

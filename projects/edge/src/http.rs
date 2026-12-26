@@ -519,6 +519,10 @@ struct ExposureEvent {
     flag: String,
     variant: String,
     targeting_key: String,
+    /// From in-process providers, which cannot know whether the unit takes
+    /// part in the experiment. Without it the sender has decided.
+    #[serde(default)]
+    context: Option<serde_json::Map<String, Value>>,
 }
 
 #[derive(Deserialize)]
@@ -562,15 +566,33 @@ async fn collect(
         return invalid("texts must not have NUL characters");
     }
     let project = &caller.project.snapshot.project;
+    let now = app.clock.unix();
+    // Checking who takes part costs as much as evaluating, and all events of a
+    // request share the capacity of a bulk evaluation. The SDK sends few of
+    // them at a time; what exceeds it does not count, because the rule is too
+    // expensive to check.
+    let (mut left, started) = (BULK_STEPS, BULK_STEPS);
     for event in batch.exposures {
         if caller.may_see(&event.flag)
             && caller.project.flags.has_variant(&event.flag, &event.variant)
             && let Some(experiment) = caller.project.experiment(&event.flag)
+            && match event.context {
+                None => true,
+                Some(mut context) => {
+                    context.extend(app.context_values.iter().map(|(k, v)| (k.clone(), v.clone())));
+                    context.insert("targetingKey".into(), event.targeting_key.clone().into());
+                    caller
+                        .project
+                        .exposed(&event.flag, &Value::Object(context), now, &mut left)
+                        .is_some()
+                }
+            }
         {
             let unit = unit(project, &event.targeting_key);
             app.events.exposure(project, &experiment.id, unit, &event.variant);
         }
     }
+    app.charge(&caller, started - left);
     // The control plane stores only what a running experiment uses.
     let metrics = match caller.project.has_experiments() {
         true => batch.metrics,
@@ -962,6 +984,23 @@ mod tests {
         let batch = app.events.next_batch().unwrap();
         assert_eq!(batch.exposures.len(), 2, "the evaluation of `u` and the event of `web`");
         assert_eq!(batch.evaluations.iter().map(|e| e.count).sum::<u64>(), 2);
+    }
+
+    #[tokio::test]
+    async fn in_process_exposures_with_a_context_count_only_for_participants() {
+        let app = app(0, json!({}));
+        app.store.install(with_experiment(), false).unwrap();
+        let event = |key: &str, context: Value| json!({"flag": "public", "variant": "on", "targetingKey": key, "context": context});
+        let body = json!({"exposures": [
+            event("u", json!({"plan": "pro"})),
+            event("s", json!({"staff": true})),
+            // The key of the event wins over what the context says.
+            event("k", json!({"targetingKey": "s", "staff": false})),
+        ]})
+        .to_string();
+        assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
+        let batch = app.events.next_batch().unwrap();
+        assert_eq!(batch.exposures.len(), 2, "not the member of staff");
     }
 
     #[tokio::test(start_paused = true)]

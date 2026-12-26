@@ -120,3 +120,44 @@ test('events are delivered by themselves', async () => {
   assert.equal(requests.length, 1);
   await events.close();
 });
+
+test('an in-process provider sends its context, so that the edge can decide who takes part', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  const circular = {};
+  circular.self = circular;
+  events.hook.after({ context: { targetingKey: 'u1', plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after({ context: { targetingKey: 'u1', plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  // An answer of the edge says it already, and keeps its context to itself.
+  events.hook.after({ context: { targetingKey: 'u2', plan: 'pro' } }, { flagKey: 'f', variant: 'on', flagMetadata: { experiment: 'e', biatecExposure: true } });
+  // Nothing that the edge could read, or too much of it.
+  events.hook.after({ context: { targetingKey: 'u3', circular } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after({ context: { targetingKey: 'u4', text: 'x'.repeat(9000) } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after({ context: { targetingKey: 'u5' } }, { flagKey: 'f', variant: 'on', flagMetadata: { biatecExposure: false } });
+  await events.close();
+  assert.deepEqual(requests[0].exposures, [
+    { flag: 'f', variant: 'on', targetingKey: 'u1', context: { targetingKey: 'u1', plan: 'pro' } },
+    { flag: 'f', variant: 'on', targetingKey: 'u2' },
+  ]);
+});
+
+test('a request stays small enough for the edge, and another context is another try', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  const context = (targetingKey, plan) => ({ context: { targetingKey, plan, text: 'é'.repeat(3000) } });
+  for (let i = 0; i < 100; i++) events.hook.after(context(`u${i}`, 'pro'), { flagKey: 'f', variant: 'on', ...marked });
+  // Too large in bytes, though not in characters.
+  events.hook.after({ context: { targetingKey: 'big', text: 'é'.repeat(5000) } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after(context('u0', 'free'), { flagKey: 'f', variant: 'on', ...marked });
+  events.hook.after(context('u0', 'free'), { flagKey: 'f', variant: 'on', ...marked });
+  // Contexts that change all the time do not make an exposure each time.
+  for (let i = 0; i < 10; i++) events.hook.after({ context: { targetingKey: 'busy', now: i } }, { flagKey: 'f', variant: 'on', ...marked });
+  await events.close();
+  assert.ok(requests.length > 1);
+  assert.equal(requests.flatMap((r) => r.exposures).filter((e) => e.targetingKey === 'busy').length, 3);
+  assert.deepEqual(requests.flatMap((r) => r.exposures.map((e) => e.targetingKey)).filter((k) => k === 'big'), []);
+  assert.equal(requests.flatMap((r) => r.exposures).length, 104);
+  assert.equal(events.dropped, 1);
+  for (const r of requests) assert.ok(r.exposures.length <= 50);
+  for (const r of requests) assert.ok(JSON.stringify(r).length < 200_000);
+});

@@ -91,6 +91,7 @@ export const product: Group[] = [
       { id: 'assistants', status: 'full', evidence: 'projects/e2e/tests/mcp.test.mjs' },
       { id: 'webhooks', status: 'full', evidence: 'projects/e2e/tests/webhooks.test.mjs' },
       { id: 'schedule', status: 'partial', evidence: 'projects/e2e/tests/schedules.test.mjs' },
+      { id: 'exposure', status: 'full', evidence: 'projects/e2e/tests/experiment.test.mjs' },
       { id: 'helm', status: 'full', evidence: 'projects/e2e/kubernetes.mjs' },
       { id: 'languages', status: 'full', evidence: 'scripts/check-locales.mjs' },
     ],
@@ -99,7 +100,6 @@ export const product: Group[] = [
     id: 'planned',
     rows: [
       { id: 'importers', status: 'none' },
-      { id: 'exposure', status: 'none' },
       { id: 'warehouse', status: 'none' },
     ],
   },

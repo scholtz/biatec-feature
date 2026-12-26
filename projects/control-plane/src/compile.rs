@@ -65,10 +65,16 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
     let mut experiments = Vec::new();
     let mut budget = source.max_expanded;
     for flag in &source.flags {
-        let compiled = flag_definition(flag, &source.segments)
+        let mut compiled = flag_definition(flag, &source.segments)
             .map_err(|e| Message::InFlag { flag: (&flag.key).into(), problem: e.into() })?;
+        let running = || source.experiments.iter().filter(|e| e.flag == flag.key);
+        // An in-process provider cannot tell if the unit takes part, but it
+        // can say that an experiment is running, and the edge decides.
+        if compiled["state"] == "ENABLED" && running().next().is_some() {
+            compiled["metadata"][biatec_engine::EXPOSURE_MARKER] = true.into();
+        }
         flags.insert(flag.key.clone(), compiled);
-        for experiment in source.experiments.iter().filter(|e| e.flag == flag.key) {
+        for experiment in running() {
             experiments.push(biatec_proto::sync::Experiment {
                 id: experiment.id.clone(),
                 key: experiment.key.clone(),
@@ -115,6 +121,13 @@ pub fn observable(content: &SnapshotContent) -> Value {
         flags.retain(|_, flag| flag["state"] == "ENABLED");
         for (key, flag) in flags.iter_mut() {
             flag["client_visible"] = visible.contains(key).into();
+            // Starting an experiment changes nothing that applications get.
+            if let Some(metadata) = flag.get_mut("metadata").and_then(Value::as_object_mut) {
+                metadata.remove(biatec_engine::EXPOSURE_MARKER);
+                if metadata.is_empty() {
+                    flag.as_object_mut().map(|f| f.remove("metadata"));
+                }
+            }
             used += &flag["targeting"].to_string();
         }
     }
@@ -141,7 +154,8 @@ pub fn validate_variants(flag_type: FlagType, variants: &BTreeMap<String, Value>
 }
 
 /// Names that the edge adds itself.
-const RESERVED_METADATA: &[&str] = &["flagSetId", "revision", "experiment", "reason"];
+const RESERVED_METADATA: &[&str] =
+    &["flagSetId", "revision", "experiment", "reason", biatec_engine::EXPOSURE_MARKER];
 const MAX_METADATA: usize = 50;
 
 pub fn validate_metadata(metadata: &BTreeMap<String, Value>) -> Result<()> {
@@ -707,6 +721,38 @@ mod tests {
         assert!(!rule.matches("f", &json!({"email": "a@beta.io"}), 0, &mut 1_000));
         assert!(rule.matches("f", &json!({"email": "a@other.io"}), 0, &mut 1_000));
         assert!(observable(&content).to_string().contains("segment_beta_testers"));
+    }
+
+    #[test]
+    fn a_running_experiment_is_marked_for_in_process_providers_only() {
+        use biatec_engine::{EXPOSURE_MARKER, FlagSet};
+        let mut source = source(config(vec![], half()));
+        let marked = |content: &SnapshotContent| {
+            let document: Value = serde_json::from_str(&content.flag_configuration).unwrap();
+            document["flags"]["f"]["metadata"][EXPOSURE_MARKER] == true
+        };
+        let content = compile(&source).unwrap();
+        assert!(marked(&content));
+        // Applications and the edge do not see it, so starting an experiment is
+        // no change for them.
+        let flags = FlagSet::load(&content.flag_configuration).unwrap();
+        let answer = flags.evaluate("f", &json!({"targetingKey": "u"}), 0).unwrap();
+        assert!(!answer.metadata.contains_key(EXPOSURE_MARKER));
+        assert!(!observable(&content).to_string().contains(EXPOSURE_MARKER));
+        assert!(observable(&content)["flags"]["f"].get("metadata").is_none());
+
+        source.experiments.clear();
+        assert!(!marked(&compile(&source).unwrap()));
+        source.experiments.push(RunningExperiment {
+            id: "1".into(),
+            key: "e".into(),
+            flag: "f".into(),
+        });
+        source.flags[0].config.enabled = false;
+        assert!(!marked(&compile(&source).unwrap()), "a disabled flag has no metadata");
+        source.flags[0].metadata.insert(EXPOSURE_MARKER.into(), json!(true));
+        assert!(compile(&source).is_ok(), "validated when people write it");
+        assert!(validate_metadata(&source.flags[0].metadata).is_err());
     }
 
     #[test]
