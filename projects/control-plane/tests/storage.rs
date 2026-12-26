@@ -1542,6 +1542,10 @@ async fn provisioned_groups() {
     assert!(members.len() == 2 && names.contains(&"u0") && names.contains(&"u1"));
 
     let mut tx = db.begin().await.unwrap();
+    assert!(tx.is_named(&["x", "Id"], few.id).await.unwrap());
+    assert!(tx.is_named(&[odd], few.id).await.unwrap());
+    assert!(!tx.is_named(&[odd, "Id"], all.id).await.unwrap());
+    assert_eq!(tx.named_members(few.id).await.unwrap().len(), 2);
     for wrong in [group("few", None), group("new", Some("Id"))] {
         tx.savepoint().await.unwrap();
         assert!(matches!(tx.insert_group(&wrong).await, Err(Error::Unique(_))));

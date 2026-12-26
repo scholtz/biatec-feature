@@ -113,7 +113,7 @@ The provider can also manage who is in which group. Give roles to groups under *
 
 - The groups in the ID token count for a person until the provider puts them into a group here for the first time. From then on only the groups of SCIM count for this person, also when they are removed from the last one. So provision every group that has roles.
 - Changes apply at once, also to open sessions.
-- Two groups cannot have the same name, because both would get its roles.
+- Two groups cannot have the same name, and no name can be the `externalId` of another group, because both would get its roles.
 - Members are users that the provider has created here. Groups in groups are refused.
 - After a group is deleted, its roles stay under *Access*. A new group with the same name gets them, so remove them if you do not want that.
 - During an update from a version without groups, a replica of the old version still takes the groups from the token at a sign-in. Start to provision groups when all replicas are new.

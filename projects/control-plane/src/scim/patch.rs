@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::filter::Path;
 use super::schema::{Attribute, Document, Schema, is_empty};
@@ -46,14 +47,17 @@ impl Members {
         let given = value.map(|value| ids(path, value)).transpose();
         let named = match &path.filter {
             None => None,
-            Some(filter) => Some(filter.named().ok_or_else(|| {
-                let detail = "only values can be compared here, with 'eq' and 'or'";
-                Problem::new(Kind::InvalidPath, detail)
-            })?),
+            Some(filter) => {
+                let named = filter.named().ok_or_else(|| {
+                    let detail = "only values can be compared here, with 'eq' and 'or'";
+                    Problem::new(Kind::InvalidPath, detail)
+                })?;
+                Some(named.into_iter().map(same_id).collect())
+            }
         };
         match (operation, named) {
             (Operation::Remove, Some(named)) => {
-                self.remove_all(named.into_iter().map(str::to_owned).collect());
+                self.remove_all(named);
             }
             (Operation::Remove, None) => match given? {
                 Some(listed) => self.remove_all(listed),
@@ -82,17 +86,30 @@ impl Members {
     }
 }
 
-/// Those in a value of the attribute, or of its part `value`.
+/// Ids can be written in several ways, and are compared as texts here.
+fn same_id(id: &str) -> String {
+    id.parse::<Uuid>().map_or_else(|_| id.to_owned(), |id| id.to_string())
+}
+
+/// Those in a value of the attribute, or of its part `value`. A member without an id is an error:
+/// if it was left out, the others would seem to be all.
 fn ids(path: &Path, value: &Value) -> Result<BTreeSet<String>> {
-    let read = match path.sub {
-        Some(sub) => sub.read(value)?.map(|id| vec![id]),
-        None => path.attribute.read(value)?.map(|read| match read {
-            Value::Array(values) => values,
-            one => vec![one],
-        }),
+    let given = match value {
+        Value::Array(values) => values.as_slice(),
+        one => std::slice::from_ref(one),
     };
-    let id = |value: &Value| value.get("value").unwrap_or(value).as_str().map(str::to_owned);
-    Ok(read.iter().flatten().filter_map(id).collect())
+    let id = |given: &Value| {
+        let read = match path.sub {
+            Some(sub) => sub.read_one(given)?,
+            None => path.attribute.read_one(given)?.and_then(|read| read.get("value").cloned()),
+        };
+        let id = read.as_ref().and_then(Value::as_str).filter(|id| !id.is_empty());
+        id.map(same_id).ok_or_else(|| {
+            let detail = format!("each of the '{}' needs a 'value'", path.attribute.name);
+            Problem::new(Kind::InvalidValue, detail)
+        })
+    };
+    given.iter().map(id).collect()
 }
 
 /// The members in a whole group. `None` when it says nothing about them.
@@ -159,7 +176,10 @@ pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Patc
                 // nobody knows and those that cannot be changed are ignored.
                 for (name, value) in values {
                     match Path::parse(schema, name) {
-                        Ok(Some(path)) if !path.attribute.read_only => {
+                        Ok(Some(path))
+                            if !path.attribute.read_only
+                                && !path.sub.is_some_and(|sub| sub.read_only) =>
+                        {
                             change_at(&mut after, operation, &path, Some(value))?;
                         }
                         _ => {}
@@ -534,6 +554,10 @@ mod tests {
             ),
             (json!([{"op": "replace", "value": {"displayName": "S"}}]), (false, "", "")),
             (json!([{"op": "replace", "path": "members", "value": []}]), (true, "", "")),
+            (
+                json!([{"op": "replace", "value": {"members.type": "User", "members.display": null}}]),
+                (false, "", ""),
+            ),
         ] {
             let (replace, add, remove) = expected;
             let expected = (replace, add.to_owned(), remove.to_owned());
@@ -547,6 +571,8 @@ mod tests {
                 Kind::NoTarget,
             ),
             (json!({"op": "add", "path": "members", "value": "a"}), Kind::InvalidValue),
+            (json!({"op": "add", "path": "members", "value": [{"$ref": "a"}]}), Kind::InvalidValue),
+            (json!({"op": "replace", "path": "members", "value": [{}]}), Kind::InvalidValue),
             (json!({"op": "remove", "path": "members", "value": 5}), Kind::InvalidValue),
             (json!({"op": "add", "path": "members"}), Kind::InvalidValue),
             (json!({"op": "remove", "path": "displayName"}), Kind::Mutability),
@@ -554,11 +580,17 @@ mod tests {
             let result = patch(json!([operation]));
             assert_eq!(result.unwrap_err().kind, kind, "{operation}");
         }
+        // The last operation counts, however the id is written.
+        let id = "a1b2c3d4-0000-4000-8000-00000000000a";
+        let one = |op, id: String| json!({"op": op, "path": "members", "value": [{"value": id}]});
+        let twice = json!([one("remove", id.to_uppercase()), one("add", id.into())]);
+        assert_eq!(patch(twice), Ok((false, id.into(), String::new())));
         let whole = |group| members(&GROUP, &group).map(|ids| ids.map(|ids| ids.len()));
         assert_eq!(whole(json!({"displayName": "x"})), Ok(None));
         assert_eq!(whole(json!({"members": null})), Ok(None));
         assert_eq!(whole(json!({"Members": []})), Ok(Some(0)));
         assert_eq!(whole(json!({"members": some("ab")})), Ok(Some(2)));
+        assert!(whole(json!({"members": [{"$ref": "x"}]})).is_err());
     }
 
     #[test]

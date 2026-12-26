@@ -7,6 +7,11 @@ use crate::db::{
     ProvisionedMember, Result,
 };
 
+const MEMBERS: &str = "select p.id, u.username as name
+    from provisioned_members m join provisioned_users p on p.id = m.user_id
+        join users u on u.id = p.person
+    where m.group_id = $1 order by p.id";
+
 /// Groups for this condition or order.
 macro_rules! groups {
     ($rest:literal) => {
@@ -61,12 +66,7 @@ impl ProvisionedGroups for Postgres {
     }
 
     async fn provisioned_members(&self, group: Uuid) -> Result<Vec<ProvisionedMember>> {
-        let rows = sqlx::query_as(
-            "select p.id, u.username as name
-             from provisioned_members m join provisioned_users p on p.id = m.user_id
-                 join users u on u.id = p.person
-             where m.group_id = $1 order by p.id",
-        );
+        let rows = sqlx::query_as(MEMBERS);
         Ok(rows.bind(group).fetch_all(&self.pool).await?)
     }
 }
@@ -76,6 +76,14 @@ impl GroupProvisioning for Session {
     async fn provisioned_group(&mut self, id: Uuid) -> Result<ProvisionedGroup> {
         let row = sqlx::query_as(groups!("where g.id = $1"));
         Ok(row.bind(id).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn is_named(&mut self, names: &[&str], except: Uuid) -> Result<bool> {
+        let row = sqlx::query_scalar(
+            "select exists (select 1 from provisioned_groups
+                 where id <> $1 and (key = any($2) or external_key = any($2)))",
+        );
+        Ok(row.bind(except).bind(names).fetch_one(&mut *self.0).await?)
     }
 
     async fn insert_group(&mut self, group: &GroupToProvision<'_>) -> Result<()> {
@@ -119,6 +127,10 @@ impl GroupProvisioning for Session {
         let rows =
             sqlx::query_scalar("select user_id from provisioned_members where group_id = $1");
         Ok(rows.bind(group).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn named_members(&mut self, group: Uuid) -> Result<Vec<ProvisionedMember>> {
+        Ok(sqlx::query_as(MEMBERS).bind(group).fetch_all(&mut *self.0).await?)
     }
 
     async fn known_users(&mut self, users: &[Uuid]) -> Result<Vec<ProvisionedMember>> {

@@ -12,6 +12,11 @@ use crate::db::{
 /// Members that one statement changes. With 5000 locks it would lock the whole table.
 const AT_ONCE: usize = 1000;
 
+const MEMBERS: &str = "select p.id, u.username as name
+    from provisioned_members m join provisioned_users p on p.id = m.user_id
+        join users u on u.id = p.person
+    where m.group_id = @P1 order by p.id";
+
 /// Groups for this condition or order.
 macro_rules! groups {
     ($rest:literal) => {
@@ -66,10 +71,7 @@ impl ProvisionedGroups for SqlServer {
     }
 
     async fn provisioned_members(&self, group: Uuid) -> Result<Vec<ProvisionedMember>> {
-        let rows = sql("select p.id, u.username as name
-             from provisioned_members m join provisioned_users p on p.id = m.user_id
-                 join users u on u.id = p.person
-             where m.group_id = @P1 order by p.id");
+        let rows = sql(MEMBERS);
         rows.bind(group).all(&mut self.connection().await?).await
     }
 }
@@ -78,6 +80,18 @@ impl ProvisionedGroups for SqlServer {
 impl GroupProvisioning for Session {
     async fn provisioned_group(&mut self, id: Uuid) -> Result<ProvisionedGroup> {
         sql(groups!("where g.id = @P1")).bind(id).one(&mut self.db).await
+    }
+
+    async fn is_named(&mut self, names: &[&str], except: Uuid) -> Result<bool> {
+        for name in names {
+            let row = sql("select id from provisioned_groups
+                 where id <> @P1 and ([key] = @P2 or external_key = @P2)");
+            let row = row.bind(except).bind(Text(name));
+            if !row.all::<Uuid>(&mut self.db).await?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn insert_group(&mut self, group: &GroupToProvision<'_>) -> Result<()> {
@@ -117,6 +131,10 @@ impl GroupProvisioning for Session {
     async fn members_of(&mut self, group: Uuid) -> Result<Vec<Uuid>> {
         let rows = sql("select user_id from provisioned_members where group_id = @P1");
         rows.bind(group).all(&mut self.db).await
+    }
+
+    async fn named_members(&mut self, group: Uuid) -> Result<Vec<ProvisionedMember>> {
+        sql(MEMBERS).bind(group).all(&mut self.db).await
     }
 
     async fn known_users(&mut self, users: &[Uuid]) -> Result<Vec<ProvisionedMember>> {

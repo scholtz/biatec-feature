@@ -13,7 +13,7 @@ use biatec_control_plane::auth::{Flow, Identity, Provider};
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
-    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published,
+    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published, UserToProvision,
 };
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
@@ -3298,6 +3298,23 @@ async fn groups_are_found_and_wrong_ones_refused() {
             409,
             json!("uniqueness"),
         ),
+        // Roles are given to both, so a name cannot be the external id of another group.
+        ("POST", "/Groups", json!({"displayName": "xb"}), 409, json!("uniqueness")),
+        (
+            "POST",
+            "/Groups",
+            json!({"displayName": "c", "externalId": "xb"}),
+            409,
+            json!("uniqueness"),
+        ),
+        (
+            "POST",
+            "/Groups",
+            json!({"displayName": "c", "externalId": "B"}),
+            409,
+            json!("uniqueness"),
+        ),
+        ("PUT", &path, json!({"displayName": "XB"}), 409, json!("uniqueness")),
         ("POST", "/Groups", json!({"displayName": " "}), 400, json!("invalidValue")),
         ("POST", "/Groups", json!({"displayName": "x".repeat(401)}), 400, json!("invalidValue")),
         // Nobody knows them, or they are groups.
@@ -3311,12 +3328,52 @@ async fn groups_are_found_and_wrong_ones_refused() {
         let (found, problem) = test.scim(&okta, method, path, body).await;
         assert_eq!((found, &problem["scimType"]), (status, &kind), "{method} {path}: {problem}");
     }
+    let names = format!("/Groups/{other}?attributes=members.display");
+    let (_, names) = test.scim(&okta, "GET", &names, Value::Null).await;
+    assert_eq!(names["members"], json!([{"display": "u"}]));
     // Removing somebody who is not there is no problem.
     let remove = json!([{"op": "remove", "path": "members", "value": [{"value": "x"}]}]);
     assert_eq!(test.scim(&okta, "PATCH", &path, patch_op(remove)).await.0, 200);
     let editor = User(test.token(&admin, "editor", json!({})).await);
     assert_eq!(test.scim(&editor, "GET", "/Groups", Value::Null).await.0, 403);
     assert_eq!(test.scim(&editor, "PATCH", &path, add(user)).await.0, 403);
+}
+
+/// Only `PATCH` may answer without the group.
+#[tokio::test]
+async fn a_change_of_a_large_group_has_a_short_answer() {
+    let (test, admin) = Test::new().await;
+    let entra = test.provider(&admin).await;
+    let mut tx = test.app.db.begin().await.unwrap();
+    let mut members = vec![];
+    for n in 0..1001 {
+        let (id, name) = (uuid::Uuid::new_v4(), format!("u{n}"));
+        let user = UserToProvision {
+            id,
+            person: id,
+            external_id: &name,
+            user_name: &name,
+            key: &name,
+            display_name: &name,
+            disabled: false,
+            attributes: &json!({"userName": name}),
+        };
+        tx.insert_identity(&user).await.unwrap();
+        tx.insert_provisioned(&user).await.unwrap();
+        members.push(json!({"value": id}));
+    }
+    tx.commit().await.unwrap();
+    let group = json!({"displayName": "All", "members": members});
+    let (status, all) = test.scim(&entra, "POST", "/Groups", group.clone()).await;
+    assert_eq!((status, all["members"].as_array().unwrap().len()), (201, 1001));
+    let path = format!("/Groups/{}", all["id"].as_str().unwrap());
+    let (status, all) = test.scim(&entra, "PUT", &path, group).await;
+    assert_eq!((status, all["members"].as_array().unwrap().len()), (200, 1001));
+    let name = || patch_op(json!([{"op": "replace", "path": "displayName", "value": "Staff"}]));
+    assert_eq!(test.scim(&entra, "PATCH", &path, name()).await, (204, Value::Null));
+    let asked = format!("{path}?attributes=displayName");
+    let (status, staff) = test.scim(&entra, "PATCH", &asked, name()).await;
+    assert_eq!((status, &staff["displayName"]), (200, &json!("Staff")));
 }
 
 #[tokio::test]

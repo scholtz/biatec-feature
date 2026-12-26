@@ -26,7 +26,7 @@ use crate::scim::{Kind, Problem};
 const SCANNED: i64 = 500;
 /// Members of all groups in one answer. A page ends earlier when there are more.
 const MOST_MEMBERS: i64 = 50_000;
-/// With more, the answer to a change is only that it is done.
+/// With more, the answer to a `PATCH` is only that it is done.
 const MEMBERS_AFTER_CHANGE: i64 = 1000;
 /// Names of members in the audit log.
 const NAMED: usize = 100;
@@ -59,28 +59,76 @@ fn resource(base: &str, group: &ProvisionedGroup) -> Document {
     document
 }
 
-/// Whether the caller wants to see the members. Reading them can take long.
+/// Whether the caller wants to see something of the members. Reading them can take long.
 fn shows_members(parameters: &Parameters) -> bool {
-    let members = Document::from_iter([("members".to_owned(), json!([{ "value": "x" }]))]);
+    let member = json!({ "value": "x", "$ref": "x", "display": "x", "type": "x" });
+    let members = Document::from_iter([("members".to_owned(), json!([member]))]);
     !parameters.selection(&GROUP).apply(&GROUP, members).is_empty()
 }
 
-async fn show(
+fn show(
+    base: &str,
+    parameters: &Parameters,
+    group: &ProvisionedGroup,
+    members: Vec<ProvisionedMember>,
+) -> Value {
+    let mut document = resource(base, group);
+    if !members.is_empty() {
+        let member = |member: ProvisionedMember| {
+            let address = location(base, &USER, member.id);
+            json!({ "value": member.id, "$ref": address, "display": member.name, "type": "User" })
+        };
+        document.insert("members".into(), members.into_iter().map(member).collect());
+    }
+    parameters.selection(&GROUP).apply(&GROUP, document).into()
+}
+
+/// Outside of a transaction.
+async fn load(
     app: &App,
     caller: &Caller,
     parameters: &Parameters,
     group: &ProvisionedGroup,
 ) -> Result<Value> {
-    let mut document = resource(&caller.scim.url, group);
-    if group.members > 0 && shows_members(parameters) {
-        let members = app.db.provisioned_members(group.id).await?.into_iter();
-        let member = |member: ProvisionedMember| {
-            let address = location(&caller.scim.url, &USER, member.id);
-            json!({ "value": member.id, "$ref": address, "display": member.name, "type": "User" })
-        };
-        document.insert("members".into(), members.map(member).collect());
+    let members = match group.members > 0 && shows_members(parameters) {
+        true => app.db.provisioned_members(group.id).await?,
+        false => vec![],
+    };
+    Ok(show(&caller.scim.url, parameters, group, members))
+}
+
+/// Ends a change. The answer is read before that, so that a change that is done never looks as
+/// if it had failed. There is none for a group with more members than `most`, unless the caller
+/// asks for something.
+async fn finish(
+    mut tx: Box<dyn Transaction>,
+    caller: &Caller,
+    parameters: &Parameters,
+    id: Uuid,
+    most: i64,
+) -> Result<Option<Value>> {
+    let group = tx.provisioned_group(id).await?;
+    let shown = group.members > 0 && shows_members(parameters);
+    if shown && group.members > most && parameters.attributes.is_none() {
+        tx.commit().await?;
+        return Ok(None);
     }
-    Ok(parameters.selection(&GROUP).apply(&GROUP, document).into())
+    let members = if shown { tx.named_members(id).await? } else { vec![] };
+    tx.commit().await?;
+    Ok(Some(show(&caller.scim.url, parameters, &group, members)))
+}
+
+/// Roles are given to names and to external ids. So nobody else may have any of them.
+async fn keep_apart(tx: &mut dyn Transaction, wanted: &Wanted, id: Uuid) -> Result<()> {
+    let names =
+        Vec::from_iter([wanted.key.as_str()].into_iter().chain(wanted.external_key.as_deref()));
+    match tx.is_named(&names, id).await? {
+        true => {
+            let detail = "another group has this as its displayName or externalId";
+            Err(Problem::new(Kind::Uniqueness, detail).into())
+        }
+        false => Ok(()),
+    }
 }
 
 async fn search(
@@ -154,7 +202,7 @@ pub async fn list(
         if !shown.is_empty() && members > MOST_MEMBERS {
             break;
         }
-        shown.push(show(&app, &caller, &parameters, group).await?);
+        shown.push(load(&app, &caller, &parameters, group).await?);
     }
     Ok(listing(shown, page.total, page.skip + 1))
 }
@@ -167,7 +215,7 @@ pub async fn read(
 ) -> Result<Answer> {
     let id = id_of(&id, missing)?;
     let group = app.db.find_provisioned_group(GroupKey::Id(id)).await?.ok_or_else(missing)?;
-    Ok(Answer(StatusCode::OK, show(&app, &caller, &parameters, &group).await?))
+    Ok(Answer(StatusCode::OK, load(&app, &caller, &parameters, &group).await?))
 }
 
 /// What an identity provider wants a group to be, without the members.
@@ -224,15 +272,14 @@ pub async fn create(
     let wanted = Wanted::new(&document)?;
     let id = Uuid::new_v4();
     let mut tx = begin(&app, &caller).await?;
+    keep_apart(&mut *tx, &wanted, id).await?;
     tx.insert_group(&wanted.group(id)).await?;
     let changed = change_members(&mut *tx, id, &members).await?;
     tx.apply_groups(&changed.added).await?;
     let after = json!({ "externalId": wanted.external_id, "members": changed.describe() });
     log(&mut *tx, &caller, "group.create", &wanted.name, (None, after)).await?;
-    let group = tx.provisioned_group(id).await?;
-    tx.commit().await?;
-    let body = show(&app, &caller, &parameters, &group).await?;
-    Ok(created(body, &location(&caller.scim.url, &GROUP, id)))
+    let body = finish(tx, &caller, &parameters, id, i64::MAX).await?;
+    Ok(created(body.unwrap_or_default(), &location(&caller.scim.url, &GROUP, id)))
 }
 
 struct Changed {
@@ -301,11 +348,11 @@ async fn update(
     app: &App,
     caller: &Caller,
     parameters: &Parameters,
-    id: Uuid,
+    (id, most): (Uuid, i64),
     new: impl FnOnce(&Document) -> Result<(Document, Members), Problem> + Send,
 ) -> Result<Response> {
     let mut tx = begin(app, caller).await?;
-    let mut group = found(tx.provisioned_group(id).await, missing)?;
+    let group = found(tx.provisioned_group(id).await, missing)?;
     let before = Wanted::new(&settable(&group))?;
     let (document, members) = new(&settable(&group))?;
     let wanted = Wanted::new(&document)?;
@@ -313,6 +360,7 @@ async fn update(
     let same_members = changed.added.is_empty() && changed.removed.is_empty();
     // Providers send everything again from time to time.
     if wanted != before || !same_members {
+        keep_apart(&mut *tx, &wanted, id).await?;
         tx.update_group(&wanted.group(id)).await?;
         // Roles are given to both.
         let renamed = (&wanted.key, &wanted.external_key) != (&before.key, &before.external_key);
@@ -327,18 +375,11 @@ async fn update(
             "name": wanted.name, "externalId": wanted.external_id, "members": changed.describe(),
         });
         log(&mut *tx, caller, "group.update", &wanted.name, (Some(before), after)).await?;
-        group = tx.provisioned_group(id).await?;
-        tx.commit().await?;
     }
-    if group.members > MEMBERS_AFTER_CHANGE
-        && parameters.attributes.is_none()
-        && shows_members(parameters)
-    {
-        // Entra ID adds the members of a large group in many requests.
-        return Ok(StatusCode::NO_CONTENT.into_response());
-    }
-    let body = show(app, caller, parameters, &group).await?;
-    Ok(Answer(StatusCode::OK, body).into_response())
+    Ok(match finish(tx, caller, parameters, id, most).await? {
+        Some(body) => Answer(StatusCode::OK, body).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
 }
 
 /// Without `members`, they stay as they are. The standard allows both, and everybody would lose
@@ -352,7 +393,7 @@ pub async fn replace(
 ) -> Result<Response> {
     let id = id_of(&id, missing)?;
     let new = whole(&message)?;
-    update(&app, &caller, &parameters, id, |_| Ok(new)).await
+    update(&app, &caller, &parameters, (id, i64::MAX), |_| Ok(new)).await
 }
 
 pub async fn change(
@@ -367,7 +408,8 @@ pub async fn change(
         let patched = patch::apply(&GROUP, before, &message)?;
         Ok((patched.document, patched.apart))
     };
-    update(&app, &caller, &parameters, id, apply).await
+    // Entra ID adds the members of a large group in many requests.
+    update(&app, &caller, &parameters, (id, MEMBERS_AFTER_CHANGE), apply).await
 }
 
 /// Everybody in it loses the roles that were given to it. The roles stay for a new group with

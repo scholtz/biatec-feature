@@ -37,6 +37,10 @@ pub enum GroupKey<'a> {
 pub trait GroupProvisioning: Send {
     async fn provisioned_group(&mut self, id: Uuid) -> Result<ProvisionedGroup>;
 
+    /// Whether another group has one of these as its key, or as the key of its external id. It
+    /// would get the same roles.
+    async fn is_named(&mut self, names: &[&str], except: Uuid) -> Result<bool>;
+
     async fn insert_group(&mut self, group: &GroupToProvision<'_>) -> Result<()>;
 
     /// Also when only the members have changed.
@@ -45,6 +49,9 @@ pub trait GroupProvisioning: Send {
     async fn delete_group(&mut self, id: Uuid) -> Result<()>;
 
     async fn members_of(&mut self, group: Uuid) -> Result<Vec<Uuid>>;
+
+    /// The same with their names, in the order of their ids.
+    async fn named_members(&mut self, group: Uuid) -> Result<Vec<ProvisionedMember>>;
 
     /// Which of these are provisioned users.
     async fn known_users(&mut self, users: &[Uuid]) -> Result<Vec<ProvisionedMember>>;
