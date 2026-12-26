@@ -97,7 +97,7 @@ pub struct Condition {
     pub attribute: String,
     pub operator: Operator,
     /// The condition holds if it holds for any value. Negative operators hold
-    /// if the positive one does not.
+    /// if the positive one does not. Send versions and parts of a text as text: `"2.0"`.
     #[serde(default)]
     pub values: Vec<Value>,
 }
@@ -284,4 +284,12 @@ pub fn valid_flag_key(key: &str) -> bool {
     (1..=200).contains(&key.len())
         && key.starts_with(|c: char| c.is_ascii_alphanumeric())
         && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+}
+
+/// Some clients keep every number with a fraction, and `1.0` is an integer in JSON Schema.
+pub fn whole(value: &Value) -> Option<i64> {
+    // Above this, not every whole number can be written with a fraction.
+    const EXACT: f64 = (1_i64 << 53) as f64;
+    let float = || value.as_f64().filter(|v| v.fract() == 0.0 && v.abs() <= EXACT);
+    value.as_i64().or_else(|| float().map(|v| v as i64))
 }

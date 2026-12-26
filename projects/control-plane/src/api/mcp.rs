@@ -33,6 +33,7 @@ use crate::auth::OPERATOR;
 use crate::db::TokenHolder;
 use crate::error::{Error, Result};
 use crate::messages::{self, Message};
+use crate::model::whole;
 
 /// For the names around the arguments of a tool. The route checks the size of the body itself.
 pub(super) const ENVELOPE_BYTES: usize = 64 * 1024;
@@ -89,7 +90,12 @@ const fn filter(name: &'static str, kind: &'static str, about: &'static str) -> 
 }
 
 const AUDIT: &[Parameter] = &[
-    filter("project", "string", "Only changes of this project"),
+    filter(
+        "project",
+        "string",
+        "Only changes of this project. Without it, the token has to be an administrator of the \
+         whole organization",
+    ),
     filter("environment", "string", "Only changes in this environment"),
     filter("target", "string", "Only changes of this item, such as the key of a flag"),
     filter("before", "integer", "Only entries with a smaller id, for the next page"),
@@ -123,7 +129,7 @@ const TOOLS: &[Definition] = tools! {
         "List the environments. Changes of flags and segments need the approval of a second \
          person where needs_approval is true. Everywhere else they take effect at once, even if the environment is protected";
     get_audit_log Reads get "/audit" ? AUDIT,
-        "Who changed what and when, the newest first";
+        "Who changed what and when, the newest first. Most tokens have to name a project";
 
     list_projects Reads get "/projects",
         "List the projects that the token can see";
@@ -132,11 +138,14 @@ const TOOLS: &[Definition] = tools! {
 
     list_flags Reads get "/projects/{project}/flags",
         "List the flags of a project, with their state in each environment and when they were \
-         last evaluated";
+         last evaluated. That time is missing for flags that only browsers or in-process \
+         providers use: it does not prove that a flag is unused";
     get_flag Reads get "/projects/{project}/flags/{flag}",
         "Read a flag with its variants, and its configuration and version in each environment";
     get_flag_usage Reads get "/projects/{project}/flags/{flag}/usage",
-        "How often a flag was evaluated, for each day, environment and variant";
+        "How often a flag was evaluated in the last 30 days, for each day, environment and \
+         variant. Bulk requests of browsers and in-process providers are not counted, so an \
+         empty answer does not prove that a flag is unused";
     create_flag Adds post "/projects/{project}/flags" + definition,
         "Create a flag. It is switched off in every environment";
     update_flag Changes patch "/projects/{project}/flags/{flag}" ? VERSION + changes,
@@ -271,6 +280,8 @@ impl Definition {
             let value = match arguments.get(*name) {
                 None | Some(Value::Null) if *required => return Err(missing(name)),
                 None | Some(Value::Null) => continue,
+                // Assistants fill what they do not need with an empty text.
+                Some(Value::String(text)) if text.is_empty() && !*required => continue,
                 Some(value) if *kind == "integer" => whole(value)
                     .ok_or_else(|| format!("the argument '{name}' must be a whole number"))?
                     .to_string(),
@@ -294,14 +305,6 @@ impl Definition {
             .body(Body::from(body))
             .map_err(|error| error.to_string())
     }
-}
-
-/// Some clients keep every number with a fraction, and `1.0` is an integer in JSON Schema.
-fn whole(value: &Value) -> Option<i64> {
-    // Above this, not every whole number can be written with a fraction.
-    const EXACT: f64 = (1_i64 << 53) as f64;
-    let float = || value.as_f64().filter(|v| v.fract() == 0.0 && v.abs() <= EXACT);
-    value.as_i64().or_else(|| float().map(|v| v as i64))
 }
 
 /// Writes the numbers without a fraction where the schema wants integers. Others stay as they
@@ -583,6 +586,8 @@ mod tests {
         assert_eq!(audit.unwrap().uri(), "/api/v1/audit?target=a%26limit%3D9&limit=5");
         let unknown = request("get_audit_log", json!({"organization": "other"}));
         assert_eq!(unknown.unwrap_err(), "there is no argument 'organization'");
+        let empty = request("get_audit_log", json!({"project": "shop", "target": ""}));
+        assert_eq!(empty.unwrap().uri(), "/api/v1/audit?project=shop");
         let page = |before: Value| request("get_audit_log", json!({ "before": before }));
         assert_eq!(page(json!(7.0)).unwrap().uri(), "/api/v1/audit?before=7");
         for wrong in [json!(7.5), json!("7"), json!(1e300), json!(true)] {

@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::messages::Message;
 use crate::model::{
-    Condition, FULL_WEIGHT, FlagConfig, FlagType, MatchMode, Matcher, Operator, Serve,
+    self, Condition, FULL_WEIGHT, FlagConfig, FlagType, MatchMode, Matcher, Operator, Serve,
 };
 
 pub struct Flag {
@@ -514,7 +514,13 @@ fn one_of(var: &Value, values: &[Value]) -> Value {
                     all.push(other);
                 }
             }
-            Value::Number(_) | Value::Bool(_) => all.push(value.to_string().into()),
+            Value::Number(_) | Value::Bool(_) => {
+                all.push(value.to_string().into());
+                // `5.0` is also how some programs write 5.
+                if let Some(whole) = value.is_f64().then(|| model::whole(value)).flatten() {
+                    all.push(whole.to_string().into());
+                }
+            }
             _ => {}
         }
     }
@@ -604,6 +610,8 @@ mod tests {
             (Op::OneOf, json!(["a", "b"]), json!("b"), json!("c")),
             (Op::OneOf, json!(["5"]), json!(5), json!(6)),
             (Op::OneOf, json!([5]), json!("5"), json!("6")),
+            (Op::OneOf, json!([5.0]), json!("5"), json!("6")),
+            (Op::OneOf, json!([5.0]), json!("5.0"), json!("50")),
             (Op::OneOf, json!(["true"]), json!(true), json!(false)),
             (Op::NotOneOf, json!(["a"]), json!("b"), json!("a")),
             (Op::Contains, json!(["mid"]), json!("amidst"), json!("none")),
