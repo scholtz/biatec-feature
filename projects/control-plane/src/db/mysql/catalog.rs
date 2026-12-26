@@ -230,9 +230,12 @@ impl Catalog for MySql {
         let rows = sqlx::query_as(
             "select id, project, title, changes, due_at, series, approved, author, status, outcome,
                  created_at, resolved_at
-             from scheduled_changes where project = ?
+             from (select *, row_number() over (partition by status = 'waiting'
+                       order by resolved_at desc, due_at) as n
+                   from scheduled_changes where project = ?) t
+             where status = 'waiting' or n <= 50
              order by status = 'waiting' desc, if(status = 'waiting', due_at, null),
-                 resolved_at desc limit 200",
+                 resolved_at desc",
         );
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }

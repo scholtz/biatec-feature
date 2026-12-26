@@ -79,7 +79,7 @@ impl Schedules for Session {
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select series from scheduled_changes
+            "select series, changes from scheduled_changes
              where project = $1 and id = $2 and status = 'waiting' for update",
         );
         Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)

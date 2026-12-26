@@ -78,7 +78,7 @@ macro_rules! records {
             StoredConfig { version } json { config };
             StoredToken { name, project, environment };
             StoredSnapshot { schema_version, checksum, content, published_at };
-            Waiting { series };
+            Waiting { series } json { changes };
             Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,

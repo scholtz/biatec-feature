@@ -55,6 +55,10 @@ impl Housekeeping for MySql {
             Outdated::Invitations => {
                 "delete from invitations where expires_at < now(6) - interval ? day"
             }
+            Outdated::Schedules => {
+                "delete from scheduled_changes
+                 where status <> 'waiting' and resolved_at < now(6) - interval ? day"
+            }
             Outdated::Deliveries => {
                 "delete from webhook_deliveries where created_at < now(6) - interval ? day"
             }

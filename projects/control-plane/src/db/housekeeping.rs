@@ -41,10 +41,12 @@ pub enum Outdated {
     People,
     /// Notes about what is gone, kept for what a replica of the previous version still adds.
     Erasures,
+    /// Changes that were applied, failed or cancelled.
+    Schedules,
 }
 
 impl Outdated {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Sessions,
         Self::Flows,
         Self::SignInFailures,
@@ -58,6 +60,7 @@ impl Outdated {
         Self::Exposures,
         Self::People,
         Self::Erasures,
+        Self::Schedules,
     ];
 
     /// How many days it is kept, after it was used last or has expired.
@@ -68,7 +71,7 @@ impl Outdated {
             Self::EventBatches => 2,
             Self::Deliveries => 7,
             Self::People => 30,
-            Self::Metrics | Self::Exposures => 90,
+            Self::Metrics | Self::Exposures | Self::Schedules => 90,
             Self::Usage => 400,
         }
     }

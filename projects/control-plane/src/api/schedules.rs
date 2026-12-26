@@ -121,11 +121,13 @@ pub async fn cancel(
     principal: Principal,
     Path((project, id)): Path<(String, Uuid)>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Editor, Some(&project), None)?;
+    principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let waiting = tx.waiting_schedule(&project, id).await?;
     let waiting = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    // As for scheduling it: the role in the environments that it changes.
+    require_editor(&principal, &project, &waiting.changes)?;
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
     if let Some(series) = waiting.series {
         tx.stop_series(series, id, "a step of the rollout was cancelled").await?;

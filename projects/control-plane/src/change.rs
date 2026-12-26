@@ -257,7 +257,11 @@ pub async fn audit(tx: &mut dyn AuditLog, entry: AuditEntry<'_>) -> Result<()> {
     // cannot be more of that than of what was added before. The changes of an
     // approved request have entries of their own.
     let verb = entry.action.rsplit('.').next().unwrap_or_default();
-    let free = ["disable", "stop", "archive", "delete", "revoke", "approve", "reject"];
+    // What a schedule does has entries of its own, and must be settled whatever the limit.
+    let free = [
+        "disable", "stop", "archive", "delete", "revoke", "approve", "reject", "apply", "fail",
+        "cancel",
+    ];
     let quota = match free.contains(&verb) {
         true => None,
         false => limits::quota(tx, &organization, entry.urgent).await?,

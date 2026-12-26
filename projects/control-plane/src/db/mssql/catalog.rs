@@ -209,9 +209,12 @@ impl Catalog for SqlServer {
     }
 
     async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
-        let rows = sql("select top (200) id, project, title, changes, due_at, series, approved,
+        let rows = sql("select id, project, title, changes, due_at, series, approved,
                  author, status, outcome, created_at, resolved_at
-             from scheduled_changes where project = @P1
+             from (select *, row_number() over (partition by iif(status = 'waiting', 0, 1)
+                       order by resolved_at desc, due_at) as n
+                   from scheduled_changes where project = @P1) t
+             where status = 'waiting' or n <= 50
              order by iif(status = 'waiting', 0, 1), iif(status = 'waiting', due_at, null),
                  resolved_at desc");
         rows.bind(project).all(&mut self.connection().await?).await

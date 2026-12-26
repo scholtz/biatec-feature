@@ -574,7 +574,8 @@ async fn approve_one(
                 project,
                 title: &request.title,
                 changes: &request.changes,
-                due_in_seconds: seconds.max(0),
+                // Past times keep their order, so a late approval applies the steps in turn.
+                due_in_seconds: seconds,
                 series: request.series,
                 approved: true,
                 author_id: &request.author_id,

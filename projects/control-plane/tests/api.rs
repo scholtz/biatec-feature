@@ -3608,6 +3608,14 @@ async fn a_change_waits_for_its_time() {
     test.fails(&admin, "DELETE", &path, json!({}), "conflict").await;
     let viewer = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
     test.fails(&viewer, "POST", "/projects/shop/schedules", at(1), "forbidden").await;
+    // An editor of one environment cancels what they scheduled there.
+    let narrow = test
+        .user(&admin, "nils", "editor", json!({"project": "shop", "environment": "development"}))
+        .await;
+    let own = json!({"title": "Own", "at": test.in_hours(4), "changes": [later]});
+    let made = test.ok(&narrow, "POST", "/projects/shop/schedules", own).await["id"].clone();
+    let path = format!("/projects/shop/schedules/{}", made.as_str().unwrap());
+    test.ok(&narrow, "DELETE", &path, json!({})).await;
     // Webhooks can choose what happens to schedules.
     for action in test.direct.texts("select distinct action from audit").await {
         let category = action.split('.').next().unwrap();
@@ -3747,6 +3755,20 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     let open: Vec<&Value> =
         list.as_array().unwrap().iter().filter(|r| r["status"] == "open").collect();
     assert_eq!(open.len(), 2);
+    // The approval comes late: all the times have passed, and the steps still follow each other.
+    let mut late: Vec<(&str, &str)> =
+        open.iter().map(|r| (r["title"].as_str().unwrap(), r["id"].as_str().unwrap())).collect();
+    late.sort();
+    for (number, (_, id)) in late.iter().enumerate() {
+        let id = match database::engine() {
+            database::Engine::MySql => format!("uuid_to_bin('{id}')"),
+            _ => format!("'{id}'"),
+        };
+        let update = format!(
+            "update change_requests set apply_at = '2000-01-01 00:00:0{number}' where id = {id}"
+        );
+        assert_eq!(test.direct.run(&update).await.unwrap(), 1);
+    }
     // Approving one approves them all.
     let first = open[0]["id"].as_str().unwrap();
     test.ok(

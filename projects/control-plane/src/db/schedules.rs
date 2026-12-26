@@ -62,6 +62,7 @@ pub struct DueSchedule {
 #[derive(Debug, Clone)]
 pub struct Waiting {
     pub series: Option<Uuid>,
+    pub changes: Vec<Change>,
 }
 
 #[derive(Debug, Serialize)]

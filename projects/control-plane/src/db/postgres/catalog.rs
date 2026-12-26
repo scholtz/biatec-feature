@@ -225,9 +225,12 @@ impl Catalog for Postgres {
         let rows = sqlx::query_as(
             "select id, project, title, changes, due_at, series, approved, author, status, outcome,
                  created_at, resolved_at
-             from scheduled_changes where project = $1
+             from (select *, row_number() over (partition by status = 'waiting'
+                       order by resolved_at desc nulls last, due_at) as n
+                   from scheduled_changes where project = $1) t
+             where status = 'waiting' or n <= 50
              order by status = 'waiting' desc, case when status = 'waiting' then due_at end,
-                 resolved_at desc nulls last limit 200",
+                 resolved_at desc nulls last",
         );
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
