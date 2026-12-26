@@ -4,6 +4,7 @@ pub mod github;
 pub mod ldap;
 pub mod oidc;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -351,29 +352,26 @@ pub struct Guess<'a> {
 }
 
 impl Guess<'_> {
-    async fn is_locked(&self, name: &str) -> Result<bool> {
-        Ok(self.accounts.failed_sign_ins(name, FAILURE_MINUTES).await? >= MAX_FAILURES)
+    /// The name that was typed, and the one of the account. A directory can find the same
+    /// account by several names, which count together.
+    fn names(&self, account: &str) -> BTreeSet<String> {
+        [self.username, account].map(String::from).into()
     }
 
-    /// Before the password is compared. A directory can find the same account by several
-    /// names, which count together.
+    /// Before the password is compared.
     async fn allow(&self, account: &str) -> Result<()> {
-        if self.is_locked(self.username).await? {
-            return Err(Error::TooManyAttempts);
-        }
-        if account != self.username && self.is_locked(account).await? {
-            // As for a name that nobody has, so that nobody learns to whom this one belongs.
-            return Err(self.fail(self.username).await);
+        for name in self.names(account) {
+            if self.accounts.failed_sign_ins(&name, FAILURE_MINUTES).await? >= MAX_FAILURES {
+                return Err(Error::TooManyAttempts);
+            }
         }
         Ok(())
     }
 
     /// Stores a failure, and returns the answer to it.
     async fn fail(&self, account: &str) -> Error {
-        let mut names = vec![self.username, account];
-        names.dedup();
-        for name in names {
-            if let Err(error) = self.accounts.sign_in_failed(name).await {
+        for name in self.names(account) {
+            if let Err(error) = self.accounts.sign_in_failed(&name).await {
                 return error.into();
             }
         }

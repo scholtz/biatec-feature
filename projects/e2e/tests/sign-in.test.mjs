@@ -51,9 +51,7 @@ test('Active Directory: guesses are limited', async () => {
   for (let guess = 0; guess < 10; guess++) {
     await assert.rejects(Session.login(names[guess % 2], 'wrong', 'ldap'), /401|429/);
   }
-  await assert.rejects(Session.login('carol', 'Carol-Passw0rd!', 'ldap'), /429/);
-  // Nothing tells to whom the other name belongs.
-  await assert.rejects(Session.login(names[1], 'Carol-Passw0rd!', 'ldap'), /401|429/);
+  for (const name of names) await assert.rejects(Session.login(name, 'Carol-Passw0rd!', 'ldap'), /429/, name);
 });
 
 /** Follows the flow like a browser. Only this machine needs name mapping. */

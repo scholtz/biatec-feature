@@ -92,7 +92,11 @@ async fn lookup(
             guess.settle(&account, false).await?;
             return Err(Error::InvalidCredentials);
         }
-        _ => return Err(unavailable(bind)),
+        _ => {
+            // Some directories refuse only a right password in this way.
+            guess.allow(&account).await?;
+            return Err(unavailable(bind));
+        }
     }
 
     // Users often may not read groups, so search as the service account.
