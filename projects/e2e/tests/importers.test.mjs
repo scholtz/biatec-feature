@@ -69,7 +69,7 @@ test('an export of Unleash is imported, and what is imported again is left alone
 });
 
 test('flags of LaunchDarkly and Flagsmith are imported with their segments', async () => {
-  const { project, keys, target } = await setup('others');
+  const { keys, target } = await setup('others');
   const launchdarkly = fromLaunchDarkly({
     flags: [{ key: 'new-nav', kind: 'boolean', variations: [{ value: true }, { value: false }],
       environments: { production: { on: true, offVariation: 1, targets: [{ values: ['vip'], variation: 0 }],
@@ -77,6 +77,7 @@ test('flags of LaunchDarkly and Flagsmith are imported with their segments', asy
         fallthrough: { variation: 1 } } } }],
     segments: [{ key: 'staff', name: 'Staff', rules: [{ clauses: [{ attribute: 'email', op: 'endsWith', values: ['@example.com'] }] }] }],
   });
+  assert.deepEqual(launchdarkly.remarks.filter((r) => r.level === 'review'), []);
   const flagsmith = fromFlagsmith([{ name: 'limit', enabled: true, type: 'int', value: '10', multivariate: [] }], 'production');
   const environments = { production: 'development' };
   const first = await apply(launchdarkly, target, { environments });
@@ -93,7 +94,6 @@ test('flags of LaunchDarkly and Flagsmith are imported with their segments', asy
   ]) {
     await until(`${flag} on the edge`, async () => (await value(keys, flag, context))?.value === expected);
   }
-  assert.equal(project.length > 0, true);
 });
 
 test('the command line tool shows a plan, and changes nothing without --apply', async () => {

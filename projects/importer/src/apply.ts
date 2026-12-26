@@ -165,14 +165,14 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     }
   }
   for (const flag of plan.flags) {
+    if (flagsThere.has(flag.key)) {
+      outcome.flags.existing.push(flag.key);
+      continue;
+    }
     // A flag that points to a segment that is not there, or means something else, would be wrong.
     const blocked = usedSegments(flag).find((key) => unusable.has(key));
     if (blocked !== undefined) {
       outcome.flags.failed.push(`${flag.key}: the segment '${blocked}': ${unusable.get(blocked)}`);
-      continue;
-    }
-    if (flagsThere.has(flag.key)) {
-      outcome.flags.existing.push(flag.key);
       continue;
     }
     try {

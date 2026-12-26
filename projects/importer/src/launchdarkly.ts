@@ -148,6 +148,10 @@ function variations(raw: Record<string, unknown>): { names: string[]; values: un
   return { names, values, type: only as FlagType };
 }
 
+function usesSegments(config: Config): boolean {
+  return config.rules.some((r) => r.conditions.some((c) => c.operator === 'in_segment' || c.operator === 'not_in_segment'));
+}
+
 function configure(raw: Record<string, unknown>, names: string[], context: Context): Config {
   const off = typeof raw.offVariation === 'number' ? names[raw.offVariation] : undefined;
   if (raw.on !== true) {
@@ -294,7 +298,7 @@ export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): 
       try {
         flag.environments[env] = configure(config, parsed.names, { remarks: local, segments: keys });
         // Segments are per environment in LaunchDarkly, and the file is of one.
-        if (env !== segmentsOf && /"(not_)?in_segment"/.test(JSON.stringify(flag.environments[env]))) {
+        if (env !== segmentsOf && usesSegments(flag.environments[env])) {
           throw new Unmappable(
             segmentsOf === undefined
               ? 'it uses segments, and it is not known which environment they are from (--segments-environment)'

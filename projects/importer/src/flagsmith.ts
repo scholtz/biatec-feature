@@ -176,13 +176,13 @@ function stateOf(raw: Record<string, unknown>): Value {
     return { value: option.value ?? option.string_value, percentage: Number(m.percentage_allocation) };
   });
   if (multivariate.some((m) => !Number.isFinite(m.percentage) || m.percentage < 0)) throw new Unmappable('a share of a multivariate feature is not a number');
+  if (multivariate.some((m) => m.value === undefined || m.value === null)) throw new Unmappable('an option of a multivariate feature has no value');
   return { enabled: raw.enabled === true, value: raw.feature_state_value, multivariate };
 }
 
 function documentPlan(input: Record<string, unknown>, environment: string): Plan {
   const plan: Plan = { source: 'flagsmith', segments: [], flags: [], remarks: [] };
   const project = isObject(input.project) ? input.project : {};
-  const names = new Map<unknown, string>();
   const segmentStates = new Map<string, { segment: string; priority: number; state: Record<string, unknown> }[]>();
   for (const raw of list(project.segments)) {
     if (!isObject(raw)) continue;
@@ -192,7 +192,6 @@ function documentPlan(input: Record<string, unknown>, environment: string): Plan
       const rule = flatten(raw.rules);
       const segment: PlannedSegment = { key, name, description: text(raw.description), rule };
       plan.segments.push(segment);
-      names.set(raw.id, key);
       for (const override of list(raw.feature_states).filter(isObject)) {
         const feature = isObject(override.feature) ? text(override.feature.name) : '';
         const segmentLink = isObject(override.feature_segment) ? override.feature_segment : {};
