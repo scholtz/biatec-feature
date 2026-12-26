@@ -65,7 +65,8 @@ pub async fn authenticate(config: &LdapConfig, guess: &Guess<'_>) -> Result<(Str
         let _ = connection.drive().await;
     });
     let result = lookup(config, &mut ldap, end, guess).await;
-    let _ = ldap.unbind().await;
+    // Only polite. It would wait for a directory that no longer reads.
+    let _ = tokio::time::timeout(Duration::from_secs(1), ldap.unbind()).await;
     driver.abort();
     result
 }
