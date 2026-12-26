@@ -279,8 +279,6 @@
   "compare.improve.provider.text": "تستخدم اليوم مزوّدات OFREP أو flagd وتضيف مكتبتنا للتتبع. ستكون حزمة واحدة أبسط، كما في Unleash أو FeatBit.",
   "compare.improve.warehouse.title": "تجارب على بياناتك الخاصة.",
   "compare.improve.warehouse.text": "يحلل GrowthBook التجارب في مستودع البيانات لديك. أما Biatec Feature فلا تعرف سوى الأحداث المرسلة إليها.",
-  "compare.improve.schedule.title": "تغييرات في وقت مخطط له.",
-  "compare.improve.schedule.text": "يمكن للإصدارات المدفوعة من GrowthBook وFeatBit تغيير علامة في وقت محدد. ولا تستطيع منصة Biatec Feature ذلك بعد.",
   "compare.improve.git.title": "العلامات في Git.",
   "compare.improve.git.text": "يمكن لكل من Flipt وGO Feature Flag قراءة العلامات من مستودع Git. أما Biatec Feature فلا يمكنها سوى استيراد ملفات العلامات الخاصة بـ flagd.",
   "compare.improve.size.title": "تثبيت أصغر.",

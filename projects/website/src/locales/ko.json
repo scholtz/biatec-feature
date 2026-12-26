@@ -279,8 +279,6 @@
   "compare.improve.provider.text": "지금은 OFREP 또는 flagd용 프로바이더를 사용하고 추적을 위해 저희 라이브러리를 추가해야 합니다. Unleash나 FeatBit처럼 패키지 하나로 해결되면 더 간단합니다.",
   "compare.improve.warehouse.title": "자체 데이터를 사용하는 실험.",
   "compare.improve.warehouse.text": "GrowthBook은 사용자의 데이터 웨어하우스에서 실험을 분석합니다. Biatec Feature는 전송받은 이벤트만 알 수 있습니다.",
-  "compare.improve.schedule.title": "예약된 시간에 변경하기.",
-  "compare.improve.schedule.text": "GrowthBook과 FeatBit의 유료 에디션에서는 정해진 시간에 플래그를 변경할 수 있습니다. Biatec Feature는 아직 이 기능을 지원하지 않습니다.",
   "compare.improve.git.title": "Git으로 플래그 관리하기.",
   "compare.improve.git.text": "Flipt와 GO Feature Flag는 Git 저장소에서 플래그를 읽을 수 있습니다. Biatec Feature는 flagd의 플래그 파일을 가져올 수만 있습니다.",
   "compare.improve.size.title": "더 작은 설치 구성.",

@@ -433,6 +433,10 @@ async fn apply_rollout(
     previous: u32,
     percent: u32,
 ) -> Result<()> {
+    // Steps from the rollout endpoint are right. This is also reached by changes that were sent directly.
+    if step.from == step.to || percent > 100_000 || previous >= percent {
+        return Err(Error::Invalid(Message::RolloutPercent));
+    }
     let (before, version) = current_config(tx, project, step.flag, step.environment).await?;
     // Somebody changed it by hand, or an earlier step did not run: the rollout stops.
     if share_of(&before.fallthrough, step.from, step.to) != Some(previous) {

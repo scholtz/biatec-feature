@@ -279,8 +279,6 @@
   "compare.improve.provider.text": "Сегодня вы используете провайдеры для OFREP или flagd и добавляете нашу библиотеку для трекинга. Один пакет был бы проще, как у Unleash или FeatBit.",
   "compare.improve.warehouse.title": "Эксперименты на собственных данных.",
   "compare.improve.warehouse.text": "GrowthBook анализирует эксперименты в вашем хранилище данных. Biatec Feature знает только о событиях, которые ему отправлены.",
-  "compare.improve.schedule.title": "Изменения в запланированное время.",
-  "compare.improve.schedule.text": "Платные редакции GrowthBook и FeatBit могут изменить флаг в заданное время. Biatec Feature пока так не умеет.",
   "compare.improve.git.title": "Флаги в Git.",
   "compare.improve.git.text": "Flipt и GO Feature Flag могут читать флаги из репозитория Git. Biatec Feature может только импортировать файлы с флагами flagd.",
   "compare.improve.size.title": "Более компактная установка.",

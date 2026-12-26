@@ -279,8 +279,6 @@
   "compare.improve.provider.text": "現在は、OFREPまたはflagdのプロバイダーを使用し、トラッキング用に当社のライブラリを追加します。UnleashやFeatBitのように、1つのパッケージにまとまっているほうが簡単です。",
   "compare.improve.warehouse.title": "自社データでの実験。",
   "compare.improve.warehouse.text": "GrowthBookは、お使いのデータウェアハウスで実験を分析します。Biatec Featureが把握できるのは、送信されたイベントだけです。",
-  "compare.improve.schedule.title": "指定した日時での変更。",
-  "compare.improve.schedule.text": "GrowthBookとFeatBitの有料エディションでは、指定した日時にフラグを変更できます。Biatec Featureはまだ対応していません。",
   "compare.improve.git.title": "Gitでのフラグ管理。",
   "compare.improve.git.text": "FliptとGO Feature Flagは、Gitリポジトリからフラグを読み込めます。Biatec Featureでできるのは、flagdのフラグファイルのインポートだけです。",
   "compare.improve.size.title": "より小さな構成。",

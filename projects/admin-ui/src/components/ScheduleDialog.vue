@@ -14,8 +14,8 @@ const busy = ref(false);
 /** Applied by the server at that time, or after the approval where one is needed. */
 async function send() {
   busy.value = true;
-  const when = new Date(at.value).toISOString();
   try {
+    const when = new Date(at.value).toISOString();
     try {
       await request('POST', `/projects/${encodeURIComponent(props.project)}/schedules`, { title: props.title, at: when, changes: props.changes });
       notify(t('schedules.scheduled'));

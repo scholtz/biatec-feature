@@ -279,8 +279,6 @@
   "compare.improve.provider.text": "Bugün OFREP veya flagd sağlayıcılarını kullanır, izleme için de kitaplığımızı eklersiniz. Unleash veya FeatBit'te olduğu gibi tek bir paket daha basit olurdu.",
   "compare.improve.warehouse.title": "Kendi verilerinizle deneyler.",
   "compare.improve.warehouse.text": "GrowthBook, deneyleri veri ambarınızda analiz eder. Biatec Feature yalnızca kendisine gönderilen olayları bilir.",
-  "compare.improve.schedule.title": "Planlanan zamanda değişiklikler.",
-  "compare.improve.schedule.text": "GrowthBook ve FeatBit'in ücretli sürümleri bir bayrağı belirlenen zamanda değiştirebilir. Biatec Feature bunu henüz yapamaz.",
   "compare.improve.git.title": "Git'te bayraklar.",
   "compare.improve.git.text": "Flipt ve GO Feature Flag, bayrakları bir Git deposundan okuyabilir. Biatec Feature yalnızca flagd'nin bayrak dosyalarını içe aktarabilir.",
   "compare.improve.size.title": "Daha küçük bir kurulum.",

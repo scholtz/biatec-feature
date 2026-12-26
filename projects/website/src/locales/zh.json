@@ -279,8 +279,6 @@
   "compare.improve.provider.text": "目前您需要使用 OFREP 或 flagd 的 Provider，并添加我们的库来实现跟踪。像 Unleash 或 FeatBit 那样只用一个软件包会更简单。",
   "compare.improve.warehouse.title": "基于您自有数据的实验。",
   "compare.improve.warehouse.text": "GrowthBook 在您的数据仓库中分析实验。Biatec Feature 只了解发送给它的事件。",
-  "compare.improve.schedule.title": "在计划的时间变更。",
-  "compare.improve.schedule.text": "GrowthBook 和 FeatBit 的付费版本可以在设定的时间更改标志。Biatec Feature 目前还做不到。",
   "compare.improve.git.title": "在 Git 中管理标志。",
   "compare.improve.git.text": "Flipt 和 GO Feature Flag 可以从 Git 仓库读取标志。Biatec Feature 只能导入 flagd 的标志文件。",
   "compare.improve.size.title": "更小的安装规模。",
