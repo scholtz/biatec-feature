@@ -169,7 +169,7 @@ impl<'de> Deserialize<'de> for Serve {
             Deserialize::deserialize(value).map(Some)
         }
         match Fields::deserialize(deserializer)? {
-            Fields { variant: None, split: Some(split), bucket_by } => {
+            Fields { variant: None | Some(None), split: Some(split), bucket_by } => {
                 // Without a name it would be the whole context, which differs in every request.
                 Ok(Self::Split {
                     split,
@@ -179,7 +179,7 @@ impl<'de> Deserialize<'de> for Serve {
             Fields { variant: Some(variant), split: None, bucket_by: None } => {
                 Ok(Self::Variant { variant })
             }
-            _ => Err(D::Error::custom("either `variant` or `split` is needed")),
+            _ => Err(D::Error::custom("exactly one of `variant` and `split` is needed")),
         }
     }
 }
@@ -365,14 +365,19 @@ mod tests {
             let serve: Serve = serde_json::from_value(right.clone()).unwrap();
             assert_eq!(serde_json::to_value(serve).unwrap(), right);
         }
+        // Some clients write what they leave out as `null`.
+        let complete = json!({"variant": null, "split": split, "bucket_by": null});
+        let short = json!({"split": split});
+        let read = |value: Value| serde_json::from_value::<Serve>(value).unwrap();
+        assert_eq!(read(complete), read(short));
         let unnamed = json!({"split": split, "bucket_by": " "});
-        let Serve::Split { bucket_by: None, .. } = serde_json::from_value(unnamed).unwrap() else {
+        let Serve::Split { bucket_by: None, .. } = read(unnamed) else {
             panic!("the users would change groups with every request")
         };
         for (wrong, problem) in [
-            (json!({}), "either `variant` or `split`"),
-            (json!({"variant": "on", "split": split}), "either `variant` or `split`"),
-            (json!({"variant": "on", "bucket_by": "company"}), "either `variant` or `split`"),
+            (json!({}), "exactly one of"),
+            (json!({"variant": "on", "split": split}), "exactly one of"),
+            (json!({"variant": "on", "bucket_by": "company"}), "exactly one of"),
             (json!({"value": "on"}), "unknown field `value`"),
             (json!({"split": [{"variant": "on", "weight": 0.5}]}), "expected u32"),
             (json!({"split": [{"variant": "on"}]}), "missing field `weight`"),
