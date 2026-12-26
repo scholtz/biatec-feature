@@ -84,6 +84,10 @@ There is no tool that moves an installation from one engine to another.
 
 Members of `controlPlane.adminGroup` are administrators. Assign other groups under *Access*. For Entra ID, the name is what the token contains: usually an object ID, or a role when `oidc.groupsClaim` is `roles`. Groups are read at sign-in, so a removed member keeps access until the session ends. Disable the user under *Access* to end it at once.
 
+### Terraform and OpenTofu
+
+The provider in `projects/terraform-provider` manages projects, environments, flags, segments, SDK keys, roles and webhooks. It needs only the address of the installation and an API token, and it is built from the source until it is published in a registry: see [its README](../projects/terraform-provider/README.md). Give its token the smallest role that does the work, and protect the state of Terraform, which contains the secrets of SDK keys and webhooks.
+
 ### Accounts from the identity provider (SCIM)
 
 With SCIM 2.0, an identity provider creates accounts before the first sign-in, and disables them when somebody leaves, which ends their sessions at once. It works for accounts of OpenID Connect in your own organization, `default`, and there is nothing to switch on.
