@@ -77,7 +77,7 @@
   "ImportUnit": "her olay için bir `targeting_key` ya da 32 onaltılık karakterli bir `unit` gerekir",
   "ImportEventName": "'{event}' bu deneyin bir metriği değil",
   "ImportValue": "değerler çok büyük olmayan sayılar olmalıdır",
-  "ImportTime": "bir olayın zamanı RFC 3339 biçiminde olmalı ve gelecekte olmamalıdır",
+  "ImportTime": "bir olayın zamanı RFC 3339 biçiminde, 2000 yılından sonra ve en fazla bir gün ileride olmalıdır",
   "ExperimentStopped": "durdurulmuş bir deney artık olay kabul etmez",
   "ExperimentNeedsSplit": "bayrak bu ortamda açık olmalı ve yüzde dağılımıyla bitmelidir",
   "ExperimentNeedsControl": "dağılımda en az iki varyant olmalı ve bunlardan biri kontrol varyantı olmalıdır",

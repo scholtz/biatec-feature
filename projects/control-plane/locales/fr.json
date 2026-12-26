@@ -77,7 +77,7 @@
   "ImportUnit": "chaque événement a besoin d'un `targeting_key` ou d'une `unit` de 32 caractères hexadécimaux",
   "ImportEventName": "'{event}' n'est pas une métrique de cette expérience",
   "ImportValue": "les valeurs doivent être des nombres qui ne sont pas trop grands",
-  "ImportTime": "l'heure d'un événement doit avoir la forme RFC 3339 et ne pas être dans le futur",
+  "ImportTime": "l'heure d'un événement doit avoir la forme RFC 3339, être de l'an 2000 ou après, et au plus un jour dans le futur",
   "ExperimentStopped": "une expérience arrêtée n'accepte plus d'événements",
   "ExperimentNeedsSplit": "le flag doit être activé dans cet environnement et se terminer par une répartition en pourcentage",
   "ExperimentNeedsControl": "la répartition doit comporter au moins deux variantes, dont la variante témoin",

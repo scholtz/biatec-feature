@@ -847,12 +847,14 @@ async fn experiment_from_start_to_result() {
         event(json!({"targeting_key": "a", "value": 1e300})),
         event(json!({"targeting_key": "a", "at": "yesterday"})),
         event(json!({"targeting_key": "a", "at": "2999-01-01T00:00:00Z"})),
+        event(json!({"targeting_key": "a", "at": "0001-01-01T00:00:00Z"})),
         json!({"events": []}),
     ] {
         test.fails(&admin, "POST", &import, bad, "invalid").await;
     }
     let viewer = test.user(&admin, "viewer", "viewer", json!({"project": "shop"})).await;
-    test.ok(&viewer, "GET", &units, json!({})).await;
+    test.fails(&viewer, "GET", &units, json!({}), "forbidden").await;
+    test.ok(&admin, "POST", &import, event(json!({"unit": hashed.to_uppercase()}))).await;
     test.fails(&viewer, "POST", &import, event(json!({"targeting_key": "a"})), "forbidden").await;
 
     test.ok(&admin, "POST", &format!("{experiments}/cta/stop"), json!({})).await;

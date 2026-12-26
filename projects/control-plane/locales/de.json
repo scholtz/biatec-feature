@@ -77,7 +77,7 @@
   "ImportUnit": "jedes Ereignis braucht einen `targeting_key` oder eine `unit` mit 32 hexadezimalen Zeichen",
   "ImportEventName": "'{event}' ist keine Metrik dieses Experiments",
   "ImportValue": "Werte müssen Zahlen sein, die nicht zu groß sind",
-  "ImportTime": "die Zeit eines Ereignisses muss die Form RFC 3339 haben und darf nicht in der Zukunft liegen",
+  "ImportTime": "die Zeit eines Ereignisses muss die Form RFC 3339 haben, ab dem Jahr 2000 liegen und höchstens einen Tag in der Zukunft",
   "ExperimentStopped": "ein beendetes Experiment nimmt keine Ereignisse mehr an",
   "ExperimentNeedsSplit": "das Flag muss in dieser Umgebung eingeschaltet sein und mit einer prozentualen Aufteilung enden",
   "ExperimentNeedsControl": "die Aufteilung muss mindestens zwei Varianten haben, darunter die Kontrollvariante",

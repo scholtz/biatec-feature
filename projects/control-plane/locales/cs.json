@@ -77,7 +77,7 @@
   "ImportUnit": "každá událost potřebuje `targeting_key` nebo `unit` s 32 hexadecimálními znaky",
   "ImportEventName": "'{event}' není metrika tohoto experimentu",
   "ImportValue": "hodnoty musí být čísla, která nejsou příliš velká",
-  "ImportTime": "čas události musí mít tvar RFC 3339 a nesmí být v budoucnosti",
+  "ImportTime": "čas události musí mít tvar RFC 3339, být od roku 2000 a nejvýše o den dopředu",
   "ExperimentStopped": "zastavený experiment už další události nepřijímá",
   "ExperimentNeedsSplit": "flag musí být v tomto prostředí zapnutý a končit procentuálním rozdělením",
   "ExperimentNeedsControl": "rozdělení musí mít alespoň dvě varianty a jedna z nich musí být kontrolní",

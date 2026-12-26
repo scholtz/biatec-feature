@@ -77,7 +77,7 @@
   "ImportUnit": "모든 이벤트에는 `targeting_key` 또는 16진수 32자의 `unit`이 필요합니다",
   "ImportEventName": "'{event}'은(는) 이 실험의 지표가 아닙니다",
   "ImportValue": "값은 너무 크지 않은 숫자여야 합니다",
-  "ImportTime": "이벤트 시간은 RFC 3339 형식이어야 하며 미래일 수 없습니다",
+  "ImportTime": "이벤트 시간은 RFC 3339 형식이며 2000년 이후이고 최대 하루 뒤까지여야 합니다",
   "ExperimentStopped": "중지된 실험은 더 이상 이벤트를 받지 않습니다",
   "ExperimentNeedsSplit": "플래그가 이 환경에서 켜져 있고 비율 분할로 끝나야 합니다",
   "ExperimentNeedsControl": "분할에는 대조군 변형을 포함하여 두 개 이상의 변형이 있어야 합니다",

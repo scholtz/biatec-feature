@@ -327,6 +327,8 @@ pub async fn exposures(
     let missing =
         || Error::NotFound(Message::ExperimentNotFound { experiment: key.clone().into() });
     let plan = Results::plan(&mut *tx, &project, &key).await?.ok_or_else(missing)?;
+    // Hashes of identifiers can be guessed for known identifiers, so not everybody gets them.
+    principal.require(Role::Editor, Some(&project), Some(&plan.environment))?;
     let rows = tx.exposures(plan.id, page.after.as_deref().unwrap_or(""), limit).await?;
     // Another page exists unless this one is short.
     let next = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.unit.clone())).flatten();
@@ -343,6 +345,8 @@ pub async fn exposures(
 const MAX_IMPORT: usize = 1_000;
 /// Events from a warehouse can be a day ahead of this clock.
 const AHEAD: i64 = 86_400;
+/// The year 2000. Databases refuse the very old, and nothing older is kept.
+const EARLIEST: i64 = 946_684_800;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -394,7 +398,8 @@ pub async fn import(
         if !plan.metrics.iter().any(|m| m.event == event.event) {
             return Err(Error::Invalid(Message::ImportEventName { event: event.event.into() }));
         }
-        let unit = match (&event.unit, &event.targeting_key) {
+        let unit = event.unit.as_ref().map(|unit| unit.to_ascii_lowercase());
+        let unit = match (&unit, &event.targeting_key) {
             (Some(unit), None)
                 if unit.len() == 32
                     && unit.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
@@ -412,7 +417,7 @@ pub async fn import(
         }
         let at = OffsetDateTime::parse(event.at.trim(), &Rfc3339)
             .ok()
-            .filter(|at| at.unix_timestamp() <= latest)
+            .filter(|at| (EARLIEST..=latest).contains(&at.unix_timestamp()))
             .ok_or(Error::Invalid(Message::ImportTime))?;
         let timestamp_ms = at.unix_timestamp() * 1_000 + i64::from(at.millisecond());
         metrics.push(MetricEvent {
@@ -430,7 +435,11 @@ pub async fn import(
     // The store has its own transaction, and this one must not hold a connection meanwhile.
     drop(tx);
     let request = ReportEventsRequest { metrics, ..Default::default() };
-    let batch = body.batch.unwrap_or_else(Uuid::new_v4);
+    // Another project or experiment can use the same number, and edges share the table.
+    let batch = body.batch.map_or_else(Uuid::new_v4, |batch| {
+        let hash = biatec_proto::sha256(format!("{project}\0{key}\0{batch}"));
+        Uuid::from_slice(&hash[..16]).unwrap_or(batch)
+    });
     crate::events::store(&*app.db, batch, &state.environment, request).await?;
     let mut tx = app.db.begin().await?;
     let entry = AuditEntry {

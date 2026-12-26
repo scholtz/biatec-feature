@@ -77,7 +77,7 @@
   "ImportUnit": "setiap peristiwa membutuhkan `targeting_key` atau `unit` dengan 32 karakter heksadesimal",
   "ImportEventName": "'{event}' bukan metrik eksperimen ini",
   "ImportValue": "nilai harus berupa angka yang tidak terlalu besar",
-  "ImportTime": "waktu peristiwa harus berbentuk RFC 3339 dan tidak boleh di masa depan",
+  "ImportTime": "waktu peristiwa harus berbentuk RFC 3339, mulai tahun 2000, dan paling lama satu hari ke depan",
   "ExperimentStopped": "eksperimen yang dihentikan tidak menerima peristiwa lagi",
   "ExperimentNeedsSplit": "flag harus menyala di lingkungan ini dan diakhiri dengan pembagian persentase",
   "ExperimentNeedsControl": "pembagian harus memiliki minimal dua varian, salah satunya varian kontrol",

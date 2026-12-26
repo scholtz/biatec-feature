@@ -77,7 +77,7 @@
   "ImportUnit": "每个事件都需要 `targeting_key`，或 32 个十六进制字符的 `unit`",
   "ImportEventName": "'{event}' 不是此实验的指标",
   "ImportValue": "值必须是不太大的数字",
-  "ImportTime": "事件时间必须为 RFC 3339 格式，且不能在未来",
+  "ImportTime": "事件时间必须为 RFC 3339 格式，不早于 2000 年，且最多提前一天",
   "ExperimentStopped": "已停止的实验不再接收事件",
   "ExperimentNeedsSplit": "标志必须在此环境中开启，并以按百分比分流结尾",
   "ExperimentNeedsControl": "分流必须至少包含两个变体，其中一个为对照变体",
