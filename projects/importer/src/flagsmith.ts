@@ -246,6 +246,7 @@ function exportPlan(input: unknown[], environment: string): Plan {
     try {
       const value = raw.value ?? raw.initial_value;
       const multivariate = list(raw.multivariate).filter(isObject).map((m) => ({ value: m.value, percentage: Number(m.percentage_allocation) }));
+      if (raw.type === 'int' && typeof value === 'string' && value.trim() === '') throw new Unmappable('an integer has no value');
       const number = raw.type === 'int' && typeof value === 'string' ? Number(value) : value;
       if (typeof number === 'number' && !Number.isFinite(number)) throw new Unmappable(`'${String(value)}' is not a number`);
       if (multivariate.some((m) => m.value === undefined || m.value === null)) throw new Unmappable('an option of a multivariate feature has no value');

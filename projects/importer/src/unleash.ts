@@ -67,6 +67,8 @@ function constraint(raw: unknown): Condition {
   if (!isObject(raw)) throw new Unmappable('a constraint is not an object');
   const name = text(raw.contextName);
   const unleash = text(raw.operator);
+  // Unleash fills these in itself, and an application of OpenFeature does not send them.
+  if (['currentTime', 'appName', 'environment'].includes(name)) throw new Unmappable(`the field '${name}' is filled in by Unleash and is not in the context here`);
   let operator = OPERATORS[unleash];
   if (!name || !operator) throw new Unmappable(`the operator ${unleash || '(none)'} has no equivalent`);
   if (raw.caseInsensitive === true && !NUMERIC.has(unleash) && !unleash.startsWith('DATE') && !unleash.startsWith('SEMVER')) {

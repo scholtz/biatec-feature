@@ -238,3 +238,14 @@ test('flagsmith: a condition on versions is not imported as text', () => {
   }, 'production');
   assert.equal(p.segments.length, 0);
 });
+
+test('unleash: fields that Unleash fills in are not attributes here, and an empty integer is no 0', () => {
+  const p = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'currentTime', operator: 'DATE_AFTER', value: '2027-01-01' }] }],
+  });
+  assert.equal(p.flags[0].environments.production.enabled, false);
+  const f = fromFlagsmith([{ name: 'a', enabled: true, type: 'int', value: '', multivariate: [] }], 'p');
+  assert.equal(f.flags[0].environments.p.enabled, false);
+});

@@ -29,26 +29,29 @@ Flags, segments and configurations that exist already are never changed.`;
 async function read(path: string): Promise<unknown> {
   const { size } = await stat(path);
   if (size > MAX_INPUT_BYTES) throw new Error(`${path} is larger than ${MAX_INPUT_BYTES / 1024 / 1024} MiB.`);
+  const text = await readFile(path, 'utf8');
   try {
-    return JSON.parse(await readFile(path, 'utf8'));
+    return JSON.parse(text);
   } catch {
     throw new Error(`${path} is not JSON.`);
   }
 }
 
 /** Text of the export is shown as it is, but without what a terminal would obey. */
-const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+const plain = (text: string): string => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '?');
+const say = (text: string): void => console.log(plain(text));
+const complain = (text: string): void => console.error(plain(text));
 
 function report(plan: Plan): void {
   const environments = new Set(plan.flags.flatMap((f) => Object.keys(f.environments)));
-  console.log(`From ${plan.source}: ${plan.flags.length} flags, ${plan.segments.length} segments, environments: ${[...environments].join(', ') || 'none'}.`);
+  say(`From ${plan.source}: ${plan.flags.length} flags, ${plan.segments.length} segments, environments: ${[...environments].join(', ') || 'none'}.`);
   const marks = { info: 'note   ', warning: 'warning', review: 'REVIEW ', skipped: 'SKIPPED' } as const;
   for (const r of plan.remarks) {
     const where = [r.flag, r.environment].filter(Boolean).join(' / ');
-    console.log(`  ${marks[r.level]} ${plain(where ? `${where}: ${r.message}` : r.message)}`);
+    say(`  ${marks[r.level]} ${plain(where ? `${where}: ${r.message}` : r.message)}`);
   }
   const review = plan.remarks.filter((r) => r.level === 'review').length;
-  if (review > 0) console.log(`\n${review} configurations are switched off until somebody has looked at them.`);
+  if (review > 0) say(`\n${review} configurations are switched off until somebody has looked at them.`);
 }
 
 async function main(): Promise<number> {
@@ -69,7 +72,7 @@ async function main(): Promise<number> {
   });
   const [source, file] = positionals;
   if (values.help || !source || !file) {
-    console.log(USAGE);
+    say(USAGE);
     return values.help ? 0 : 2;
   }
   const input = await read(file);
@@ -92,34 +95,34 @@ async function main(): Promise<number> {
       plan = fromFlagsmith(input, values.environment);
       break;
     default:
-      console.error(`Unknown source '${source}'.\n\n${USAGE}`);
+      complain(`Unknown source '${source}'.\n\n${USAGE}`);
       return 2;
   }
   plan = without(plan, values.skip ?? []);
   const talking = !values.json;
-  if (values.json && !(values.url && values.project)) console.log(JSON.stringify({ plan }, null, 2));
+  if (values.json && !(values.url && values.project)) say(JSON.stringify({ plan }, null, 2));
   else if (talking) report(plan);
   if (Boolean(values.url) !== Boolean(values.project)) {
-    console.error('\n--url and --project belong together.');
+    complain('\n--url and --project belong together.');
     return 2;
   }
   if (!values.url || !values.project) {
     if (values.apply) {
-      console.error('\n--apply needs --url and --project.');
+      complain('\n--apply needs --url and --project.');
       return 2;
     }
     return 0;
   }
   const token = process.env.BIATEC_FEATURE_TOKEN;
   if (!token) {
-    console.error('\nSet the variable BIATEC_FEATURE_TOKEN to an API token.');
+    complain('\nSet the variable BIATEC_FEATURE_TOKEN to an API token.');
     return 2;
   }
   const environments: Record<string, string> = {};
   for (const mapping of values.map ?? []) {
     const parts = mapping.split('=');
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      console.error(`--map wants from=to, for example production=prod, and not '${mapping}'.`);
+      complain(`--map wants from=to, for example production=prod, and not '${mapping}'.`);
       return 2;
     }
     environments[parts[0]] = parts[1];
@@ -127,17 +130,17 @@ async function main(): Promise<number> {
   const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments, dryRun: !values.apply });
   const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
   if (values.json) {
-    console.log(JSON.stringify({ plan, outcome }, null, 2));
+    say(JSON.stringify({ plan, outcome }, null, 2));
     return failed > 0 ? 1 : 0;
   }
   const verb = values.apply ? 'Created' : 'Would create';
-  console.log(`\n${verb}: ${outcome.segments.created.length} segments, ${outcome.flags.created.length} flags.`);
-  for (const key of outcome.flags.existing) console.log(`  exists already, not changed: ${plain(key)}`);
-  for (const key of outcome.segments.existing) console.log(`  exists already, not changed: segment ${key}`);
-  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) console.log(`  FAILED ${plain(failure)}`);
-  for (const c of outcome.configurations) console.log(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
-  if (outcome.configurations.length > 0) console.log('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Archive it, delete it, and run again.');
-  if (!values.apply) console.log('\nNothing was changed. Add --apply to do it.');
+  say(`\n${verb}: ${outcome.segments.created.length} segments, ${outcome.flags.created.length} flags.`);
+  for (const key of outcome.flags.existing) say(`  exists already, not changed: ${plain(key)}`);
+  for (const key of outcome.segments.existing) say(`  exists already, not changed: segment ${key}`);
+  for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) say(`  FAILED ${plain(failure)}`);
+  for (const c of outcome.configurations) say(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
+  if (outcome.configurations.length > 0) say('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Archive it, delete it, and run again.');
+  if (!values.apply) say('\nNothing was changed. Add --apply to do it.');
   return failed > 0 ? 1 : 0;
 }
 
@@ -146,7 +149,7 @@ main().then(
     process.exitCode = code;
   },
   (error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
+    complain(error instanceof Error ? error.message : String(error));
     process.exitCode = 2;
   },
 );
