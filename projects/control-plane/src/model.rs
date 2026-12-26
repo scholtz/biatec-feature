@@ -168,6 +168,7 @@ pub struct NewFlag {
     #[serde(default)]
     pub tags: Vec<String>,
     /// Optional for boolean flags, which get `on` and `off`.
+    /// Numbers are served as written: `10` is an integer, `10.0` is not.
     #[serde(default)]
     pub variants: BTreeMap<String, Value>,
     /// Text, numbers and booleans that applications receive with the value.
@@ -189,6 +190,7 @@ pub struct FlagUpdate {
     pub owner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
+    /// Numbers are served as written: `10` is an integer, `10.0` is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variants: Option<BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
