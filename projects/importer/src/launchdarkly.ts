@@ -220,7 +220,10 @@ function segments(input: unknown[], plan: Plan, keys: Map<string, string>): void
       continue;
     }
     const rules = list(raw.rules).filter(isObject);
-    const included = list(raw.included).map(String);
+    const included = [
+      ...list(raw.included).map(String),
+      ...list(raw.includedContexts).flatMap((c) => (isObject(c) && user(c.contextKind) ? list(c.values).map(String) : [])),
+    ];
     try {
       if (rules.some((r) => r.weight !== undefined && r.weight !== null && r.weight !== 100_000)) throw new Unmappable('a rule takes only a share of the users');
       const context: Context = { remarks: plan.remarks, segments: keys };

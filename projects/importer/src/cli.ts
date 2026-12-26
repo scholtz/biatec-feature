@@ -46,7 +46,7 @@ const complain = (text: string): void => console.error(plain(text));
 
 function report(plan: Plan): void {
   const environments = new Set(plan.flags.flatMap((f) => Object.keys(f.environments)));
-  say(`From ${plan.source}: ${plan.flags.length} flags, ${plan.segments.length} segments, environments: ${[...environments].join(', ') || 'none'}.`);
+  say(`From ${plan.source}: ${plan.flags.length} flags, ${plan.segments.length} segments, environments: ${[...environments].map(line).join(', ') || 'none'}.`);
   const marks = { info: 'note   ', warning: 'warning', review: 'REVIEW ', skipped: 'SKIPPED' } as const;
   for (const r of plan.remarks) {
     const where = [r.flag, r.environment].filter(Boolean).join(' / ');
@@ -140,7 +140,7 @@ async function main(): Promise<number> {
   for (const key of outcome.flags.existing) say(`  exists already, not changed: ${line(key)}`);
   for (const key of outcome.segments.existing) say(`  exists already, not changed: segment ${key}`);
   for (const failure of [...outcome.segments.failed, ...outcome.flags.failed]) say(`  FAILED ${line(failure)}`);
-  for (const c of outcome.configurations) say(`  FAILED configuration ${c.flag} / ${c.environment}: ${c.problem}`);
+  for (const c of outcome.configurations) say(`  FAILED configuration ${line(c.flag)} / ${line(c.environment)}: ${line(c.problem)}`);
   if (outcome.configurations.length > 0) say('\nA flag that is only partly set up is not completed by another run, because what exists is not changed. Archive it, delete it, and run again.');
   if (!values.apply) say('\nNothing was changed. Add --apply to do it.');
   return failed > 0 ? 1 : 0;
@@ -151,7 +151,7 @@ main().then(
     process.exitCode = code;
   },
   (error: unknown) => {
-    complain(error instanceof Error ? error.message : String(error));
+    console.error(line(error instanceof Error ? error.message : String(error)));
     process.exitCode = 2;
   },
 );

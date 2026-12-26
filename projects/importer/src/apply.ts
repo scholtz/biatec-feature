@@ -178,6 +178,7 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
     try {
       if (!dry) await call('POST', '/flags', created(flag));
       outcome.flags.created.push(flag.key);
+      flagsThere.add(flag.key);
     } catch (error) {
       outcome.flags.failed.push(`${flag.key}: ${(error as Error).message}`);
       continue;

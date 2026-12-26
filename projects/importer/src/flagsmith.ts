@@ -124,6 +124,21 @@ function typed(values: Record<string, unknown>, type: FlagType): Record<string, 
   return type === 'string' ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === 'string' ? v : String(v)])) : values;
 }
 
+/**
+ * A feature that is switched off for review keeps its type, because the type of a flag cannot
+ * be changed afterwards, and a number that is served as a boolean would stay one.
+ */
+function stopped(key: string, value: unknown, integer: boolean): PlannedFlag {
+  const v = integer && typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  const base = { key, kind: 'release' as const, description: '', tags: [] as string[] };
+  if (v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v))) {
+    return { ...base, type: 'boolean', environments: {} };
+  }
+  const type = valueType([v]);
+  const variant = slug(String(v), 'value');
+  return { ...base, type, variants: { [variant]: type === 'string' ? String(v) : v }, environments: {} };
+}
+
 /** A feature of one environment as a flag with one value, or on and off. */
 function build(key: string, states: { default: Value; overrides: { segment: string; state: Value }[] }, remarks: Remark[], environment: string): { flag: Omit<PlannedFlag, 'environments'>; config: Config } {
   const present = (v: unknown) => v !== null && v !== undefined && v !== '';
@@ -229,7 +244,8 @@ function documentPlan(input: Record<string, unknown>, environment: string): Plan
     } catch (error) {
       if (!(error instanceof Unmappable)) throw error;
       plan.remarks.push({ level: 'review', flag: key, environment, message: `Switched off: ${error.message}.` });
-      plan.flags.push({ key, type: 'boolean', kind: 'release', description: '', tags: [], environments: { [environment]: disabled('off') } });
+      const kept = stopped(key, raw.feature_state_value, false);
+      plan.flags.push({ ...kept, environments: { [environment]: disabled(kept.variants ? Object.keys(kept.variants)[0] ?? 'off' : 'off') } });
     }
   }
   return plan;
@@ -259,7 +275,8 @@ function exportPlan(input: unknown[], environment: string): Plan {
     } catch (error) {
       if (!(error instanceof Unmappable)) throw error;
       plan.remarks.push({ level: 'review', flag: key, environment, message: `Switched off: ${error.message}.` });
-      plan.flags.push({ key, type: 'boolean', kind: 'release', description: '', tags: [], environments: { [environment]: disabled('off') } });
+      const kept = stopped(key, raw.value ?? raw.initial_value, raw.type === 'int');
+      plan.flags.push({ ...kept, environments: { [environment]: disabled(kept.variants ? Object.keys(kept.variants)[0] ?? 'off' : 'off') } });
     }
   }
   return plan;

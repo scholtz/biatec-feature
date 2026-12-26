@@ -269,3 +269,35 @@ test('values that would be wrong are refused, not guessed', () => {
   }, 'production');
   assert.equal(p.segments.length, 0);
 });
+
+test('flagsmith: a feature that is switched off for review keeps its type', () => {
+  const p = fromFlagsmith({
+    project: { segments: [{ id: 1, name: 'beta', rules: [{ type: 'ALL', conditions: [{ property_: 'plan', operator: 'EQUAL', value: 'pro' }], rules: [] }],
+      feature_states: [{ feature: { name: 'limit' }, enabled: true, feature_state_value: '10', multivariate_feature_state_values: [], feature_segment: { priority: 0 } }] }] },
+    feature_states: [{ feature: { name: 'limit' }, enabled: false, feature_state_value: 10, multivariate_feature_state_values: [] }],
+  }, 'production');
+  const flag = p.flags[0];
+  assert.equal(flag.type, 'number');
+  assert.equal(flag.environments.production.enabled, false);
+  assert.ok(p.remarks.some((r) => r.level === 'review'));
+  const exported = fromFlagsmith([{ name: 'n', enabled: true, type: 'int', value: '7', multivariate: [{ value: 'x' }] }], 'production');
+  assert.equal(exported.flags[0].type, 'number');
+});
+
+test('a calendar day that does not exist is refused', () => {
+  const make = (value) => fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'x', operator: 'DATE_BEFORE', value }] }],
+  }).flags[0].environments.production.enabled;
+  assert.equal(make('2024-02-30'), false);
+  assert.equal(make('2024-02-29'), true);
+});
+
+test('the same flag twice in a plan is made once', async () => {
+  const p = plan();
+  p.flags.push(p.flags[0]);
+  const { send } = server();
+  const outcome = await apply(p, target, { fetch: send });
+  assert.deepEqual([outcome.flags.created, outcome.flags.existing, outcome.flags.failed], [['nav'], ['nav'], []]);
+});

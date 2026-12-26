@@ -76,6 +76,10 @@ export function isoTime(value: unknown): string {
   }
   const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
   if (Number.isNaN(date.getTime())) throw new Unmappable(`'${String(value)}' is not a time`);
+  // 30 February is not rolled over to March.
+  if (typeof value === 'string' && date.toISOString().slice(0, 10) !== value.slice(0, 10) && /Z$|^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Unmappable(`'${value}' is not a day`);
+  }
   return date.toISOString();
 }
 
