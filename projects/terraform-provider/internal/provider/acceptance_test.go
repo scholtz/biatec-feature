@@ -297,6 +297,8 @@ resource "biatecfeature_flag" "f" {
   project = biatecfeature_project.p.id
   key     = "f"
   type    = "boolean"
+  # Destroyed before the environment, so that the two deletes do not run at the same time (one run in CI got a 409).
+  depends_on = [biatecfeature_environment.e]
 }
 %s
 `, environment, protected, key, flagEnvironment)
