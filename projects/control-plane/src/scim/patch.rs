@@ -178,7 +178,8 @@ fn set_part(
 fn remove_values(values: &mut Vec<Value>, path: &Path, listed: Option<&Value>) -> Result<()> {
     // Entra ID names the members of a group that it removes in `value`.
     // Something that it cannot be is not the same as everything.
-    let listed = match (listed.filter(|value| !value.is_null()), path.sub) {
+    let listed = listed.filter(|value| !value.is_null() && path.filter.is_none());
+    let listed = match (listed, path.sub) {
         (Some(listed), None) => Some(path.attribute.read(listed)?.unwrap_or_default()),
         (Some(listed), Some(sub)) => Some(sub.read(listed)?.unwrap_or_default()),
         (None, _) => None,
@@ -347,7 +348,7 @@ mod tests {
                     {"value": "c", "type": "home"}]),
             ),
             (
-                json!({"op": "remove", "path": "emails[value eq \"a\"]"}),
+                json!({"op": "remove", "path": "emails[value eq \"a\"]", "value": 5}),
                 "emails",
                 json!([{"value": "b"}]),
             ),
