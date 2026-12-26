@@ -15,6 +15,8 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 
 [![Coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg)](https://codecov.io/gh/scholtz/biatec-feature)
 
+[![Engine coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=engine)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=engine) [![Edge coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=edge)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=edge) [![Control plane coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=control-plane)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=control-plane) [![Protocol coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=proto)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=proto) [![Signing coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=signing)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=signing) [![Events for JavaScript coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=events-js)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=events-js) [![Terraform provider coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=terraform-provider)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=terraform-provider)
+
 [Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 
 ## Try it

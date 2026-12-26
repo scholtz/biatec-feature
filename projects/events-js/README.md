@@ -1,5 +1,7 @@
 # @biatec/feature-events
 
+[![Events for JavaScript coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=events-js)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=events-js)
+
 Reports experiment exposures and metrics to Biatec Feature. You only need it for A/B tests. It works next to any OpenFeature provider for OFREP, and next to flagd providers that evaluate in the application.
 
 The package is not on npm yet. Install it from this directory, after `npm ci && npm run build`.
