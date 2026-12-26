@@ -1,5 +1,7 @@
 # Terraform and OpenTofu provider
 
+[![Terraform provider coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg?component=terraform-provider)](https://codecov.io/gh/scholtz/biatec-feature?components%5B0%5D=terraform-provider)
+
 Manages projects, flags and access of Biatec Feature as code. It uses only the public REST API and an API token.
 
 **It is not in a registry yet.** Publishing needs a repository of its own, a signing key and the account of the owner of the project, and a published version cannot be taken back. Until then, build it from the source.
