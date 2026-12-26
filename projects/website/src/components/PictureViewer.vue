@@ -32,8 +32,9 @@ async function open(anchor: HTMLAnchorElement) {
 
 // The large pictures next to the one in view are fetched before they are asked for.
 watch([pictures, index], () => {
-  for (const step of [1, -1]) {
-    const next = pictures.value[index.value + step];
+  const count = pictures.value.length;
+  for (const step of [0, 1, -1]) {
+    const next = pictures.value[(index.value + step + count) % count];
     if (next) new Image().src = next.src;
   }
 });
@@ -77,10 +78,28 @@ function onKey(event: KeyboardEvent) {
 }
 
 // A click beside the picture closes it. In full size the empty part is the scroll bar.
+// Both the press and the release have to be there, or a drag that ends outside the picture would close it.
+let pressed: EventTarget | null = null;
 function onBackdrop(event: MouseEvent) {
+  const started = pressed;
+  pressed = null;
+  if (started !== event.target) return;
   if (event.target === box.value || (event.target === stage.value && !full.value)) close();
 }
 
+// Full size starts where the visitor clicked.
+async function zoom(event?: MouseEvent) {
+  const img = event?.target as HTMLImageElement | undefined;
+  const point = img && event ? { x: event.offsetX / img.clientWidth, y: event.offsetY / img.clientHeight } : { x: 0.5, y: 0.5 };
+  full.value = !full.value;
+  await nextTick();
+  const area = stage.value;
+  const now = area?.querySelector('img');
+  if (!area || !now || !full.value) return;
+  area.scrollTo(now.offsetLeft + point.x * now.clientWidth - area.clientWidth / 2, now.offsetTop + point.y * now.clientHeight - area.clientHeight / 2);
+}
+
+// The pages are static, so the links present now are all there will be.
 // Only now is the link known to open a dialog; before, and without scripts, it leads to the picture.
 onMounted(() => {
   document.addEventListener('click', onClick);
@@ -91,14 +110,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick));
 </script>
 
 <template>
-  <dialog ref="box" class="viewer" :aria-label="picture?.alt || undefined" @click="onBackdrop" @keydown="onKey" @close="closed">
+  <dialog ref="box" class="viewer" :aria-label="picture?.alt || undefined" @pointerdown="pressed = $event.target" @click="onBackdrop" @keydown="onKey" @close="closed">
     <template v-if="picture">
       <div ref="stage" class="stage" :class="{ full }" :tabindex="full ? 0 : undefined" :aria-label="full ? picture.alt : undefined" :role="full ? 'group' : undefined">
-        <img :src="picture.src" alt="" :class="full ? 'out' : 'in'" @click="full = !full" />
+        <img :src="picture.src" alt="" :class="full ? 'out' : 'in'" @click="zoom" />
       </div>
       <p class="caption"><span v-if="many" class="count">{{ index + 1 }} / {{ pictures.length }}</span>{{ picture.alt }}</p>
       <div class="tools">
-        <button type="button" :title="full ? t('lightbox.fit') : t('lightbox.full')" :aria-label="full ? t('lightbox.fit') : t('lightbox.full')" @click="full = !full">
+        <button type="button" :title="full ? t('lightbox.fit') : t('lightbox.full')" :aria-label="full ? t('lightbox.fit') : t('lightbox.full')" @click="zoom()">
           <Minimize2 v-if="full" :size="22" aria-hidden="true" /><Maximize2 v-else :size="22" aria-hidden="true" />
         </button>
         <button type="button" class="close" :title="t('lightbox.close')" :aria-label="t('lightbox.close')" autofocus @click="close"><X :size="24" aria-hidden="true" /></button>
@@ -113,7 +132,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick));
 
 <style>
 html.viewer-ready a[data-lightbox] { cursor: zoom-in; }
-html { scrollbar-gutter: stable; }
 html:has(dialog.viewer[open]) { overflow: hidden; }
 </style>
 
@@ -125,7 +143,7 @@ html:has(dialog.viewer[open]) { overflow: hidden; }
 .stage img { margin: auto; display: block; border-radius: 6px; background: #fff; box-shadow: 0 20px 60px -20px #000; }
 .stage img.in { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
 .stage img.out { max-width: none; cursor: zoom-out; }
-.caption { grid-row: 2; pointer-events: none; margin: 0; padding: 10px 72px 18px; text-align: center; color: var(--tint); font-size: 0.95rem; }
+.caption { grid-row: 2; justify-self: center; margin: 0; padding: 10px 72px 18px; text-align: center; color: var(--tint); font-size: 0.95rem; }
 .count { color: var(--tint); font-variant-numeric: tabular-nums; margin-inline-end: 12px; }
 button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #ffffff1f; color: #fff; cursor: pointer; transition: background 0.15s; }
 button:hover { background: #ffffff3d; }
