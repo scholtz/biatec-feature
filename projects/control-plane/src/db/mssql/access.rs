@@ -110,11 +110,11 @@ impl Access for Session {
         }
         // SQL Server knows no later years.
         sql("insert into organization_tokens (id, name, hash, hint, role, project, environment,
-                 created_by, organization, expires_at)
-             values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8, @P9,
-                 case when @P10 > datediff(day, sysutcdatetime(), '9999-12-30')
+                 created_by, organization, owner, expires_at)
+             values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8, @P9, @P10,
+                 case when @P11 > datediff(day, sysutcdatetime(), '9999-12-30')
                      then cast('9999-12-31T23:59:59.999999' as datetime2(6))
-                     else dateadd(day, @P10, sysutcdatetime()) end)")
+                     else dateadd(day, @P11, sysutcdatetime()) end)")
         .bind(token.id)
         .bind(Text(token.name))
         .bind(token.hash)
@@ -124,6 +124,7 @@ impl Access for Session {
         .bind(token.environment)
         .bind(Text(token.created_by))
         .bind(token.organization)
+        .bind(token.owner)
         .bind(token.expires_in_days)
         .run(&mut self.db)
         .await?;

@@ -114,6 +114,8 @@ The flagd protocol has no authentication, so the listener is off by default. Bef
 
 Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. A version without organizations sees only the roles and tokens of the operator then, so members of other organizations cannot use the GUI until you upgrade again. Their applications keep their flags. It does not know who owns a project either, so members and tokens of `default` whose role is not limited to a project can open the projects of all organizations. With other organizations on the installation, prefer a newer version with a fix to a rollback. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
 
+Versions up to 0.1.2 did not store who created an API token, so such a token can neither propose nor approve changes in protected environments any more, and nobody can approve what it has proposed. Create these tokens again after the upgrade, signed in as a person: such a token cannot create new ones either. Everything else works with them as before.
+
 ## Backup
 
 Back up the database. The disks of the edges are caches and need no backup.

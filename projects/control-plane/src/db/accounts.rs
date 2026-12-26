@@ -40,6 +40,8 @@ pub struct TokenHolder {
     pub id: Uuid,
     pub name: String,
     pub organization: String,
+    /// `None` for one of a version that did not store it.
+    pub owner: Option<String>,
     pub grant: GrantRecord,
 }
 

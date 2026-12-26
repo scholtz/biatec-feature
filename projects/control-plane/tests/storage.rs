@@ -530,6 +530,7 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
         project: None,
         environment: Some("development"),
         created_by: "",
+        owner: Some("user:x"),
         expires_in_days: None,
     };
     tx.insert_token(&new).await.unwrap();
@@ -945,8 +946,15 @@ async fn numbers_do_not_change() {
     let mut tx = db.begin().await.unwrap();
     tx.insert_flag("a", &flag).await.unwrap();
     tx.save_config("a", "f", "production", &config, "x").await.unwrap();
-    let request =
-        NewRequest { id, project: "a", title: "", changes: &[change], author_id: "x", author: "x" };
+    let request = NewRequest {
+        id,
+        project: "a",
+        title: "",
+        changes: &[change],
+        author_id: "x",
+        person: None,
+        author: "x",
+    };
     tx.insert_request(&request).await.unwrap();
     let (before, after) = (Some(numbers.clone()), Some(numbers.clone()));
     let entry =
@@ -1057,6 +1065,7 @@ async fn large_rows_can_be_listed() {
             title: &text,
             changes: &[],
             author_id: "x",
+            person: None,
             author: "x",
         };
         tx.insert_request(&request).await.unwrap();

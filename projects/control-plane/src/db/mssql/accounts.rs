@@ -10,12 +10,11 @@ use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder
 #[async_trait]
 impl Accounts for SqlServer {
     async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>> {
-        let row = sql(
-            "select id, name, organization, role, project, environment from organization_tokens t
+        let row = sql("select id, name, organization, owner, role, project, environment
+             from organization_tokens t
              where hash = @P1 and (expires_at is null or expires_at > sysutcdatetime())
                and not exists (select 1 from organizations
-                   where [key] = t.organization and blocked = 1)",
-        );
+                   where [key] = t.organization and blocked = 1)");
         row.bind(hash).optional(&mut self.connection().await?).await
     }
 

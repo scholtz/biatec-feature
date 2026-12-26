@@ -87,8 +87,8 @@ impl Access for Session {
     async fn insert_token(&mut self, token: &NewToken<'_>) -> Result<()> {
         sqlx::query(
             "insert into organization_tokens (id, name, hash, hint, role, project, environment,
-                 created_by, expires_at, organization)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => $9), $10)",
+                 created_by, expires_at, organization, owner)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => $9), $10, $11)",
         )
         .bind(token.id)
         .bind(token.name)
@@ -100,6 +100,7 @@ impl Access for Session {
         .bind(token.created_by)
         .bind(token.expires_in_days)
         .bind(token.organization)
+        .bind(token.owner)
         .execute(&mut *self.0)
         .await?;
         Ok(())

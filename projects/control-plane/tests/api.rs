@@ -148,7 +148,15 @@ impl Test {
         let mut tx = self.app.db.begin().await.unwrap();
         for id in &ids {
             let (title, author_id, author) = ("x", "x", "x");
-            let request = NewRequest { id: *id, project, title, changes: &[], author_id, author };
+            let request = NewRequest {
+                id: *id,
+                project,
+                title,
+                changes: &[],
+                author_id,
+                person: None,
+                author,
+            };
             tx.insert_request(&request).await.unwrap();
         }
         tx.commit().await.unwrap();
@@ -294,6 +302,87 @@ async fn protected_environment_needs_a_second_person() {
     test.fails(&editor, "POST", &format!("{PRODUCTION}/kill"), json!({}), "forbidden").await;
     test.ok(&approver, "POST", &format!("{PRODUCTION}/kill"), json!({})).await;
     assert_eq!(test.served("production", json!({})).await.1, None);
+}
+
+/// A token is not a second person: it counts as the one who created it.
+#[tokio::test]
+async fn nobody_approves_their_own_change_with_a_token() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let bob = test.user(&admin, "bob", "admin", json!({})).await;
+
+    let requests = "/projects/shop/change-requests";
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "production",
+        "config": on(), "version": 0});
+    let proposal = json!({"title": "Launch", "changes": [change]});
+    let send = async |token: &str, path: &str, body: &Value| {
+        let request = Request::post(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, body, _) = test.send(request).await;
+        (status, body)
+    };
+    let decide = |id: &Value, what: &str| format!("{requests}/{}/{what}", id.as_str().unwrap());
+
+    let first = test.token(&admin, "admin", json!({})).await;
+    // One that was created with the other one belongs to the same person.
+    let body = json!({"name": "second", "role": "admin"});
+    let second = send(&first, "/tokens", &body).await.1;
+    let secret = second["token"].as_str().unwrap();
+
+    let own = test.ok(&admin, "POST", requests, proposal.clone()).await["id"].clone();
+    for token in [&first, secret] {
+        let (status, body) = send(token, &decide(&own, "approve"), &json!({})).await;
+        assert_eq!((status, &body["error"]["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")));
+    }
+    let proposed = send(secret, requests, &proposal).await.1["id"].clone();
+    let revoke = format!("/tokens/{}", second["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &revoke, json!({})).await;
+    test.fails(&admin, "POST", &decide(&proposed, "approve"), json!({}), "forbidden").await;
+    // They can take it back.
+    test.ok(&admin, "POST", &decide(&proposed, "reject"), json!({})).await;
+    let listed = test.ok(&admin, "GET", requests, json!({})).await;
+    let listed = listed.as_array().unwrap().iter().find(|r| r["id"] == proposed).unwrap();
+    assert_eq!(
+        (&listed["status"], &listed["author"]),
+        (&json!("cancelled"), &json!("second (token)"))
+    );
+
+    let pipeline = test.token(&bob, "editor", json!({})).await;
+    let proposed = send(&pipeline, requests, &proposal).await.1["id"].clone();
+    let roles = test.ok(&admin, "GET", "/role-bindings", json!({})).await;
+    let me = test.ok(&bob, "GET", "/auth/me", json!({})).await;
+    let mine =
+        |role: &&Value| me["id"] == format!("user:{}", role["user_id"].as_str().unwrap_or(""));
+    let role = roles.as_array().unwrap().iter().find(mine).unwrap();
+    let role = format!("/role-bindings/{}", role["id"].as_str().unwrap());
+    let viewer = json!({"user_id": me["id"].as_str().unwrap()[5..], "role": "viewer"});
+    test.ok(&admin, "POST", "/role-bindings", viewer).await;
+    test.ok(&admin, "DELETE", &role, json!({})).await;
+    test.fails(&bob, "POST", &decide(&proposed, "reject"), json!({}), "forbidden").await;
+    let approver = test.user(&admin, "eve", "admin", json!({})).await;
+
+    // Another token of the author needs the role for that.
+    let viewer = test.token(&admin, "viewer", json!({})).await;
+    assert_eq!(send(&viewer, &decide(&own, "reject"), &json!({})).await.0, StatusCode::FORBIDDEN);
+
+    // Nobody knows who created a token of the previous version.
+    let token = test.token(&approver, "approver", json!({})).await;
+    let forget = "update organization_tokens set owner = null where role = 'approver'";
+    test.direct.run(forget).await.unwrap();
+    let approve = decide(&own, "approve");
+    assert_eq!(send(&token, &approve, &json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&token, requests, &proposal).await.0, StatusCode::FORBIDDEN);
+    test.direct.run("update organization_tokens set owner = null").await.unwrap();
+    assert_eq!(send(&first, "/tokens", &body).await.0, StatusCode::FORBIDDEN);
+    let first = test.token(&admin, "admin", json!({})).await;
+    let token = test.token(&approver, "approver", json!({})).await;
+    // It had stored the author, which is enough for a person.
+    test.direct.run("update change_requests set person = null").await.unwrap();
+    assert_eq!(send(&first, &approve, &json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&token, &approve, &json!({})).await.0, StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]
@@ -2366,7 +2455,7 @@ async fn lists_are_complete() {
     let author = requests[0]["author_id"].clone();
     let request = |title: &str, change: &Value| {
         json!({"id": "id", "project": "acme.web", "title": title, "change": change["changes"],
-            "status": "open", "author_id": author, "author": "acme (local)", "reviewer": null,
+            "status": "open", "author_id": author, "person": author, "author": "acme (local)", "reviewer": null,
             "comment": "", "created_at": "time", "resolved_at": null})
     };
     // Parts that were not sent are stored as null.

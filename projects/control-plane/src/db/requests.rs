@@ -25,12 +25,16 @@ pub struct NewRequest<'a> {
     pub title: &'a str,
     pub changes: &'a [Change],
     pub author_id: &'a str,
+    /// The person behind the author, see `auth::Principal`.
+    pub person: Option<&'a str>,
     pub author: &'a str,
 }
 
 #[derive(Debug, Clone)]
 pub struct OpenRequest {
     pub author_id: String,
+    /// `None` for one of a version that did not store it.
+    pub person: Option<String>,
     pub title: String,
     pub changes: Vec<Change>,
 }

@@ -36,7 +36,8 @@ async function load() {
 onMounted(() => attempt(load));
 
 const environment = (c: Change) => (c.kind === 'flag_config' ? c.environment : undefined);
-const mayApprove = (r: ChangeRequest) => r.author_id !== state.me?.id && r.change.every((c) => can('approver', props.project, environment(c)));
+const isOwn = (r: ChangeRequest) => (r.person ?? r.author_id) === state.me?.id;
+const mayApprove = (r: ChangeRequest) => !isOwn(r) && r.change.every((c) => can('approver', props.project, environment(c)));
 
 async function resolve(r: ChangeRequest, action: 'approve' | 'reject', message: string) {
   const body = { comment: comments.value[r.id] ?? '' };
@@ -71,7 +72,7 @@ const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'f
       <button class="primary" @click="resolve(r, 'approve', t('requests.approved'))">{{ t('requests.approve') }}</button>
       <button class="danger" @click="resolve(r, 'reject', t('requests.rejected'))">{{ t('requests.reject') }}</button>
     </div>
-    <div v-else-if="r.author_id === state.me?.id" class="row"><span class="muted">{{ t('requests.somebodyElse') }}</span><button @click="resolve(r, 'reject', t('requests.withdrawn'))">{{ t('requests.withdraw') }}</button></div>
+    <div v-else-if="isOwn(r)" class="row"><span class="muted">{{ t('requests.somebodyElse') }}</span><button @click="resolve(r, 'reject', t('requests.withdrawn'))">{{ t('requests.withdraw') }}</button></div>
   </article>
   <p v-if="requests && !open.length" class="panel empty"><GitPullRequest />{{ t('requests.empty') }}</p>
   <div v-if="closed.length" class="panel scroll">

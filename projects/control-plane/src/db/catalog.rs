@@ -229,6 +229,8 @@ pub struct ChangeRequestRecord {
     pub change: Box<RawValue>,
     pub status: String,
     pub author_id: String,
+    /// The person behind the author, when it is a token.
+    pub person: Option<String>,
     pub author: String,
     pub reviewer: Option<String>,
     pub comment: String,

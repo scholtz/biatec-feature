@@ -141,6 +141,7 @@ messages! {
     ProposalIncomplete,
     RequestNotOpen,
     SecondPersonRequired,
+    PersonUnknown,
     // Experiments
     ExperimentsOff,
     MetricRequired,

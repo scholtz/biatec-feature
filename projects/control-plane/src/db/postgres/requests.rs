@@ -9,8 +9,8 @@ use crate::db::{ChangeRequests, NewRequest, OpenRequest, Result};
 impl ChangeRequests for Session {
     async fn insert_request(&mut self, request: &NewRequest<'_>) -> Result<()> {
         sqlx::query(
-            "insert into change_requests (id, project, title, change, author_id, author)
-             values ($1, $2, $3, $4, $5, $6)",
+            "insert into change_requests (id, project, title, change, author_id, author, person)
+             values ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(request.id)
         .bind(request.project)
@@ -18,6 +18,7 @@ impl ChangeRequests for Session {
         .bind(Json(request.changes))
         .bind(request.author_id)
         .bind(request.author)
+        .bind(request.person)
         .execute(&mut *self.0)
         .await?;
         Ok(())
@@ -25,7 +26,7 @@ impl ChangeRequests for Session {
 
     async fn open_request(&mut self, project: &str, id: Uuid) -> Result<Option<OpenRequest>> {
         let row = sqlx::query_as(
-            "select author_id, title, change as changes from change_requests
+            "select author_id, person, title, change as changes from change_requests
              where project = $1 and id = $2 and status = 'open' for update",
         );
         Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)

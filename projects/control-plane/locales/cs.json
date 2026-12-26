@@ -55,6 +55,7 @@
   "ProposalIncomplete": "vyžaduje se název a alespoň jedna změna",
   "RequestNotOpen": "tato žádost o změnu není otevřená",
   "SecondPersonRequired": "toto musí schválit druhá osoba",
+  "PersonUnknown": "starší verze neuložila, kdo tento token vytvořil. Vytvořte token i jeho návrhy znovu",
   "ExperimentsOff": "experimenty jsou vypnuté",
   "MetricRequired": "vyžaduje se alespoň jedna metrika, která není ochranná",
   "MetricEventLength": "události metrik musí mít 1 až 100 znaků",
