@@ -26,6 +26,7 @@ export const guides: Record<string, { article: ArticleKey } & Omit<Page, 'compon
   '/docs/approvals': { article: 'docs.approvals', title: 'docs.approvals.title', description: 'docs.approvals.description' },
   '/docs/experiments': { article: 'docs.experiments', title: 'docs.experiments.title', description: 'docs.experiments.description' },
   '/docs/access': { article: 'docs.access', title: 'docs.access.title', description: 'docs.access.description' },
+  '/docs/scim': { article: 'docs.scim', title: 'docs.scim.title', description: 'docs.scim.description' },
   '/docs/assistants': { article: 'docs.assistants', title: 'docs.assistants.title', description: 'docs.assistants.description' },
   '/docs/webhooks': { article: 'docs.webhooks', title: 'docs.webhooks.title', description: 'docs.webhooks.description' },
   '/docs/benchmarks': { article: 'docs.benchmarks', title: 'docs.benchmarks.title', description: 'docs.benchmarks.description' },

@@ -195,6 +195,8 @@ export interface User {
   disabled: boolean;
   /** Only for the operator of the installation. */
   last_login_at?: string | null;
+  /** The identity provider manages the account with SCIM. */
+  provisioned?: boolean;
 }
 
 export interface Binding {

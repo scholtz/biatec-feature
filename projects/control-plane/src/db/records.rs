@@ -80,7 +80,7 @@ macro_rules! records {
                 created_by, created_at, expires_at };
             UsageRecord { environment, variant, day, count };
             UserRecord { id, provider, external_id, username, display_name,
-                disabled, created_at, last_login_at, last_organization }
+                disabled, created_at, last_login_at, last_organization, provisioned }
                 lists { groups };
             VariantTotals { variant, units, sum, sum_of_squares };
             WebhookRecord { id, name, url, enabled, failing_since, created_by, created_at }

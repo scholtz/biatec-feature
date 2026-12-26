@@ -281,9 +281,10 @@ This table is the source of truth for claims on the website.
 | Signed snapshots (Falcon-1024) | ✔ | |
 | MCP endpoint for AI assistants | ✔ | |
 | Webhooks | ✔ | |
+| Accounts and groups through SCIM 2.0 | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout | | ✔ |
-| Terraform provider, SCIM | | ✔ |
+| Terraform provider | | ✔ |
 | CUPED, warehouse-native analysis | | ✔ |
 | Automatic exposure for in-process providers | | ✔ |
 
