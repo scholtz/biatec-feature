@@ -322,7 +322,9 @@ export function fromLaunchDarkly(input: unknown, segmentsEnvironment?: string): 
         }
       } catch (error) {
         if (!(error instanceof Unmappable)) throw error;
-        flag.environments[env] = disabled(parsed.names[typeof config.offVariation === 'number' ? config.offVariation : 0] ?? parsed.names[0] ?? 'off');
+        // Without an off variation applications get their own default, and not the first variation.
+        const off = typeof config.offVariation === 'number' ? parsed.names[config.offVariation] : undefined;
+        flag.environments[env] = off ? disabled(off) : { enabled: false, off_variant: null, rules: [], fallthrough: { variant: null } };
         local.push({ level: 'review', message: `Switched off: ${error.message}.` });
       }
       plan.remarks.push(...local.map((r) => ({ ...r, flag: key, environment: env })));

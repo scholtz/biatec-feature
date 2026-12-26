@@ -301,3 +301,27 @@ test('the same flag twice in a plan is made once', async () => {
   const outcome = await apply(p, target, { fetch: send });
   assert.deepEqual([outcome.flags.created, outcome.flags.existing, outcome.flags.failed], [['nav'], ['nav'], []]);
 });
+
+test('what is switched off for review serves nothing, and keeps no value for people', () => {
+  const ld = fromLaunchDarkly([{ key: 'f', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: null,
+    rules: [{ clauses: [{ attribute: 'x', op: 'matches', values: ['.*'] }], variation: 0 }], fallthrough: { variation: 0 } } } }]);
+  assert.deepEqual(ld.flags[0].environments.production, { enabled: false, off_variant: null, rules: [], fallthrough: { variant: null } });
+  const fs = fromFlagsmith({
+    project: { segments: [{ id: 1, name: 'b', rules: [{ type: 'ALL', conditions: [{ property_: 'x', operator: 'REGEX', value: '.*' }], rules: [] }],
+      feature_states: [{ feature: { name: 'ui' }, enabled: true, feature_state_value: 'beta', multivariate_feature_state_values: [], feature_segment: { priority: 0 } }] }] },
+    feature_states: [{ feature: { name: 'ui' }, enabled: false, feature_state_value: 'beta', multivariate_feature_state_values: [] }],
+  }, 'production');
+  assert.deepEqual(fs.flags[0].environments.production.fallthrough, { variant: null });
+  assert.equal(fs.flags[0].type, 'string');
+});
+
+test('days with a zone that do not exist are refused, and numbers are plain decimals', () => {
+  const make = (operator, value) => fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'x', operator, value, values: [value] }] }],
+  }).flags[0].environments.production;
+  assert.equal(make('DATE_BEFORE', '2021-02-30T10:00:00+01:00').enabled, false);
+  assert.deepEqual(make('NOT_IN', '123').rules[0].conditions[0].values, ['123', 123]);
+  assert.deepEqual(make('IN', '0x10').rules[0].conditions[0].values, ['0x10']);
+});

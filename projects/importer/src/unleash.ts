@@ -10,6 +10,7 @@ import {
   type Rule,
   Unmappable,
   isoTime,
+  withNumber,
   disabled,
   flagKey,
   isObject,
@@ -83,6 +84,9 @@ function constraint(raw: unknown): Condition {
     if (values.some((v) => !Number.isFinite(v))) throw new Unmappable(`a constraint on '${name}' has a value that is not a number`);
   }
   if (operator === 'after' || operator === 'before') values = values.map(isoTime);
+  // An application may send a number where Unleash compares text.
+  if (operator === 'one_of' && !NUMERIC.has(unleash)) values = values.flatMap((v) => withNumber(String(v)));
+  if (unleash === 'NOT_IN') values = values.flatMap((v) => withNumber(String(v)));
   if (raw.inverted === true) {
     const inverse = INVERSE[operator];
     if (!inverse) throw new Unmappable(`the inverted operator ${unleash} on '${name}' has no equivalent`);

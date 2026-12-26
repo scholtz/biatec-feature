@@ -68,6 +68,12 @@ export interface Plan {
 /** Raised by a converter for something that cannot be mapped without widening or changing the audience. */
 export class Unmappable extends Error {}
 
+/** A text and the number that it reads as, because an application may send either. Only plain decimals. */
+export function withNumber(value: string): unknown[] {
+  const number = Number(value);
+  return /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(number) && String(number) === value ? [value, number] : [value];
+}
+
 /** A time as the control plane wants it. */
 export function isoTime(value: unknown): string {
   // Only what says its time zone, so that the result does not depend on the computer.
@@ -76,9 +82,11 @@ export function isoTime(value: unknown): string {
   }
   const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
   if (Number.isNaN(date.getTime())) throw new Unmappable(`'${String(value)}' is not a time`);
-  // 30 February is not rolled over to March.
-  if (typeof value === 'string' && date.toISOString().slice(0, 10) !== value.slice(0, 10) && /Z$|^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Unmappable(`'${value}' is not a day`);
+  // 30 February is not rolled over to March, also when a time zone follows.
+  if (typeof value === 'string') {
+    const [y = 0, m = 0, d = 0] = value.slice(0, 10).split('-').map(Number);
+    const day = new Date(Date.UTC(y, m - 1, d));
+    if (day.getUTCFullYear() !== y || day.getUTCMonth() !== m - 1 || day.getUTCDate() !== d) throw new Unmappable(`'${value}' is not a day`);
   }
   return date.toISOString();
 }

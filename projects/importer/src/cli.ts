@@ -31,7 +31,7 @@ async function read(path: string): Promise<unknown> {
   if (size > MAX_INPUT_BYTES) throw new Error(`${path} is larger than ${MAX_INPUT_BYTES / 1024 / 1024} MiB.`);
   const text = await readFile(path, 'utf8');
   try {
-    return JSON.parse(text);
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     throw new Error(`${path} is not JSON.`);
   }

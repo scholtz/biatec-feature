@@ -10,6 +10,7 @@ import {
   type Rule,
   Unmappable,
   disabled,
+  withNumber,
   guarded,
   flagKey,
   isObject,
@@ -32,10 +33,7 @@ const SIMPLE: Record<string, string> = {
 };
 
 /** Values of conditions are always text, and so are those that the application sends if it is lucky. */
-function numeric(value: string): unknown[] {
-  const number = Number(value);
-  return value.trim() !== '' && Number.isFinite(number) ? [value, number] : [value];
-}
+const numeric = withNumber;
 
 function condition(raw: unknown): Condition {
   if (!isObject(raw)) throw new Unmappable('a condition is not an object');
@@ -137,6 +135,11 @@ function stopped(key: string, value: unknown, integer: boolean): PlannedFlag {
   const type = valueType([v]);
   const variant = slug(String(v), 'value');
   return { ...base, type, variants: { [variant]: type === 'string' ? String(v) : v }, environments: {} };
+}
+
+/** Off, and no value: applications use their own default. A flag with a value only keeps its type. */
+function nothing(flag: PlannedFlag): Config {
+  return flag.variants ? { enabled: false, off_variant: null, rules: [], fallthrough: { variant: null } } : disabled('off');
 }
 
 /** A feature of one environment as a flag with one value, or on and off. */
@@ -245,7 +248,7 @@ function documentPlan(input: Record<string, unknown>, environment: string): Plan
       if (!(error instanceof Unmappable)) throw error;
       plan.remarks.push({ level: 'review', flag: key, environment, message: `Switched off: ${error.message}.` });
       const kept = stopped(key, raw.feature_state_value, false);
-      plan.flags.push({ ...kept, environments: { [environment]: disabled(kept.variants ? Object.keys(kept.variants)[0] ?? 'off' : 'off') } });
+      plan.flags.push({ ...kept, environments: { [environment]: nothing(kept) } });
     }
   }
   return plan;
@@ -276,7 +279,7 @@ function exportPlan(input: unknown[], environment: string): Plan {
       if (!(error instanceof Unmappable)) throw error;
       plan.remarks.push({ level: 'review', flag: key, environment, message: `Switched off: ${error.message}.` });
       const kept = stopped(key, raw.value ?? raw.initial_value, raw.type === 'int');
-      plan.flags.push({ ...kept, environments: { [environment]: disabled(kept.variants ? Object.keys(kept.variants)[0] ?? 'off' : 'off') } });
+      plan.flags.push({ ...kept, environments: { [environment]: nothing(kept) } });
     }
   }
   return plan;
