@@ -4,6 +4,7 @@ pub mod github;
 pub mod ldap;
 pub mod oidc;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,9 @@ pub const OPERATOR: &str = "default";
 const SESSION_HOURS: i32 = 12;
 const MAX_FAILURES: i64 = 10;
 const FAILURE_MINUTES: i32 = 15;
+/// Characters. Longer than an email address or the name of a directory entry, and short
+/// enough for the index of every database.
+pub const LONGEST_NAME: usize = 400;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -343,45 +347,90 @@ pub struct SignedIn {
     password_hash: Option<String>,
 }
 
+/// A password that somebody tries, with the limit on wrong ones.
+pub struct Guess<'a> {
+    accounts: &'a dyn Accounts,
+    username: &'a str,
+    password: &'a str,
+}
+
+impl Guess<'_> {
+    /// The name that was typed, and the one of the account. A directory can find the same
+    /// account by several names, which count together.
+    fn names(&self, account: &str) -> BTreeSet<String> {
+        [self.username, account].map(String::from).into()
+    }
+
+    /// Before the password is compared.
+    async fn allow(&self, account: &str) -> Result<()> {
+        for name in self.names(account) {
+            if self.accounts.failed_sign_ins(&name, FAILURE_MINUTES).await? >= MAX_FAILURES {
+                return Err(Error::TooManyAttempts);
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores a failure, and returns the answer to it.
+    async fn fail(&self, account: &str) -> Error {
+        let mut answer = Error::InvalidCredentials;
+        for name in self.names(account) {
+            if let Err(error) = self.accounts.sign_in_failed(&name).await {
+                answer = error.into();
+            }
+        }
+        answer
+    }
+
+    /// After the password was compared, before anything takes longer for a right one. Many
+    /// guesses at the same moment all start below the limit. After the others have reached it,
+    /// every one gets the same answer, so that nobody learns which one was right.
+    async fn settle(&self, account: &str, right: bool) -> Result<()> {
+        self.allow(account).await?;
+        if right { Ok(()) } else { Err(self.fail(account).await) }
+    }
+}
+
 /// Checks a password against the directory or the local accounts.
 pub async fn login(app: &App, method: &str, username: &str, password: &str) -> Result<SignedIn> {
     let username = username.trim().to_lowercase();
     // LDAP treats a bind without password as anonymous and lets it succeed.
-    if username.is_empty() || password.is_empty() {
+    // And a name that is too long to store its failures is nobody's.
+    let nobody = username.is_empty() || username.chars().count() > LONGEST_NAME;
+    if nobody || password.is_empty() {
         return Err(Error::InvalidCredentials);
     }
-    if app.db.failed_sign_ins(&username, FAILURE_MINUTES).await? >= MAX_FAILURES {
-        return Err(Error::TooManyAttempts);
-    }
-    let result = match (method, &app.auth.ldap) {
-        ("local", _) => login_local(app, &username, password).await,
+    let guess = Guess { accounts: &*app.db, username: &username, password };
+    guess.allow(&username).await?;
+    match (method, &app.auth.ldap) {
+        ("local", _) => login_local(&guess).await,
         ("ldap", Some(config)) => {
-            let identity = tokio::time::timeout(
-                Duration::from_secs(15),
-                ldap::authenticate(config, &username, password),
-            )
-            .await
-            .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
-            register(&*app.db, identity).await
+            let (account, identity) = ldap::authenticate(config, &guess).await?;
+            match register(&*app.db, identity).await {
+                // Disabled here. The password may still be right elsewhere.
+                Err(Error::InvalidCredentials) => {
+                    guess.settle(&account, false).await?;
+                    Err(Error::InvalidCredentials)
+                }
+                result => result,
+            }
         }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
-    };
-    if let Err(Error::InvalidCredentials) = result {
-        app.db.sign_in_failed(&username).await?;
     }
-    result
 }
 
-async fn login_local(app: &App, username: &str, password: &str) -> Result<SignedIn> {
-    let row = app.db.local_account(username).await?;
+async fn login_local(guess: &Guess<'_>) -> Result<SignedIn> {
+    let row = guess.accounts.local_account(guess.username).await?;
     let (id, hash) = row.map_or((None, None), |(id, hash)| (Some(id), hash));
-    let password = password.to_owned();
+    let password = guess.password.to_owned();
     // Each check needs 19 MiB, and everybody can ask for one.
     static CHECKS: Semaphore = Semaphore::const_new(4);
     let permit = tokio::time::timeout(Duration::from_secs(10), CHECKS.acquire())
         .await
         .map_err(|_| Error::Unavailable("too many sign-ins at once".into()))?
         .map_err(|e| Error::Internal(e.to_string()))?;
+    // Others may have reached the limit during the wait.
+    guess.allow(guess.username).await?;
     // Hashing is slow on purpose and must not block other requests.
     let check = move || {
         let _permit = permit;
@@ -389,6 +438,7 @@ async fn login_local(app: &App, username: &str, password: &str) -> Result<Signed
     };
     let password_hash =
         tokio::task::spawn_blocking(check).await.map_err(|e| Error::Internal(e.to_string()))?;
+    guess.settle(guess.username, id.is_some() && password_hash.is_some()).await?;
     match (id, password_hash) {
         (Some(person), Some(password_hash)) => Ok(SignedIn { person, password_hash }),
         _ => Err(Error::InvalidCredentials),

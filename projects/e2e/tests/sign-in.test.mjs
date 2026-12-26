@@ -41,6 +41,19 @@ test('Active Directory: wrong input is refused', async () => {
   }
 });
 
+test('Active Directory: guesses are limited', async () => {
+  // A new name each time, because it stays locked for a while.
+  const nobody = `guess-${Date.now()}`;
+  for (let guess = 0; guess < 10; guess++) await assert.rejects(Session.login(nobody, 'wrong', 'ldap'), /401/);
+  await assert.rejects(Session.login(nobody, 'wrong', 'ldap'), /429/);
+  // All names of a person count together. After an earlier run, this one is still locked.
+  const names = ['carol', 'carol@biatec.test'];
+  for (let guess = 0; guess < 10; guess++) {
+    await assert.rejects(Session.login(names[guess % 2], 'wrong', 'ldap'), /401|429/);
+  }
+  for (const name of names) await assert.rejects(Session.login(name, 'Carol-Passw0rd!', 'ldap'), /429/, name);
+});
+
 /** Follows the flow like a browser. Only this machine needs name mapping. */
 async function signIn(username, claims) {
   const local = (url) => url.replace('http://identity:8090', 'http://127.0.0.1:18090');

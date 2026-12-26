@@ -33,7 +33,8 @@ async fn half_a_transaction_is_never_stored() {
     let mut tx = db.begin().await.unwrap();
     tx.insert_project(&project("first")).await.unwrap();
     let sessions = "select cast(s.session_id as nvarchar(10)) from sys.dm_exec_sessions s
-         where s.database_id = db_id() and s.open_transaction_count > 0";
+         where s.database_id = db_id() and s.open_transaction_count > 0
+             and s.is_user_process = 1";
     let sessions = direct.texts(sessions).await;
     assert_eq!(sessions.len(), 1);
     direct.run(&format!("kill {}", sessions[0])).await.unwrap();
@@ -68,8 +69,10 @@ async fn a_statement_that_the_server_ends_can_be_repeated() {
     let mut waiting = db.begin().await.unwrap();
     let new = project("a");
     let kill = async {
-        let blocked = "select cast(session_id as nvarchar(10)) from sys.dm_exec_requests
-             where database_id = db_id() and blocking_session_id <> 0";
+        let blocked = "select cast(r.session_id as nvarchar(10)) from sys.dm_exec_requests r
+             join sys.dm_exec_sessions s on s.session_id = r.session_id
+             where r.database_id = db_id() and r.blocking_session_id <> 0
+                 and s.is_user_process = 1";
         let mut sessions = vec![];
         while sessions.is_empty() {
             sessions = direct.texts(blocked).await;

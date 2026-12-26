@@ -50,6 +50,7 @@ const prepareDirectory = async () => {
   samba('user', 'create', 'svc-feature', 'Service-Passw0rd!');
   samba('user', 'create', 'alice', 'Alice-Passw0rd!', '--given-name=Alice', '--surname=Novak');
   samba('user', 'create', 'bob', 'Bob-Passw0rd!');
+  samba('user', 'create', 'carol', 'Carol-Passw0rd!');
   // alice is an administrator only through a group in a group.
   samba('group', 'add', 'feature-admins');
   samba('group', 'add', 'platform-team');

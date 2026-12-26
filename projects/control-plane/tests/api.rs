@@ -411,6 +411,28 @@ async fn sign_in_is_hardened() {
         assert_eq!(test.send(login("admin", "wrong")).await.0, StatusCode::UNAUTHORIZED);
     }
     assert_eq!(test.send(login("admin", PASSWORD)).await.0, StatusCode::TOO_MANY_REQUESTS);
+    // Nobody can have a name for which failures could not be stored.
+    let long = "\u{1f680}".repeat(400);
+    assert_eq!(test.send(login(&long, "wrong")).await.0, StatusCode::UNAUTHORIZED);
+    let long = format!("{long}x");
+    assert_eq!(test.send(login(&long, "wrong")).await.0, StatusCode::UNAUTHORIZED);
+    let user = json!({"username": long, "password": PASSWORD});
+    test.fails(&admin, "POST", "/users", user, "invalid").await;
+    // Also for a right guess among many that arrive before the first one has failed.
+    let user = json!({"username": "eva", "password": PASSWORD});
+    test.ok(&admin, "POST", "/users", user).await;
+    let at_once = |passwords: Vec<&'static str>| {
+        futures::future::join_all(passwords.into_iter().map(|p| test.send(login("eva", p))))
+    };
+    for (status, ..) in at_once(vec![PASSWORD; 15]).await {
+        assert_eq!(status, StatusCode::NO_CONTENT, "only failures count");
+    }
+    let mut guesses = vec!["wrong"; 40];
+    guesses.push(PASSWORD);
+    let answers = at_once(guesses).await;
+    assert_eq!(answers[40].0, StatusCode::TOO_MANY_REQUESTS);
+    let known = answers.iter().filter(|answer| answer.0 == StatusCode::UNAUTHORIZED).count();
+    assert!(known < 20, "the right one looks like most others: {known}");
 
     // The cookie alone is not enough to change something.
     let forged = Request::post("/api/v1/projects")
