@@ -74,12 +74,31 @@ impl Accounts for Postgres {
         Ok(row.bind(username).fetch_optional(&self.pool).await?)
     }
 
+    async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
+        sqlx::query(
+            "update users u set external_id = $3 where provider = $1 and external_id = $2
+                 and not exists (select 1 from users where provider = $1 and external_id = $3)
+                 and not exists (select 1 from provisioned_users where person = u.id)",
+        )
+        .bind(provider)
+        .bind(from)
+        .bind(to)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
         let row = sqlx::query_as(
             "insert into users (id, provider, external_id, username, display_name, groups)
              values ($1, $2, $3, $4, $5, $6)
              on conflict (provider, external_id) do update
-             set username = excluded.username, display_name = excluded.display_name,
+             set username = case when exists (
+                         select 1 from provisioned_users where person = users.id)
+                     then users.username else excluded.username end,
+                 display_name = case when exists (
+                         select 1 from provisioned_users where person = users.id)
+                     then users.display_name else excluded.display_name end,
                  groups = excluded.groups
              returning id, disabled",
         )

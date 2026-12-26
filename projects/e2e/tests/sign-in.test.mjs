@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Session, adminPassword, api, until } from '../lib.mjs';
+import { Session, adminPassword, api, openIdFlow, until } from '../lib.mjs';
 
 test('Active Directory: nested groups give roles', async () => {
   const alice = await Session.login('ALICE', 'Alice-Passw0rd!', 'ldap');
@@ -54,23 +54,9 @@ test('Active Directory: guesses are limited', async () => {
   for (const name of names) await assert.rejects(Session.login(name, 'Carol-Passw0rd!', 'ldap'), /429/, name);
 });
 
-/** Follows the flow like a browser. Only this machine needs name mapping. */
-async function signIn(username, claims) {
-  const local = (url) => url.replace('http://identity:8090', 'http://127.0.0.1:18090');
-  const start = await fetch(`${api[0]}/api/v1/auth/oidc/start`, { redirect: 'manual' });
-  const cookie = start.headers.get('set-cookie').split(';')[0];
-  const login = await fetch(local(start.headers.get('location')), {
-    method: 'POST',
-    redirect: 'manual',
-    body: new URLSearchParams({ username, claims: JSON.stringify(claims) }),
-    headers: { Host: 'identity:8090' },
-  });
-  return { callback: login.headers.get('location'), cookie };
-}
-
 test('OpenID Connect: code flow, groups and forged answers', async () => {
   const claims = { preferred_username: 'carol', name: 'Carol', groups: ['Feature-Admins'] };
-  const { callback, cookie } = await signIn('carol-subject', claims);
+  const { callback, cookie } = await openIdFlow('carol-subject', claims);
   const other = await fetch(callback, { redirect: 'manual' });
   assert.match(other.headers.get('location'), /error=oidc/, 'needs the browser that started');
 

@@ -84,6 +84,28 @@ There is no tool that moves an installation from one engine to another.
 
 Members of `controlPlane.adminGroup` are administrators. Assign other groups under *Access*. For Entra ID, the name is what the token contains: usually an object ID, or a role when `oidc.groupsClaim` is `roles`. Groups are read at sign-in, so a removed member keeps access until the session ends. Disable the user under *Access* to end it at once.
 
+### Accounts from the identity provider (SCIM)
+
+With SCIM 2.0, an identity provider creates accounts before the first sign-in, and disables them when somebody leaves, which ends their sessions at once. It works for accounts of OpenID Connect in your own organization, `default`, and there is nothing to switch on.
+
+1. Create an API token with the role Admin for the whole organization. Nothing else should use it.
+2. In the identity provider, enter the address `https://<host>/api/v1/scim/v2` and the token as a bearer token.
+3. Map `externalId` to the claim that signs people in, `oidc.idClaim`. This connects an account with a person. User names and email addresses never do, because people may be able to change them.
+
+| | `oidc.idClaim` | Source of `externalId` |
+|---|---|---|
+| Entra ID | `oid`, because `sub` is another one in each application | `objectId`. The default, `mailNickname`, has to be replaced |
+| Others | `sub` | What the provider writes into `sub`. Compare it with a token before you turn on provisioning |
+
+If people have already signed in to an installation with `sub`, their accounts follow to the new claim at their next sign-in. Let them sign in once before the provider creates accounts: otherwise they get a new one, and roles that were given to the person, not to a group, stay with the old one.
+
+- The identity provider has the last word. It can enable an account again that you have disabled under *Access*.
+- After `DELETE`, the account is disabled and stays in the list, because the audit log refers to it. The same `externalId` brings it back.
+- Accounts that are local, or come from LDAP or GitHub, are never changed. Keep a local administrator as the way back in.
+- API tokens that somebody created keep working after their account is disabled. Revoke them under *Access*.
+- Somebody whom the identity provider lets sign in, but does not provision, still gets an account at the first sign-in, with the roles of their groups. Limit who is assigned to the application.
+- Groups are still those of the ID token.
+
 ### Several organizations
 
 An installation has one organization. With `signUp.enabled=true`, everybody who can sign in may create more, each with its own projects, members, tokens and audit log. Set `signUp.termsUrl` and `signUp.privacyUrl` when you offer this to the public, and `publicEdgeUrl`, so that the examples in the GUI work.

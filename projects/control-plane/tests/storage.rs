@@ -11,7 +11,7 @@ use biatec_control_plane::db::{
     Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewDelivery, NewEdgeKey,
     NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole,
     NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
-    Published, Task, Terms, Timestamp, Transaction, WebhookSettings,
+    Published, Task, Terms, Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};
@@ -1316,4 +1316,90 @@ async fn changes_do_not_wait_for_webhooks() {
     settling.commit().await.unwrap();
     change.commit().await.unwrap();
     assert!(db.claim(&TERMS).await.unwrap().is_some());
+}
+
+/// Names and ids of provisioned accounts are compared exactly, and sign-ins do not rename them.
+#[tokio::test]
+async fn provisioned_accounts() {
+    let (db, _own) = prepared().await;
+    let sign_in = async |external_id: &str, name: &str| {
+        let identity = NewIdentity {
+            provider: "oidc",
+            external_id,
+            username: name,
+            display_name: name,
+            groups: &[],
+        };
+        db.save_identity(&identity).await.unwrap()
+    };
+    let attributes = json!({"userName": "Eva", "name": {"givenName": "Eva \u{1f600}"}});
+    let account = |id, external_id, key| UserToProvision {
+        id,
+        external_id,
+        user_name: "Eva",
+        key,
+        display_name: "Eva N.",
+        disabled: false,
+        attributes: &attributes,
+    };
+    let eva = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    assert_eq!(tx.identity("e1").await.unwrap(), None);
+    tx.insert_identity(&account(eva, "e1", "eva")).await.unwrap();
+    assert_eq!(tx.identity("e1").await.unwrap(), Some((eva, false)));
+    assert!(matches!(tx.provisioned_user(eva).await, Err(Error::NotFound)));
+    tx.insert_provisioned(&account(eva, "e1", "eva")).await.unwrap();
+    assert_eq!(tx.identity("e1").await.unwrap(), Some((eva, true)));
+    assert_eq!(tx.identity("e1 ").await.unwrap(), None);
+    tx.commit().await.unwrap();
+    assert_eq!(sign_in("e1", "someone").await, (eva, false));
+
+    // Another account, which was known by another id.
+    let adam = sign_in("a0", "adam").await.0;
+    db.rename_identity("oidc", "a0", "a1").await.unwrap();
+    assert_eq!(sign_in("a1", "Adam").await.0, adam);
+    // Not over another one, and not one that is managed.
+    db.rename_identity("oidc", "a1", "e1").await.unwrap();
+    db.rename_identity("oidc", "e1", "e2").await.unwrap();
+    db.rename_identity("ldap", "a1", "a2").await.unwrap();
+    assert_eq!((sign_in("a1", "Adam").await.0, sign_in("e1", "x").await.0), (adam, eva));
+
+    let mut tx = db.begin().await.unwrap();
+    let twice = tx.insert_provisioned(&account(adam, "a1", "eva")).await;
+    assert!(matches!(twice, Err(Error::Unique(_))), "{twice:?}");
+    tx.rollback().await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    let mut second = account(adam, "a1", "adam");
+    tx.insert_provisioned(&second).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = db.begin().await.unwrap();
+    second.disabled = true;
+    second.external_id = "a2";
+    tx.update_provisioned(&second).await.unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(db.count_provisioned_users().await.unwrap(), 2);
+    let ids = async |skip, limit| {
+        let users = db.provisioned_users(skip, limit).await.unwrap();
+        users.into_iter().map(|user| user.id).collect::<Vec<_>>()
+    };
+    assert_eq!((ids(0, 9).await, ids(1, 1).await), (vec![eva, adam], vec![adam]));
+    let find = async |key: UserKey<'_>| db.find_provisioned_user(key).await.unwrap();
+    let found = find(UserKey::Id(eva)).await.unwrap();
+    assert_eq!((found.external_id.as_str(), &found.attributes), ("e1", &attributes));
+    let found = find(UserKey::ExternalId("a2")).await.unwrap();
+    assert!(found.id == adam && found.disabled && found.updated_at != found.created_at);
+    assert_eq!(find(UserKey::Name("eva")).await.unwrap().id, eva);
+    for nobody in ["Eva", "ev\u{e1}", "a1", ""] {
+        assert!(find(UserKey::Name(nobody)).await.is_none(), "{nobody}");
+        assert!(find(UserKey::ExternalId(nobody)).await.is_none(), "{nobody}");
+    }
+    let names: Vec<_> = db.users().await.unwrap().into_iter().map(|user| user.username).collect();
+    assert_eq!(names, ["Eva", "Eva"], "not renamed at sign-in");
+
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_provisioned(eva).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(find(UserKey::Id(eva)).await.is_none());
+    assert_eq!(sign_in("e1", "someone").await, (eva, false), "the account is still there");
 }

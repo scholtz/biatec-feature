@@ -66,6 +66,21 @@ impl Accounts for SqlServer {
         row.bind(Text(username)).optional(&mut self.connection().await?).await
     }
 
+    async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
+        sql("update users set external_id = @P3
+             where provider = @P1 and external_id = @P2
+                 and external_bytes = cast(@P2 as varbinary(1400))
+                 and not exists (select 1 from users where provider = @P1 and external_id = @P3
+                     and external_bytes = cast(@P3 as varbinary(1400)))
+                 and not exists (select 1 from provisioned_users where person = users.id)")
+        .bind(provider)
+        .bind(Text(from))
+        .bind(Text(to))
+        .run(&mut self.connection().await?)
+        .await?;
+        Ok(())
+    }
+
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
         let db = &mut self.connection().await?;
         if let Some(known) = update_identity(db, identity).await? {
@@ -100,8 +115,11 @@ async fn update_identity(
     db: &mut Connection,
     identity: &NewIdentity<'_>,
 ) -> Result<Option<(Uuid, bool)>> {
-    sql("update users set username = @P3, display_name = @P4, groups = @P5
+    sql("update users set
+             username = iif(p.person is null, @P3, username),
+             display_name = iif(p.person is null, @P4, display_name), groups = @P5
          output inserted.id, inserted.disabled
+         from users left join provisioned_users p on p.person = id
          where provider = @P1 and external_id = @P2
              and external_bytes = cast(@P2 as varbinary(1400))")
     .bind(identity.provider)

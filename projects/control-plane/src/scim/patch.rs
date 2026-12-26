@@ -1,0 +1,373 @@
+//! Changes of a part of a resource, section 3.5.2 of RFC 7644.
+
+use serde_json::Value;
+
+use super::filter::Path;
+use super::schema::{Attribute, Document, Schema, is_empty};
+use super::{Kind, Problem, Result};
+
+const MESSAGE: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Add,
+    Replace,
+    Remove,
+}
+
+fn field<'a>(object: &'a Document, name: &str) -> Option<&'a Value> {
+    object.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value)
+}
+
+fn syntax(detail: &str) -> Problem {
+    Problem::new(Kind::InvalidSyntax, detail)
+}
+
+/// Returns the resource with all of the changes. One that is wrong refuses them all.
+pub fn apply(schema: &Schema, before: &Document, message: &Value) -> Result<Document> {
+    let message = message.as_object().ok_or_else(|| syntax("the body has to be an object"))?;
+    let schemas = field(message, "schemas").and_then(Value::as_array);
+    let named = |id: &Value| id.as_str().is_some_and(|id| id.eq_ignore_ascii_case(MESSAGE));
+    if schemas.is_some_and(|ids| !ids.iter().any(named)) {
+        return Err(syntax("'schemas' has to name PatchOp"));
+    }
+    let operations = field(message, "Operations").and_then(Value::as_array);
+    let operations = operations.filter(|operations| !operations.is_empty());
+    let mut after = before.clone();
+    for change in operations.ok_or_else(|| syntax("'Operations' has to be a list"))? {
+        let change = change.as_object().ok_or_else(|| syntax("an operation is an object"))?;
+        // Entra ID sends "Add".
+        let operation = field(change, "op").and_then(Value::as_str).map(str::to_lowercase);
+        let operation = match operation.as_deref() {
+            Some("add") => Operation::Add,
+            Some("replace") => Operation::Replace,
+            Some("remove") => Operation::Remove,
+            _ => return Err(syntax("'op' has to be add, replace or remove")),
+        };
+        let value = field(change, "value");
+        match field(change, "path").filter(|path| !path.is_null()) {
+            Some(Value::String(path)) => {
+                let Some(path) = Path::parse(schema, path)? else { continue };
+                if path.attribute.read_only || path.sub.is_some_and(|sub| sub.read_only) {
+                    let detail = format!("'{}' cannot be changed", path.attribute.name);
+                    return Err(Problem::new(Kind::Mutability, detail));
+                }
+                change_at(&mut after, operation, &path, value)?;
+            }
+            Some(_) => return Err(Problem::new(Kind::InvalidPath, "'path' has to be a text")),
+            None if operation == Operation::Remove => {
+                return Err(Problem::new(Kind::NoTarget, "'remove' needs a path"));
+            }
+            None => {
+                let values = value.and_then(Value::as_object);
+                let values = values.ok_or_else(|| {
+                    Problem::new(Kind::InvalidValue, "without a path, 'value' is an object")
+                })?;
+                // Entra ID writes paths in here too. Like in a whole resource, names that
+                // nobody knows and those that cannot be changed are ignored.
+                for (name, value) in values {
+                    match Path::parse(schema, name) {
+                        Ok(Some(path)) if !path.attribute.read_only => {
+                            change_at(&mut after, operation, &path, Some(value))?;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    schema.check(&after)?;
+    Ok(after)
+}
+
+fn no_value(attribute: &Attribute) -> Problem {
+    Problem::new(Kind::InvalidValue, format!("a value is missing for '{}'", attribute.name))
+}
+
+fn change_at(
+    resource: &mut Document,
+    operation: Operation,
+    path: &Path,
+    value: Option<&Value>,
+) -> Result<()> {
+    let attribute = path.attribute;
+    if operation != Operation::Remove && value.is_none() {
+        return Err(no_value(attribute));
+    }
+    // Without a value there is nothing left, as with `remove`.
+    let removes = operation == Operation::Remove || value.is_some_and(is_empty);
+    if removes && operation == Operation::Add {
+        return Ok(());
+    }
+    if attribute.many {
+        let mut values = match resource.remove(attribute.name) {
+            Some(Value::Array(values)) => values,
+            _ => vec![],
+        };
+        match removes {
+            true => remove_values(&mut values, path, value)?,
+            false => set_values(&mut values, operation, path, value.unwrap_or(&Value::Null))?,
+        }
+        values.retain(|value| !is_empty(value));
+        if !values.is_empty() {
+            resource.insert(attribute.name.into(), values.into());
+        }
+        return Ok(());
+    }
+    if removes && path.sub.is_none() {
+        if attribute.required {
+            let detail = format!("'{}' is required", attribute.name);
+            return Err(Problem::new(Kind::Mutability, detail));
+        }
+        resource.remove(attribute.name);
+        return Ok(());
+    }
+    let mut one = resource.remove(attribute.name).unwrap_or_default();
+    match removes {
+        true => remove_part(&mut one, path.sub),
+        false => set_part(&mut one, attribute, path.sub, value.unwrap_or(&Value::Null))?,
+    }
+    if !is_empty(&one) {
+        resource.insert(attribute.name.into(), one);
+    }
+    Ok(())
+}
+
+fn remove_part(value: &mut Value, sub: Option<&Attribute>) {
+    match (value, sub) {
+        (Value::Object(fields), Some(sub)) => {
+            fields.remove(sub.name);
+        }
+        (value, _) => *value = Value::Null,
+    }
+}
+
+/// Changes one value of the attribute. Other parts of it stay as they are.
+fn set_part(
+    target: &mut Value,
+    attribute: &Attribute,
+    sub: Option<&Attribute>,
+    value: &Value,
+) -> Result<()> {
+    let new = match sub {
+        None => attribute.read_one(value)?,
+        Some(sub) => sub
+            .read(value)?
+            .map(|value| Value::from(Document::from_iter([(sub.name.to_owned(), value)]))),
+    };
+    match (target, new) {
+        (Value::Object(fields), Some(Value::Object(new))) => fields.extend(new),
+        (target, Some(new)) => *target = new,
+        (_, None) => {}
+    }
+    Ok(())
+}
+
+fn remove_values(values: &mut Vec<Value>, path: &Path, listed: Option<&Value>) -> Result<()> {
+    // Entra ID names the members of a group that it removes in `value`.
+    let listed = match listed.filter(|value| !is_empty(value)) {
+        Some(listed) if path.filter.is_none() && path.sub.is_none() => {
+            path.attribute.read(listed)?
+        }
+        _ => None,
+    };
+    for value in values {
+        let chosen = match (&path.filter, &listed) {
+            (Some(filter), _) => filter.matches(value),
+            (None, Some(listed)) => listed.as_array().is_some_and(|listed| {
+                listed.iter().any(|other| match other.get("value") {
+                    Some(name) => value.get("value") == Some(name),
+                    None => other == value,
+                })
+            }),
+            (None, None) => true,
+        };
+        if chosen {
+            remove_part(value, path.sub);
+        }
+    }
+    Ok(())
+}
+
+fn set_values(
+    values: &mut Vec<Value>,
+    operation: Operation,
+    path: &Path,
+    value: &Value,
+) -> Result<()> {
+    let attribute = path.attribute;
+    let mut changed = vec![];
+    if path.filter.is_none() && path.sub.is_none() {
+        if operation == Operation::Replace {
+            values.clear();
+        }
+        let new = match attribute.read(value)? {
+            Some(Value::Array(new)) => new,
+            _ => vec![],
+        };
+        for new in new {
+            if !values.contains(&new) {
+                changed.push(values.len());
+                values.push(new);
+            }
+        }
+    } else {
+        for (index, target) in values.iter_mut().enumerate() {
+            if path.filter.as_ref().is_none_or(|filter| filter.matches(target)) {
+                set_part(target, attribute, path.sub, value)?;
+                changed.push(index);
+            }
+        }
+        if changed.is_empty() {
+            // Entra ID adds `emails[type eq "work"].value` like this.
+            let mut new = Document::new();
+            let known = path.filter.as_ref().is_none_or(|filter| filter.example(&mut new));
+            if operation == Operation::Replace || !known {
+                let detail = format!("no value of '{}' matches the path", attribute.name);
+                return Err(Problem::new(Kind::NoTarget, detail));
+            }
+            let mut new = Value::from(new);
+            set_part(&mut new, attribute, path.sub, value)?;
+            changed.push(values.len());
+            values.push(new);
+        }
+    }
+    // A new primary value takes the place of the old one.
+    if changed.iter().any(|&index| values[index]["primary"] == true) {
+        for (index, value) in values.iter_mut().enumerate() {
+            if !changed.contains(&index) && value["primary"] == true {
+                value["primary"] = false.into();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::schema::USER;
+    use super::*;
+
+    fn eva() -> Document {
+        let eva = json!({
+            "userName": "eva", "active": true, "name": { "givenName": "Eva", "familyName": "N" },
+            "emails": [{ "value": "a", "type": "work", "primary": true }, { "value": "b" }],
+        });
+        eva.as_object().unwrap().clone()
+    }
+
+    fn patch(operations: Value) -> Result<Value> {
+        apply(&USER, &eva(), &json!({ "schemas": [MESSAGE], "Operations": operations }))
+            .map(Value::from)
+    }
+
+    #[test]
+    fn one_change() {
+        for (operation, name, expected) in [
+            (json!({"op": "Replace", "path": "active", "value": "False"}), "active", json!(false)),
+            (json!({"op": "replace", "value": {"active": false}}), "active", json!(false)),
+            (json!({"op": "add", "path": "displayName", "value": "E"}), "displayName", json!("E")),
+            (
+                json!({"op": "Add", "value": {"name.givenName": "X", "title": "y", "id": "z"}}),
+                "name",
+                json!({"givenName": "X", "familyName": "N"}),
+            ),
+            (
+                json!({"op": "replace", "path": "name", "value": {"givenName": "X"}}),
+                "name",
+                json!({"givenName": "X", "familyName": "N"}),
+            ),
+            (json!({"op": "remove", "path": "name"}), "name", json!(null)),
+            (json!({"op": "remove", "path": "name.givenName"}), "name", json!({"familyName": "N"})),
+            (
+                json!({"op": "replace", "path": "name.givenName", "value": null}),
+                "name",
+                json!({"familyName": "N"}),
+            ),
+            (
+                json!({"op": "add", "path": "emails", "value": [{"value": "b"}, {"value": "c"}]}),
+                "emails",
+                json!([{"value": "a", "type": "work", "primary": true}, {"value": "b"},
+                    {"value": "c"}]),
+            ),
+            (
+                json!({"op": "add", "path": "emails", "value": {"value": "c", "primary": true}}),
+                "emails",
+                json!([{"value": "a", "type": "work", "primary": false}, {"value": "b"},
+                    {"value": "c", "primary": true}]),
+            ),
+            (
+                json!({"op": "replace", "path": "emails", "value": [{"value": "c"}]}),
+                "emails",
+                json!([{"value": "c"}]),
+            ),
+            (
+                json!({"op": "replace", "path": "emails[type eq \"work\"].value", "value": "c"}),
+                "emails",
+                json!([{"value": "c", "type": "work", "primary": true}, {"value": "b"}]),
+            ),
+            (
+                json!({"op": "add", "path": "emails[type eq \"home\"].value", "value": "c"}),
+                "emails",
+                json!([{"value": "a", "type": "work", "primary": true}, {"value": "b"},
+                    {"value": "c", "type": "home"}]),
+            ),
+            (
+                json!({"op": "remove", "path": "emails[value eq \"a\"]"}),
+                "emails",
+                json!([{"value": "b"}]),
+            ),
+            (
+                json!({"op": "remove", "path": "emails", "value": [{"value": "b"}]}),
+                "emails",
+                json!([{"value": "a", "type": "work", "primary": true}]),
+            ),
+            (json!({"op": "remove", "path": "emails"}), "emails", json!(null)),
+            (json!({"op": "remove", "path": "title"}), "title", json!(null)),
+        ] {
+            let after = patch(json!([operation])).unwrap_or_else(|e| panic!("{operation}: {e:?}"));
+            assert_eq!(after[name], expected, "{operation}");
+        }
+    }
+
+    #[test]
+    fn a_change_that_is_refused() {
+        for (operation, expected) in [
+            (json!({"op": "move", "path": "active"}), Kind::InvalidSyntax),
+            (json!({"path": "active"}), Kind::InvalidSyntax),
+            (json!("add"), Kind::InvalidSyntax),
+            (json!({"op": "remove"}), Kind::NoTarget),
+            (json!({"op": "add", "value": "x"}), Kind::InvalidValue),
+            (json!({"op": "add", "path": "active"}), Kind::InvalidValue),
+            (json!({"op": "add", "path": "active", "value": 1}), Kind::InvalidValue),
+            (json!({"op": "add", "path": "activ", "value": true}), Kind::InvalidPath),
+            (json!({"op": "add", "path": 1, "value": true}), Kind::InvalidPath),
+            (json!({"op": "replace", "path": "id", "value": "x"}), Kind::Mutability),
+            (json!({"op": "remove", "path": "userName"}), Kind::Mutability),
+            (json!({"op": "replace", "path": "userName", "value": " "}), Kind::InvalidValue),
+            (
+                json!({"op": "replace", "path": "emails[type eq \"home\"].value", "value": "c"}),
+                Kind::NoTarget,
+            ),
+            (
+                json!({"op": "add", "path": "emails[type ne \"work\" and type pr]", "value": {"value": "c"}}),
+                Kind::NoTarget,
+            ),
+        ] {
+            let result = patch(json!([{"op": "replace", "path": "active", "value": false},
+                operation]));
+            assert_eq!(result.map_err(|e| e.kind), Err(expected), "{operation}");
+        }
+        for message in [
+            json!([]),
+            json!({}),
+            json!({"Operations": []}),
+            json!({"schemas": [USER.id], "Operations": [{"op": "remove", "path": "name"}]}),
+        ] {
+            let problem = apply(&USER, &eva(), &message).unwrap_err();
+            assert_eq!(problem.kind, Kind::InvalidSyntax, "{message}");
+        }
+    }
+}

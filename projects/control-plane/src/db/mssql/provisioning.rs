@@ -1,0 +1,114 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::row::Json;
+use super::statement::Text;
+use super::{Session, SqlServer, sql};
+use crate::db::{Provisioned, ProvisionedUser, Provisioning, Result, UserKey, UserToProvision};
+
+/// Provisioned users with their accounts, for this condition or order.
+macro_rules! users {
+    ($rest:literal) => {
+        concat!(
+            "select u.id, u.external_id, u.disabled, p.attributes, p.created_at, p.updated_at
+             from provisioned_users p join users u on u.id = p.person ",
+            $rest
+        )
+    };
+}
+
+#[async_trait]
+impl Provisioned for SqlServer {
+    async fn count_provisioned_users(&self) -> Result<i64> {
+        let count = sql("select count(*) from provisioned_users");
+        count.one(&mut self.connection().await?).await
+    }
+
+    async fn provisioned_users(&self, skip: i64, limit: i64) -> Result<Vec<ProvisionedUser>> {
+        let rows =
+            sql(users!("order by p.created_at, p.person offset @P1 rows fetch next @P2 rows only"));
+        rows.bind(skip).bind(limit).all(&mut self.connection().await?).await
+    }
+
+    async fn find_provisioned_user(&self, key: UserKey<'_>) -> Result<Option<ProvisionedUser>> {
+        let row = match key {
+            UserKey::Id(id) => sql(users!("where p.person = @P1")).bind(id),
+            UserKey::Name(name) => sql(users!("where p.[key] = @P1")).bind(Text(name)),
+            UserKey::ExternalId(id) => sql(users!(
+                "where u.provider = 'oidc' and u.external_id = @P1
+                     and u.external_bytes = cast(@P1 as varbinary(1400))"
+            ))
+            .bind(Text(id)),
+        };
+        row.optional(&mut self.connection().await?).await
+    }
+}
+
+#[async_trait]
+impl Provisioning for Session {
+    async fn provisioned_user(&mut self, id: Uuid) -> Result<ProvisionedUser> {
+        let row = sql("select u.id, u.external_id, u.disabled, p.attributes, p.created_at,
+                 p.updated_at
+             from provisioned_users p with (updlock, rowlock) join users u on u.id = p.person
+             where p.person = @P1");
+        row.bind(id).one(&mut self.db).await
+    }
+
+    async fn identity(&mut self, external_id: &str) -> Result<Option<(Uuid, bool)>> {
+        let row = sql("select u.id, cast(iif(p.person is null, 0, 1) as bit) as provisioned
+             from users u left join provisioned_users p on p.person = u.id
+             where u.provider = 'oidc' and u.external_id = @P1
+                 and u.external_bytes = cast(@P1 as varbinary(1400))");
+        row.bind(Text(external_id)).optional(&mut self.db).await
+    }
+
+    async fn insert_identity(&mut self, user: &UserToProvision<'_>) -> Result<()> {
+        sql("insert into users (id, provider, external_id, username, display_name, disabled)
+             values (@P1, 'oidc', @P2, @P3, @P4, @P5)")
+        .bind(user.id)
+        .bind(Text(user.external_id))
+        .bind(Text(user.user_name))
+        .bind(Text(user.display_name))
+        .bind(user.disabled)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn insert_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()> {
+        sql("insert into provisioned_users (person, [key], attributes) values (@P1, @P2, @P3)")
+            .bind(user.id)
+            .bind(Text(user.key))
+            .bind(Json(user.attributes))
+            .run(&mut self.db)
+            .await?;
+        Ok(())
+    }
+
+    async fn update_provisioned(&mut self, user: &UserToProvision<'_>) -> Result<()> {
+        sql("update users set external_id = @P2, username = @P3, display_name = @P4,
+                 disabled = @P5
+             where id = @P1")
+        .bind(user.id)
+        .bind(Text(user.external_id))
+        .bind(Text(user.user_name))
+        .bind(Text(user.display_name))
+        .bind(user.disabled)
+        .run(&mut self.db)
+        .await?;
+        sql("update provisioned_users set [key] = @P2, attributes = @P3,
+                 updated_at = sysutcdatetime()
+             where person = @P1")
+        .bind(user.id)
+        .bind(Text(user.key))
+        .bind(Json(user.attributes))
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_provisioned(&mut self, id: Uuid) -> Result<()> {
+        sql("delete from provisioned_users where person = @P1").bind(id).run(&mut self.db).await?;
+        Ok(())
+    }
+}

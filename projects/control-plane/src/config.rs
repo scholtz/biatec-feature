@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use anyhow::{Context, Result, bail};
 use biatec_signing::Signer;
 
+use crate::api::scim;
 use crate::webhooks::Targets;
 
 /// Settings, read from environment variables.
@@ -48,6 +49,9 @@ pub struct AuthConfig {
     /// flags of all of them in memory.
     pub max_organizations: i64,
     pub links: Links,
+    /// Where an identity provider manages the accounts, below `PUBLIC_URL`. `None` without
+    /// OpenID Connect, as only its accounts can be managed.
+    pub scim_url: Option<String>,
 }
 
 /// Addresses that the GUI shows.
@@ -93,6 +97,9 @@ pub struct OidcConfig {
     pub public_url: String,
     /// `OIDC_GROUPS_CLAIM`: `groups`, or `roles` for Entra ID app roles.
     pub groups_claim: String,
+    /// `OIDC_ID_CLAIM`: identifies the person. `sub`, or `oid` for Entra ID, where `sub` is
+    /// another one in every application, so that SCIM cannot know it.
+    pub id_claim: String,
     /// `OIDC_SCOPES`
     pub scopes: String,
 }
@@ -134,6 +141,16 @@ fn address(name: &str, default: &str) -> Result<SocketAddr> {
     var(name).as_deref().unwrap_or(default).parse().with_context(|| format!("{name} is invalid"))
 }
 
+/// Whoever can change such a claim would get the account of somebody else.
+fn id_claim(name: Option<String>) -> Result<String> {
+    let name = name.unwrap_or_else(|| "sub".into());
+    let changeable = ["email", "name", "nickname", "preferred_username", "unique_name", "upn"];
+    if changeable.contains(&name.to_lowercase().as_str()) {
+        bail!("OIDC_ID_CLAIM must be a claim that never changes, such as sub or oid, not '{name}'");
+    }
+    Ok(name)
+}
+
 const AD_USER_FILTER: &str = "(&(objectCategory=person)(objectClass=user)\
     (|(sAMAccountName={username})(userPrincipalName={username})))";
 /// LDAP_MATCHING_RULE_IN_CHAIN also finds groups of groups.
@@ -166,6 +183,7 @@ impl Config {
                 client_secret: required("OIDC_CLIENT_SECRET")?,
                 public_url: required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
                 groups_claim: var("OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
+                id_claim: id_claim(var("OIDC_ID_CLAIM"))?,
                 scopes: var("OIDC_SCOPES").unwrap_or_else(|| "openid profile email".into()),
             }),
         };
@@ -182,6 +200,7 @@ impl Config {
                 api_url: address_of("GITHUB_API_URL", "https://api.github.com"),
             }),
         };
+        let scim_url = oidc.as_ref().map(|oidc| format!("{}{}", oidc.public_url, scim::PATH));
         Ok(Self {
             database_url: required("DATABASE_URL")?,
             http_addr: address("HTTP_ADDR", "0.0.0.0:8080")?,
@@ -204,8 +223,23 @@ impl Config {
                     terms_url: var("TERMS_URL"),
                     privacy_url: var("PRIVACY_URL"),
                 },
+                scim_url,
             },
             providers: ProviderConfig { ldap, oidc, github },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_are_not_known_by_what_they_can_change() {
+        assert_eq!(id_claim(None).unwrap(), "sub");
+        assert_eq!(id_claim(Some("oid".into())).unwrap(), "oid");
+        for name in ["email", "UPN"] {
+            assert!(id_claim(Some(name.into())).is_err(), "{name}");
+        }
     }
 }

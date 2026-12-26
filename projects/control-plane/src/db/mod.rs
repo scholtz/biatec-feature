@@ -24,6 +24,7 @@ mod organizations;
 mod people;
 mod postgres;
 mod projects;
+mod provisioning;
 mod publishing;
 mod quotas;
 mod records;
@@ -59,6 +60,7 @@ pub use monitoring::{Connections, EdgeCount, Monitoring};
 pub use organizations::{OrganizationRecord, Organizations};
 pub use people::{NewSession, NewUser, People, Person};
 pub use projects::{NewProject, ProjectRecord, Projects};
+pub use provisioning::{Provisioned, ProvisionedUser, Provisioning, UserKey, UserToProvision};
 pub use publishing::{
     ActiveConfig, ActiveFlag, ActiveKey, LastSnapshot, NewSnapshot, ProjectEnvironment, Publishing,
     RunningRecord,
@@ -79,7 +81,7 @@ pub use webhooks::{
 /// Methods that are called here directly are transactions of their own.
 #[async_trait]
 pub trait Database:
-    Accounts + Catalog + Housekeeping + Monitoring + Outbox + Snapshots + Telemetry
+    Accounts + Catalog + Housekeeping + Monitoring + Outbox + Provisioned + Snapshots + Telemetry
 {
     /// Brings the schema to the state that this version needs. It only adds things, so
     /// that the previous version still works and a rollback is possible.
@@ -109,6 +111,7 @@ pub trait Transaction:
     + Organizations
     + People
     + Projects
+    + Provisioning
     + Publishing
     + Results
     + Webhooks

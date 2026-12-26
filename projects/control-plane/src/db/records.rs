@@ -58,6 +58,7 @@ macro_rules! records {
             ProjectRecord { key, name, description, organization, created_at };
             ProjectSummary { flags, open_change_requests, running_experiments }
                 flatten { project };
+            ProvisionedUser { id, external_id, disabled, created_at, updated_at } json { attributes };
             Published { environment, project, revision };
             RoleBinding { username } flatten { role };
             RoleRecord { id, user_id, group_name, role, project, environment,

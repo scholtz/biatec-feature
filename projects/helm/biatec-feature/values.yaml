@@ -53,6 +53,8 @@ oidc:
   issuer: ""
   clientId: ""
   groupsClaim: groups
+  # What a person is known by. For SCIM with Entra ID: oid.
+  idClaim: sub
   scopes: "openid profile email"
 
 # Sign-in with an OAuth app of GitHub.

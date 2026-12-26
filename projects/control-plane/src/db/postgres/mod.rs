@@ -12,6 +12,7 @@ mod monitoring;
 mod organizations;
 mod people;
 mod projects;
+mod provisioning;
 mod publishing;
 mod quotas;
 mod requests;

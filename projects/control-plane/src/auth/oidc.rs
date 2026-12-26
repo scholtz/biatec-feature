@@ -121,7 +121,7 @@ impl Provider for Oidc {
         let keys: JwkSet = get(&client, &provider.jwks_uri).await?;
         let claims =
             verify(&tokens.id_token, &keys, &provider.issuer, &config.client_id, &flow.nonce())?;
-        identity(claims, &config.groups_claim)
+        identity(claims, config)
     }
 }
 
@@ -153,15 +153,18 @@ fn verify(
     Ok(claims.claims)
 }
 
-fn identity(claims: Map<String, Value>, groups_claim: &str) -> Result<Identity> {
+fn identity(claims: Map<String, Value>, config: &OidcConfig) -> Result<Identity> {
     let text = |name: &str| claims.get(name).and_then(Value::as_str).map(str::to_owned);
     let subject = text("sub").ok_or_else(|| failed("the token has no subject"))?;
+    let missing = || failed(format!("the token has no claim '{}'", config.id_claim));
+    let external_id = text(&config.id_claim).filter(|id| !id.is_empty()).ok_or_else(missing)?;
     let username =
         text("preferred_username").or_else(|| text("email")).unwrap_or_else(|| subject.clone());
-    let groups = claims.get(groups_claim).and_then(Value::as_array);
+    let groups = claims.get(&config.groups_claim).and_then(Value::as_array);
     Ok(Identity {
         provider: "oidc",
-        external_id: subject,
+        former_id: (external_id != subject).then_some(subject),
+        external_id,
         display_name: text("name").unwrap_or_else(|| username.clone()),
         username,
         groups: groups

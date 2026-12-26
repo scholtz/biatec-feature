@@ -75,11 +75,34 @@ impl Accounts for MySql {
         Ok(row.bind(username).fetch_optional(&self.pool).await?)
     }
 
+    async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()> {
+        // An `update` cannot read the same table in a condition, but in a join.
+        sqlx::query(
+            "update users u left join users other
+                 on other.provider = u.provider and other.external_id = ?
+             left join provisioned_users p on p.person = u.id
+             set u.external_id = ?
+             where u.provider = ? and u.external_id = ? and other.id is null
+                 and p.person is null",
+        )
+        .bind(to)
+        .bind(to)
+        .bind(provider)
+        .bind(from)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)> {
         sqlx::query(
             "insert into users (id, provider, external_id, username, display_name, `groups`)
              values (?, ?, ?, ?, ?, ?) as new on duplicate key update
-                 username = new.username, display_name = new.display_name,
+                 username = if(exists (select 1 from provisioned_users where person = users.id),
+                     users.username, new.username),
+                 display_name = if(
+                     exists (select 1 from provisioned_users where person = users.id),
+                     users.display_name, new.display_name),
                  `groups` = new.`groups`",
         )
         .bind(Uuid::new_v4())

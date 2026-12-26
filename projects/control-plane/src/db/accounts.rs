@@ -28,7 +28,12 @@ pub trait Accounts: Send + Sync {
     /// The id and the hash of the password.
     async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>>;
 
-    /// Creates or updates the account. Returns its id, and whether it is disabled.
+    /// The account has another id at the same provider from now on, unless one with the new id
+    /// exists, or the identity provider manages it.
+    async fn rename_identity(&self, provider: &str, from: &str, to: &str) -> Result<()>;
+
+    /// Creates or updates the account. Returns its id, and whether it is disabled. The names of
+    /// a provisioned one stay as they are.
     async fn save_identity(&self, identity: &NewIdentity<'_>) -> Result<(Uuid, bool)>;
 
     /// False when this sign-in with a provider was finished before.
