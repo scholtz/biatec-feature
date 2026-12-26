@@ -7,6 +7,7 @@ mod access;
 mod experiments;
 mod flags;
 mod installation;
+mod mcp;
 mod organizations;
 mod projects;
 mod sign_in;
@@ -17,7 +18,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, FromRequest, Request};
+use axum::extract::{DefaultBodyLimit, Extension, FromRequest, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
@@ -241,6 +242,7 @@ routes! {
 
     post "/self/ofrep/v1/evaluate/flags" installation::own_flags, private,
         "Flags that control this product, in OFREP format";
+    post "/mcp" mcp::serve, private, "Tools for AI assistants, over the Model Context Protocol";
 }
 
 const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;
@@ -251,6 +253,7 @@ pub fn router(app: App) -> Router {
         .fallback(|| async { Error::NotFound(Message::AddressNotFound) })
         .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn(messages::localize))
+        .layer(Extension(mcp::service(app.clone())))
         .with_state(app)
 }
 

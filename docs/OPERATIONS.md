@@ -102,6 +102,10 @@ A signature does not say that data is the newest. Somebody who controls that way
 
 To change the key, first give the edges both public keys, then change `SIGNING_KEY`. Wait until `biatec_edge_snapshot_signed` names the new key for every project on every edge: what an edge has on its disk is refused without the old public key. Then remove it. An edge that restarts without contact to the control plane serves the projects whose files it accepts, and answers requests for the others with status 503. An error of a signature appears in the GUI under *Environments*, and flags stay at the last good state.
 
+### AI assistants
+
+Assistants connect to `/api/v1/mcp` with an API token. Nothing has to be switched on, and a proxy needs no sticky sessions. Give each assistant a token of its own, with the smallest role that does its work: the audit log then shows its name, and revoking the token ends its access.
+
 ### Access to flagd ports
 
 The flagd protocol has no authentication, so the listener is off by default. Before you set `flagd.enabled=true`, limit `networkPolicy.flagdFrom` to the applications that use it. Everyone who reaches the port can read all flags of the environment.

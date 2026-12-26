@@ -218,6 +218,14 @@ One installation can serve many organizations. A self-hosted installation has on
 
 Every route of the management API is tested with a member of another organization. The list comes from the route table, so a new route without a case fails the test.
 
+### 4.10 AI assistants
+
+`POST /api/v1/mcp` serves the Model Context Protocol, both the version of 2026-07-28 and the older ones that begin with `initialize`. There are no sessions, so every replica answers every request.
+
+- A tool is a name for a route of the REST API and runs through it with the caller's API token. Permissions, approvals, limits and audit log are therefore those of the API.
+- Only API tokens are accepted, never the cookie of a browser, and requests with an `Origin` header are refused.
+- No tool shows or creates a key or token, manages members, approves a change or deletes something.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
@@ -257,6 +265,7 @@ This table is the source of truth for claims on the website.
 | GUI, website and API messages in 17 languages | ✔ | |
 | Organizations, sign-up with GitHub, invitations, limits | ✔ | |
 | Signed snapshots (Falcon-1024) | ✔ | |
+| MCP endpoint for AI assistants | ✔ | |
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | | ✔ |
 | Scheduled changes, automatic progressive rollout, webhooks | | ✔ |
 | Terraform provider, SCIM | | ✔ |

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, FolderTree, Heart, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
+import { ArrowRight, Bot, FileCheck, FolderTree, Heart, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Workflow } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
@@ -11,11 +11,15 @@ import { repository, service, sponsors } from '../site';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
-const included = Object.entries(icons).map(([id, icon]) => ({
-  icon,
-  title: t(`home.included.${id}.title` as TextKey),
-  text: t(`home.included.${id}.text` as TextKey),
-}));
+const included = [
+  ...Object.entries(icons).map(([id, icon]) => ({
+    icon,
+    title: t(`home.included.${id}.title` as TextKey),
+    text: t(`home.included.${id}.text` as TextKey),
+  })),
+  { icon: Bot, title: t('status.assistants.name'), text: t('status.assistants.note'), to: link('/docs/assistants') },
+  { icon: FileCheck, title: t('status.signed.name'), text: t('status.signed.note') },
+];
 
 // The hero moves until somebody stops it, and the choice stays. The setting of the
 // system wins, also when it changes while the page is open.
@@ -76,7 +80,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     <h2>{{ t('home.edition.title') }}</h2>
     <p class="lead">{{ t('home.edition.text') }}</p>
     <dl>
-      <div v-for="x in included" :key="x.title" class="reveal"><dt><component :is="x.icon" :size="22" aria-hidden="true" />{{ x.title }}</dt><dd>{{ x.text }}</dd></div>
+      <div v-for="x in included" :key="x.title" class="reveal"><dt><component :is="x.icon" :size="22" aria-hidden="true" /><a v-if="'to' in x" :href="x.to">{{ x.title }}</a><template v-else>{{ x.title }}</template></dt><dd>{{ x.text }}</dd></div>
     </dl>
   </section>
 

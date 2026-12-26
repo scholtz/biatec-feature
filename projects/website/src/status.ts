@@ -86,6 +86,7 @@ export const product: Group[] = [
       { id: 'experiments', status: 'full', evidence: experiment },
       { id: 'usage', status: 'full', evidence: experiment },
       { id: 'signed', status: 'full', evidence: 'projects/signing/src/lib.rs' },
+      { id: 'assistants', status: 'full', evidence: 'projects/e2e/tests/mcp.test.mjs' },
       { id: 'helm', status: 'full', evidence: 'projects/e2e/kubernetes.mjs' },
       { id: 'languages', status: 'full', evidence: 'scripts/check-locales.mjs' },
     ],
