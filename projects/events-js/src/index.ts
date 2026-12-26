@@ -86,7 +86,7 @@ export class FeatureEvents {
   private readonly seen = new Set<string>();
   private readonly tries = new Map<string, number>();
   private queuedContexts = 0;
-  /** Exposures that were left out because the context could not be sent. */
+  /** Evaluations whose context was too large or unreadable, so that no exposure was sent. */
   dropped = 0;
   private readonly tracked = new WeakSet<object>();
   private readonly timer: ReturnType<typeof setInterval>;
@@ -108,7 +108,10 @@ export class FeatureEvents {
       const decided = Boolean(details.flagMetadata?.experiment);
       if (!decided && details.flagMetadata?.biatecExposure !== true) return;
       const exposure: Exposure = { flag: details.flagKey, variant: details.variant, targetingKey };
+      const base = JSON.stringify([details.flagKey, details.variant, targetingKey]);
       if (!decided) {
+        // Cheap checks first, because this runs for every evaluation.
+        if ((this.tries.get(base) ?? 0) >= MAX_TRIES || this.queuedContexts >= MAX_QUEUED_CONTEXTS || this.exposures.length >= MAX_QUEUE) return;
         const attributes = readable(context.context);
         if (!attributes) {
           this.dropped++;
@@ -116,14 +119,12 @@ export class FeatureEvents {
         }
         exposure.context = attributes;
       }
-      const base = JSON.stringify([details.flagKey, details.variant, targetingKey]);
       // The edge decides on the context, so another context is another try, a
       // few times.
       const id = exposure.context ? JSON.stringify([base, fingerprint(JSON.stringify(exposure.context))]) : base;
       if (this.seen.has(id)) return;
       if (exposure.context) {
         const tries = this.tries.get(base) ?? 0;
-        if (tries >= MAX_TRIES || this.queuedContexts >= MAX_QUEUED_CONTEXTS) return;
         if (this.tries.size >= MAX_QUEUE) this.tries.clear();
         this.tries.set(base, tries + 1);
         this.queuedContexts++;

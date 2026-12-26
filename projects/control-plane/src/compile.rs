@@ -122,7 +122,7 @@ pub fn observable(content: &SnapshotContent) -> Value {
         for (key, flag) in flags.iter_mut() {
             flag["client_visible"] = visible.contains(key).into();
             // Starting an experiment changes nothing that applications get.
-            if let Some(metadata) = flag["metadata"].as_object_mut() {
+            if let Some(metadata) = flag.get_mut("metadata").and_then(Value::as_object_mut) {
                 metadata.remove(biatec_engine::EXPOSURE_MARKER);
                 if metadata.is_empty() {
                     flag.as_object_mut().map(|f| f.remove("metadata"));
