@@ -59,7 +59,7 @@ impl Provisioning for Session {
 
     async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
         let row = sqlx::query_as(
-            "select id, disabled, exists (select 1 from provisioned_users where person = u.id)
+            "select id, disabled, (select id from provisioned_users where person = u.id)
              from users u where provider = 'oidc' and external_id = $1
              for update of u",
         );

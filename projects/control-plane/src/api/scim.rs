@@ -504,8 +504,10 @@ fn nobody(person: Uuid) -> String {
 /// provisioned as somebody else.
 async fn unmanaged(tx: &mut dyn Transaction, external_id: &str) -> Result<Option<KnownIdentity>> {
     match tx.identity(external_id).await? {
-        Some(KnownIdentity { provisioned: true, .. }) => {
-            Err(Problem::new(Kind::Uniqueness, "another user has this externalId").into())
+        // It can be one that does not show the id, after the provider has removed it.
+        Some(KnownIdentity { provisioned: Some(id), .. }) => {
+            let detail = format!("the user {id} is known by this externalId");
+            Err(Problem::new(Kind::Uniqueness, detail).into())
         }
         account => Ok(account),
     }

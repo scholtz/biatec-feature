@@ -1369,10 +1369,10 @@ async fn provisioned_accounts() {
     let mut tx = db.begin().await.unwrap();
     assert_eq!(tx.identity("e1").await.unwrap(), None);
     tx.insert_identity(&account(eva, "e1", "eva")).await.unwrap();
-    assert_eq!(tx.identity("e1").await.unwrap(), known(eva, false));
+    assert_eq!(tx.identity("e1").await.unwrap(), known(eva, None));
     assert!(matches!(tx.provisioned_user(eva).await, Err(Error::NotFound)));
     tx.insert_provisioned(&account(eva, "e1", "eva")).await.unwrap();
-    assert_eq!(tx.identity("e1").await.unwrap(), known(eva, true));
+    assert_eq!(tx.identity("e1").await.unwrap(), known(eva, Some(eva)));
     assert_eq!(tx.identity("e1 ").await.unwrap(), None);
     tx.commit().await.unwrap();
     assert_eq!(sign_in("e1", "someone").await, (eva, false));
@@ -1523,7 +1523,7 @@ async fn a_sign_in_waits_for_the_identity_provider() {
             tx.retire_identity(other, "nobody").await.unwrap();
         }
         let known = tx.identity("e3").await.unwrap().unwrap();
-        assert!(known.person == user.person && known.provisioned);
+        assert!(known.person == user.person && known.provisioned == Some(user.id));
         tx.update_provisioned(&user).await.unwrap();
         tx.commit().await.unwrap();
     }

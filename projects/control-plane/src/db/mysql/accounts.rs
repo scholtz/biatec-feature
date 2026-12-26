@@ -136,7 +136,7 @@ impl MySql {
             .await?;
         // With the lock on the account, this sees whether it was provisioned meanwhile. It is a
         // statement of its own, because an `update` would lock what it reads.
-        if !tx.is_provisioned(id).await? {
+        if tx.provisioned_as(id).await?.is_none() {
             sqlx::query("update users set username = ?, display_name = ? where id = ?")
                 .bind(identity.username)
                 .bind(identity.display_name)
@@ -173,9 +173,8 @@ impl Session {
         Ok(known.map(|(_, disabled)| Known { id, disabled }))
     }
 
-    pub(super) async fn is_provisioned(&mut self, person: Uuid) -> Result<bool> {
-        let row =
-            sqlx::query_scalar("select exists (select 1 from provisioned_users where person = ?)");
-        Ok(row.bind(person).fetch_one(&mut *self.0).await?)
+    pub(super) async fn provisioned_as(&mut self, person: Uuid) -> Result<Option<Uuid>> {
+        let row = sqlx::query_scalar("select id from provisioned_users where person = ?");
+        Ok(row.bind(person).fetch_optional(&mut *self.0).await?)
     }
 }

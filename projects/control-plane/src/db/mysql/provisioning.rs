@@ -61,7 +61,7 @@ impl Provisioning for Session {
     async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
         let known = self.claim_identity("oidc", external_id).await?;
         let Some(Known { id, disabled }) = known else { return Ok(None) };
-        let provisioned = self.is_provisioned(id).await?;
+        let provisioned = self.provisioned_as(id).await?;
         Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 

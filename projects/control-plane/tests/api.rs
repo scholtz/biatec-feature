@@ -2965,6 +2965,16 @@ async fn an_identity_provider_reaches_only_its_own_accounts() {
     let off = patch_op(json!([{"op": "replace", "value": {"active": false}}]));
     assert_eq!(test.scim(&okta, "PATCH", &local, off.clone()).await.0, 404);
     assert_eq!(test.scim(&okta, "DELETE", &local, Value::Null).await.0, 404);
+    // An id that was removed still belongs to the account, and the provider learns to which.
+    let user = json!({"userName": "quiet", "externalId": "q"});
+    let quiet = test.scim(&okta, "POST", "/Users", user).await.1["id"].clone();
+    let path = format!("/Users/{}", quiet.as_str().unwrap());
+    test.scim(&okta, "PUT", &path, json!({"userName": "quiet"})).await;
+    let user = json!({"userName": "loud", "externalId": "q"});
+    let (status, problem) = test.scim(&okta, "POST", "/Users", user).await;
+    assert_eq!(status, 409);
+    assert!(problem["detail"].as_str().unwrap().contains(quiet.as_str().unwrap()), "{problem}");
+
     let same_name = json!({"userName": " admin ", "externalId": "admin"});
     let (status, other) = test.scim(&okta, "POST", "/Users", same_name).await;
     assert_eq!(status, 201);

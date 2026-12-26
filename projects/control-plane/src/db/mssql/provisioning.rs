@@ -68,8 +68,8 @@ impl Provisioning for Session {
     async fn identity(&mut self, external_id: &str) -> Result<Option<KnownIdentity>> {
         let known = self.claim_identity("oidc", external_id).await?;
         let Some(Known { id, disabled }) = known else { return Ok(None) };
-        let row = sql("select count(*) from provisioned_users where person = @P1");
-        let provisioned = row.bind(id).one::<i64>(&mut self.db).await? > 0;
+        let row = sql("select id from provisioned_users where person = @P1");
+        let provisioned = row.bind(id).optional(&mut self.db).await?;
         Ok(Some(KnownIdentity { person: id, disabled, provisioned }))
     }
 

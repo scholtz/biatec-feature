@@ -60,7 +60,8 @@ pub trait Provisioning: Send {
 pub struct KnownIdentity {
     pub person: Uuid,
     pub disabled: bool,
-    pub provisioned: bool,
+    /// The id for the identity provider.
+    pub provisioned: Option<Uuid>,
 }
 
 pub struct UserToProvision<'a> {
