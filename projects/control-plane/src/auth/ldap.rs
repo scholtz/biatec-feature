@@ -13,9 +13,11 @@ use super::{Guess, Identity};
 use crate::config::LdapConfig;
 use crate::error::{Error, Result};
 
-/// "Constraint violation", "invalid credentials" and "unwilling to perform". Some directories
-/// use the others for accounts that are locked or have expired.
-const REFUSED: [u32; 3] = [19, 49, 53];
+const INVALID_CREDENTIALS: u32 = 49;
+/// Also "constraint violation" and "unwilling to perform", which some directories use for
+/// accounts that are locked or have expired. Another answer would tell that the password is
+/// right.
+const REFUSED: [u32; 3] = [19, INVALID_CREDENTIALS, 53];
 /// For all answers of the directory to one sign-in. What is stored here is not part of it.
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -100,6 +102,10 @@ async fn lookup(
     match bind.rc {
         0 => guess.settle(&account, true).await?,
         code if REFUSED.contains(&code) => {
+            if code != INVALID_CREDENTIALS {
+                // For the operator: the password may be right.
+                tracing::warn!(%bind, "the directory refuses a sign-in");
+            }
             guess.settle(&account, false).await?;
             return Err(Error::InvalidCredentials);
         }
