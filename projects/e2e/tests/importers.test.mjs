@@ -22,22 +22,24 @@ const value = async (keys, flag, context) => (await evaluate(edge[0], keys.serve
 test('an export of Unleash is imported, and what is imported again is left alone', async () => {
   const { admin, project, keys, target } = await setup('unleash');
   const plan = fromUnleash({
-    features: [{ name: 'checkout', type: 'release' }, { name: 'segmented' }, { name: 'switch', type: 'kill-switch' }],
+    features: [{ name: 'checkout', type: 'release' }, { name: 'segmented' }, { name: 'switch', type: 'kill-switch' }, { name: 'everyone' }],
     featureEnvironments: [
       { featureName: 'checkout', environment: 'production', enabled: true },
       { featureName: 'segmented', environment: 'production', enabled: true },
       { featureName: 'switch', environment: 'production', enabled: false },
+      { featureName: 'everyone', environment: 'production', enabled: true },
     ],
     featureStrategies: [
       { featureName: 'checkout', environment: 'production', name: 'userWithId', parameters: { userIds: 'vip' } },
       { featureName: 'checkout', environment: 'production', name: 'flexibleRollout', parameters: { rollout: '50', stickiness: 'default' },
         constraints: [{ contextName: 'country', operator: 'IN', values: ['SK'] }] },
       { featureName: 'segmented', environment: 'production', name: 'default', segments: [1] },
+      { featureName: 'everyone', environment: 'production', name: 'default' },
     ],
     segments: [{ id: 1, name: 'Beta' }],
   });
   const outcome = await apply(plan, target, { environments: { production: 'development' } });
-  assert.deepEqual(outcome.flags.created.sort(), ['checkout', 'segmented', 'switch']);
+  assert.deepEqual(outcome.flags.created.sort(), ['checkout', 'everyone', 'segmented', 'switch']);
   assert.deepEqual(outcome.configurations, []);
   for (const [flag, context, expected] of [
     ['checkout', { targetingKey: 'vip', country: 'DE' }, true],
@@ -45,6 +47,7 @@ test('an export of Unleash is imported, and what is imported again is left alone
     // The segment of the export has no rules, so the flag is switched off and nobody gets it.
     ['segmented', { targetingKey: 'vip' }, false],
     ['switch', { targetingKey: 'vip' }, false],
+    ['everyone', { targetingKey: 'anybody' }, true],
   ]) {
     await until(`${flag} on the edge`, async () => (await value(keys, flag, context))?.value === expected);
   }
@@ -60,7 +63,7 @@ test('an export of Unleash is imported, and what is imported again is left alone
 
   // The second time nothing changes.
   const second = await apply(plan, target, { environments: { production: 'development' } });
-  assert.deepEqual([second.flags.created, second.flags.existing.sort()], [[], ['checkout', 'segmented', 'switch']]);
+  assert.deepEqual([second.flags.created, second.flags.existing.sort()], [[], ['checkout', 'everyone', 'segmented', 'switch']]);
   const flag = await admin.call('GET', `/projects/${project}/flags/checkout`);
   assert.equal(flag.environments.development.config.rules.length, 2);
 });
