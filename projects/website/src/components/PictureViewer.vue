@@ -141,7 +141,7 @@ html:has(dialog.viewer[open]) { overflow: hidden; }
 </style>
 
 <style scoped>
-.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--deep); color: #fff; overflow: hidden; }
+.viewer { width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--deep); color: #fff; overflow: hidden; }
 .viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .viewer::backdrop { background: none; }
 .stage { grid-row: 1; display: flex; overflow: auto; padding: 64px 72px 8px; overscroll-behavior: contain; }
