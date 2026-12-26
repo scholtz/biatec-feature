@@ -8,6 +8,7 @@
     "update": "node update.mjs",
     "test": "node --test --test-concurrency=4 --test-timeout=30000 --test-force-exit \"tests/*.test.mjs\"",
     "screenshots": "node screenshots.mjs",
+    "test:terraform": "node terraform.mjs",
     "test:outage": "node --test --test-timeout=180000 --test-force-exit outage.test.mjs",
     "test:kubernetes": "node kubernetes.mjs",
     "down": "docker compose -f ../../compose.yaml --profile directory --profile late down -v"

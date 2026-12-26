@@ -83,6 +83,7 @@ export const product: Group[] = [
       { id: 'edge', status: 'full', evidence: 'projects/e2e/outage.test.mjs' },
       { id: 'signIn', status: 'full', evidence: 'projects/e2e/tests/sign-in.test.mjs' },
       { id: 'scim', status: 'full', evidence: 'projects/e2e/tests/scim.test.mjs' },
+      { id: 'terraform', status: 'partial', evidence: 'projects/terraform-provider/internal/provider/acceptance_test.go' },
       { id: 'governance', status: 'full', evidence: 'projects/control-plane/tests/api.rs' },
       { id: 'experiments', status: 'full', evidence: experiment },
       { id: 'usage', status: 'full', evidence: experiment },
@@ -98,7 +99,6 @@ export const product: Group[] = [
     rows: [
       { id: 'importers', status: 'none' },
       { id: 'schedule', status: 'none' },
-      { id: 'integrations', status: 'none' },
       { id: 'exposure', status: 'none' },
       { id: 'warehouse', status: 'none' },
     ],

@@ -117,6 +117,14 @@ jobs:
       - run: node scripts/fetch-conformance.mjs
       - run: npm ci && npm run up && npm test
         working-directory: projects/e2e
+      # The provider for Terraform, with the real services and a real Terraform.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
+      - name: The provider for Terraform
+        run: |
+          (cd ../terraform-provider && test -z "$(gofmt -l .)" && go vet ./...)
+          npm run test:terraform
+        working-directory: projects/e2e
       - name: Lose the management zone
         run: npm run test:outage
         working-directory: projects/e2e
