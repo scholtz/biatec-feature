@@ -33,7 +33,6 @@ use crate::auth::OPERATOR;
 use crate::db::TokenHolder;
 use crate::error::{Error, Result};
 use crate::messages::{self, Message};
-use crate::model::whole;
 
 /// For the names around the arguments of a tool. The route checks the size of the body itself.
 pub(super) const ENVELOPE_BYTES: usize = 64 * 1024;
@@ -305,6 +304,14 @@ impl Definition {
             .body(Body::from(body))
             .map_err(|error| error.to_string())
     }
+}
+
+/// Some clients keep every number with a fraction, and `1.0` is an integer in JSON Schema.
+fn whole(value: &Value) -> Option<i64> {
+    // Above this, not every whole number can be written with a fraction.
+    const EXACT: f64 = (1_i64 << 53) as f64;
+    let float = || value.as_f64().filter(|v| v.fract() == 0.0 && v.abs() <= EXACT);
+    value.as_i64().or_else(|| float().map(|v| v as i64))
 }
 
 /// Writes the numbers without a fraction where the schema wants integers. Others stay as they
