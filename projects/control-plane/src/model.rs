@@ -179,7 +179,7 @@ pub struct NewFlag {
     pub client_visible: bool,
 }
 
-/// Omitted fields stay unchanged.
+/// Omitted fields stay unchanged. Lists and maps replace the existing ones completely.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FlagUpdate {

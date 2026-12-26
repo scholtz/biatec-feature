@@ -149,7 +149,8 @@ const TOOLS: &[Definition] = tools! {
         "Create a flag. It is switched off in every environment";
     update_flag Changes patch "/projects/{project}/flags/{flag}" ? VERSION + changes,
         "Change the description, variants, tags or other properties of a flag in all \
-         environments, or archive it. The version is the one of the flag itself";
+         environments, or archive it. Variants, tags and metadata that you send replace all \
+         existing ones, so send the complete set. The version is the one of the flag itself";
     configure_flag Changes put "/projects/{project}/flags/{flag}/environments/{environment}"
         ? VERSION + config,
         "Replace the whole configuration of a flag in one environment: whether it is on, its \
