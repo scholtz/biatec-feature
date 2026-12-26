@@ -451,6 +451,7 @@
     "> Korumalı bir ortamda hiç kimse tek başına değişiklik yayımlayamaz. Üretim ortamı en baştan korumalıdır.",
     "## {#protect} Bir ortamı koruyun",
     "Bir yönetici, **Ortamlar** sayfasında **Koru** düğmesini seçer. Bundan sonra, oradaki uygulamaların fark edebileceği her değişiklik ikinci bir kişi gerektirir. Buna segment ve varyant değişiklikleri de dahildir.",
+    "Korumalı bir ortam, yalnızca **Kuruluş** altında **Korumalı ortamlardaki değişiklikler ikinci bir kişinin onayını gerektirir** seçeneği açıkken ikinci bir kişi gerektirir. Yeni bir kuruluşta bu seçenek kapalıdır.",
     "## {#propose} Bir değişiklik önerin",
     "1. Bayrağı her zamanki gibi değiştirin ve **Onay iste** düğmesini seçin.",
     "1. Değişikliğin ne yaptığını açıklayın ve **Değişiklik isteği oluştur** düğmesini seçin.",
@@ -528,7 +529,8 @@
     "- Korumalı ortamlar için bir insanın onaylaması gereken değişiklikler önermek",
     "Anahtarları ve token'ları göremez veya oluşturamaz, erişim veremez, değişiklikleri onaylayamaz ve hiçbir şeyi silemez.",
     "## {#control} Kontrolü elinizde tutun",
-    "Bir asistan hata yapabilir ve okuduğu metinler onu yanıltabilir. Önemli ortamları koruyun ve ona **Onaylayıcı** rolünü vermeyin, çünkü bu rol **Acil kapatma** işlevini kullanabilir. Denetim günlüğü her değişiklikte token'ının adını gösterir."
+    "Bir asistan hata yapabilir ve okuduğu metinler onu yanıltabilir. Önemli ortamları koruyun ve ona **Onaylayıcı** rolünü vermeyin, çünkü bu rol **Acil kapatma** işlevini kullanabilir. Denetim günlüğü her değişiklikte token'ının adını gösterir.",
+    "Korumalı bir ortam, yalnızca **Kuruluş** altında **Korumalı ortamlardaki değişiklikler ikinci bir kişinin onayını gerektirir** seçeneği açıkken ikinci bir kişi gerektirir. Yeni bir kuruluşta bu seçenek kapalıdır."
   ],
   "docs.benchmarks.title": "Performans testleri",
   "docs.benchmarks.description": "Biatec Feature değerlendirme motorunun ve edge sunucusunun flagd, GO Feature Flag ve Flipt ile karşılaştırmalı hızı ve ölçümleri tekrarlamak için gereken her şey.",

@@ -40,9 +40,10 @@ const ANSWER_BYTES: usize = 1024 * 1024;
 
 const INSTRUCTIONS: &str = "Feature flags of Biatec Feature. A project has flags. Each flag has \
     its own configuration in every environment, such as development or production. Read a flag \
-    before you change it, and send the version that you read. A protected environment refuses \
-    direct changes with the code approval_required: use propose_change, and a person approves \
-    it. Try out rules with evaluate_flag.";
+    before you change it, and send the version that you read. Changes take effect at once, also \
+    in production, unless list_environments shows needs_approval for the environment. Then \
+    direct changes are refused with the code approval_required: use propose_change, and a \
+    person approves it. Try out rules with evaluate_flag.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Effect {
@@ -117,7 +118,8 @@ const TOOLS: &[Definition] = tools! {
     who_am_i Reads get "/auth/me",
         "The identity, organization and roles of the API token in use";
     list_environments Reads get "/environments",
-        "List the environments, and which of them are protected";
+        "List the environments. Changes need the approval of a second person where needs_approval \
+         is true. Everywhere else they take effect at once, even if the environment is protected";
     get_audit_log Reads get "/audit" ? AUDIT,
         "Who changed what and when, the newest first";
 
@@ -145,7 +147,7 @@ const TOOLS: &[Definition] = tools! {
          environment, 0 if it was never configured";
     turn_off_flag Settles post "/projects/{project}/flags/{flag}/environments/{environment}/kill",
         "Switch a flag off in one environment at once, for emergencies. Needs no approval, \
-         also in protected environments";
+         also where other changes need one";
     evaluate_flag Reads post "/projects/{project}/evaluate" + trial,
         "Try out which variant a flag gives for a context, such as a user. Counts nowhere";
 
@@ -158,7 +160,7 @@ const TOOLS: &[Definition] = tools! {
     list_change_requests Reads get "/projects/{project}/change-requests",
         "List proposed changes and whether they were approved";
     propose_change Adds post "/projects/{project}/change-requests" + proposal,
-        "Propose changes for a protected environment. They take effect after another person \
+        "Propose changes for an environment that needs approval. They take effect after another person \
          has approved them";
 
     list_experiments Reads get "/projects/{project}/experiments",
@@ -189,7 +191,7 @@ impl Definition {
         for name in self.places() {
             let about = match name {
                 "environment" => "Key of the environment",
-                "experiment" => "Id of the experiment, as in list_experiments",
+                "experiment" => "Key of the experiment",
                 "flag" => "Key of the flag",
                 "project" => "Key of the project",
                 "segment" => "Key of the segment",
@@ -341,7 +343,10 @@ impl ServerHandler for Assistant {
         let parts = context.extensions.get::<Parts>();
         let headers = parts.map(|parts| &parts.headers).cloned().unwrap_or_default();
         let unknown = || ErrorData::invalid_params(format!("there is no tool '{name}'"), None);
-        let Outcome { failed, text } = self.call(&headers, call).await.ok_or_else(unknown)?;
+        // Nobody waits for the answer any more: stop, as the API does when a caller leaves.
+        let outcome = context.ct.run_until_cancelled(self.call(&headers, call)).await;
+        let gone = || ErrorData::internal_error("the request was cancelled", None);
+        let Outcome { failed, text } = outcome.ok_or_else(gone)?.ok_or_else(unknown)?;
         let content = vec![ContentBlock::text(text)];
         let result = match failed {
             true => CallToolResult::error(content),
@@ -360,6 +365,10 @@ pub(super) fn service(app: App) -> Service {
         .nest("/api/v1", super::api())
         .layer(middleware::from_fn(messages::localize))
         .with_state(app);
+    tools_of(api)
+}
+
+fn tools_of(api: Router) -> Service {
     let assistant = Assistant { api };
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
@@ -439,6 +448,34 @@ mod tests {
                 assert!(!path.contains(word), "{}: {path}", tool.name);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_call_ends_when_the_caller_leaves() {
+        // The sender is dropped together with the request that owns it.
+        let (sender, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        let slow = axum::routing::get(move || {
+            let (running, ended) = tokio::sync::oneshot::channel::<()>();
+            sender.send(ended).unwrap();
+            async move {
+                let _running = running;
+                std::future::pending::<()>().await
+            }
+        });
+        let service = tools_of(Router::new().route("/api/v1/projects", slow));
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "list_projects", "arguments": {}}});
+        let request = Request::post("/api/v1/mcp")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .header(header::HOST, "feature.example")
+            .body(Body::from(message.to_string()))
+            .unwrap();
+        let call = tokio::spawn(async move { service.handle(request).await.map(|_| ()) });
+        let ended = requests.recv().await.unwrap();
+        call.abort();
+        let patience = std::time::Duration::from_secs(10);
+        assert!(tokio::time::timeout(patience, ended).await.expect("it still runs").is_err());
     }
 
     #[test]

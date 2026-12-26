@@ -451,6 +451,7 @@
     "> V chránenom prostredí nikto nezverejní zmenu sám. Prostredie production je chránené od začiatku.",
     "## {#protect} Zapnite ochranu prostredia",
     "Administrátor vyberie **Zapnúť ochranu** v časti **Prostredia**. Odvtedy vyžaduje druhú osobu každá zmena, ktorú by tam aplikácie mohli zaznamenať. Platí to aj pre zmeny segmentov a variantov.",
+    "Chránené prostredie vyžaduje druhú osobu, len keď je v časti **Organizácia** zapnuté **Zmeny v chránených prostrediach vyžadujú schválenie druhou osobou**. V novej organizácii je to vypnuté.",
     "## {#propose} Navrhnite zmenu",
     "1. Zmeňte flag ako obvykle a vyberte **Požiadať o schválenie**.",
     "1. Opíšte, čo zmena robí, a vyberte **Vytvoriť žiadosť o zmenu**.",
@@ -528,7 +529,8 @@
     "- Navrhovať zmeny pre chránené prostredia, ktoré musí schváliť človek",
     "Nemôže vidieť ani vytvárať kľúče a tokeny, prideľovať prístup, schvaľovať zmeny ani nič mazať.",
     "## {#control} Majte to pod kontrolou",
-    "Asistent sa môže mýliť a texty, ktoré číta, ho môžu zmiasť. Chráňte dôležité prostredia a nedávajte mu rolu **Schvaľovateľ**, pretože táto rola môže použiť **Núdzové vypnutie**. Auditný log ukazuje pri každej zmene názov jeho tokenu."
+    "Asistent sa môže mýliť a texty, ktoré číta, ho môžu zmiasť. Chráňte dôležité prostredia a nedávajte mu rolu **Schvaľovateľ**, pretože táto rola môže použiť **Núdzové vypnutie**. Auditný log ukazuje pri každej zmene názov jeho tokenu.",
+    "Chránené prostredie vyžaduje druhú osobu, len keď je v časti **Organizácia** zapnuté **Zmeny v chránených prostrediach vyžadujú schválenie druhou osobou**. V novej organizácii je to vypnuté."
   ],
   "docs.benchmarks.title": "Benchmarky",
   "docs.benchmarks.description": "Rýchlosť vyhodnocovacieho enginu a edge servera Biatec Feature v porovnaní s flagd, GO Feature Flag a Flipt, vrátane všetkého, čo potrebujete na zopakovanie merania.",

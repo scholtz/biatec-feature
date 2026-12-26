@@ -451,6 +451,7 @@
     "> Dans un environnement protégé, personne ne publie une modification seul. Production est protégé dès le départ.",
     "## {#protect} Protéger un environnement",
     "Un administrateur sélectionne **Protéger** sous **Environnements**. Dès lors, toute modification que les applications pourraient y remarquer nécessite une deuxième personne. Cela inclut les modifications de segments et de variantes.",
+    "Un environnement protégé n’exige une deuxième personne que si l’option **Les modifications des environnements protégés nécessitent l’approbation d’une deuxième personne** est activée sous **Organisation**. Dans une nouvelle organisation, elle est désactivée.",
     "## {#propose} Proposer une modification",
     "1. Modifiez le flag comme d’habitude et sélectionnez **Demander l’approbation**.",
     "1. Décrivez l’effet de la modification et sélectionnez **Créer la demande de modification**.",
@@ -528,7 +529,8 @@
     "- Proposer pour les environnements protégés des modifications qu’une personne doit approuver",
     "Il ne peut ni voir ni créer de clés ou de jetons, ni donner un accès, ni approuver des modifications, ni supprimer quoi que ce soit.",
     "## {#control} Garder le contrôle",
-    "Un assistant peut se tromper, et les textes qu’il lit peuvent l’induire en erreur. Protégez les environnements importants et ne lui donnez pas le rôle **Approbateur**, car ce rôle peut utiliser **Arrêt d’urgence**. Le journal d’audit indique le nom de son jeton pour chaque modification."
+    "Un assistant peut se tromper, et les textes qu’il lit peuvent l’induire en erreur. Protégez les environnements importants et ne lui donnez pas le rôle **Approbateur**, car ce rôle peut utiliser **Arrêt d’urgence**. Le journal d’audit indique le nom de son jeton pour chaque modification.",
+    "Un environnement protégé n’exige une deuxième personne que si l’option **Les modifications des environnements protégés nécessitent l’approbation d’une deuxième personne** est activée sous **Organisation**. Dans une nouvelle organisation, elle est désactivée."
   ],
   "docs.benchmarks.title": "Benchmarks",
   "docs.benchmarks.description": "Vitesse du moteur d’évaluation et de l’edge de Biatec Feature par rapport à flagd, GO Feature Flag et Flipt, avec tout ce qu’il faut pour refaire les mesures.",

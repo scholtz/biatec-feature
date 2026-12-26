@@ -451,6 +451,7 @@
     "> In un ambiente protetto nessuno pubblica una modifica da solo. L'ambiente production è protetto fin dall'inizio.",
     "## {#protect} Proteggi un ambiente",
     "Un amministratore seleziona **Proteggi** in **Ambienti**. Da quel momento, ogni modifica che le applicazioni potrebbero notare in quell'ambiente richiede una seconda persona, comprese le modifiche a segmenti e varianti.",
+    "Un ambiente protetto richiede una seconda persona solo se in **Organizzazione** è attiva l’opzione **Le modifiche negli ambienti protetti richiedono l’approvazione di una seconda persona**. In una nuova organizzazione è disattivata.",
     "## {#propose} Proponi una modifica",
     "1. Modifica il flag come di consueto e seleziona **Richiedi approvazione**.",
     "1. Descrivi che cosa fa la modifica e seleziona **Crea richiesta di modifica**.",
@@ -528,7 +529,8 @@
     "- Proporre per gli ambienti protetti modifiche che una persona deve approvare",
     "Non può vedere o creare chiavi e token, dare accesso, approvare modifiche o eliminare qualcosa.",
     "## {#control} Mantenere il controllo",
-    "Un assistente può sbagliare, e i testi che legge possono trarlo in inganno. Proteggi gli ambienti importanti e non dargli il ruolo **Approvatore**, perché quel ruolo può usare **Disattivazione di emergenza**. Il registro di audit mostra il nome del suo token per ogni modifica."
+    "Un assistente può sbagliare, e i testi che legge possono trarlo in inganno. Proteggi gli ambienti importanti e non dargli il ruolo **Approvatore**, perché quel ruolo può usare **Disattivazione di emergenza**. Il registro di audit mostra il nome del suo token per ogni modifica.",
+    "Un ambiente protetto richiede una seconda persona solo se in **Organizzazione** è attiva l’opzione **Le modifiche negli ambienti protetti richiedono l’approvazione di una seconda persona**. In una nuova organizzazione è disattivata."
   ],
   "docs.benchmarks.title": "Benchmark",
   "docs.benchmarks.description": "Velocità del motore di valutazione e dell'edge di Biatec Feature a confronto con flagd, GO Feature Flag e Flipt, con tutto il necessario per ripetere le misurazioni.",

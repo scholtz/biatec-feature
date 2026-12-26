@@ -1712,6 +1712,24 @@ async fn an_assistant_works_with_the_rights_of_its_token() {
 
     let audit = test.ok(&admin, "GET", "/audit?target=checkout&environment=development", json!({}));
     assert_eq!(audit.await[0]["actor"], "assistant (token)");
+
+    // What one tool returns fits the arguments of the next one.
+    let split = json!({"split": [
+        {"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]});
+    let mut configure = configure("development", 1);
+    configure["config"]["fallthrough"] = split;
+    assert_eq!(test.tool(&editor, "configure_flag", configure).await, done);
+    let experiment = json!({"key": "cta", "name": "Button", "environment": "development",
+        "flag": "checkout", "control_variant": "off",
+        "metrics": [{"event": "purchase", "kind": "conversion"}]});
+    let experiment = json!({"project": "shop", "experiment": experiment});
+    assert!(!test.tool(&editor, "create_experiment", experiment).await.0);
+    let (_, listed) = test.tool(&editor, "list_experiments", json!({"project": "shop"})).await;
+    let planned = json!({"project": "shop", "experiment": listed[0]["key"]});
+    for tool in ["start_experiment", "get_experiment_results", "stop_experiment"] {
+        let (failed, answer) = test.tool(&editor, tool, planned.clone()).await;
+        assert!(!failed, "{tool}: {answer}");
+    }
 }
 
 #[tokio::test]

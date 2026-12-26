@@ -438,6 +438,7 @@
     "> In a protected environment, nobody publishes a change alone. Production is protected from the start.",
     "## {#protect} Protect an environment",
     "An administrator selects **Protect** under **Environments**. From then on, every change that applications could notice there needs a second person. This includes changes to segments and variants.",
+    "A protected environment only needs a second person while **Changes in protected environments need the approval of a second person** is switched on under **Organization**. In a new organization it is off.",
     "## {#propose} Propose a change",
     "1. Change the flag as usual and select **Request approval**.",
     "1. Describe what the change does and select **Create change request**.",
@@ -513,7 +514,8 @@
     "- Propose changes for protected environments, which a person has to approve",
     "It cannot see or create keys and tokens, give access, approve changes or delete anything.",
     "## {#control} Keep control",
-    "An assistant can make mistakes, and texts that it reads can mislead it. Protect important environments, and do not give it the role **Approver**, because that role can use **Emergency off**. The audit log shows the name of its token for every change."
+    "An assistant can make mistakes, and texts that it reads can mislead it. Protect important environments, and do not give it the role **Approver**, because that role can use **Emergency off**. The audit log shows the name of its token for every change.",
+    "A protected environment only needs a second person while **Changes in protected environments need the approval of a second person** is switched on under **Organization**. In a new organization it is off."
   ],
   "docs.benchmarks.title": "Benchmarks",
   "docs.benchmarks.description": "Speed of the Biatec Feature evaluation engine and edge compared with flagd, GO Feature Flag and Flipt, with everything you need to repeat it.",

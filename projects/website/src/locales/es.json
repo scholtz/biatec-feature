@@ -451,6 +451,7 @@
     "> En un entorno protegido, nadie publica un cambio por su cuenta. El entorno de producción está protegido desde el principio.",
     "## {#protect} Proteja un entorno",
     "Un administrador selecciona **Proteger** en **Entornos**. A partir de ese momento, cada cambio que las aplicaciones puedan notar allí necesita a una segunda persona. Esto incluye los cambios en segmentos y variantes.",
+    "Un entorno protegido solo necesita una segunda persona si en **Organización** está activada la opción **Los cambios en entornos protegidos necesitan la aprobación de una segunda persona**. En una organización nueva está desactivada.",
     "## {#propose} Proponga un cambio",
     "1. Modifique el flag como de costumbre y seleccione **Solicitar aprobación**.",
     "1. Describa qué hace el cambio y seleccione **Crear solicitud de cambio**.",
@@ -528,7 +529,8 @@
     "- Proponer cambios para entornos protegidos, que una persona debe aprobar",
     "No puede ver ni crear claves y tokens, dar acceso, aprobar cambios ni eliminar nada.",
     "## {#control} Mantener el control",
-    "Un asistente puede equivocarse, y los textos que lee pueden confundirlo. Proteja los entornos importantes y no le dé el rol **Aprobador**, porque ese rol puede usar **Desactivación de emergencia**. El registro de auditoría muestra el nombre de su token en cada cambio."
+    "Un asistente puede equivocarse, y los textos que lee pueden confundirlo. Proteja los entornos importantes y no le dé el rol **Aprobador**, porque ese rol puede usar **Desactivación de emergencia**. El registro de auditoría muestra el nombre de su token en cada cambio.",
+    "Un entorno protegido solo necesita una segunda persona si en **Organización** está activada la opción **Los cambios en entornos protegidos necesitan la aprobación de una segunda persona**. En una organización nueva está desactivada."
   ],
   "docs.benchmarks.title": "Benchmarks",
   "docs.benchmarks.description": "Velocidad del motor de evaluación y del edge de Biatec Feature en comparación con flagd, GO Feature Flag y Flipt, con todo lo necesario para repetir las mediciones.",

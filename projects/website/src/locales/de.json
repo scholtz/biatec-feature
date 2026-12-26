@@ -451,6 +451,7 @@
     "> In einer geschützten Umgebung veröffentlicht niemand eine Änderung allein. Production ist von Anfang an geschützt.",
     "## {#protect} Umgebung schützen",
     "Ein Administrator wählt **Schützen** unter **Umgebungen**. Von da an braucht jede Änderung, die Anwendungen dort bemerken könnten, eine zweite Person. Das gilt auch für Änderungen an Segmenten und Varianten.",
+    "Eine geschützte Umgebung braucht nur dann eine zweite Person, wenn unter **Organisation** die Einstellung **Änderungen in geschützten Umgebungen brauchen die Freigabe einer zweiten Person** eingeschaltet ist. In einer neuen Organisation ist sie aus.",
     "## {#propose} Änderung vorschlagen",
     "1. Ändern Sie das Flag wie gewohnt und wählen Sie **Genehmigung anfordern**.",
     "1. Beschreiben Sie, was die Änderung bewirkt, und wählen Sie **Änderungsantrag erstellen**.",
@@ -528,7 +529,8 @@
     "- Änderungen für geschützte Umgebungen vorschlagen, die ein Mensch genehmigen muss",
     "Er kann keine Schlüssel und Tokens sehen oder erstellen, keinen Zugriff geben, keine Änderungen genehmigen und nichts löschen.",
     "## {#control} Die Kontrolle behalten",
-    "Ein Assistent kann Fehler machen, und Texte, die er liest, können ihn in die Irre führen. Schützen Sie wichtige Umgebungen und geben Sie ihm nicht die Rolle **Genehmiger**, denn diese Rolle kann **Notabschaltung** verwenden. Das Audit-Log zeigt bei jeder Änderung den Namen seines Tokens."
+    "Ein Assistent kann Fehler machen, und Texte, die er liest, können ihn in die Irre führen. Schützen Sie wichtige Umgebungen und geben Sie ihm nicht die Rolle **Genehmiger**, denn diese Rolle kann **Notabschaltung** verwenden. Das Audit-Log zeigt bei jeder Änderung den Namen seines Tokens.",
+    "Eine geschützte Umgebung braucht nur dann eine zweite Person, wenn unter **Organisation** die Einstellung **Änderungen in geschützten Umgebungen brauchen die Freigabe einer zweiten Person** eingeschaltet ist. In einer neuen Organisation ist sie aus."
   ],
   "docs.benchmarks.title": "Benchmarks",
   "docs.benchmarks.description": "Geschwindigkeit der Auswertungs-Engine und der Edge von Biatec Feature im Vergleich mit flagd, GO Feature Flag und Flipt, mit allem, was Sie zum Wiederholen brauchen.",

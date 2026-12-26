@@ -451,6 +451,7 @@
     "> W chronionym środowisku nikt nie publikuje zmiany samodzielnie. Środowisko production jest chronione od początku.",
     "## {#protect} Włącz ochronę środowiska",
     "Administrator wybiera **Włącz ochronę** na stronie **Środowiska**. Od tej chwili każda zmiana, którą aplikacje mogłyby tam zauważyć, wymaga drugiej osoby. Dotyczy to także zmian segmentów i wariantów.",
+    "Chronione środowisko wymaga drugiej osoby tylko wtedy, gdy w sekcji **Organizacja** włączono opcję **Zmiany w chronionych środowiskach wymagają zatwierdzenia przez drugą osobę**. W nowej organizacji jest ona wyłączona.",
     "## {#propose} Zaproponuj zmianę",
     "1. Zmień flagę jak zwykle i wybierz **Poproś o zatwierdzenie**.",
     "1. Opisz, co robi zmiana, i wybierz **Utwórz wniosek o zmianę**.",
@@ -528,7 +529,8 @@
     "- Proponować zmiany w chronionych środowiskach, które musi zatwierdzić człowiek",
     "Nie może widzieć ani tworzyć kluczy i tokenów, nadawać dostępu, zatwierdzać zmian ani niczego usuwać.",
     "## {#control} Zachowaj kontrolę",
-    "Asystent może się mylić, a teksty, które czyta, mogą go wprowadzić w błąd. Chroń ważne środowiska i nie nadawaj mu roli **Zatwierdzający**, ponieważ ta rola może użyć **Wyłącz awaryjnie**. Dziennik audytu pokazuje przy każdej zmianie nazwę jego tokenu."
+    "Asystent może się mylić, a teksty, które czyta, mogą go wprowadzić w błąd. Chroń ważne środowiska i nie nadawaj mu roli **Zatwierdzający**, ponieważ ta rola może użyć **Wyłącz awaryjnie**. Dziennik audytu pokazuje przy każdej zmianie nazwę jego tokenu.",
+    "Chronione środowisko wymaga drugiej osoby tylko wtedy, gdy w sekcji **Organizacja** włączono opcję **Zmiany w chronionych środowiskach wymagają zatwierdzenia przez drugą osobę**. W nowej organizacji jest ona wyłączona."
   ],
   "docs.benchmarks.title": "Benchmarki",
   "docs.benchmarks.description": "Szybkość silnika ewaluacji i serwera edge Biatec Feature w porównaniu z flagd, GO Feature Flag i Flipt, wraz ze wszystkim, czego potrzebujesz, by powtórzyć pomiary.",
