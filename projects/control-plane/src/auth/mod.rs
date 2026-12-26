@@ -373,12 +373,13 @@ impl Guess<'_> {
 
     /// Stores a failure, and returns the answer to it.
     async fn fail(&self, account: &str) -> Error {
+        let mut answer = Error::InvalidCredentials;
         for name in self.names(account) {
             if let Err(error) = self.accounts.sign_in_failed(&name).await {
-                return error.into();
+                answer = error.into();
             }
         }
-        Error::InvalidCredentials
+        answer
     }
 
     /// After the password was compared, before anything takes longer for a right one. Many
@@ -404,10 +405,7 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     match (method, &app.auth.ldap) {
         ("local", _) => login_local(&guess).await,
         ("ldap", Some(config)) => {
-            let found = ldap::authenticate(config, &guess);
-            let (account, identity) = tokio::time::timeout(Duration::from_secs(15), found)
-                .await
-                .map_err(|_| Error::Unavailable("LDAP timeout".into()))??;
+            let (account, identity) = ldap::authenticate(config, &guess).await?;
             match register(&*app.db, identity).await {
                 // Disabled here. The password may still be right elsewhere.
                 Err(Error::InvalidCredentials) => {

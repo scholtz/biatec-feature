@@ -7,13 +7,17 @@ use ldap3::{LdapConnAsync, LdapConnSettings, Scope, SearchEntry, ldap_escape};
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 use rustls::{ClientConfig, RootCertStore};
+use tokio::time::Instant;
 
 use super::{Guess, Identity};
 use crate::config::LdapConfig;
 use crate::error::{Error, Result};
 
-/// "Invalid credentials"
-const INVALID_CREDENTIALS: u32 = 49;
+/// "Constraint violation", "invalid credentials" and "unwilling to perform". Some directories
+/// use the others for accounts that are locked or have expired.
+const REFUSED: [u32; 3] = [19, 49, 53];
+/// For all answers of the directory to one sign-in. What is stored here is not part of it.
+const PATIENCE: Duration = Duration::from_secs(15);
 
 fn unavailable(error: impl std::fmt::Display) -> Error {
     Error::Unavailable(format!("LDAP: {error}"))
@@ -42,14 +46,23 @@ fn settings(config: &LdapConfig) -> Result<LdapConnSettings> {
         .set_config(Arc::new(tls)))
 }
 
+async fn answer<T>(
+    end: Instant,
+    work: impl Future<Output = ldap3::result::Result<T>>,
+) -> Result<T> {
+    let answer = tokio::time::timeout_at(end, work).await;
+    answer.map_err(|_| unavailable("timeout"))?.map_err(unavailable)
+}
+
 /// Also returns the name under which failures of the account count.
 pub async fn authenticate(config: &LdapConfig, guess: &Guess<'_>) -> Result<(String, Identity)> {
-    let (connection, mut ldap) =
-        LdapConnAsync::with_settings(settings(config)?, &config.url).await.map_err(unavailable)?;
+    let end = Instant::now() + PATIENCE;
+    let connection = LdapConnAsync::with_settings(settings(config)?, &config.url);
+    let (connection, mut ldap) = answer(end, connection).await?;
     let driver = tokio::spawn(async move {
         let _ = connection.drive().await;
     });
-    let result = lookup(config, &mut ldap, guess).await;
+    let result = lookup(config, &mut ldap, end, guess).await;
     let _ = ldap.unbind().await;
     driver.abort();
     result
@@ -58,21 +71,19 @@ pub async fn authenticate(config: &LdapConfig, guess: &Guess<'_>) -> Result<(Str
 async fn lookup(
     config: &LdapConfig,
     ldap: &mut ldap3::Ldap,
+    end: Instant,
     guess: &Guess<'_>,
 ) -> Result<(String, Identity)> {
     let service = async |ldap: &mut ldap3::Ldap| -> Result<()> {
-        let bind = ldap.simple_bind(&config.bind_dn, &config.bind_password).await;
-        bind.and_then(|r| r.success()).map(|_| ()).map_err(unavailable)
+        let bind = answer(end, ldap.simple_bind(&config.bind_dn, &config.bind_password)).await?;
+        bind.success().map(|_| ()).map_err(unavailable)
     };
     service(ldap).await?;
 
     let filter = config.user_filter.replace("{username}", &ldap_escape(guess.username));
     let attributes = vec!["sAMAccountName", "uid", "displayName", "cn"];
-    let (entries, _) = ldap
-        .search(&config.base_dn, Scope::Subtree, &filter, attributes)
-        .await
-        .and_then(|r| r.success())
-        .map_err(unavailable)?;
+    let found = ldap.search(&config.base_dn, Scope::Subtree, &filter, attributes);
+    let (entries, _) = answer(end, found).await?.success().map_err(unavailable)?;
     // More than one match would leave open who is signing in.
     let mut users = entries.into_iter().filter(|e| !e.is_ref()).map(SearchEntry::construct);
     let (Some(user), None) = (users.next(), users.next()) else {
@@ -85,28 +96,22 @@ async fn lookup(
 
     // The directory may lock the account too, for everything else.
     guess.allow(&account).await?;
-    let bind = ldap.simple_bind(&user.dn, guess.password).await.map_err(unavailable)?;
+    let bind = answer(end, ldap.simple_bind(&user.dn, guess.password)).await?;
     match bind.rc {
         0 => guess.settle(&account, true).await?,
-        INVALID_CREDENTIALS => {
+        code if REFUSED.contains(&code) => {
             guess.settle(&account, false).await?;
             return Err(Error::InvalidCredentials);
         }
-        _ => {
-            // Some directories refuse only a right password in this way.
-            guess.allow(&account).await?;
-            return Err(unavailable(bind));
-        }
+        _ => return Err(unavailable(bind)),
     }
 
     // Users often may not read groups, so search as the service account.
     service(ldap).await?;
     let filter = config.group_filter.replace("{dn}", &ldap_escape(user.dn.as_str()));
-    let (entries, _) = ldap
-        .search(&config.base_dn, Scope::Subtree, &filter, vec![&config.group_attribute])
-        .await
-        .and_then(|r| r.success())
-        .map_err(unavailable)?;
+    let attributes = vec![&config.group_attribute];
+    let found = ldap.search(&config.base_dn, Scope::Subtree, &filter, attributes);
+    let (entries, _) = answer(end, found).await?.success().map_err(unavailable)?;
     let groups = entries
         .into_iter()
         .filter(|e| !e.is_ref())
