@@ -43,7 +43,7 @@ function onClick(event: MouseEvent) {
   // Let the browser do its own thing for "open in a new tab" and the like.
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-lightbox]');
-  if (!anchor || !box.value) return;
+  if (!anchor || typeof box.value?.showModal !== 'function') return;
   event.preventDefault();
   open(anchor);
 }
@@ -96,26 +96,31 @@ async function zoom(event?: MouseEvent) {
   const area = stage.value;
   const now = area?.querySelector('img');
   if (!area || !now || !full.value) return;
+  area.focus({ preventScroll: true });
   area.scrollTo(now.offsetLeft + point.x * now.clientWidth - area.clientWidth / 2, now.offsetTop + point.y * now.clientHeight - area.clientHeight / 2);
 }
 
 // The pages are static, so the links present now are all there will be.
 // Only now is the link known to open a dialog; before, and without scripts, it leads to the picture.
 onMounted(() => {
+  if (typeof box.value?.showModal !== 'function') return;
   document.addEventListener('click', onClick);
   document.documentElement.classList.add('viewer-ready');
   for (const a of document.querySelectorAll('a[data-lightbox]')) a.setAttribute('aria-haspopup', 'dialog');
 });
-onBeforeUnmount(() => document.removeEventListener('click', onClick));
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onClick);
+  document.documentElement.classList.remove('viewer-ready');
+});
 </script>
 
 <template>
   <dialog ref="box" class="viewer" :aria-label="picture?.alt || undefined" @pointerdown="pressed = $event.target" @click="onBackdrop" @keydown="onKey" @close="closed">
     <template v-if="picture">
       <div ref="stage" class="stage" :class="{ full }" :tabindex="full ? 0 : undefined" :aria-label="full ? picture.alt : undefined" :role="full ? 'group' : undefined">
-        <img :src="picture.src" alt="" :class="full ? 'out' : 'in'" @click="zoom" />
+        <img :key="picture.src" :src="picture.src" alt="" :class="full ? 'out' : 'in'" @click="zoom" />
       </div>
-      <p class="caption"><span v-if="many" class="count">{{ index + 1 }} / {{ pictures.length }}</span>{{ picture.alt }}</p>
+      <p class="caption" aria-live="polite"><span v-if="many" class="count">{{ index + 1 }} / {{ pictures.length }}</span>{{ picture.alt }}</p>
       <div class="tools">
         <button type="button" :title="full ? t('lightbox.fit') : t('lightbox.full')" :aria-label="full ? t('lightbox.fit') : t('lightbox.full')" @click="zoom()">
           <Minimize2 v-if="full" :size="22" aria-hidden="true" /><Maximize2 v-else :size="22" aria-hidden="true" />
