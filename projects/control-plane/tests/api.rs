@@ -2631,6 +2631,15 @@ async fn webhooks_of_a_project_hear_about_revoked_access() {
         "role_binding.delete",
     ];
     assert_eq!(kinds, expected);
+
+    // The settings can be saved again after the project is gone.
+    test.ok(&acme, "DELETE", "/projects/acme.web", json!({})).await;
+    let stored = test.ok(&acme, "GET", "/webhooks", json!({})).await[0].clone();
+    let path = format!("/webhooks/{}", stored["id"].as_str().unwrap());
+    let same = json!({"name": "y", "projects": stored["projects"]});
+    test.ok(&acme, "PATCH", &path, same).await;
+    let unknown = json!({"projects": ["acme.web", "acme.unknown"]});
+    test.fails(&acme, "PATCH", &path, unknown, "not_found").await;
 }
 
 #[tokio::test]

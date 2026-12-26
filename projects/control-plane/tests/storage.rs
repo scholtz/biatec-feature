@@ -11,7 +11,7 @@ use biatec_control_plane::db::{
     Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, NewDelivery, NewEdgeKey,
     NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRole,
     NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated,
-    Published, Task, Transaction, WebhookSettings,
+    Published, Task, Timestamp, Transaction, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};

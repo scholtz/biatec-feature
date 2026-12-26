@@ -62,12 +62,15 @@ fn names(events: BTreeSet<Category>) -> Result<Vec<String>> {
     events.into_iter().map(name).collect()
 }
 
+/// Those in `stored` may have been deleted meanwhile, which must not keep anybody from changing
+/// something else.
 async fn own_projects(
     tx: &mut dyn Transaction,
     organization: &str,
     projects: BTreeSet<String>,
+    stored: &[String],
 ) -> Result<Vec<String>> {
-    for project in &projects {
+    for project in projects.iter().filter(|project| !stored.contains(project)) {
         if tx.owner_of(project).await?.as_deref() != Some(organization) {
             let project = project.as_str().into();
             return Err(Error::NotFound(Message::ProjectNotFound { project }));
@@ -121,7 +124,7 @@ pub async fn create(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
     principal.still_administrator(&mut *tx, None, None).await?;
-    let projects = own_projects(&mut *tx, organization, body.projects).await?;
+    let projects = own_projects(&mut *tx, organization, body.projects, &[]).await?;
     let settings = WebhookSettings {
         name: label,
         url: &url,
@@ -176,7 +179,9 @@ pub async fn update(
     let url = body.url.map(|url| valid_url(app.webhook_targets, organization, &url)).transpose()?;
     let events = body.events.map(names).transpose()?;
     let projects = match body.projects {
-        Some(projects) => Some(own_projects(&mut *tx, organization, projects).await?),
+        Some(projects) => {
+            Some(own_projects(&mut *tx, organization, projects, &old.projects).await?)
+        }
         None => None,
     };
     let before = WebhookSettings {
