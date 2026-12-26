@@ -175,7 +175,13 @@ func (r *flagEnvironments) Read(ctx context.Context, req resource.ReadRequest, r
 		refused(&resp.Diagnostics, "Flag "+state.Flag.ValueString(), err)
 		return
 	}
+	var rules types.List
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("rules"), &rules)...)
 	state.set(current.Config)
+	// `rules = []` and no `rules` are the same for the server, and not for Terraform.
+	if len(current.Config.Rules) == 0 && !rules.IsNull() {
+		state.Rules = []ruleModel{}
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 	resp.Diagnostics.Append(remember(ctx, resp.Private, current.Version)...)
 }

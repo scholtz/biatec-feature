@@ -185,6 +185,27 @@ func (m *flagModel) body(ctx context.Context, diagnostics *diag.Diagnostics) fla
 	return body
 }
 
+// changes is what differs from the state. The server refuses to change the variants of a flag
+// that an experiment uses, and a change of the description should not be refused for that.
+func (m *flagModel) changes(ctx context.Context, state flagModel, diagnostics *diag.Diagnostics) map[string]any {
+	all := m.body(ctx, diagnostics)
+	changes := map[string]any{}
+	set := func(name string, same bool, value any) {
+		if !same {
+			changes[name] = value
+		}
+	}
+	set("kind", m.Kind.Equal(state.Kind), all.Kind)
+	set("description", m.Description.Equal(state.Description), all.Description)
+	set("owner", m.Owner.Equal(state.Owner), all.Owner)
+	set("tags", m.Tags.Equal(state.Tags), all.Tags)
+	set("variants", m.Variants.Equal(state.Variants), all.Variants)
+	set("metadata", m.Metadata.Equal(state.Metadata), all.Metadata)
+	set("client_visible", m.ClientVisible.Equal(state.ClientVisible), all.ClientVisible)
+	set("archived", m.Archived.Equal(state.Archived), all.Archived)
+	return changes
+}
+
 // variants fills in what the server has chosen.
 func (m *flagModel) variants(ctx context.Context, record flagRecord) diag.Diagnostics {
 	if !m.Variants.IsNull() {
@@ -225,9 +246,10 @@ func (r *flags) Read(ctx context.Context, req resource.ReadRequest, resp *resour
 }
 
 func (r *flags) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan flagModel
+	var plan, state flagModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	body := plan.body(ctx, &resp.Diagnostics)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	body := plan.changes(ctx, state, &resp.Diagnostics)
 	sent := recall(ctx, req.Private, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return

@@ -2,7 +2,9 @@ package provider
 
 import (
 	"context"
+	"regexp"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -10,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/scholtz/biatec-feature/projects/terraform-provider/internal/api"
@@ -41,14 +44,19 @@ func (r *webhooks) Metadata(_ context.Context, req resource.MetadataRequest, res
 }
 
 func (r *webhooks) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	plain := stringvalidator.RegexMatches(regexp.MustCompile(`^\S(.*\S)?$`), "has to be without spaces at the start or the end")
 	empty := setdefault.StaticValue(types.SetValueMust(types.StringType, nil))
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A receiver that gets a signed message for each change, in the format of Standard Webhooks. The secret that signs them " +
 			"is returned once and stays in the state of Terraform: protect it. After an import it has no `secret`.",
 		Attributes: map[string]schema.Attribute{
 			"id":   identifier("Id of the webhook."),
-			"name": schema.StringAttribute{Required: true, MarkdownDescription: "Name in the GUI."},
-			"url":  schema.StringAttribute{Required: true, MarkdownDescription: "Address that gets a POST request for each change. It has to start with `https://`."},
+			"name": schema.StringAttribute{Required: true, Validators: []validator.String{plain}, MarkdownDescription: "Name in the GUI."},
+			"url": schema.StringAttribute{
+				Required: true, Sensitive: true, Validators: []validator.String{plain},
+				MarkdownDescription: "Address that gets a POST request for each change. It has to start with `https://`. " +
+					"The rest of an address can be a secret, so it is not shown.",
+			},
 			"events": schema.SetAttribute{
 				ElementType: types.StringType, Optional: true, Computed: true, Default: empty,
 				MarkdownDescription: "Kinds of changes, such as `flag` or `change_request`. Empty: all.",
@@ -140,6 +148,15 @@ func (r *webhooks) Update(ctx context.Context, req resource.UpdateRequest, resp 
 	}
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	var state webhookModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// Turning a webhook off is a cheaper action on the server when it is the only change.
+	if plan.Name.Equal(state.Name) && plan.URL.Equal(state.URL) && plan.Events.Equal(state.Events) && plan.Projects.Equal(state.Projects) {
+		body = map[string]any{}
 	}
 	body["enabled"] = plan.Enabled.ValueBool()
 	if err := r.client.Call(ctx, "PATCH", api.Path("webhooks", plan.ID.ValueString()), body, nil); err != nil {

@@ -13,7 +13,7 @@ func serve(t *testing.T, handler http.HandlerFunc) *client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	created, err := New(server.URL+"/", "secret", "test")
+	created, err := New(server.URL+"/", "secret", "test", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,20 @@ func TestOnlyReadingIsRepeated(t *testing.T) {
 
 func TestAddresses(t *testing.T) {
 	for _, address := range []string{"", "feature.example.com", "ftp://x", "https://", "https://u:p@x", "https://x?a=b"} {
-		if _, err := New(address, "t", "a"); err == nil {
+		if _, err := New(address, "t", "a", false); err == nil {
 			t.Errorf("%q is accepted", address)
 		}
+	}
+	// The token must not cross a network in the open, unless somebody says that it may.
+	if _, err := New("http://feature.example.com", "t", "a", false); err == nil || !strings.Contains(err.Error(), "allow_http") {
+		t.Error(err)
+	}
+	for _, address := range []string{"http://127.0.0.1:8080", "http://localhost", "http://[::1]:1", "https://feature.example.com"} {
+		if _, err := New(address, "t", "a", false); err != nil {
+			t.Errorf("%q: %v", address, err)
+		}
+	}
+	if _, err := New("http://feature.example.com", "t", "a", true); err != nil {
+		t.Error(err)
 	}
 }

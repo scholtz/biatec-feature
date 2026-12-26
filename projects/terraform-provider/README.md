@@ -55,7 +55,7 @@ resource "biatecfeature_flag_environment" "checkout" {
 }
 ```
 
-The token needs the role that the resources need: for example Admin of the organization for projects, keys, roles and webhooks, and Editor of the project for flags and segments.
+Plain `http://` is accepted for this computer only; for a network that you trust set `allow_http = true` (or `BIATEC_FEATURE_ALLOW_HTTP=true`). The token needs the role that the resources need: for example Admin of the organization for projects, keys, roles and webhooks, and Editor of the project for flags and segments.
 
 ## Resources
 
@@ -78,13 +78,13 @@ Change requests, experiments, invitations, tokens, users and organizations are n
 - **Values are JSON texts.** Variants, metadata and the values of conditions are written with `jsonencode`, because the product serves `10` and `10.0` as written and numbers in HCL do not keep the difference. For a number that is not an integer, write the text, `"10.0"`.
 - **The default of the application** is `serve = { use_default = true }`. This is not the same as leaving `variant` out, which is refused.
 - **Changes by others.** The provider sends the version that it has read. If somebody has changed the same flag or segment since, the apply fails and asks for a new plan.
-- **Destroy.** A flag is archived and then deleted, and applications use their own default. `biatecfeature_flag_environment` has no delete in the API, so destroying it resets the flag in that environment: off, without rules, serving `on` or else the first variant by name. A project takes all its flags with it, also those that Terraform does not know.
+- **Destroy.** A flag is archived and then deleted, and applications use their own default. `biatecfeature_flag_environment` has no delete in the API, so destroying it resets the flag in that environment: off, without rules, serving `on` or else the first variant by name. A project can be deleted only when it has no live flags: those that Terraform does not manage have to be archived in the GUI first.
 - **Secrets are in the state.** The secrets of SDK keys and webhooks are returned once, and stay in the state as sensitive values. Protect the state like a password.
 - **Not everything is managed.** `biatecfeature_flag_environment` sets the whole configuration, so rules that were added in the GUI are removed at the next apply. Roles and webhooks that were created in the GUI are not touched.
 
 ## Tests
 
-Unit tests run anywhere. The acceptance tests use the real services and a real Terraform, with the environment of `projects/e2e`:
+`go test ./...` runs the unit tests, anywhere. With `TF_ACC=1` the rest runs too. These use the real services and a real Terraform, with the environment of `projects/e2e`:
 
 ```sh
 cd projects/e2e && npm run up

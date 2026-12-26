@@ -33,7 +33,7 @@ func (r *projects) Metadata(_ context.Context, req resource.MetadataRequest, res
 
 func (r *projects) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A project, which contains flags. **Destroying it deletes all of its flags**, also those that Terraform does not know.",
+		MarkdownDescription: "A project, which contains flags. **Destroying it fails while it has live flags**: Terraform archives and deletes the flags that it manages, but not those that somebody made in the GUI.",
 		Attributes: map[string]schema.Attribute{
 			"id":          identifier("Key for other resources and applications. In an organization other than that of the operator, it starts with the key of the organization."),
 			"key":         key("Lowercase letters, digits and hyphens."),

@@ -38,7 +38,7 @@ func unique(prefix string) string {
 
 func client(t *testing.T) api.Client {
 	t.Helper()
-	c, err := api.New(os.Getenv("BIATEC_FEATURE_URL"), os.Getenv("BIATEC_FEATURE_TOKEN"), "test")
+	c, err := api.New(os.Getenv("BIATEC_FEATURE_URL"), os.Getenv("BIATEC_FEATURE_TOKEN"), "test", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +91,13 @@ func importing(name string, ignore ...string) resource.TestStep {
 			}
 			return strings.Join(values, "/"), nil
 		},
+	}
+}
+
+// A binary of Terraform is needed, and is downloaded if it is not there.
+func needsTerraform(t *testing.T) {
+	if os.Getenv("TF_ACC") == "" {
+		t.Skip("TF_ACC=1 runs the tests with Terraform")
 	}
 }
 
@@ -193,7 +200,6 @@ resource "biatecfeature_flag_environment" "engine" {
 func TestFlags(t *testing.T) {
 	key := unique("tf")
 	checkout := func(description string) string { return header + fmt.Sprintf(flagConfiguration, key, description) }
-	var version int
 	acceptance(t,
 		resource.TestStep{Config: checkout("Shorter form"), Check: resource.ComposeAggregateTestCheckFunc(
 			resource.TestCheckResourceAttr("biatecfeature_flag.checkout", "variants.on", "true"),
@@ -206,7 +212,6 @@ func TestFlags(t *testing.T) {
 						Config struct {
 							Fallthrough map[string]any `json:"fallthrough"`
 						} `json:"config"`
-						Version int `json:"version"`
 					} `json:"environments"`
 				}
 				err := client(t).Call(context.Background(), "GET", api.Path("projects", key, "flags", "search.engine"), nil, &flag)
@@ -217,7 +222,6 @@ func TestFlags(t *testing.T) {
 				if !present || fallthrough_ != nil {
 					return fmt.Errorf("the default of the application is %v", flag.Environments["development"].Config.Fallthrough)
 				}
-				version = flag.Environments["development"].Version
 				return nil
 			},
 		)},
@@ -242,7 +246,6 @@ func TestFlags(t *testing.T) {
 			Check:  resource.TestCheckResourceAttr("biatecfeature_flag_environment.checkout", "enabled", "true"),
 		},
 	)
-	_ = version
 }
 
 func TestNumbersAreKeptAsWritten(t *testing.T) {
@@ -322,10 +325,11 @@ resource "biatecfeature_flag_environment" "f" {
   fallthrough = { variant = "on", use_default = true }
 }`
 	none := strings.Replace(both, `{ variant = "on", use_default = true }`, `{ bucket_by = "x" }`, 1)
-	for _, config := range []string{both, none} {
+	for _, config := range []string{both, none, strings.Replace(both, `variant = "on", use_default = true`, `use_default = false`, 1)} {
+		needsTerraform(t)
 		resource.UnitTest(t, resource.TestCase{
 			ProtoV6ProviderFactories: factories,
-			Steps:                    []resource.TestStep{{Config: config, PlanOnly: true, ExpectError: regexp.MustCompile(`(?s)Invalid Attribute Combination|No attribute specified`)}},
+			Steps:                    []resource.TestStep{{Config: config, PlanOnly: true, ExpectError: regexp.MustCompile(`(?s)Invalid Attribute Combination|No attribute specified|Invalid Attribute Value Match`)}},
 		})
 	}
 }
@@ -374,6 +378,7 @@ resource "biatecfeature_webhook" "tickets" {
 }
 
 func TestAWrongAddressDoesNotLookLikeDeletedThings(t *testing.T) {
+	needsTerraform(t)
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{{
@@ -388,4 +393,64 @@ resource "biatecfeature_project" "p" {
 			ExpectError: regexp.MustCompile(`refuses the request`),
 		}},
 	})
+}
+
+// The variants of a flag cannot be changed while an experiment uses it, and a change of the description is no reason to try.
+func TestAChangeOfTheDescriptionDoesNotTouchTheVariants(t *testing.T) {
+	key := unique("tf")
+	config := func(description string) string {
+		return header + fmt.Sprintf(`
+resource "biatecfeature_project" "p" {
+  key  = %q
+  name = "Experiments"
+}
+resource "biatecfeature_flag" "f" {
+  project     = biatecfeature_project.p.id
+  key         = "new-checkout"
+  type        = "boolean"
+  kind        = "experiment"
+  description = %q
+}
+resource "biatecfeature_flag_environment" "f" {
+  project     = biatecfeature_project.p.id
+  flag        = biatecfeature_flag.f.key
+  environment = "development"
+  enabled     = true
+  fallthrough = { split = [{ variant = "on", weight = 50000 }, { variant = "off", weight = 50000 }] }
+}
+`, key, description)
+	}
+	experiments := api.Path("projects", key, "experiments")
+	acceptance(t,
+		resource.TestStep{Config: config("One")},
+		resource.TestStep{
+			PreConfig: func() {
+				body := map[string]any{
+					"key": "shorter", "name": "Shorter", "environment": "development", "flag": "new-checkout", "control_variant": "off",
+					"metrics": []any{map[string]any{"event": "purchase", "kind": "conversion"}},
+				}
+				for _, call := range []struct {
+					method, path string
+					body         any
+				}{{"POST", experiments, body}, {"POST", experiments + "/shorter/start", nil}} {
+					if err := client(t).Call(context.Background(), call.method, call.path, call.body, nil); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+			Config: config("Two"),
+			Check:  resource.TestCheckResourceAttr("biatecfeature_flag.f", "description", "Two"),
+		},
+		// Only the end of the experiment lets Terraform reset the flag.
+		resource.TestStep{
+			PreConfig: func() {
+				for _, call := range [][2]string{{"POST", experiments + "/shorter/stop"}, {"DELETE", experiments + "/shorter"}} {
+					if err := client(t).Call(context.Background(), call[0], call[1], nil, nil); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+			Config: config("Two"),
+		},
+	)
 }

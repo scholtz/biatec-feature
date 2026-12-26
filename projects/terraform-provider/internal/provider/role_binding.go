@@ -61,7 +61,7 @@ func (r *roleBindings) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			"id": identifier("Id of the role."),
 			"group_name": optional("Name of a group of the directory, in lowercase: the `sAMAccountName` of Active Directory, or what your identity provider sends.",
 				other("user_id"), stringvalidator.RegexMatches(plain, "has to be lowercase, without spaces around it")),
-			"user_id":     optional("Id of a user.", other("group_name")),
+			"user_id":     optional("Id of a user, as a UUID in lowercase.", other("group_name"), stringvalidator.RegexMatches(lowerUUID, "has to be a UUID in lowercase")),
 			"role":        role,
 			"project":     optional("Id of a project. Without it the role is valid for all projects."),
 			"environment": optional("Key of an environment. Without it the role is valid for all."),
@@ -130,3 +130,5 @@ func (r *roleBindings) Delete(ctx context.Context, req resource.DeleteRequest, r
 func (r *roleBindings) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
+
+var lowerUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

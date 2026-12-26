@@ -4,6 +4,7 @@ package provider
 import (
 	"context"
 	"os"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -16,7 +17,7 @@ import (
 )
 
 // Connect makes the client. Tests replace it.
-type Connect func(address, token, agent string) (api.Client, error)
+type Connect func(address, token, agent string, plainHTTP bool) (api.Client, error)
 
 type feature struct {
 	version string
@@ -44,6 +45,11 @@ func (p *feature) Schema(_ context.Context, _ provider.SchemaRequest, resp *prov
 				Optional:            true,
 				MarkdownDescription: "Address of the installation, such as `https://feature.example.com`. By default the variable `BIATEC_FEATURE_URL`.",
 			},
+			"allow_http": schema.BoolAttribute{
+				Optional: true,
+				MarkdownDescription: "Accept an address that starts with `http://` for another computer than this one. The token is then sent without encryption: " +
+					"only for a network that you trust. By default the variable `BIATEC_FEATURE_ALLOW_HTTP=true`.",
+			},
 			"token": schema.StringAttribute{
 				Optional:            true,
 				Sensitive:           true,
@@ -55,8 +61,9 @@ func (p *feature) Schema(_ context.Context, _ provider.SchemaRequest, resp *prov
 
 func (p *feature) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
 	var config struct {
-		URL   types.String `tfsdk:"url"`
-		Token types.String `tfsdk:"token"`
+		URL       types.String `tfsdk:"url"`
+		Token     types.String `tfsdk:"token"`
+		AllowHTTP types.Bool   `tfsdk:"allow_http"`
 	}
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
@@ -67,9 +74,9 @@ func (p *feature) Configure(ctx context.Context, req provider.ConfigureRequest, 
 			resp.Diagnostics.AddAttributeError(path.Root(name), "Unknown "+name, "It has to be known before the plan.")
 			return ""
 		}
-		text := value.ValueString()
+		text := strings.TrimSpace(value.ValueString())
 		if text == "" {
-			text = os.Getenv(variable)
+			text = strings.TrimSpace(os.Getenv(variable))
 		}
 		if text == "" {
 			resp.Diagnostics.AddAttributeError(path.Root(name), "No "+name, "Set it in the provider, or in the variable "+variable+".")
@@ -81,7 +88,8 @@ func (p *feature) Configure(ctx context.Context, req provider.ConfigureRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	client, err := p.connect(address, token, "terraform-provider-biatecfeature/"+p.version)
+	plain := config.AllowHTTP.ValueBool() || (config.AllowHTTP.IsNull() && os.Getenv("BIATEC_FEATURE_ALLOW_HTTP") == "true")
+	client, err := p.connect(address, token, "terraform-provider-biatecfeature/"+p.version, plain)
 	if err != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("url"), "Wrong address", err.Error())
 		return

@@ -15,7 +15,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/scholtz/biatec-feature/projects/terraform-provider/internal/api"
 )
@@ -94,15 +93,6 @@ func parts(ctx context.Context, req resource.ImportStateRequest, resp *resource.
 	for i, name := range names {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(name), values[i])...)
 	}
-}
-
-// keep returns null for a value that is only the default of the server, unless the
-// configuration names it. Terraform would otherwise see a difference.
-func keep(prior types.String, now, standard string) types.String {
-	if now == standard && prior.IsNull() {
-		return types.StringNull()
-	}
-	return types.StringValue(now)
 }
 
 // Version of a flag or segment that was read. It is not an attribute, because then each

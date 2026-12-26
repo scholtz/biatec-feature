@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
+	"github.com/hashicorp/terraform-plugin-framework-validators/boolvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -193,6 +194,7 @@ func serveSchema(what string) schema.SingleNestedAttribute {
 			},
 			"use_default": schema.BoolAttribute{
 				Optional:            true,
+				Validators:          []validator.Bool{boolvalidator.Equals(true)},
 				MarkdownDescription: "`true`: applications use the default in their own code. This is not the same as no `variant`.",
 			},
 			"split": schema.ListNestedAttribute{

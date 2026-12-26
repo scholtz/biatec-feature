@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -50,6 +51,14 @@ func IsOutdated(err error) bool { return as(err).Outdated }
 // NeedsApproval tells that a protected environment would change.
 func NeedsApproval(err error) bool { return as(err).Code == "approval_required" }
 
+func onThisComputer(host string) bool {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return true
+	}
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.IsLoopback()
+}
+
 // Path joins the parts of an address and escapes each of them.
 func Path(parts ...string) string {
 	var path strings.Builder
@@ -74,10 +83,17 @@ type client struct {
 }
 
 // New returns a client for the installation at address, such as https://feature.example.com.
-func New(address, token, agent string) (Client, error) {
+//
+// The token is sent with every request, so the address has to start with https://. Plain http:// is
+// accepted for this computer, and for others only with plainHTTP, for a network that you trust.
+func New(address, token, agent string, plainHTTP bool) (Client, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return nil, errors.New("the address has to start with https:// or http://")
+		return nil, errors.New("the address has to start with https://")
+	}
+	if parsed.Scheme == "http" && !plainHTTP && !onThisComputer(parsed.Hostname()) {
+		return nil, errors.New("the address has to start with https://, because the token is sent with every request. " +
+			"Plain http:// is only accepted for this computer, or with allow_http for a network that you trust")
 	}
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("the address must not contain a user, a query or a fragment")
@@ -134,9 +150,12 @@ func (c *client) once(ctx context.Context, method, path string, content []byte, 
 		return true, err
 	}
 	defer response.Body.Close()
-	received, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
+	received, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer+1))
 	if err != nil {
 		return true, err
+	}
+	if len(received) > maxAnswer {
+		return false, fmt.Errorf("%s %s has an answer larger than %d MiB", method, path, maxAnswer>>20)
 	}
 	if response.StatusCode/100 != 2 {
 		return response.StatusCode >= 502 && response.StatusCode <= 504, refusal(response, received)

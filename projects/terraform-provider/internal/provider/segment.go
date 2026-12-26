@@ -79,13 +79,21 @@ func (r *segments) Create(ctx context.Context, req resource.CreateRequest, resp 
 	}
 	address := api.Path("projects", plan.Project.ValueString(), "segments", plan.Key.ValueString())
 	if err := r.client.Call(ctx, "PUT", address+"?version=0", plan.body(), nil); err != nil {
+		if api.IsOutdated(err) {
+			resp.Diagnostics.AddError("The segment exists", "Segment "+plan.Key.ValueString()+" exists already. Import it with `terraform import`, or choose another key.")
+			return
+		}
 		refused(&resp.Diagnostics, "Segment "+plan.Key.ValueString(), err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-	if now, err := r.find(ctx, plan.Project.ValueString(), plan.Key.ValueString()); err == nil && now != nil {
-		resp.Diagnostics.Append(remember(ctx, resp.Private, now.Version)...)
+	now, err := r.find(ctx, plan.Project.ValueString(), plan.Key.ValueString())
+	if err != nil || now == nil {
+		// The next run reads it again, and finds the version.
+		resp.Diagnostics.AddWarning("The version of the segment is not known", "It was saved, but not read again. Run the plan again.")
+		return
 	}
+	resp.Diagnostics.Append(remember(ctx, resp.Private, now.Version)...)
 }
 
 func (r *segments) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -101,9 +109,12 @@ func (r *segments) Update(ctx context.Context, req resource.UpdateRequest, resp 
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-	if now, err := r.find(ctx, plan.Project.ValueString(), plan.Key.ValueString()); err == nil && now != nil {
-		resp.Diagnostics.Append(remember(ctx, resp.Private, written(sent, now.Version))...)
+	now, err := r.find(ctx, plan.Project.ValueString(), plan.Key.ValueString())
+	if err != nil || now == nil {
+		resp.Diagnostics.AddWarning("The version of the segment is not known", "It was saved, but not read again. Run the plan again.")
+		return
 	}
+	resp.Diagnostics.Append(remember(ctx, resp.Private, written(sent, now.Version))...)
 }
 
 func (r *segments) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
