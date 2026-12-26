@@ -163,6 +163,10 @@ If your cluster or cloud has services on public addresses that trust the control
 
 The secrets of webhooks are readable in the database and its backups, because they sign each message. Whoever has one can imitate Biatec Feature towards that receiver, and nothing else.
 
+### Scheduled changes
+
+Every replica applies what is due, every 10 seconds, and takes a project's lock for each change, so that no change is applied twice. Nothing has to be switched on. The times come from the database. A change that cannot be applied, because the flag was changed meanwhile or a limit was reached, is marked as failed and shown in the list with its reason. When all replicas are down, what is due is applied when the first one starts again: the steps of a rollout that are due then follow each other at once. See [section 4.12 of the specification](SPECIFICATION.md#412-scheduled-changes-and-rollouts).
+
 ### Access to flagd ports
 
 The flagd protocol has no authentication, so the listener is off by default. Before you set `flagd.enabled=true`, limit `networkPolicy.flagdFrom` to the applications that use it. Everyone who reaches the port can read all flags of the environment.

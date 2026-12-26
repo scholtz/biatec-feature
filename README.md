@@ -10,6 +10,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 - **As code.** A provider for Terraform and OpenTofu manages projects, flags, segments, keys, roles and webhooks. [How to use it](projects/terraform-provider/README.md)
 - **Follows your identity provider.** With SCIM 2.0, it creates accounts and manages groups. When somebody leaves, it disables the account, which ends the sessions at once. [How to connect](https://feature.biatec.io/docs/scim)
 - **Open to AI assistants.** They can read, try out, change and propose over the Model Context Protocol (MCP), with the permissions of an API token. [How to connect](https://feature.biatec.io/docs/assistants)
+- **Changes at the right time.** Schedule a change, or raise the share of a variant in steps. Approval in protected environments still applies. [How it works](https://feature.biatec.io/docs/schedules)
 - **Tells your other systems.** Webhooks send each change as a signed message. [How it works](https://feature.biatec.io/docs/webhooks)
 
 [![Coverage](https://codecov.io/gh/scholtz/biatec-feature/graph/badge.svg)](https://codecov.io/gh/scholtz/biatec-feature)

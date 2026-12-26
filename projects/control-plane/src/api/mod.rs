@@ -10,6 +10,7 @@ mod installation;
 mod mcp;
 mod organizations;
 mod projects;
+mod schedules;
 pub mod scim;
 mod sign_in;
 mod webhooks;
@@ -232,6 +233,15 @@ routes! {
         "Approve and apply. The author cannot approve", flags::Review;
     post "/projects/{project}/change-requests/{id}/reject" flags::reject, private,
         "Reject, or cancel as the author", flags::Review;
+
+    get "/projects/{project}/schedules" schedules::list, private,
+        "List what waits for its time, and what was done lately";
+    post "/projects/{project}/schedules" schedules::schedule, private,
+        "Apply changes at a time, where no approval is needed", schedules::Schedule;
+    delete "/projects/{project}/schedules/{id}" schedules::cancel, private,
+        "Cancel a change that waits, and the rest of its rollout";
+    post "/projects/{project}/rollouts" schedules::rollout, private,
+        "Raise the share of a variant in steps, at the times given", schedules::Rollout;
 
     get "/projects/{project}/experiments" experiments::list, private, "List experiments";
     post "/projects/{project}/experiments" experiments::create, private,

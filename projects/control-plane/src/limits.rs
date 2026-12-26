@@ -174,6 +174,8 @@ pub enum Limit {
     SdkKeys,
     Experiments,
     ChangeRequests,
+    /// Changes that wait for their time, the steps of a rollout each count.
+    Schedules,
     /// With the ones that turn something off, which are not refused before.
     UrgentChangeRequests,
 }
@@ -185,7 +187,7 @@ impl Limit {
             Self::Tokens | Self::SdkKeys | Self::Experiments => 20,
             Self::Members | Self::Invitations => 25,
             Self::Segments | Self::ChangeRequests => 50,
-            Self::Flags | Self::UrgentChangeRequests => 200,
+            Self::Flags | Self::UrgentChangeRequests | Self::Schedules => 200,
         }
     }
 }

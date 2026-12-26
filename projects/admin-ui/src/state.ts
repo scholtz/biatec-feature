@@ -138,5 +138,5 @@ export async function submit(project: string, change: Change, title: string): Pr
   }
 }
 
-export const propose = (project: string, title: string, changes: Change[]) =>
-  request('POST', `/projects/${encodeURIComponent(project)}/change-requests`, { title, changes });
+export const propose = (project: string, title: string, changes: Change[], apply_at?: string) =>
+  request('POST', `/projects/${encodeURIComponent(project)}/change-requests`, { title, changes, apply_at });

@@ -198,13 +198,25 @@ impl Catalog for SqlServer {
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>> {
         let rows =
             sql("select id, project, title, change, status, author_id, person, author, reviewer,
-                 comment, created_at, resolved_at
+                 comment, created_at, resolved_at, apply_at, series
              from (select r.*, sum(datalength(change) / 2) over (
                            order by iif(status = 'open', 0, 1), created_at desc, id
                            rows unbounded preceding) as bytes
                    from (select top (200) * from change_requests where project = @P1
                          order by iif(status = 'open', 0, 1), created_at desc) r) t
              where bytes <= 8388608 or status = 'open' order by created_at desc");
+        rows.bind(project).all(&mut self.connection().await?).await
+    }
+
+    async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
+        let rows = sql("select id, project, title, changes, due_at, series, approved,
+                 author, status, outcome, created_at, resolved_at
+             from (select *, row_number() over (partition by iif(status = 'waiting', 0, 1)
+                       order by resolved_at desc, due_at) as n
+                   from scheduled_changes where project = @P1) t
+             where status = 'waiting' or n <= 50
+             order by iif(status = 'waiting', 0, 1), iif(status = 'waiting', due_at, null),
+                 resolved_at desc");
         rows.bind(project).all(&mut self.connection().await?).await
     }
 

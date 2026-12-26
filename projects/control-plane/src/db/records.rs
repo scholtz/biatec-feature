@@ -14,7 +14,7 @@ macro_rules! records {
                 organization }
                 optional { before, after };
             ChangeRequestRecord { id, project, title, status, author_id, person, author,
-                reviewer, comment, created_at, resolved_at }
+                reviewer, comment, created_at, resolved_at, apply_at, series }
                 json { change };
             Claim { lease, webhook, organization, name, url, secret, failures, failing_long,
                 delivery, message, event, created_at, attempts, old }
@@ -22,6 +22,7 @@ macro_rules! records {
             DeliveryRecord { id, message, event, created_at, next_at, attempts, sent_at, delivered, status,
                 problem }
                 json { data };
+            DueSchedule { id, project, title, series, approved, author } json { changes };
             EdgeCount { environment, online, behind };
             EdgeKeyRecord { id, environment, name, hint, created_by, created_at };
             EdgeRecord { environment, instance_id, version, seen_at, last_error,
@@ -49,7 +50,7 @@ macro_rules! records {
             MemberRecord { id, provider, username, display_name, disabled };
             Membership { key, name, approvals };
             OpenInvitation { id, creator, organization, role, project };
-            OpenRequest { author_id, person, title } json { changes };
+            OpenRequest { author_id, person, author, title, apply_in_seconds, series } json { changes };
             OrganizationRecord { key, name, approvals, blocked, created_at };
             OrganizationSummary { key, name, blocked, created_at, created_by,
                 projects };
@@ -67,6 +68,9 @@ macro_rules! records {
                 organization, created_at };
             RunningExperiment { id, project } lists { variants, events };
             RunningRecord { environment, id, key, flag };
+            ScheduleRecord { id, project, title, due_at, series, approved, author, status, outcome,
+                created_at, resolved_at }
+                json { changes };
             SdkKeyRecord { id, project, environment, kind, name, hint, created_by,
                 created_at };
             SegmentRecord { project, key, name, description, version, updated_at } json { rule };
@@ -74,6 +78,7 @@ macro_rules! records {
             StoredConfig { version } json { config };
             StoredToken { name, project, environment };
             StoredSnapshot { schema_version, checksum, content, published_at };
+            Waiting { series } json { changes };
             Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,

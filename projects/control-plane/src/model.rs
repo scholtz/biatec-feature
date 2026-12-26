@@ -275,6 +275,18 @@ pub enum Change {
     DeleteSegment {
         segment: String,
     },
+    /// One step of a rollout: the fallthrough serves `to` to `percent` of the units and `from` to
+    /// the rest. It is applied only when the flag is as the step before left it.
+    Rollout {
+        flag: String,
+        environment: String,
+        from: String,
+        to: String,
+        /// Thousandths of a percent that `to` has now, 0 at the start.
+        previous: u32,
+        /// Thousandths of a percent that `to` gets, up to 100000.
+        percent: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

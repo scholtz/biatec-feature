@@ -22,7 +22,8 @@ use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::{Message, Part};
 use crate::model::{
-    Change, FlagConfig, FlagType, FlagUpdate, NewFlag, Segment, Serve, valid_flag_key, valid_key,
+    Change, FlagConfig, FlagType, FlagUpdate, NewFlag, Segment, Serve, Weighted, valid_flag_key,
+    valid_key,
 };
 use crate::webhooks;
 
@@ -256,7 +257,11 @@ pub async fn audit(tx: &mut dyn AuditLog, entry: AuditEntry<'_>) -> Result<()> {
     // cannot be more of that than of what was added before. The changes of an
     // approved request have entries of their own.
     let verb = entry.action.rsplit('.').next().unwrap_or_default();
-    let free = ["disable", "stop", "archive", "delete", "revoke", "approve", "reject"];
+    // What a schedule does has entries of its own, and must be settled whatever the limit.
+    let free = [
+        "disable", "stop", "archive", "delete", "revoke", "approve", "reject", "apply", "fail",
+        "cancel",
+    ];
     let quota = match free.contains(&verb) {
         true => None,
         false => limits::quota(tx, &organization, entry.urgent).await?,
@@ -363,6 +368,10 @@ async fn apply(tx: &mut dyn Transaction, actor: &str, project: &str, change: Cha
         Change::Segment { segment, version } => {
             apply_segment(tx, actor, project, segment, version).await
         }
+        Change::Rollout { flag, environment, from, to, previous, percent } => {
+            let step = Step { flag: &flag, environment: &environment, from: &from, to: &to };
+            apply_rollout(tx, actor, project, step, previous, percent).await
+        }
         Change::DeleteSegment { segment } => {
             let before = tx.segment(project, &segment).await?.ok_or_else(|| {
                 Error::NotFound(Message::SegmentNotFound { segment: (&segment).into() })
@@ -379,6 +388,67 @@ async fn apply(tx: &mut dyn Transaction, actor: &str, project: &str, change: Cha
             audit(tx, entry).await
         }
     }
+}
+
+struct Step<'a> {
+    flag: &'a str,
+    environment: &'a str,
+    from: &'a str,
+    to: &'a str,
+}
+
+/// How much of `to` the fallthrough serves, in thousandths of a percent. `None` when it is
+/// something else than these two variants.
+fn share_of(serve: &Serve, from: &str, to: &str) -> Option<u32> {
+    match serve {
+        Serve::Variant { variant: Some(variant) } if variant == from => Some(0),
+        Serve::Variant { variant: Some(variant) } if variant == to => Some(100_000),
+        Serve::Split { split, .. }
+            if split.iter().all(|w| w.variant == from || w.variant == to) =>
+        {
+            Some(split.iter().filter(|w| w.variant == to).map(|w| w.weight).sum())
+        }
+        _ => None,
+    }
+}
+
+/// `to` comes first, so that raising its share only moves units in one direction.
+fn serve_share(step: &Step<'_>, percent: u32, bucket_by: Option<String>) -> Serve {
+    let weighted = |variant: &str, weight| Weighted { variant: variant.to_owned(), weight };
+    match percent {
+        0 => Serve::Variant { variant: Some(step.from.to_owned()) },
+        100_000.. => Serve::Variant { variant: Some(step.to.to_owned()) },
+        percent => Serve::Split {
+            split: vec![weighted(step.to, percent), weighted(step.from, 100_000 - percent)],
+            bucket_by,
+        },
+    }
+}
+
+async fn apply_rollout(
+    tx: &mut dyn Transaction,
+    actor: &str,
+    project: &str,
+    step: Step<'_>,
+    previous: u32,
+    percent: u32,
+) -> Result<()> {
+    // Steps from the rollout endpoint are right. This is also reached by changes that were sent directly.
+    if step.from == step.to || percent > 100_000 || previous >= percent {
+        return Err(Error::Invalid(Message::RolloutPercent));
+    }
+    let (before, version) = current_config(tx, project, step.flag, step.environment).await?;
+    // Somebody changed it by hand, or an earlier step did not run: the rollout stops.
+    if share_of(&before.fallthrough, step.from, step.to) != Some(previous) {
+        return Err(Error::Conflict(Message::RolloutChanged { flag: step.flag.into() }));
+    }
+    let bucket_by = match &before.fallthrough {
+        Serve::Split { bucket_by, .. } => bucket_by.clone(),
+        Serve::Variant { .. } => None,
+    };
+    let fallthrough = serve_share(&step, percent, bucket_by);
+    let config = FlagConfig { fallthrough, ..before };
+    apply_config(tx, actor, project, step.flag, step.environment, config, version).await
 }
 
 async fn apply_config(

@@ -91,7 +91,8 @@ export type Change =
   | { kind: 'flag_config'; flag: string; environment: string; config: FlagConfig; version: number }
   | { kind: 'flag'; flag: string; update: Record<string, unknown>; version: number }
   | { kind: 'segment'; segment: Omit<Segment, 'version' | 'used_by'>; version: number }
-  | { kind: 'delete_segment'; segment: string };
+  | { kind: 'delete_segment'; segment: string }
+  | { kind: 'rollout'; flag: string; environment: string; from: string; to: string; previous: number; percent: number };
 
 export interface ChangeRequest {
   id: string;
@@ -104,6 +105,24 @@ export interface ChangeRequest {
   author: string;
   reviewer: string | null;
   comment: string;
+  created_at: string;
+  resolved_at: string | null;
+  /** When it is applied after the approval. */
+  apply_at: string | null;
+  series: string | null;
+}
+
+export interface Schedule {
+  id: string;
+  title: string;
+  changes: Change[];
+  due_at: string;
+  series: string | null;
+  approved: boolean;
+  author: string;
+  status: 'waiting' | 'applied' | 'failed' | 'cancelled';
+  /** Why it failed or stopped, in English. */
+  outcome: string | null;
   created_at: string;
   resolved_at: string | null;
 }

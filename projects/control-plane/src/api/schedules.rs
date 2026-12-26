@@ -1,0 +1,288 @@
+//! Changes that wait for their time, and rollouts that raise the share of a variant in steps.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
+
+use super::{Body, created};
+use crate::App;
+use crate::auth::{Principal, Role};
+use crate::change::{
+    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project,
+};
+use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Transaction};
+use crate::error::{Error, Result};
+use crate::limits::{self, Limit};
+use crate::messages::Message;
+use crate::model::{Change, Serve};
+
+/// A year. Longer plans are forgotten by the people who made them.
+const FURTHEST: i64 = 366 * 24 * 3600;
+const MAX_STEPS: usize = 20;
+
+/// Seconds from now until `at`, which has to be in the future.
+pub fn seconds_until(app: &App, at: &str) -> Result<i64> {
+    let at = OffsetDateTime::parse(at.trim(), &Rfc3339)
+        .map_err(|_| Error::Invalid(Message::ScheduleTimeInvalid))?;
+    let seconds = at.unix_timestamp() - app.clock.unix();
+    if seconds < 1 {
+        return Err(Error::Invalid(Message::ScheduleInPast));
+    }
+    if seconds > FURTHEST {
+        return Err(Error::Invalid(Message::ScheduleTooFar));
+    }
+    Ok(seconds)
+}
+
+pub async fn list(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+) -> Result<Json<Vec<ScheduleRecord>>> {
+    principal.require_view(&project)?;
+    Ok(Json(app.db.schedules(&project).await?))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Schedule {
+    title: String,
+    /// When to apply the changes, as in RFC 3339, `2027-03-01T08:00:00Z`.
+    at: String,
+    /// Applied together at that time, or not at all.
+    changes: Vec<Change>,
+}
+
+fn require_editor(principal: &Principal, project: &str, changes: &[Change]) -> Result<()> {
+    for change in changes {
+        principal.require(Role::Editor, Some(project), super::flags::scope(change))?;
+    }
+    Ok(())
+}
+
+/// For environments that need no approval. The others need a change request with a time.
+pub async fn schedule(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+    Body(body): Body<Schedule>,
+) -> Result<Response> {
+    if body.title.trim().is_empty() || body.changes.is_empty() {
+        return Err(Error::Invalid(Message::ProposalIncomplete));
+    }
+    require_editor(&principal, &project, &body.changes)?;
+    let seconds = seconds_until(&app, &body.at)?;
+    // Mistakes are reported to the person who schedules, not at the time.
+    let mut trial = app.db.begin().await?;
+    execute(&mut *trial, &principal.name, &project, body.changes.clone(), Approval::Missing)
+        .await?;
+    trial.rollback().await?;
+
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut *tx, &project).await?;
+    let id = Uuid::new_v4();
+    let new = NewSchedule {
+        id,
+        project: &project,
+        title: body.title.trim(),
+        changes: &body.changes,
+        due_in_seconds: seconds,
+        series: None,
+        approved: false,
+        author_id: &principal.id,
+        person: principal.person.as_deref(),
+        author: &principal.name,
+    };
+    tx.insert_schedule(&new).await?;
+    limits::in_project(&mut *tx, &project, Limit::Schedules).await?;
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "schedule.create",
+        project: Some(&project),
+        target: body.title.trim(),
+        after: Some(json!({ "at": body.at, "changes": body.changes })),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(created(json!({ "id": id })))
+}
+
+/// Whoever may schedule it may cancel it. The rest of a rollout is cancelled with its step.
+pub async fn cancel(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut *tx, &project).await?;
+    let waiting = tx.waiting_schedule(&project, id).await?;
+    let waiting = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    // As for scheduling it: the role in the environments that it changes.
+    require_editor(&principal, &project, &waiting.changes)?;
+    tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
+    if let Some(series) = waiting.series {
+        tx.stop_series(series, id, "a step of the rollout was cancelled").await?;
+    }
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "schedule.cancel",
+        project: Some(&project),
+        target: &id.to_string(),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RolloutStep {
+    /// When the share of the variant is raised, as in RFC 3339.
+    at: String,
+    /// Share of the units that get the variant, more than 0 and at most 100, with up to three
+    /// decimals. It has to grow from step to step.
+    percent: f64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rollout {
+    title: String,
+    flag: String,
+    environment: String,
+    /// The variant that is rolled out. The flag serves one variant now, and the others stay with
+    /// the units that the steps have not reached.
+    to: String,
+    steps: Vec<RolloutStep>,
+}
+
+/// Thousandths of a percent, when `percent` has no finer part.
+fn thousandths(percent: f64) -> Option<u32> {
+    let scaled = percent * 1000.0;
+    let whole = scaled.round();
+    (percent.is_finite() && percent > 0.0 && percent <= 100.0 && (scaled - whole).abs() < 1e-6)
+        .then_some(whole as u32)
+}
+
+/// The steps of a rollout, with the time of each in seconds from now.
+async fn plan(
+    app: &App,
+    tx: &mut dyn Transaction,
+    project: &str,
+    body: &Rollout,
+) -> Result<Vec<(i64, Change)>> {
+    if body.title.trim().is_empty() || body.steps.is_empty() || body.steps.len() > MAX_STEPS {
+        return Err(Error::Invalid(Message::RolloutSteps { max: MAX_STEPS.to_string().into() }));
+    }
+    let flag = find_flag(tx, project, &body.flag).await?;
+    let (config, _) = current_config(tx, project, &body.flag, &body.environment).await?;
+    let from = match config.fallthrough {
+        Serve::Variant { variant: Some(from) } if from != body.to => from,
+        _ => return Err(Error::Conflict(Message::RolloutBase { flag: (&body.flag).into() })),
+    };
+    for variant in [&from, &body.to] {
+        if flag.variants.get(variant).is_none() {
+            return Err(Error::Invalid(Message::RolloutVariant { variant: variant.into() }));
+        }
+    }
+    let (mut previous, mut last) = (0, 0);
+    let mut steps = Vec::new();
+    for step in &body.steps {
+        let percent = thousandths(step.percent)
+            .filter(|percent| *percent > previous)
+            .ok_or(Error::Invalid(Message::RolloutPercent))?;
+        let seconds = seconds_until(app, &step.at)?;
+        if seconds <= last {
+            return Err(Error::Invalid(Message::RolloutOrder));
+        }
+        let (flag, environment) = (body.flag.clone(), body.environment.clone());
+        let (from, to) = (from.clone(), body.to.clone());
+        steps.push((seconds, Change::Rollout { flag, environment, from, to, previous, percent }));
+        (previous, last) = (percent, seconds);
+    }
+    Ok(steps)
+}
+
+/// Where a rollout goes: a schedule when nobody has to approve, else change requests.
+pub async fn rollout(
+    State(app): State<App>,
+    principal: Principal,
+    Path(project): Path<String>,
+    Body(body): Body<Rollout>,
+) -> Result<Response> {
+    principal.require(Role::Editor, Some(&project), Some(&body.environment))?;
+    let mut trial = app.db.begin().await?;
+    let steps = plan(&app, &mut *trial, &project, &body).await?;
+    let first = vec![steps[0].1.clone()];
+    let approval = execute(&mut *trial, &principal.name, &project, first, Approval::Missing).await;
+    trial.rollback().await?;
+    let needs_approval = match approval {
+        Ok(()) => false,
+        Err(Error::ApprovalRequired) => true,
+        Err(error) => return Err(error),
+    };
+    if needs_approval && principal.person.is_none() {
+        return Err(Error::Forbidden(Message::PersonUnknown));
+    }
+
+    let mut tx = app.db.begin().await?;
+    lock_project(&mut *tx, &project).await?;
+    let (series, title) = (Uuid::new_v4(), body.title.trim());
+    for (number, (seconds, change)) in steps.iter().enumerate() {
+        let (id, changes) = (Uuid::new_v4(), std::slice::from_ref(change));
+        let title = format!("{title} ({}/{})", number + 1, steps.len());
+        if needs_approval {
+            let request = NewRequest {
+                id,
+                project: &project,
+                title: &title,
+                changes,
+                author_id: &principal.id,
+                person: principal.person.as_deref(),
+                author: &principal.name,
+                apply_in_seconds: Some(*seconds),
+                series: Some(series),
+            };
+            tx.insert_request(&request).await?;
+            limits::in_project(&mut *tx, &project, Limit::ChangeRequests).await?;
+        } else {
+            let new = NewSchedule {
+                id,
+                project: &project,
+                title: &title,
+                changes,
+                due_in_seconds: *seconds,
+                series: Some(series),
+                approved: false,
+                author_id: &principal.id,
+                person: principal.person.as_deref(),
+                author: &principal.name,
+            };
+            tx.insert_schedule(&new).await?;
+            limits::in_project(&mut *tx, &project, Limit::Schedules).await?;
+        }
+    }
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: if needs_approval { "change_request.create" } else { "schedule.rollout" },
+        project: Some(&project),
+        environment: Some(&body.environment),
+        target: &body.flag,
+        after: Some(json!({ "to": body.to, "steps": steps.len() })),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    let mode = if needs_approval { "proposed" } else { "scheduled" };
+    Ok(created(json!({ "series": series, "steps": steps.len(), "mode": mode })))
+}

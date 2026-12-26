@@ -144,6 +144,9 @@ impl Quotas for Session {
             Limit::ChangeRequests | Limit::UrgentChangeRequests => {
                 "select count(*) from change_requests where project = ? and status = 'open'"
             }
+            Limit::Schedules => {
+                "select count(*) from scheduled_changes where project = ? and status = 'waiting'"
+            }
         };
         Ok(sqlx::query_scalar(query).bind(owner).fetch_one(&mut *self.0).await?)
     }

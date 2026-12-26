@@ -177,6 +177,19 @@ const TOOLS: &[Definition] = tools! {
         "Propose changes for an environment that needs approval. They take effect after another person \
          has approved them";
 
+    list_scheduled_changes Reads get "/projects/{project}/schedules",
+        "List the changes that wait for their time, and what happened to the last ones, with the \
+         reason when one failed";
+    schedule_change Adds post "/projects/{project}/schedules" + schedule,
+        "Apply changes at a time in the future, in environments that need no approval. Where \
+         approval is needed, propose the change with apply_at instead. A person can cancel it \
+         until it is due";
+    plan_rollout Adds post "/projects/{project}/rollouts" + rollout,
+        "Raise the share of a variant in steps at times in the future. The flag has to serve \
+         one variant now. In an environment that needs approval a person approves all the steps \
+         together. The rollout stops when somebody changes the flag by hand, or when an \
+         experiment locks its split";
+
     list_experiments Reads get "/projects/{project}/experiments",
         "List the experiments of a project";
     create_experiment Adds post "/projects/{project}/experiments" + experiment,

@@ -138,6 +138,10 @@ impl Housekeeping for SqlServer {
                 "delete top (2000) from invitations
                  where expires_at < dateadd(day, -@P1, sysutcdatetime())"
             }
+            Outdated::Schedules => {
+                "delete top (2000) from scheduled_changes
+                 where status <> 'waiting' and resolved_at < dateadd(day, -@P1, sysutcdatetime())"
+            }
             Outdated::Deliveries => {
                 "delete top (2000) from webhook_deliveries
                  where created_at < dateadd(day, -@P1, sysutcdatetime())"
