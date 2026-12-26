@@ -1687,7 +1687,7 @@ async fn an_assistant_works_with_the_rights_of_its_token() {
     refused(&editor, "configure_flag", configure("development", 0), "conflict").await;
     refused(&editor, "configure_flag", configure("production", 0), "approval_required").await;
     let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "production",
-        "config": on, "version": 0});
+        "config": on, "version": 0.0});
     let proposal = json!({"title": "Turn it on", "changes": [change]});
     let (failed, proposed) = test
         .tool(&editor, "propose_change", json!({"project": "shop", "proposal": proposal}))
@@ -1715,7 +1715,7 @@ async fn an_assistant_works_with_the_rights_of_its_token() {
 
     // What one tool returns fits the arguments of the next one.
     let split = json!({"split": [
-        {"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]});
+        {"variant": "on", "weight": 50_000.0}, {"variant": "off", "weight": 50_000.0}]});
     let mut configure = configure("development", 1);
     configure["config"]["fallthrough"] = split;
     assert_eq!(test.tool(&editor, "configure_flag", configure).await, done);
@@ -1814,7 +1814,10 @@ async fn assistants_can_send_as_much_as_other_callers() {
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "save_segment", "arguments": save("bob.web")}});
     let (status, body) = test.mcp(&[("authorization", &token)], message).await;
-    assert_eq!((status, &body["error"]["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid")));
+    assert_eq!(
+        (status, &body["error"]["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid"))
+    );
 }
 
 /// Two tabs of one browser share the session, but not the organization.

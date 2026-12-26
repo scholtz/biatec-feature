@@ -29,9 +29,9 @@ use tower::ServiceExt;
 
 use super::{MAX_BODY_BYTES, ROUTES, Route, body_limits};
 use crate::App;
-use crate::error::{Error, Result};
 use crate::auth::OPERATOR;
 use crate::db::TokenHolder;
+use crate::error::{Error, Result};
 use crate::messages::{self, Message};
 
 /// For the names around the arguments of a tool. The route checks the size of the body itself.
@@ -264,7 +264,9 @@ impl Definition {
             separator = '&';
         }
         let body = match self.body {
-            Some(name) => arguments.get(name).ok_or_else(|| missing(name))?.to_string(),
+            Some(name) => {
+                with_integers(arguments.get(name).ok_or_else(|| missing(name))?).to_string()
+            }
             None => String::new(),
         };
         Request::builder()
@@ -282,6 +284,18 @@ fn whole(value: &Value) -> Option<i64> {
     const EXACT: f64 = (1_i64 << 53) as f64;
     let float = || value.as_f64().filter(|v| v.fract() == 0.0 && v.abs() <= EXACT);
     value.as_i64().or_else(|| float().map(|v| v as i64))
+}
+
+/// The same value, with whole numbers as the API reads them.
+fn with_integers(value: &Value) -> Value {
+    match value {
+        Value::Number(_) => whole(value).map_or_else(|| value.clone(), Value::from),
+        Value::Array(items) => items.iter().map(with_integers).collect(),
+        Value::Object(fields) => {
+            fields.iter().map(|(name, value)| (name.clone(), with_integers(value))).collect()
+        }
+        other => other.clone(),
+    }
 }
 
 /// Answers the messages of the protocol.
@@ -495,6 +509,13 @@ mod tests {
         call.abort();
         let patience = std::time::Duration::from_secs(10);
         assert!(tokio::time::timeout(patience, ended).await.expect("it still runs").is_err());
+    }
+
+    #[test]
+    fn numbers_keep_their_value() {
+        let sent = json!({"a": [1.0, 0.5, -3, 1e300, u64::MAX], "b": {"c": 50_000.0, "d": "1.0"}});
+        let read = json!({"a": [1, 0.5, -3, 1e300, u64::MAX], "b": {"c": 50_000, "d": "1.0"}});
+        assert_eq!(with_integers(&sent), read);
     }
 
     #[test]
