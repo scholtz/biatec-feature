@@ -62,12 +62,13 @@ jobs:
           # and the report would count both.
           cargo llvm-cov clean --workspace
           bash scripts/test-rust.sh --locked
-          { echo '```'; cargo llvm-cov report --summary-only --fail-under-lines 80; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          # The report first, so that a failure of the limit still reaches Codecov.
           cargo llvm-cov report --lcov --output-path lcov.info
+          { echo '```'; cargo llvm-cov report --summary-only --fail-under-lines 80; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       # Only the report is uploaded here, the limit above decides. Pull requests from forks
       # have no secret. A failed upload must not stop a release.
       - name: Coverage to Codecov
-        if: github.event.pull_request.head.repo.fork != true
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -91,7 +92,7 @@ jobs:
       - run: go test ./... -coverprofile=coverage.out
         working-directory: projects/terraform-provider
       - name: Coverage of events-js to Codecov
-        if: github.event.pull_request.head.repo.fork != true
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -99,7 +100,7 @@ jobs:
           flags: events-js
           fail_ci_if_error: false
       - name: Coverage of the provider to Codecov
-        if: github.event.pull_request.head.repo.fork != true
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true }}
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

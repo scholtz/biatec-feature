@@ -9,9 +9,6 @@
 # helm and the .proto files are no code.
 codecov:
   require_ci_to_pass: true
-  notify:
-    # Three uploads come from three jobs. Without this, a comment appears after the first.
-    after_n_builds: 3
 
 coverage:
   precision: 1
@@ -24,6 +21,8 @@ coverage:
       default:
         target: 80%
         threshold: 2%
+        # Reports only. The limits that fail CI are in ci.yml.
+        informational: true
 
 flag_management:
   default_rules:
@@ -42,6 +41,7 @@ component_management:
       - type: project
         target: auto
         threshold: 1%
+        informational: true
   individual_components:
     - { component_id: engine, name: Engine, paths: [projects/engine/] }
     - { component_id: control-plane, name: Control plane, paths: [projects/control-plane/] }
