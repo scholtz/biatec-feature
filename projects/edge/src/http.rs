@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
+use biatec_proto::clock::Clock;
 use biatec_proto::sync::SdkKeyKind;
 use biatec_proto::{MAX_METRIC_VALUE, auth, sha256};
 use futures::Stream;
@@ -25,7 +26,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::events::{Events, unit};
 use crate::limit::{RateLimit, Streams};
-use crate::store::{Project, State, Store, unix_now};
+use crate::store::{Project, State, Store};
 use crate::upstream::Upstream;
 
 const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -61,6 +62,7 @@ pub struct App {
     pub refetches: Arc<RateLimit>,
     pub streams: Arc<Streams>,
     pub context_values: Arc<Map<String, Value>>,
+    pub clock: Arc<dyn Clock>,
 }
 
 impl App {
@@ -354,7 +356,7 @@ async fn evaluate_one(
             return (StatusCode::BAD_REQUEST, Json(failure(&flag, code, &details))).into_response();
         }
     };
-    let now = unix_now();
+    let now = app.clock.unix();
     let project = &caller.project;
     let mut left = 2 * MAX_STEPS;
     let result = match caller.may_see(&flag) {
@@ -405,7 +407,7 @@ async fn evaluate_all(
             return (StatusCode::BAD_REQUEST, Json(body)).into_response();
         }
     };
-    let now = unix_now();
+    let now = app.clock.unix();
     let project = &caller.project;
     let mut flags: Vec<Value> = vec![];
     let (mut left, mut resumed) = (BULK_STEPS, BULK_STEPS);
@@ -584,6 +586,7 @@ async fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::tests::Stopped;
     use crate::source::tests::Script;
     use crate::store::tests::{FLAGS, snapshot};
     use axum::body::Body as HttpBody;
@@ -598,6 +601,7 @@ mod tests {
                 Arc::new(store)
             },
             events: Arc::default(),
+            clock: Arc::new(Stopped::default()),
             limit: Arc::new(RateLimit::new(limit)),
             context_values: Arc::new(context.as_object().unwrap().clone()),
             refetches: Arc::new(refetches(limit)),
@@ -635,6 +639,22 @@ mod tests {
         }
         assert_eq!(post(&app, ALL, "wrong", "{}").await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(post(&app, "/v1/events", "wrong", "{}").await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn rules_can_depend_on_the_time() {
+        const RULE: &str = r#"{"flags":{"public":{"state":"ENABLED",
+            "variants":{"on":true,"off":false},"defaultVariant":"off",
+            "targeting":{"if":[{">=":[{"var":"$flagd.timestamp"},100]},"on"]}}}}"#;
+        let clock = Arc::new(Stopped::default());
+        let app = App { clock: clock.clone(), ..app(0, json!({})) };
+        app.store.install(snapshot("shop", 1, RULE), false).unwrap();
+        for (time, expected) in [(99_999, "off"), (100_000, "on")] {
+            clock.0.store(time, Ordering::Relaxed);
+            assert_eq!(post(&app, ONE, "server-shop", "{}").await.2["variant"], expected);
+            let all = post(&app, ALL, "server-shop", "{}").await.2;
+            assert_eq!(all["flags"][0]["variant"], expected);
+        }
     }
 
     #[tokio::test]

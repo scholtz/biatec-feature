@@ -20,6 +20,8 @@ pub mod stats;
 
 use std::sync::Arc;
 
+use biatec_proto::clock::Clock;
+
 /// State shared by all requests.
 #[derive(Clone)]
 pub struct App {
@@ -29,6 +31,7 @@ pub struct App {
     pub providers: auth::Providers,
     pub self_environment: Arc<str>,
     pub turns: Arc<limits::Turns>,
+    pub clock: Arc<dyn Clock>,
 }
 
 /// `ring` builds without extra tools on all platforms. Its lack of

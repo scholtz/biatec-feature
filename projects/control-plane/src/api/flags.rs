@@ -223,11 +223,10 @@ pub async fn evaluate(
     let content = compiled(&*app.db, &project, &trial.environment).await?;
     let flags =
         FlagSet::parse(&content.flag_configuration).map_err(|e| Error::Internal(e.to_string()))?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
     let context = Value::Object(trial.context);
-    let e = flags.evaluate(&trial.flag, &context, now).map_err(|e| Error::Invalid(e.into()))?;
+    let e = flags
+        .evaluate(&trial.flag, &context, app.clock.unix())
+        .map_err(|e| Error::Invalid(e.into()))?;
     Ok(Json(json!({ "value": e.value, "variant": e.variant, "reason": e.reason })))
 }
 

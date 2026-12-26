@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::http::BULK_STEPS;
 use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::auth;
+use biatec_proto::clock::Clock;
 use biatec_proto::flagd::{evaluation_v1 as v1, evaluation_v2 as v2, sync};
 use biatec_proto::sync::SdkKeyKind;
 use futures::Stream;
@@ -17,7 +18,7 @@ use tonic::metadata::MetadataMap;
 use tonic::{Request, Response, Status};
 
 use crate::events::{Events, unit};
-use crate::store::{Project, Store, unix_now};
+use crate::store::{Project, Store};
 
 #[derive(Clone)]
 pub struct Flagd {
@@ -25,6 +26,7 @@ pub struct Flagd {
     pub events: Arc<Events>,
     pub require_key: bool,
     pub context_values: Arc<Map<String, Value>>,
+    pub clock: Arc<dyn Clock>,
 }
 
 type BoxStream<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
@@ -81,7 +83,7 @@ impl Flagd {
     ) -> Result<Resolved<T>, Status> {
         let project = self.project(metadata, "")?;
         let context = self.context(context);
-        let now = unix_now();
+        let now = self.clock.unix();
         let e = project.flags.evaluate(flag, &context, now).map_err(to_status)?;
         let value = match e.value {
             None => None,
@@ -379,7 +381,7 @@ evaluation_service! {
     ) -> Result<Response<v1::ResolveAllResponse>, Status> {
         use v1::any_flag::Value as Any;
         let project = self.project(request.metadata(), "")?;
-        let (context, now) = (self.context(request.into_inner().context), unix_now());
+        let (context, now) = (self.context(request.into_inner().context), self.clock.unix());
         let any = |e: Evaluation| {
             let value = match e.value? {
                 Value::Bool(b) => Any::BoolValue(*b),
@@ -445,6 +447,7 @@ evaluation_service! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::tests::Stopped;
     use crate::store::tests::snapshot;
     use futures::StreamExt;
     use sync::flag_sync_service_server::FlagSyncService;
@@ -472,7 +475,13 @@ mod tests {
             store.retain(&names).unwrap();
         }
         let context_values = Map::from_iter([("region".into(), "eu".into())]);
-        Flagd { store, events: Arc::default(), require_key, context_values: context_values.into() }
+        Flagd {
+            store,
+            events: Arc::default(),
+            require_key,
+            context_values: context_values.into(),
+            clock: Arc::new(Stopped::default()),
+        }
     }
 
     fn with<T>(name: &'static str, value: &str, message: T) -> Request<T> {
