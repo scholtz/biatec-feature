@@ -144,21 +144,12 @@ fn address(name: &str, default: &str) -> Result<SocketAddr> {
 /// Whoever can change such a claim would get the account of somebody else.
 fn id_claim(name: Option<String>) -> Result<String> {
     let name = name.unwrap_or_else(|| "sub".into());
-    let changeable = [
-        "email",
-        "family_name",
-        "given_name",
-        "middle_name",
-        "name",
-        "nickname",
-        "phone_number",
-        "preferred_username",
-        "profile",
-        "unique_name",
-        "upn",
-        "website",
-    ];
-    if changeable.contains(&name.to_lowercase().as_str()) {
+    // Such as `preferred_username`, `email` and `upn`.
+    let lower = name.to_lowercase();
+    let changeable = lower.ends_with("name")
+        || ["mail", "phone"].iter().any(|part| lower.contains(part))
+        || ["login", "profile", "upn", "website"].contains(&lower.as_str());
+    if changeable {
         bail!("OIDC_ID_CLAIM must be a claim that never changes, such as sub or oid, not '{name}'");
     }
     Ok(name)
@@ -251,7 +242,7 @@ mod tests {
     fn people_are_not_known_by_what_they_can_change() {
         assert_eq!(id_claim(None).unwrap(), "sub");
         assert_eq!(id_claim(Some("oid".into())).unwrap(), "oid");
-        for name in ["email", "UPN"] {
+        for name in ["email", "UPN", "name", "cognito:username", "given_name", "phone_number"] {
             assert!(id_claim(Some(name.into())).is_err(), "{name}");
         }
     }

@@ -1484,6 +1484,15 @@ async fn a_sign_in_waits_for_the_identity_provider() {
     let name = |id| &users.iter().find(|account| account.id == id).unwrap().username;
     assert_eq!((name(user.person).as_str(), name(old).as_str()), ("Eva", "token"));
 
+    // Nobody changes the account at a sign-in while the provider does.
+    let mut tx = db.begin().await.unwrap();
+    tx.provisioned_user(user.id).await.unwrap();
+    let mut rename = db.rename_identity("oidc", "e1", "e2");
+    assert!(timeout(WHILE, &mut rename).await.is_err());
+    tx.rollback().await.unwrap();
+    timeout(SOON, rename).await.unwrap().unwrap();
+    db.rename_identity("oidc", "e2", "e1").await.unwrap();
+
     // Both at once, many times: neither gives up.
     let change = async {
         for _ in 0..30 {

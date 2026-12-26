@@ -50,7 +50,8 @@ impl Provisioning for Session {
         let row =
             sql("select p.id, p.person, u.external_id, u.disabled, p.attributes, p.created_at,
                  p.updated_at
-             from provisioned_users p with (updlock, rowlock) join users u on u.id = p.person
+             from provisioned_users p with (updlock, rowlock)
+                 join users u with (updlock, rowlock) on u.id = p.person
              where p.id = @P1");
         row.bind(id).one(&mut self.db).await
     }
