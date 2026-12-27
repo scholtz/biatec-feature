@@ -11,7 +11,6 @@ import {
   Unmappable,
   decimal,
   disabled,
-  withNumber,
   guarded,
   flagKey,
   isObject,
@@ -34,7 +33,8 @@ const SIMPLE: Record<string, string> = {
 };
 
 /** Values of conditions are always text, and so are those that the application sends if it is lucky. */
-const numeric = withNumber;
+/** The server compares a text with a number as it is written, so the value is kept as it is. */
+const numeric = (value: string): unknown[] => [value];
 
 function condition(raw: unknown): Condition {
   if (!isObject(raw)) throw new Unmappable('a condition is not an object');
@@ -180,7 +180,10 @@ function build(key: string, states: { default: Value; overrides: { segment: stri
       const shares = state.multivariate.map((m) => ({ variant: name(m.value), share: m.percentage }));
       const used = shares.reduce((sum, s) => sum + Math.round(s.share * 1000), 0) / 1000;
       if (used > 100) throw new Unmappable('the shares of a multivariate feature add up to more than 100');
-      return { split: weights([{ variant: name(control), share: 100 - used }, ...shares]) };
+      // The control may be one of the options.
+      const merged = new Map<string, number>();
+      for (const part of [{ variant: name(control), share: 100 - used }, ...shares]) merged.set(part.variant, (merged.get(part.variant) ?? 0) + part.share);
+      return { split: weights([...merged].map(([variant, share]) => ({ variant, share }))) };
     }
     return { variant: name(present(state.value) ? state.value : control) };
   };

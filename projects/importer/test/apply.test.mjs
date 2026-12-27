@@ -322,7 +322,7 @@ test('days with a zone that do not exist are refused, and numbers are plain deci
     featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'x', operator, value, values: [value] }] }],
   }).flags[0].environments.production;
   assert.equal(make('DATE_BEFORE', '2021-02-30T10:00:00+01:00').enabled, false);
-  assert.deepEqual(make('NOT_IN', '123').rules[0].conditions[0].values, ['123', 123]);
+  assert.deepEqual(make('NOT_IN', '123').rules[0].conditions[0].values, ['123']);
   assert.deepEqual(make('IN', '0x10').rules[0].conditions[0].values, ['0x10']);
 });
 
@@ -393,4 +393,21 @@ test('unleash: hosts are not in the context, and a disabled environment needs no
     featureStrategies: [{ featureName: 'h', environment: 'production', name: 'applicationHostname', parameters: { hostNames: 'web-1' } }],
   });
   assert.equal(host.flags[0].environments.production.enabled, false);
+});
+
+test('an environment that nothing is written to is not checked', async () => {
+  const { send } = server({ flags: [{ key: 'nav' }], environments: [], approval: [] });
+  const outcome = await apply(plan(), target, { fetch: send });
+  assert.deepEqual(outcome.flags.existing, ['nav']);
+});
+
+test('launchdarkly: an environment that is off without an off variation serves nothing', () => {
+  const p = fromLaunchDarkly([{ key: 'f', variations: [{ value: true }, { value: false }], environments: { production: { on: false, offVariation: null } } }]);
+  assert.deepEqual(p.flags[0].environments.production.fallthrough, { variant: null });
+});
+
+test('flagsmith: the control may be one of the options', () => {
+  const p = fromFlagsmith([{ name: 's', enabled: true, type: 'string', value: 'a', multivariate: [{ value: 'a', percentage_allocation: 30 }, { value: 'b', percentage_allocation: 70 }] }], 'production');
+  const split = p.flags[0].environments.production.fallthrough.split;
+  assert.deepEqual(split.map((s) => s.variant).sort(), ['a', 'b']);
 });

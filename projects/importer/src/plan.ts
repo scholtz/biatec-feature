@@ -74,12 +74,6 @@ export function decimal(value: unknown): number | undefined {
   return /^-?\d+(\.\d+)?$/.test(text) && Number.isFinite(Number(text)) ? Number(text) : undefined;
 }
 
-/** A text and the number that it reads as, because an application may send either. Only plain decimals. */
-export function withNumber(value: string): unknown[] {
-  const number = Number(value);
-  return /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(number) && String(number) === value ? [value, number] : [value];
-}
-
 /** A time as the control plane wants it. */
 export function isoTime(value: unknown): string {
   // Only what says its time zone, so that the result does not depend on the computer.

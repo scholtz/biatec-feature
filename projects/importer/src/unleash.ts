@@ -11,7 +11,6 @@ import {
   Unmappable,
   decimal,
   isoTime,
-  withNumber,
   disabled,
   flagKey,
   isObject,
@@ -85,9 +84,6 @@ function constraint(raw: unknown): Condition {
     if (values.some((v) => !Number.isFinite(v))) throw new Unmappable(`a constraint on '${name}' has a value that is not a number`);
   }
   if (operator === 'after' || operator === 'before') values = values.map(isoTime);
-  // An application may send a number where Unleash compares text.
-  if (operator === 'one_of' && !NUMERIC.has(unleash)) values = values.flatMap((v) => withNumber(String(v)));
-  if (unleash === 'NOT_IN') values = values.flatMap((v) => withNumber(String(v)));
   if (raw.inverted === true) {
     const inverse = INVERSE[operator];
     if (!inverse) throw new Unmappable(`the inverted operator ${unleash} on '${name}' has no equivalent`);
@@ -126,7 +122,7 @@ function strategy(raw: Record<string, unknown>, context: Context): { rule: Rule;
     case 'default':
       return make([], on, false);
     case 'flexibleRollout': {
-      const rollout = Number(parameters.rollout);
+      const rollout = decimal(parameters.rollout) ?? Number.NaN;
       if (!Number.isFinite(rollout) || rollout < 0 || rollout > 100) throw new Unmappable('the percentage of a gradual rollout is not a number from 0 to 100');
       if (rollout === 0) return null;
       const stickiness = text(parameters.stickiness) || 'default';
@@ -178,6 +174,7 @@ function configure(enabled: boolean, strategies: Record<string, unknown>[], cont
   for (const raw of active) {
     const one = strategy(raw, context);
     if (one) rules.push(one);
+    else context.remarks.push({ level: 'warning', message: `the strategy '${text(raw.strategyName) || text(raw.name)}' takes nobody, and is not imported` });
   }
   rules.sort((a, b) => Number(a.partial) - Number(b.partial));
   if (rules.filter((r) => r.partial).length > 1) {

@@ -158,7 +158,7 @@ function configure(raw: Record<string, unknown>, names: string[], context: Conte
   if (raw.on !== true) {
     if (list(raw.rules).length > 0 || list(raw.targets).length > 0) context.remarks.push({ level: 'info', message: 'it is off, and its targets and rules are not imported' });
     // Without an off variation applications get their own default.
-    return { enabled: false, off_variant: off ?? null, rules: [], fallthrough: { variant: off ?? names[0] ?? null } };
+    return { enabled: false, off_variant: off ?? null, rules: [], fallthrough: { variant: off ?? null } };
   }
   if (list(raw.prerequisites).length > 0) throw new Unmappable('it has prerequisites');
   const rules: Rule[] = [];

@@ -98,7 +98,10 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
   };
   const dry = options.dryRun === true;
   // An environment that is not there would leave every flag without its configuration, and what exists is not completed.
+  const flagsThere = new Set(((await call('GET', '/flags')) as { key: string }[]).map((f) => f.key));
   const wanted = new Map<string, string>();
+  // Only what is going to be written needs its environment to be there and open.
+  const written = new Set<string>();
   for (const flag of plan.flags) {
     for (const source of Object.keys(flag.environments)) {
       const environment = options.environments?.[source] ?? source;
@@ -107,16 +110,17 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
         throw new Error(`The environments '${other}' and '${source}' of the export would both be written to '${environment}'. Change --map.`);
       }
       wanted.set(environment, source);
+      if (!flagsThere.has(flag.key)) written.add(environment);
     }
   }
-  if (wanted.size > 0) {
+  if (written.size > 0) {
     const environments = (await client(target, options.fetch ?? fetch, 'installation')('GET', '/environments')) as { key: string; needs_approval?: boolean }[];
     const known = new Set(environments.map((e) => e.key));
-    const protectedHere = [...wanted].filter(([environment]) => environments.some((e) => e.key === environment && e.needs_approval === true));
+    const protectedHere = [...wanted].filter(([environment]) => written.has(environment)).filter(([environment]) => environments.some((e) => e.key === environment && e.needs_approval === true));
     if (protectedHere.length > 0) {
       throw new Error(`The environment ${protectedHere.map(([e]) => `'${e}'`).join(', ')} needs approval, so flags cannot be configured there by an import. Leave it out with --skip, and configure it by hand.`);
     }
-    const missing = [...wanted].filter(([environment]) => !known.has(environment));
+    const missing = [...wanted].filter(([environment]) => written.has(environment) && !known.has(environment));
     if (missing.length > 0) {
       throw new Error(`The project has no environment ${missing.map(([e, s]) => (e === s ? `'${e}'` : `'${e}' (for '${s}')`)).join(', ')}. It has: ${[...known].join(', ') || 'none'}. Use --map from=to.`);
     }
@@ -124,7 +128,6 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
   // What is there already, so that a plan shows what would happen, and a segment of another meaning is seen.
   const there = new Map<string, string>();
   for (const s of (await call('GET', '/segments')) as { key: string; rule?: unknown }[]) there.set(s.key, canonical(s.rule));
-  const flagsThere = new Set(((await call('GET', '/flags')) as { key: string }[]).map((f) => f.key));
   // Segments that the flags cannot use, with the reason.
   const unusable = new Map<string, string>();
   const seen = new Set<string>();
