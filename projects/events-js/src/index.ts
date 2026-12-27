@@ -179,7 +179,8 @@ export class FeatureEvents {
   flush(): Promise<void> {
     this.running++;
     const run = this.pending.then(async () => { while (await this.deliver()); }).finally(() => { this.running--; });
-    this.pending = run;
+    // The chain goes on after a delivery that failed.
+    this.pending = run.catch(() => undefined);
     return run;
   }
 

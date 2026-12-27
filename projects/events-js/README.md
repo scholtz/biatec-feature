@@ -25,4 +25,8 @@ OpenFeature.getClient().track('purchase', { value: 49.9 });
 
 On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. With a flagd provider in in-process mode, the hook sends the context of the evaluation together with the exposure, and the edge decides who takes part in the experiment. Leave out of the context what must not leave your application: it is sent only for flags with a running experiment, up to 8 KiB, and `events.dropped` counts the evaluations that were too large or unreadable. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge.
 
+Delivery is at least once and in order: a batch that the edge does not answer in time (`timeout`, 10 seconds) or answers with an error is sent again, so a metric may count twice if the edge had stored it. Metrics are sent only after the exposures that were recorded before them. One delivery runs at a time.
+
+For Node.js servers, [`@biatec/feature-provider`](../provider-js) does all of this in one package; do not use both.
+
 Free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

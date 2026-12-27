@@ -48,7 +48,7 @@ new BiatecFeatureProvider({ address: 'edge:8013', url: 'http://edge:8080', key, 
 client.track('purchase', { targetingKey: user.id }, { value: 49.9 });
 ```
 
-Do not combine this with `withTracking` or the hook of `@biatec/feature-events`: every event would be sent twice. Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent, and the provider says so once in its log. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
+Delivery is at least once: when the edge does not answer in time, the batch is sent again, and a metric may count twice if the edge had stored it. Do not combine this with `withTracking` or the hook of `@biatec/feature-events`: every event would be sent twice. Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent, and the provider says so once in its log. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
 
 ## Reasons
 
@@ -62,7 +62,7 @@ The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLI
 | `key` | Server key. It is sent as `authorization: Bearer …`, so use `tls` outside a trusted network |
 | `project` | Name of the project. Sent as the selector `flagSetId=<project>` |
 | `tls` | `true` for the certificates of the system, `{ rootCerts }` for your own |
-| `url` | Address of the HTTP port of the edge, for exposure and `track`. Without it nothing is sent |
+| `url` | Address of the HTTP port of the edge, for exposure and `track`. Without it nothing is sent. The key and the contexts of experiments go there: use `https` outside a trusted network |
 | `flushInterval` | Milliseconds between deliveries of events. Default 5000 |
 | `closeTimeout` | Milliseconds that `OpenFeature.close()` waits for the last events. Default 5000 |
 | `copy` | `{ directory, maxAge?, refresh? }`, see above |
