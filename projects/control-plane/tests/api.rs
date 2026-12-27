@@ -1425,6 +1425,56 @@ async fn without_a_provider_no_message_is_sent() {
     test.ok(&acme, "POST", "/invitations", json!({"role": "viewer"})).await;
 }
 
+/// Deleting an archived flag and its environment at the same moment ends with both gone and
+/// with a hub that can still publish (issue 54). The environment is not protected, as only
+/// those can be deleted. The requests interleave at their awaits: this is best effort.
+#[tokio::test]
+async fn a_flag_and_its_environment_are_deleted_at_the_same_moment() {
+    let (test, admin) = Test::new().await;
+    let none = json!({});
+    test.ok(&admin, "POST", "/projects", json!({"key": "shop", "name": "Shop"})).await;
+    for round in 0..12 {
+        let (environment, flag) = (format!("env{round}"), format!("flag{round}"));
+        let body = json!({"key": environment, "name": environment});
+        test.ok(&admin, "POST", "/environments", body).await;
+        test.ok(
+            &admin,
+            "PATCH",
+            &format!("/environments/{environment}"),
+            json!({"protected": false}),
+        )
+        .await;
+        let body = json!({"key": flag, "type": "boolean"});
+        test.ok(&admin, "POST", "/projects/shop/flags", body).await;
+        let path = format!("/projects/shop/flags/{flag}/environments/{environment}?version=0");
+        test.ok(&admin, "PUT", &path, on()).await;
+        test.ok(
+            &admin,
+            "PATCH",
+            &format!("/projects/shop/flags/{flag}?version=1"),
+            json!({"archived": true}),
+        )
+        .await;
+        let flag_path = format!("/projects/shop/flags/{flag}");
+        let environment_path = format!("/environments/{environment}");
+        let (flag_result, environment_result) = tokio::join!(
+            test.call(&admin, "DELETE", &flag_path, none.clone()),
+            test.call(&admin, "DELETE", &environment_path, none.clone()),
+        );
+        assert_eq!(flag_result.0, StatusCode::NO_CONTENT, "round {round}: {}", flag_result.1);
+        assert_eq!(
+            environment_result.0,
+            StatusCode::NO_CONTENT,
+            "round {round}: {}",
+            environment_result.1
+        );
+        test.fails(&admin, "GET", &flag_path, none.clone(), "not_found").await;
+        let listed = test.ok(&admin, "GET", "/environments", none.clone()).await;
+        assert!(listed.as_array().unwrap().iter().all(|e| e["key"] != json!(environment)));
+        test.app.hub.refresh().await.unwrap();
+    }
+}
+
 /// Another person with an organization of their own, which has one project.
 async fn stranger(test: &Test, admin: &User, name: &str) -> User {
     test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;
