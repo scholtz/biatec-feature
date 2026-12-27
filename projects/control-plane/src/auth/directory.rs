@@ -60,11 +60,13 @@ pub(super) async fn login(
 ) -> Result<SignedIn> {
     let end = Instant::now() + PATIENCE;
     let busy = || Error::Unavailable("too many sign-ins at once".into());
-    let _turn = answer(end, async { gate.acquire().await.map_err(|_| busy()) })
+    let turn = answer(end, async { gate.acquire().await.map_err(|_| busy()) })
         .await
         .map_err(|_| busy())?;
     let mut connection = answer(end, directory.connect()).await?;
     let result = check(&mut *connection, end, guess).await;
+    // Others may ask the directory while this one stores what it learned.
+    drop(turn);
     // Only polite. It would wait for a directory that no longer reads.
     let _ = timeout(Duration::from_secs(1), connection.close()).await;
     let (account, identity) = result?;
