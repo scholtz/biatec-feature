@@ -4,6 +4,7 @@
   "nav.openfeature": "OpenFeature",
   "nav.compare": "对比",
   "nav.language": "语言",
+  "nav.signin": "登录",
   "lightbox.close": "关闭",
   "lightbox.previous": "上一张图片",
   "lightbox.next": "下一张图片",
@@ -323,6 +324,8 @@
   "docs.start": [
     "# 快速入门",
     "> 您需要 Kubernetes 1.30 或更高版本、Helm 3 以及 PostgreSQL 15 或更高版本、MySQL 8.4 或 SQL Server 2022。如果只是先试用，有 Docker 就够了。",
+    "## {#hosted} 使用免费服务",
+    "最快的开始方式无需服务器。[使用 GitHub 登录](https://app.features.biatec.io)，创建您的组织，邀请同事，并连接您的第一个应用程序。下面的内容都是针对自行运行 Biatec Feature 的情况。",
     "## {#try} 在您的计算机上试用",
     "以下命令使用 Docker 构建并启动两个控制平面、一个数据库和 GUI。",
     "$local",

@@ -4,6 +4,7 @@
   "nav.openfeature": "OpenFeature",
   "nav.compare": "Srovnání",
   "nav.language": "Jazyk",
+  "nav.signin": "Přihlásit se",
   "lightbox.close": "Zavřít",
   "lightbox.previous": "Předchozí obrázek",
   "lightbox.next": "Další obrázek",
@@ -323,6 +324,8 @@
   "docs.start": [
     "# Začínáme",
     "> Potřebujete Kubernetes 1.30 nebo novější, Helm 3 a PostgreSQL 15 nebo novější, MySQL 8.4 nebo SQL Server 2022. K prvnímu vyzkoušení stačí Docker.",
+    "## {#hosted} Použít bezplatnou službu",
+    "Nejrychlejší start nepotřebuje žádný server. [Přihlaste se přes GitHub](https://app.features.biatec.io), vytvořte organizaci, pozvěte kolegy a připojte první aplikaci. Vše níže je pro provoz Biatec Feature na vlastní infrastruktuře.",
     "## {#try} Vyzkoušejte na svém počítači",
     "Takto pomocí Dockeru sestavíte a spustíte dvě instance control plane, databázi a GUI.",
     "$local",

@@ -4,6 +4,7 @@
   "nav.openfeature": "OpenFeature",
   "nav.compare": "Compare",
   "nav.language": "Language",
+  "nav.signin": "Sign in",
   "lightbox.close": "Close",
   "lightbox.previous": "Previous picture",
   "lightbox.next": "Next picture",
@@ -315,6 +316,8 @@
   "docs.start": [
     "# Get started",
     "> You need Kubernetes 1.30 or later, Helm 3 and PostgreSQL 15 or later, MySQL 8.4 or SQL Server 2022. To try it first, Docker is enough.",
+    "## {#hosted} Use the free service",
+    "The quickest start needs no server. [Sign in with GitHub](https://app.features.biatec.io), create your organization, invite your colleagues and connect your first application. Everything below is for running Biatec Feature yourself.",
     "## {#try} Try it on your computer",
     "With Docker, this builds and starts two control planes, a database and the GUI.",
     "$local",
