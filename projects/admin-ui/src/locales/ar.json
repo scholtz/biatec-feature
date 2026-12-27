@@ -34,6 +34,7 @@
   "access.tokenCreated": "أُنشئ الرمز",
   "access.tokens": "رموز API",
   "access.tokensHint": "لخطوط النشر والبرامج النصية.",
+  "access.ownTokensHint": "تعمل الرموز الخاصة بك ما دام دورك قائمًا، وليس بأكثر من دورك.",
   "access.user": "المستخدم",
   "access.userCreated": "أُنشئ المستخدم. أسند إليه دورًا الآن.",
   "access.userDisabled": "عُطّل المستخدم",

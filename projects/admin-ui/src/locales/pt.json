@@ -34,6 +34,7 @@
   "access.tokenCreated": "Token criado",
   "access.tokens": "Tokens de API",
   "access.tokensHint": "Para pipelines e scripts.",
+  "access.ownTokensHint": "Os seus tokens só funcionam enquanto tiver o seu papel e nunca com mais permissões do que as suas.",
   "access.user": "Usuário",
   "access.userCreated": "Usuário criado. Agora atribua um papel a ele.",
   "access.userDisabled": "Usuário desativado",

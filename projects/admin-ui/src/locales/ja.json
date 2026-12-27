@@ -34,6 +34,7 @@
   "access.tokenCreated": "トークンを作成しました",
   "access.tokens": "APIトークン",
   "access.tokensHint": "パイプラインやスクリプトで使用します。",
+  "access.ownTokensHint": "あなたのトークンは、あなたがそのロールを持っている間だけ有効で、あなた自身のロールを超える権限は持ちません。",
   "access.user": "ユーザー",
   "access.userCreated": "ユーザーを作成しました。続けてロールを割り当ててください。",
   "access.userDisabled": "ユーザーを無効にしました",

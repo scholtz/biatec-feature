@@ -3,7 +3,8 @@ use uuid::Uuid;
 
 use super::Session;
 use crate::db::{
-    Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord, StoredToken,
+    Access, GrantRecord, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord,
+    StoredToken,
 };
 
 #[async_trait]
@@ -26,6 +27,30 @@ impl Access for Session {
                  where organization = $1 and user_id = $2)",
         );
         Ok(answer.bind(organization).bind(person).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn active_grants(
+        &mut self,
+        person: Uuid,
+        organization: &str,
+    ) -> Result<Vec<GrantRecord>> {
+        let rows = sqlx::query_as(
+            "select b.role, b.project, b.environment from organization_roles b, users u
+             where u.id = $1 and not u.disabled and b.organization = $2
+               and not exists (select 1 from organizations where key = b.organization and blocked)
+               and (b.user_id = u.id
+                 or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
+                     and b.group_name = any(u.groups)))",
+        );
+        Ok(rows.bind(person).bind(organization).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count(*) from organization_tokens where organization = $1 and owner = $2
+                 and (expires_at is null or expires_at > now())",
+        );
+        Ok(count.bind(organization).bind(owner).fetch_one(&mut *self.0).await?)
     }
 
     async fn count_administrators(&mut self, organization: &str) -> Result<i64> {
@@ -110,7 +135,7 @@ impl Access for Session {
 
     async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken> {
         let row = sqlx::query_as(
-            "select name, project, environment from organization_tokens where organization = $1 and id = $2 for update",
+            "select name, project, environment, owner from organization_tokens where organization = $1 and id = $2 for update",
         );
         Ok(row.bind(organization).bind(id).fetch_one(&mut *self.0).await?)
     }

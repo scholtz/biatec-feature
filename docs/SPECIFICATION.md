@@ -158,6 +158,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 - **Kill switch**: an approver may switch a flag off immediately in a protected environment. It is audited.
 - **Audit log**: append-only record of every change with before and after values.
 - An API token counts as the person who created it, also after it was revoked. Nobody can approve their own change with a token, or approve what their token or assistant proposed. This holds only while tokens stay with the person who created them: do not hand a token to somebody who may approve.
+- **Tokens of people**: everybody with a role creates tokens for themselves, with at most their own role in the scope that they have (`POST /tokens`), and sees and revokes only their own (`GET /tokens`, `DELETE /tokens/{id}`); administrators see and revoke all of the organization. A token never has more than its owner has now: at each request its role is cut to the roles that the owner holds in the scope of the token, so it gets smaller when the owner loses a role and stops when the owner loses all of them, is disabled or is deleted. A token that comes back with a new role of the same person works again only if it is still in its time; creating one checks the rights of the owner under the lock of the organization, and so does every change by an administrator token. A token creates tokens only if it is one of an administrator, and a person who does not administer the organization has at most 10.
 
 ### 4.6 Experiments
 

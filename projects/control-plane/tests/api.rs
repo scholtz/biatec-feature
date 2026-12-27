@@ -500,9 +500,11 @@ async fn permissions_are_scoped() {
     // Variants affect all environments.
     let flag = "/projects/shop/flags/checkout?version=1";
     test.fails(&user, "PATCH", flag, json!({"owner": "me"}), "forbidden").await;
-    for path in ["/users", "/tokens", "/edge-keys", "/role-bindings", "/audit"] {
+    for path in ["/users", "/edge-keys", "/role-bindings", "/audit"] {
         test.fails(&user, "GET", path, json!({}), "forbidden").await;
     }
+    // Everybody sees their own tokens, and others do not show.
+    assert_eq!(test.ok(&user, "GET", "/tokens", json!({})).await, json!([]));
 
     let token = json!({"name": "ci", "role": "viewer", "project": "shop"});
     let created = test.ok(&admin, "POST", "/tokens", token).await;
@@ -1091,6 +1093,105 @@ async fn users_roles_and_tokens_can_be_managed() {
     test.ok(&admin, "POST", "/auth/logout", none.clone()).await;
     let (status, _) = test.call(&admin, "GET", "/auth/me", none).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn people_create_tokens_for_themselves_that_end_with_their_membership() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let none = Value::Null;
+    let eva = test.user(&admin, "eva", "editor", json!({"project": "shop"})).await;
+    let jan = test.user(&admin, "jan", "viewer", json!({"project": "shop"})).await;
+
+    // At most their own role, in their own scope.
+    let wish = |role: &str, scope: Value| {
+        let mut body = json!({"name": "mine", "role": role});
+        body.as_object_mut().unwrap().extend(scope.as_object().unwrap().clone());
+        body
+    };
+    test.fails(&eva, "POST", "/tokens", wish("approver", json!({"project": "shop"})), "forbidden")
+        .await;
+    test.fails(&eva, "POST", "/tokens", wish("editor", json!({})), "forbidden").await;
+    let created =
+        test.ok(&eva, "POST", "/tokens", wish("editor", json!({"project": "shop"}))).await;
+    let mine = User(created["token"].as_str().unwrap().to_owned());
+    test.ok(&mine, "GET", "/projects/shop/flags", none.clone()).await;
+
+    // A token makes no tokens, only that of an administrator does as before.
+    test.fails(&mine, "POST", "/tokens", wish("viewer", json!({"project": "shop"})), "forbidden")
+        .await;
+    test.fails(
+        &mine,
+        "DELETE",
+        &format!("/tokens/{}", created["id"].as_str().unwrap()),
+        none.clone(),
+        "forbidden",
+    )
+    .await;
+    // One member does not use up the tokens of the organization.
+    for _ in 0..9 {
+        test.ok(&eva, "POST", "/tokens", wish("viewer", json!({"project": "shop"}))).await;
+    }
+    test.fails(&eva, "POST", "/tokens", wish("viewer", json!({"project": "shop"})), "conflict")
+        .await;
+    for token in
+        test.ok(&eva, "GET", "/tokens", none.clone()).await.as_array().unwrap().iter().skip(1)
+    {
+        let path = format!("/tokens/{}", token["id"].as_str().unwrap());
+        test.ok(&eva, "DELETE", &path, none.clone()).await;
+    }
+
+    // Each sees only their own, and cannot revoke the tokens of others.
+    let theirs = test.ok(&jan, "POST", "/tokens", wish("viewer", json!({"project": "shop"}))).await;
+    for (who, count) in [(&eva, 1), (&jan, 1), (&admin, 2)] {
+        let listed = test.ok(who, "GET", "/tokens", none.clone()).await;
+        assert_eq!(listed.as_array().unwrap().len(), count);
+    }
+    let path = format!("/tokens/{}", theirs["id"].as_str().unwrap());
+    test.fails(&eva, "DELETE", &path, none.clone(), "not_found").await;
+    test.ok(&jan, "DELETE", &path, none.clone()).await;
+
+    // A smaller role of the owner makes the token smaller.
+    let (status, _) = test.call(&mine, "GET", "/users", none.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    test.direct
+        .run("update organization_roles set role = 'viewer' where role = 'editor'")
+        .await
+        .unwrap();
+    let flag = json!({"key": "x", "type": "boolean"});
+    let path = "/projects/shop/flags";
+    let (status, _) = test.call(&mine, "POST", path, flag).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    test.ok(&mine, "GET", path, none.clone()).await;
+
+    // It ends with the membership, and with the account.
+    test.direct.run("delete from organization_roles where role = 'viewer'").await.unwrap();
+    let (status, _) = test.call(&mine, "GET", path, none.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let id = test.ok(&admin, "GET", "/tokens", none.clone()).await[0]["id"].clone();
+    assert!(id.is_string(), "the administrator can still revoke it");
+}
+
+#[tokio::test]
+async fn an_invitation_of_a_token_ends_with_the_rights_of_its_owner() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let token = json!({"name": "ci", "role": "admin"});
+    let token =
+        User(test.ok(&acme, "POST", "/tokens", token).await["token"].as_str().unwrap().into());
+    let (status, _) = test.call(&token, "GET", "/tokens", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let invitation = json!({"role": "admin"});
+    let invitation = test.ok(&token, "POST", "/invitations", invitation).await;
+    let users = test.ok(&operator, "GET", "/users", json!({})).await;
+    let acme_id = users.as_array().unwrap().iter().find(|u| u["username"] == "acme").unwrap();
+    let path = format!("/users/{}", acme_id["id"].as_str().unwrap());
+    test.ok(&operator, "PATCH", &path, json!({"disabled": true})).await;
+    let (status, _) = test.call(&token, "GET", "/tokens", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.fails(&bob, "POST", "/invitations/accept", accept, "not_found").await;
 }
 
 /// Another person with an organization of their own, which has one project.

@@ -34,6 +34,7 @@
   "access.tokenCreated": "Token byl vytvořen",
   "access.tokens": "API tokeny",
   "access.tokensHint": "Pro pipeline a skripty.",
+  "access.ownTokensHint": "Vaše tokeny fungují jen dokud máte svou roli a nikdy s větším oprávněním, než máte vy.",
   "access.user": "Uživatel",
   "access.userCreated": "Uživatel byl vytvořen. Nyní mu přiřaďte roli.",
   "access.userDisabled": "Uživatel byl zablokován",

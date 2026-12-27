@@ -4,7 +4,8 @@ use uuid::Uuid;
 use super::statement::Text;
 use super::{Session, added, sql};
 use crate::db::{
-    Access, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord, StoredToken,
+    Access, GrantRecord, NewInvitation, NewRole, NewToken, OpenInvitation, Result, RoleRecord,
+    StoredToken,
 };
 
 impl Session {
@@ -73,6 +74,26 @@ impl Access for Session {
         answer.bind(organization).bind(person).one(&mut self.db).await
     }
 
+    async fn active_grants(
+        &mut self,
+        person: Uuid,
+        organization: &str,
+    ) -> Result<Vec<GrantRecord>> {
+        let rows = sql("select g.role, g.project, g.environment
+             from granted_roles g join users u on u.id = g.person
+             where g.person = @P1 and u.disabled = 0 and g.organization = @P2
+               and not exists (select 1 from organizations
+                   where [key] = g.organization and blocked = 1)");
+        rows.bind(person).bind(organization).all(&mut self.db).await
+    }
+
+    async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64> {
+        let count = sql("select count(*) from organization_tokens
+             where organization = @P1 and owner = @P2
+                 and (expires_at is null or expires_at > sysutcdatetime())");
+        count.bind(organization).bind(owner).one(&mut self.db).await
+    }
+
     async fn count_administrators(&mut self, organization: &str) -> Result<i64> {
         let count = sql("select count(*) from organization_roles
              where organization = @P1 and role = 'admin' and project is null
@@ -135,7 +156,7 @@ impl Access for Session {
 
     async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken> {
         let row = sql(
-            "select name, project, environment from organization_tokens with (updlock, rowlock)
+            "select name, project, environment, owner from organization_tokens with (updlock, rowlock)
              where organization = @P1 and id = @P2",
         );
         row.bind(organization).bind(id).one(&mut self.db).await

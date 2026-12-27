@@ -34,6 +34,7 @@
   "access.tokenCreated": "Token oluşturuldu",
   "access.tokens": "API token'ları",
   "access.tokensHint": "Pipeline'lar ve betikler için.",
+  "access.ownTokensHint": "Belirteçleriniz yalnızca rolünüz olduğu sürece çalışır ve asla kendi rolünüzden fazla yetkiyle çalışmaz.",
   "access.user": "Kullanıcı",
   "access.userCreated": "Kullanıcı oluşturuldu. Şimdi bir rol atayın.",
   "access.userDisabled": "Kullanıcı devre dışı bırakıldı",

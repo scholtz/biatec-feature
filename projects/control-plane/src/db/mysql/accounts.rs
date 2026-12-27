@@ -41,6 +41,11 @@ impl Accounts for MySql {
         Ok(rows.bind(person).bind(organization).fetch_all(&self.pool).await?)
     }
 
+    async fn person_active(&self, person: Uuid) -> Result<bool> {
+        let row = sqlx::query_scalar("select not disabled from users where id = ?");
+        Ok(row.bind(person).fetch_optional(&self.pool).await?.unwrap_or(false))
+    }
+
     async fn projects_of(&self, organization: &str) -> Result<Vec<String>> {
         let rows = sqlx::query_scalar("select `key` from projects where organization = ?");
         Ok(rows.bind(organization).fetch_all(&self.pool).await?)

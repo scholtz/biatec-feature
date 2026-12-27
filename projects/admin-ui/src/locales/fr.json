@@ -34,6 +34,7 @@
   "access.tokenCreated": "Jeton créé",
   "access.tokens": "Jetons d’API",
   "access.tokensHint": "Pour les pipelines et les scripts.",
+  "access.ownTokensHint": "Vos jetons ne fonctionnent que tant que vous avez votre rôle, et jamais avec plus de droits que vous.",
   "access.user": "Utilisateur",
   "access.userCreated": "Utilisateur créé. Attribuez-lui maintenant un rôle.",
   "access.userDisabled": "Utilisateur désactivé",

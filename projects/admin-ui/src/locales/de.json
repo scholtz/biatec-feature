@@ -34,6 +34,7 @@
   "access.tokenCreated": "Token erstellt",
   "access.tokens": "API-Token",
   "access.tokensHint": "Für Pipelines und Skripte.",
+  "access.ownTokensHint": "Ihre Tokens funktionieren nur, solange Sie Ihre Rolle haben, und nie mit mehr Rechten als Sie selbst.",
   "access.user": "Benutzer",
   "access.userCreated": "Benutzer erstellt. Weisen Sie ihm als Nächstes eine Rolle zu.",
   "access.userDisabled": "Benutzer deaktiviert",

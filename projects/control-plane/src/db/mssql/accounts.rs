@@ -35,6 +35,12 @@ impl Accounts for SqlServer {
         rows.bind(person).bind(organization).all(&mut self.connection().await?).await
     }
 
+    async fn person_active(&self, person: Uuid) -> Result<bool> {
+        let row = sql("select cast(1 - disabled as bit) from users where id = @P1");
+        let row: Option<bool> = row.bind(person).optional(&mut self.connection().await?).await?;
+        Ok(row.unwrap_or(false))
+    }
+
     async fn projects_of(&self, organization: &str) -> Result<Vec<String>> {
         let rows = sql("select [key] from projects where organization = @P1");
         rows.bind(organization).all(&mut self.connection().await?).await
