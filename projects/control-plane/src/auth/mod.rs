@@ -242,21 +242,34 @@ impl Principal {
 
     /// The rights were read before the body arrived. Call this with the lock of the
     /// organization before giving somebody access: whoever was removed meanwhile
-    /// must not leave a way back.
-    pub async fn still_administrator(
+    /// must not leave a way back. A token counts with its owner, and must still exist.
+    pub async fn still_permitted(
         &self,
         tx: &mut dyn Access,
+        wanted: impl Into<Permissions>,
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
-        let still = tx.is_administrator(&self.id, &self.organization, project, environment).await?;
-        let role = Part::from(Message::RoleAdmin);
-        still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))?;
-        // A token has no more than its owner, who may have lost the role meanwhile.
-        if self.id.starts_with("token:") && self.person.is_some() {
-            self.still_holds(tx, Role::Admin.permissions(), project, environment).await?;
+        let wanted = wanted.into();
+        let Some(token) = self.id.strip_prefix("token:") else {
+            return self.still_holds(tx, wanted, project, environment).await;
+        };
+        let token = token.parse::<Uuid>().map_err(|_| Error::Unauthorized)?;
+        // Revoked meanwhile?
+        match tx.token(&self.organization, token).await {
+            Err(crate::db::Error::NotFound) => return Err(Error::Unauthorized),
+            other => other.map(|_| ())?,
         }
-        Ok(())
+        match self.person {
+            Some(_) => self.still_holds(tx, wanted, project, environment).await,
+            // Of a version that did not store the person: what the token says.
+            None => {
+                let still =
+                    tx.is_administrator(&self.id, &self.organization, project, environment).await?;
+                let role = Part::from(Message::RoleAdmin);
+                still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))
+            }
+        }
     }
 
     /// The person still has the role in the scope. Call this with the lock of the

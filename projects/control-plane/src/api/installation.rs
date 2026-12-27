@@ -218,7 +218,7 @@ pub async fn create_edge_key(
     let key = secret("bfe_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let id = Uuid::new_v4();
     let row = KeyToInsert {
         id,

@@ -106,6 +106,12 @@ impl Permissions {
     }
 }
 
+impl From<Permission> for Permissions {
+    fn from(permission: Permission) -> Self {
+        Self::of(&[permission])
+    }
+}
+
 impl Serialize for Permissions {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.iter())

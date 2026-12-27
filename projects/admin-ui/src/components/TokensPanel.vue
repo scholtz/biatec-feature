@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
-import { get, request } from '../api';
-import { permissions } from '../api';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { get, permissions, request } from '../api';
 import type { Permission, Role, Token } from '../api';
 import { attempt, state } from '../state';
 import ModalDialog from './ModalDialog.vue';
@@ -22,6 +21,16 @@ const roles = ([
   { value: 'admin', label: () => t('role.adminHelp') },
 ] as { value: Role; label: () => string }[]).filter((r) => !best || ranks.indexOf(r.value) <= ranks.indexOf(best.role));
 const token = reactive({ name: '', permissions: [] as Permission[], expires_in_days: 90 as number | null, role: (best?.role ?? 'viewer') as Role, project: best?.project ?? null, environment: best?.environment ?? null });
+
+/** Those of the chosen role that the person has. */
+const rolePermissions: Record<Role, Permission[]> = {
+  viewer: [],
+  editor: ['flags_write'],
+  approver: ['flags_write', 'changes_approve'],
+  admin: permissions,
+};
+const allowed = computed(() => permissions.filter((p) => rolePermissions[token.role].includes(p) && (best?.permissions ?? []).includes(p)));
+watch(() => token.role, () => (token.permissions = token.permissions.filter((p) => allowed.value.includes(p))));
 
 const load = async () => void (tokens.value = await get<Token[]>('/tokens'));
 onMounted(() => attempt(load));
@@ -58,7 +67,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
       <label class="field">{{ t('common.name') }}<input v-model="token.name" required autofocus /></label>
       <label class="field">{{ t('common.role') }}<select v-model="token.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label() }}</option></select></label>
       <fieldset class="field"><legend>{{ t('permission.title') }}</legend>
-        <label v-for="p in permissions" :key="p" class="check"><input v-model="token.permissions" type="checkbox" :value="p" /> {{ t(`permission.${p}`) }}</label>
+        <label v-for="p in allowed" :key="p" class="check"><input v-model="token.permissions" type="checkbox" :value="p" /> {{ t(`permission.${p}`) }}</label>
         <small>{{ t('permission.hint') }}</small>
       </fieldset>
       <div class="grid-2">

@@ -1247,6 +1247,13 @@ async fn the_administrator_of_a_project_delegates_within_it() {
     .await;
     let flag = json!({"key": "x", "type": "boolean"});
     test.fails(&token, "POST", "/projects/shop/flags", flag, "forbidden").await;
+    // One with a permission that changes things works, also under the lock of the organization.
+    let wish = json!({"name": "keys", "role": "admin", "permissions": ["project_manage"]});
+    let keys = test.ok(&admin, "POST", "/tokens", wish).await;
+    let keys = User(keys["token"].as_str().unwrap().into());
+    let key = json!({"environment": "production", "kind": "server", "name": "x"});
+    test.ok(&keys, "POST", "/projects/shop/sdk-keys", key).await;
+    test.fails(&keys, "GET", "/audit", none.clone(), "forbidden").await;
     // And a person cannot give a token more than they have.
     let wish = json!({"name": "more", "role": "admin", "project": "shop"});
     test.ok(&pia, "POST", "/tokens", wish).await;

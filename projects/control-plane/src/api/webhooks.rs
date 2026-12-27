@@ -123,7 +123,7 @@ pub async fn create(
     let events = names(body.events)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::WebhooksManage, None, None).await?;
     let projects = own_projects(&mut *tx, organization, body.projects, &[]).await?;
     let settings = WebhookSettings {
         name: label,
@@ -161,7 +161,7 @@ pub async fn update(
     let organization = &principal.organization;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::WebhooksManage, None, None).await?;
     let old = tx.webhook(organization, id).await?;
     // Works also at the limit of a day, like turning off a flag.
     let turns_off = old.enabled
@@ -229,7 +229,7 @@ pub async fn delete(
     let organization = &principal.organization;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::WebhooksManage, None, None).await?;
     let webhook = tx.webhook(organization, id).await?;
     tx.delete_webhook(id).await?;
     let entry = AuditEntry {
@@ -254,7 +254,7 @@ pub async fn test(
     let organization = &principal.organization;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::WebhooksManage, None, None).await?;
     let webhook = tx.webhook(organization, id).await?;
     if !webhook.enabled {
         return Err(Error::Conflict(Message::WebhookDisabled));

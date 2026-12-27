@@ -111,7 +111,7 @@ pub async fn update_user(
     let hash = body.password.as_deref().map(hash_password).transpose()?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, None, None).await?;
     tx.update_user(id, body.disabled, hash.as_deref()).await?;
     let person = tx.person(id).await?;
     if hash.is_some() && person.provider != "local" {
@@ -176,7 +176,7 @@ pub async fn create_binding(
     }
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
-    principal.still_administrator(&mut *tx, project, environment).await?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, project, environment).await?;
     if principal.organization != OPERATOR {
         // Others join with an invitation. This also keeps their names private.
         let member = match body.user_id {
@@ -229,7 +229,7 @@ pub async fn delete_binding(
     }
     let given: Role = serde_json::from_value(before.role.clone().into())?;
     principal.require_to_give(given.permissions(), project, environment)?;
-    principal.still_administrator(&mut *tx, project, environment).await?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, project, environment).await?;
     tx.delete_role(id).await?;
     if tx.count_administrators(&principal.organization).await? == 0 {
         return Err(Error::Conflict(Message::LastAdministrator));
@@ -278,7 +278,8 @@ pub async fn tokens(
 pub struct NewToken {
     name: String,
     role: Role,
-    /// Fewer than those of the role, to give a token only what it needs. Omit for all of them.
+    /// Fewer than those of the role, to give a token only what it needs. Those that the role does
+    /// not have are left out. Omit for all of them.
     permissions: Option<Vec<Permission>>,
     /// Omit for all projects.
     project: Option<String>,
@@ -312,7 +313,7 @@ pub async fn create_token(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, project).await?;
     // Whoever was removed meanwhile must not leave a token that works again with a new role.
-    principal.still_holds(&mut *tx, wanted, project, environment).await?;
+    principal.still_permitted(&mut *tx, wanted, project, environment).await?;
     // The role is the largest without more than these permissions: a version that does not
     // know them must not give more.
     let stored = if body.permissions.is_some() { wanted.largest_role_within() } else { body.role };
@@ -347,7 +348,7 @@ pub async fn create_token(
         project,
         environment,
         target: &body.name,
-        after: Some(json!({ "role": body.role, "permissions": wanted })),
+        after: Some(json!({ "role": stored, "permissions": wanted })),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -369,7 +370,7 @@ pub async fn delete_token(
     let token = tx.token(&principal.organization, id).await?;
     let (project, environment) = (token.project.as_deref(), token.environment.as_deref());
     if principal.permits(Permission::TokensManage, project, environment) {
-        principal.still_administrator(&mut *tx, project, environment).await?;
+        principal.still_permitted(&mut *tx, Permission::TokensManage, project, environment).await?;
     } else if token.owner.is_none() || token.owner != principal.person {
         // Others do not learn that it exists.
         return Err(Error::NotFound(Message::ItemNotFound));

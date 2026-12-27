@@ -195,7 +195,14 @@ pub async fn create_sdk_key(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, Some(&project), Some(&body.environment)).await?;
+    principal
+        .still_permitted(
+            &mut *tx,
+            Permission::ProjectManage,
+            Some(&project),
+            Some(&body.environment),
+        )
+        .await?;
     let id = Uuid::new_v4();
     let row = KeyToInsert {
         id,

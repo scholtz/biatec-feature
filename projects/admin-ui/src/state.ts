@@ -86,7 +86,7 @@ export function can(role: Role, project?: string, environment?: string) {
 /** Whether the person has the permission in some project or, without `somewhere`, in all of them. */
 export function permits(permission: Permission, project?: string, somewhere = false) {
   return !!state.me?.grants.some(
-    (g) => g.permissions.includes(permission) && (somewhere || g.project === null || g.project === project),
+    (g) => g.permissions.includes(permission) && (somewhere || (g.environment === null && (g.project === null || g.project === project))),
   );
 }
 

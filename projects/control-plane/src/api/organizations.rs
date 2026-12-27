@@ -153,7 +153,7 @@ pub async fn update(
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     // `limits::lock` keeps others from changing it between the two.
     let before = tx.organization(&principal.organization).await?;
     let name = body.name.as_deref().map(valid_name).transpose()?;
@@ -186,7 +186,7 @@ pub async fn delete(
     }
     let mut tx = app.db.begin().await?;
     lock_everything(&mut *tx, &principal.organization).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     erase(&mut *tx, &principal.organization).await?;
     tx.commit().await?;
     erase_soon(&app.db);
@@ -214,7 +214,7 @@ pub async fn delete_blocked(
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
     lock_everything(&mut *tx, &organization).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     if !tx.organization(&organization).await?.blocked {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
@@ -262,7 +262,7 @@ pub async fn invite(
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, project).await?;
-    principal.still_administrator(&mut *tx, project, None).await?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, project, None).await?;
     let id = Uuid::new_v4();
     let row = InvitationToInsert {
         id,
@@ -302,7 +302,9 @@ pub async fn revoke_invitation(
     if !principal.permits(Permission::MembersManage, project.as_deref(), None) {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
-    principal.still_administrator(&mut *tx, project.as_deref(), None).await?;
+    principal
+        .still_permitted(&mut *tx, Permission::MembersManage, project.as_deref(), None)
+        .await?;
     tx.delete_invitation(&principal.organization, id).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
