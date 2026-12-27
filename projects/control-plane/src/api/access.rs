@@ -365,6 +365,9 @@ pub async fn delete_token(
     if principal.id.starts_with("token:") {
         principal.require_permission(Permission::TokensManage, None, None)?;
     }
+    if principal.grants.is_empty() {
+        return Err(Error::Forbidden(Message::RoleRequired { role: Message::RoleViewer.into() }));
+    }
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
     let token = tx.token(&principal.organization, id).await?;

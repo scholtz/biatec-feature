@@ -425,7 +425,10 @@ async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
     let token = accounts.token(&sha256(token)).await?.ok_or(Error::Unauthorized)?;
     let mut own: Grant = token.grant.try_into()?;
     if let Some(list) = token.permissions {
-        let list: Vec<Permission> = serde_json::from_value(list)?;
+        // A name that this version does not know gives nothing: a newer one may have written it.
+        let names: Vec<serde_json::Value> = serde_json::from_value(list)?;
+        let list: Vec<Permission> =
+            names.into_iter().filter_map(|name| serde_json::from_value(name).ok()).collect();
         // The role that is stored has no more, for versions that do not know the list.
         own.permissions = Permissions::of(&list);
     }
