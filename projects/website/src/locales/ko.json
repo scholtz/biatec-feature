@@ -4,6 +4,7 @@
   "nav.openfeature": "OpenFeature",
   "nav.compare": "비교",
   "nav.language": "언어",
+  "nav.signin": "로그인",
   "lightbox.close": "닫기",
   "lightbox.previous": "이전 사진",
   "lightbox.next": "다음 사진",
@@ -323,6 +324,8 @@
   "docs.start": [
     "# 시작하기",
     "> Kubernetes 1.30 이상, Helm 3, PostgreSQL 15 이상, MySQL 8.4 또는 SQL Server 2022가 필요합니다. 먼저 사용해 보려면 Docker만 있으면 됩니다.",
+    "## {#hosted} 무료 서비스 사용하기",
+    "가장 빠른 시작에는 서버가 필요 없습니다. [GitHub로 로그인](https://app.features.biatec.io)하고 조직을 만들고 동료를 초대한 뒤 첫 애플리케이션을 연결하세요. 아래 내용은 모두 Biatec Feature를 직접 운영하는 경우를 위한 것입니다.",
     "## {#try} 내 컴퓨터에서 사용해 보기",
     "Docker가 있으면 다음 명령으로 컨트롤 플레인 두 개, 데이터베이스, GUI를 빌드하고 시작할 수 있습니다.",
     "$local",

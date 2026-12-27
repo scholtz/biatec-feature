@@ -5,7 +5,7 @@ import PictureViewer from './components/PictureViewer.vue';
 import { createSite, siteKey } from './i18n';
 import type { Catalog, Language, TextKey } from './i18n';
 import { pages } from './pages';
-import { repository, sponsors } from './site';
+import { repository, service, sponsors } from './site';
 
 const props = defineProps<{ language: Language; catalog: Catalog; path: string }>();
 const current = createSite(props.language, props.catalog);
@@ -25,6 +25,7 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
       <nav :aria-label="t('nav.main')">
         <a v-for="[to, label] in links" :key="to" :href="link(to)" :aria-current="active(to) ? 'page' : undefined">{{ t(label) }}</a>
         <a :href="repository">GitHub</a>
+        <a class="signin" :href="service.app">{{ t('nav.signin') }}</a>
         <LanguageMenu :target="target" />
       </nav>
     </div>
@@ -53,6 +54,9 @@ nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 nav a { color: #d9e3c4; text-decoration: none; }
 nav > a { position: relative; padding-block: 4px; }
 nav > a::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--tint); scale: 0 1; transition: scale 0.2s; }
+nav > a.signin { background: var(--tint); color: var(--deep); padding: 6px 16px; border-radius: 6px; font-weight: 600; }
+nav > a.signin::after { display: none; }
+nav > a.signin:hover { color: var(--deep); filter: brightness(1.08); }
 nav > a:hover, nav > a[aria-current] { color: #fff; }
 nav > a:is(:hover, [aria-current])::after { scale: 1; }
 .sponsor { background: var(--deep); color: #cfdab8; }

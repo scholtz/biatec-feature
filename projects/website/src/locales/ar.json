@@ -4,6 +4,7 @@
   "nav.openfeature": "OpenFeature",
   "nav.compare": "المقارنة",
   "nav.language": "اللغة",
+  "nav.signin": "تسجيل الدخول",
   "lightbox.close": "إغلاق",
   "lightbox.previous": "الصورة السابقة",
   "lightbox.next": "الصورة التالية",
@@ -323,6 +324,8 @@
   "docs.start": [
     "# البدء",
     "> تحتاج إلى Kubernetes 1.30 أو أحدث وHelm 3 وPostgreSQL 15 أو أحدث أو MySQL 8.4 أو SQL Server 2022. ولتجربة المنصة أولًا يكفي Docker.",
+    "## {#hosted} استخدام الخدمة المجانية",
+    "أسرع بداية لا تحتاج إلى خادم. [سجّل الدخول عبر GitHub](https://app.features.biatec.io)، وأنشئ مؤسستك، وادعُ زملاءك، واربط تطبيقك الأول. كل ما يلي لتشغيل Biatec Feature بنفسك.",
     "## {#try} جرّب المنصة على حاسوبك",
     "باستخدام Docker، تبني هذه الأوامر مستويي تحكم وقاعدة بيانات والواجهة الرسومية وتشغّلها.",
     "$local",

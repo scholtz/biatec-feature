@@ -2,11 +2,20 @@
 import { computed } from 'vue';
 import { useSite } from '../i18n';
 import { guides } from '../pages';
+import { service } from '../site';
 import { Article, headings } from '../text';
 
 const props = defineProps<{ path: string }>();
 const { t, article, link } = useSite();
-const blocks = computed(() => article(guides[props.path].article));
+/** The part about the hosted service is shown from the day the service is open. */
+const withoutClosed = (all: string[]) => {
+  if (service.live) return all;
+  const start = all.findIndex((block) => block.startsWith('## {#hosted} '));
+  if (start < 0) return all;
+  const end = all.findIndex((block, i) => i > start && block.startsWith('## '));
+  return [...all.slice(0, start), ...all.slice(end < 0 ? all.length : end)];
+};
+const blocks = computed(() => withoutClosed(article(guides[props.path].article)));
 const order = Object.keys(guides);
 const next = computed(() => order[order.indexOf(props.path) + 1]);
 </script>
