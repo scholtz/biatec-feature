@@ -1,0 +1,291 @@
+import { createHash } from 'node:crypto';
+import { FlagdCore } from '@openfeature/flagd-core';
+import {
+  type EvaluationContext,
+  GeneralError,
+  type Hook,
+  type JsonValue,
+  type Logger,
+  OpenFeatureEventEmitter,
+  type Provider,
+  ProviderEvents,
+  type ResolutionDetails,
+} from '@openfeature/server-sdk';
+import { type CopyStore, DiskCopy, type Saved } from './copy.js';
+import { type FlagSource, type Failure, GrpcSource, type GrpcSourceOptions, type Snapshot } from './source.js';
+
+export interface BiatecFeatureOptions extends GrpcSourceOptions {
+  /** How long a start waits for the edge, in milliseconds, before it uses a saved copy. */
+  connectTimeout?: number;
+  /**
+   * Keeps the last flags in this directory, so that an application can start while the edge cannot be
+   * reached. Without it nothing is written. Only the user of the application should be able to write there.
+   */
+  copy?: {
+    directory: string;
+    /** Older copies are not used, in milliseconds. Without it a copy never expires. */
+    maxAge?: number;
+    /**
+     * While the edge can be reached, the copy is written again this often (milliseconds, default five
+     * minutes), because the stream sends nothing when the flags do not change. So the age of a copy is the
+     * time since the edge was last reachable.
+     */
+    refresh?: number;
+  };
+  logger?: Logger;
+}
+
+/** What a test replaces. */
+export interface Parts {
+  source?: FlagSource;
+  store?: CopyStore;
+  now?: () => number;
+}
+
+const DEFAULT_CONNECT_TIMEOUT = 2000;
+const DEFAULT_REFRESH = 5 * 60_000;
+const FUTURE_TOLERANCE = 60_000;
+// Whatever the settings say, the copy is not written more often than this.
+const MIN_REFRESH = 1000;
+
+const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+  // Rejected before anybody waits, when the start has timed out.
+  promise.catch(() => undefined);
+  return { promise, resolve, reject };
+}
+
+type Phase =
+  /** Nothing from the edge or from a copy yet. */
+  | 'starting'
+  | 'ready'
+  /** The flags are from a copy, or the edge cannot be reached for now. */
+  | 'stale'
+  /** The edge refused, or there was nothing to start from. */
+  | 'error';
+
+/**
+ * Evaluates flags in the process, with the flags that the edge sends, as the
+ * in-process provider of flagd does. When the edge cannot be reached at the
+ * start, it uses the copy of the last flags, if the application asked for one.
+ */
+export class BiatecFeatureProvider implements Provider {
+  readonly metadata = { name: 'Biatec Feature' } as const;
+  readonly runsOn = 'server';
+  readonly events = new OpenFeatureEventEmitter();
+  readonly hooks: Hook[];
+
+  private readonly logger: Logger;
+  private readonly source: FlagSource;
+  private readonly store?: CopyStore;
+  private readonly now: () => number;
+  private core: FlagdCore;
+  private context: Record<string, unknown> = {};
+  private phase: Phase = 'starting';
+  private abort?: AbortController;
+  private first = deferred();
+  private copyRead?: Promise<void>;
+  private current?: Snapshot;
+  private refresher?: ReturnType<typeof setInterval>;
+  private connectTimer?: ReturnType<typeof setTimeout>;
+  private lastSaved = '';
+  private saving: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly options: BiatecFeatureOptions, parts: Parts = {}) {
+    this.logger = options.logger ?? silent;
+    this.now = parts.now ?? Date.now;
+    this.source = parts.source ?? new GrpcSource(options);
+    this.store = parts.store ?? (options.copy
+      // The key is part of the name, so that two keys without a project do not share a copy.
+      ? new DiskCopy(options.copy.directory, JSON.stringify([options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '')).digest('hex')]), this.now)
+      : undefined);
+    this.core = new FlagdCore(undefined, this.logger);
+    // Values that the edge adds, such as the region, win over those of the application.
+    this.hooks = [{ before: () => this.context as EvaluationContext }];
+  }
+
+  async initialize(): Promise<void> {
+    if (this.abort) return this.first.promise;
+    this.abort = new AbortController();
+    this.connectTimer = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
+    if (this.store) {
+      // Often enough for the age of a copy to mean something.
+      const { maxAge, refresh } = this.options.copy ?? {};
+      this.refresher = setInterval(() => {
+        if (this.phase === 'ready' && this.current) this.save(this.current, true);
+      }, Math.max(MIN_REFRESH, refresh ?? Math.min(DEFAULT_REFRESH, (maxAge ?? Infinity) / 4)) || DEFAULT_REFRESH);
+      (this.refresher as { unref?: () => void }).unref?.();
+    }
+    try {
+      this.source.watch(
+        { snapshot: (snapshot) => this.received(snapshot), failure: (failure) => this.failed(failure) },
+        this.abort.signal,
+      );
+    } catch (error) {
+      // A source that cannot even start leaves nothing running.
+      await this.onClose();
+      throw error;
+    }
+    try {
+      await this.first.promise;
+    } finally {
+      clearTimeout(this.connectTimer);
+    }
+  }
+
+  async onClose(): Promise<void> {
+    this.abort?.abort();
+    this.abort = undefined;
+    clearInterval(this.refresher);
+    clearTimeout(this.connectTimer);
+    // Somebody who still waits for the start is told.
+    this.first.reject(new GeneralError('the provider was closed'));
+    await this.saving;
+    // A provider that is started again starts from nothing.
+    this.core = new FlagdCore(undefined, this.logger);
+    this.context = {};
+    this.current = undefined;
+    this.phase = 'starting';
+    this.first = deferred();
+    this.copyRead = undefined;
+    this.lastSaved = '';
+  }
+
+  resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
+    return Promise.resolve(this.core.resolveBooleanEvaluation(flagKey, defaultValue, context, logger));
+  }
+
+  resolveStringEvaluation(flagKey: string, defaultValue: string, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<string>> {
+    return Promise.resolve(this.core.resolveStringEvaluation(flagKey, defaultValue, context, logger));
+  }
+
+  resolveNumberEvaluation(flagKey: string, defaultValue: number, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<number>> {
+    return Promise.resolve(this.core.resolveNumberEvaluation(flagKey, defaultValue, context, logger));
+  }
+
+  resolveObjectEvaluation<T extends JsonValue>(flagKey: string, defaultValue: T, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<T>> {
+    return Promise.resolve(this.core.resolveObjectEvaluation(flagKey, defaultValue, context, logger));
+  }
+
+  private received(snapshot: Snapshot): void {
+    let changed: string[];
+    try {
+      changed = this.core.setConfigurations(snapshot.flags);
+    } catch (error) {
+      // The flags before stay in use.
+      this.logger.error(`Biatec Feature: the flags that the edge sent cannot be read: ${(error as Error).message}`);
+      return;
+    }
+    this.context = snapshot.context ?? {};
+    this.current = snapshot;
+    const before = this.phase;
+    // After a start from the copy or an outage, the copy says again that the edge confirmed it.
+    this.save(snapshot, before !== 'ready');
+    this.phase = 'ready';
+    if (before === 'starting') {
+      this.first.resolve();
+    } else if (before !== 'ready') {
+      this.events.emit(ProviderEvents.Ready, { message: 'the edge can be reached again' });
+    }
+    if (before !== 'starting' && changed.length > 0) this.events.emit(ProviderEvents.ConfigurationChanged, { flagsChanged: changed });
+  }
+
+  private failed(failure: Failure): void {
+    this.logger.warn(`Biatec Feature: ${failure.refused ? 'the edge refuses' : 'the edge cannot be reached'}: ${failure.message}`);
+    if (failure.refused) {
+      // Not a matter of the network: the key or the project is not valid, so the flags are not trusted.
+      const before = this.phase;
+      this.phase = 'error';
+      this.core = new FlagdCore(undefined, this.logger);
+      this.context = {};
+      this.current = undefined;
+      this.lastSaved = '';
+      this.clear();
+      if (before === 'starting') this.first.reject(new GeneralError(`the edge refuses this key: ${failure.message}`));
+      else if (before !== 'error') this.events.emit(ProviderEvents.Error, { message: failure.message });
+    } else if (this.phase === 'starting') {
+      void this.useCopy();
+    } else if (this.phase === 'ready') {
+      this.phase = 'stale';
+      this.events.emit(ProviderEvents.Stale, { message: failure.message });
+    }
+  }
+
+  /** The start has waited long enough. */
+  private async giveUp(): Promise<void> {
+    await this.useCopy();
+    if (this.phase !== 'starting' || !this.abort) return;
+    this.phase = 'error';
+    this.first.reject(new GeneralError(`the edge cannot be reached within ${this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT} ms${this.store ? ', and there is no usable copy of the flags' : ''}`));
+  }
+
+  /** Starts from the saved flags, once; later calls wait for the same read. The edge may still answer, and then replaces them. */
+  private useCopy(): Promise<void> {
+    if (!this.store) return Promise.resolve();
+    this.copyRead ??= this.startFromCopy(this.store);
+    return this.copyRead;
+  }
+
+  private async startFromCopy(store: CopyStore): Promise<void> {
+    const saved = await store.read();
+    if (this.phase !== 'starting' || !this.abort) return;
+    if (!saved) {
+      this.logger.warn('Biatec Feature: there is no copy of the flags to start from');
+      return;
+    }
+    if (this.expired(saved)) return;
+    try {
+      this.core.setConfigurations(saved.flags);
+    } catch {
+      this.logger.warn('Biatec Feature: the copy of the flags cannot be read');
+      return;
+    }
+    this.context = saved.context ?? {};
+    this.lastSaved = this.fingerprint(saved);
+    this.phase = 'stale';
+    this.logger.warn('Biatec Feature: starting with the copy of the flags');
+    this.first.resolve();
+    // After the start: the SDK would take the state for ready again. Not if the edge has answered by then.
+    setImmediate(() => {
+      if (this.phase === 'stale' && this.abort) this.events.emit(ProviderEvents.Stale, { message: 'the flags are from a copy' });
+    });
+  }
+
+  private expired(saved: Saved): boolean {
+    const { maxAge } = this.options.copy ?? {};
+    const age = this.now() - saved.savedAt;
+    // A time in the future is a clock that went wrong, or a file that somebody made.
+    if (maxAge === undefined || (age <= maxAge && age >= -FUTURE_TOLERANCE)) return false;
+    this.logger.warn('Biatec Feature: the copy of the flags is too old to use');
+    return true;
+  }
+
+  private fingerprint(snapshot: Snapshot): string {
+    return JSON.stringify([snapshot.flags, snapshot.context ?? null]);
+  }
+
+  /** Deletes the copy after the writes that are on their way, so that none of them brings it back. */
+  private clear(): void {
+    const { store } = this;
+    if (store) this.saving = this.saving.then(() => store.clear());
+  }
+
+  private save(snapshot: Snapshot, always = false): void {
+    if (!this.store) return;
+    const fingerprint = this.fingerprint(snapshot);
+    if (fingerprint === this.lastSaved && !always) return;
+    this.lastSaved = fingerprint;
+    const { store } = this;
+    // One after the other, so that an older snapshot does not replace a newer one.
+    this.saving = this.saving
+      .then(() => store.write(snapshot))
+      .catch((error: Error) => {
+        this.lastSaved = '';
+        this.logger.warn(`Biatec Feature: the copy of the flags was not saved: ${error.message}`);
+      });
+  }
+}

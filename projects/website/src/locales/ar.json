@@ -276,8 +276,6 @@
   "compare.observedText": "القيمة التي تلقاها الفحص، مع الإصدارات التي اختبرناها.",
   "compare.improve": "ما نريد تحسينه",
   "compare.improveText": "تبيّن الاختبارات وتوثيق المنتجات الأخرى أين تتأخر منصة Biatec Feature. رتّبنا النقاط بدءًا بالأكثر فائدة. ولا توجد مواعيد بعد.",
-  "compare.improve.start.title": "البدء من دون خادم.",
-  "compare.improve.start.text": "إذا بدأ تطبيق وكانت جميع خوادم الحافة غير متاحة، فإنه يحصل على القيم الافتراضية من شيفرته. ومن شأن نسخة من العلامات على القرص أن تسد هذه الثغرة.",
   "compare.improve.split.title": "توضيح أن القيمة ناتجة عن توزيع.",
   "compare.improve.split.text": "عبر OFREP يكون السبب `SPLIT`. أما مزوّد flagd العامل داخل العملية فيذكر `TARGETING_MATCH`.",
   "compare.improve.provider.title": "مزوّد خاص بنا.",

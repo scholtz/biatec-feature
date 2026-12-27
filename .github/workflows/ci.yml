@@ -90,6 +90,10 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci && npm run coverage
         working-directory: projects/events-js
+      # The paths in the report are made complete here: codecov.yml maps the short ones to events-js.
+      - if: ${{ !cancelled() }}
+        run: npm ci && npm run coverage && sed -i 's|^SF:src/|SF:projects/provider-js/src/|' lcov.info
+        working-directory: projects/provider-js
       # Each project reports even when the other one fails.
       - if: ${{ !cancelled() }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -105,6 +109,15 @@ jobs:
           disable_search: true
           files: projects/events-js/lcov.info
           flags: events-js
+          fail_ci_if_error: false
+      - name: Coverage of provider-js to Codecov
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/provider-js/lcov.info
+          flags: provider-js
           fail_ci_if_error: false
       - name: Coverage of the provider to Codecov
         if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
@@ -166,6 +179,8 @@ jobs:
           docker build -f deploy/web.Dockerfile --build-arg APP=website -t biatec-feature/website:dev .
       - run: npm ci && npm test
         working-directory: projects/events-js
+      - run: npm ci && npm test
+        working-directory: projects/provider-js
       - run: npm ci && npm test
         working-directory: projects/importer
       - run: node scripts/fetch-conformance.mjs

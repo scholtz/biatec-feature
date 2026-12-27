@@ -2,6 +2,7 @@
 #   rust                cargo llvm-cov over the whole workspace (all crates below)
 #   events-js           the tests of projects/events-js, measured on src/index.ts with c8
 #                       (Node's own report counts the lines of types as not covered)
+#   provider-js         the tests of projects/provider-js, measured like events-js
 #   terraform-provider  go test of projects/terraform-provider; acceptance tests need
 #                       Terraform and run in the end-to-end job, so they are not counted
 #
@@ -39,6 +40,8 @@ flag_management:
       paths: [projects/engine/, projects/proto/, projects/signing/, projects/control-plane/, projects/edge/]
     - name: events-js
       paths: [projects/events-js/src/]
+    - name: provider-js
+      paths: [projects/provider-js/src/]
     # Only the unit tests: the acceptance tests need Terraform and run in the end-to-end job,
     # so most of the provider counts as not covered.
     - name: terraform-provider
@@ -69,6 +72,7 @@ component_management:
     - { component_id: proto, name: Protocol, paths: [projects/proto/] }
     - { component_id: signing, name: Signing, paths: [projects/signing/] }
     - { component_id: events-js, name: Events for JavaScript, paths: [projects/events-js/] }
+    - { component_id: provider-js, name: Provider for Node.js, paths: [projects/provider-js/] }
     - { component_id: terraform-provider, name: Terraform provider, paths: [projects/terraform-provider/] }
 
 comment:

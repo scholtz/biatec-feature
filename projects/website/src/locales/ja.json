@@ -276,8 +276,6 @@
   "compare.observedText": "チェックで受け取った値と、テストしたバージョンです。",
   "compare.improve": "改善したい点",
   "compare.improveText": "テストとほかの製品のドキュメントから、Biatec Featureが後れを取っている点がわかります。効果が大きいと考えられる順に並べています。時期は未定です。",
-  "compare.improve.start.title": "サーバーなしでの起動。",
-  "compare.improve.start.text": "どのエッジにも接続できない状態でアプリケーションが起動すると、コード内の既定値が使われます。フラグのコピーをディスクに保存すれば、この問題を解消できます。",
   "compare.improve.split.title": "振り分けによる値であることの明示。",
   "compare.improve.split.text": "OFREPでは理由は`SPLIT`です。flagdのインプロセスのプロバイダーは`TARGETING_MATCH`を返します。",
   "compare.improve.provider.title": "独自のプロバイダー。",

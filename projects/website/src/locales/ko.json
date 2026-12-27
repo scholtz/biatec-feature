@@ -276,8 +276,6 @@
   "compare.observedText": "검사에서 받은 값과 테스트한 버전입니다.",
   "compare.improve": "개선하려는 점",
   "compare.improveText": "테스트 결과와 다른 제품의 문서를 보면 Biatec Feature가 뒤처진 부분을 알 수 있습니다. 가장 도움이 될 순서대로 정리했습니다. 일정은 아직 정해지지 않았습니다.",
-  "compare.improve.start.title": "서버 없이 시작하기.",
-  "compare.improve.start.text": "모든 엣지에 연결할 수 없을 때 애플리케이션을 시작하면 코드의 기본값이 사용됩니다. 플래그 사본을 디스크에 저장하면 이 문제를 해결할 수 있습니다.",
   "compare.improve.split.title": "분할로 정해진 값임을 알리기.",
   "compare.improve.split.text": "OFREP에서는 이유가 `SPLIT` 값입니다. flagd의 인프로세스 프로바이더는 `TARGETING_MATCH` 값을 반환합니다.",
   "compare.improve.provider.title": "자체 프로바이더.",

@@ -22,6 +22,8 @@ jobs:
       - run: node scripts/fetch-conformance.mjs
       - run: npm ci
         working-directory: projects/events-js
+      - run: npm ci
+        working-directory: projects/provider-js
       - run: npm ci && npm run up
         working-directory: projects/e2e
       - name: Compare
