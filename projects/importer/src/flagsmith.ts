@@ -202,7 +202,7 @@ function build(key: string, states: { default: Value; overrides: { segment: stri
 function stateOf(raw: Record<string, unknown>): Value {
   const multivariate = list(raw.multivariate_feature_state_values).filter(isObject).map((m) => {
     const option = isObject(m.multivariate_feature_option) ? m.multivariate_feature_option : {};
-    return { value: option.value ?? option.string_value, percentage: Number(m.percentage_allocation) };
+    return { value: option.value ?? option.string_value, percentage: (decimal(m.percentage_allocation) ?? Number.NaN) };
   });
   if (multivariate.some((m) => !Number.isFinite(m.percentage) || m.percentage < 0)) throw new Unmappable('a share of a multivariate feature is not a number');
   if (multivariate.some((m) => m.value === undefined || m.value === null)) throw new Unmappable('an option of a multivariate feature has no value');
@@ -281,7 +281,7 @@ function exportPlan(input: unknown[], environment: string): Plan {
     }
     try {
       const value = raw.value ?? raw.initial_value;
-      const multivariate = list(raw.multivariate).filter(isObject).map((m) => ({ value: m.value, percentage: Number(m.percentage_allocation) }));
+      const multivariate = list(raw.multivariate).filter(isObject).map((m) => ({ value: m.value, percentage: (decimal(m.percentage_allocation) ?? Number.NaN) }));
       const integer = raw.type === 'int';
       if (integer && (value === null || value === undefined || value === '')) throw new Unmappable('an integer has no value');
       if (integer && typeof value === 'string' && decimal(value) === undefined) throw new Unmappable(`'${value}' is not a number`);
