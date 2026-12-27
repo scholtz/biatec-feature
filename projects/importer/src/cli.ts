@@ -55,7 +55,7 @@ function report(plan: Plan): void {
     const where = [r.flag, r.environment].filter(Boolean).join(' / ');
     say(`  ${marks[r.level]} ${line(where ? `${where}: ${r.message}` : r.message)}`);
   }
-  const review = plan.remarks.filter((r) => r.level === 'review').length;
+  const review = plan.remarks.filter((r) => r.level === 'review' && r.environment !== undefined).length;
   if (review > 0) say(`\n${review} configurations are switched off until somebody has looked at them.`);
 }
 
@@ -103,10 +103,23 @@ async function main(): Promise<number> {
       complain(`Unknown source '${source}'.\n\n${USAGE}`);
       return 2;
   }
+  const mapped: Record<string, string> = {};
+  for (const mapping of values.map ?? []) {
+    const parts = mapping.split('=');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      complain(`--map wants from=to, for example production=prod, and not '${line(mapping)}'.`);
+      return 2;
+    }
+    if (parts[0] in mapped) {
+      complain(`--map names '${line(parts[0])}' twice.`);
+      return 2;
+    }
+    mapped[parts[0]] = parts[1];
+  }
   const known = new Set(plan.flags.flatMap((f) => Object.keys(f.environments)));
   for (const name of [...(values.skip ?? []), ...(values.map ?? []).map((m) => m.split('=')[0] ?? '')]) {
     if (!known.has(name)) {
-      complain(`The export has no environment '${name}'. It has: ${[...known].join(', ') || 'none'}.`);
+      complain(`The export has no environment '${line(name)}'. It has: ${[...known].map(line).join(', ') || 'none'}.`);
       return 2;
     }
   }
@@ -130,20 +143,7 @@ async function main(): Promise<number> {
     complain('\nSet the variable BIATEC_FEATURE_TOKEN to an API token.');
     return 2;
   }
-  const environments: Record<string, string> = {};
-  for (const mapping of values.map ?? []) {
-    const parts = mapping.split('=');
-    if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      complain(`--map wants from=to, for example production=prod, and not '${mapping}'.`);
-      return 2;
-    }
-    if (parts[0] in environments) {
-      complain(`--map names '${parts[0]}' twice.`);
-      return 2;
-    }
-    environments[parts[0]] = parts[1];
-  }
-  const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments, dryRun: !values.apply });
+  const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments: mapped, dryRun: !values.apply });
   const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
   if (values.json) {
     json({ plan, outcome });

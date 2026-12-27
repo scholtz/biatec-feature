@@ -1,4 +1,4 @@
-import type { Plan, PlannedFlag } from './plan.js';
+import { type Plan, type PlannedFlag, segmentsUsedBy } from './plan.js';
 
 export interface Target {
   /** Address of the control plane, for example `https://feature.example.com`. */
@@ -88,19 +88,6 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Keys of the segments that a flag refers to. */
-function usedSegments(flag: PlannedFlag): string[] {
-  const keys: string[] = [];
-  for (const config of Object.values(flag.environments ?? {})) {
-    for (const rule of config.rules ?? []) {
-      for (const condition of rule.conditions) {
-        if (condition.operator === 'in_segment' || condition.operator === 'not_in_segment') keys.push(...condition.values.map(String));
-      }
-    }
-  }
-  return keys;
-}
-
 /** Creates what is not there yet. Nothing that exists is changed. */
 export async function apply(plan: Plan, target: Target, options: Options = {}): Promise<Outcome> {
   const call = client(target, options.fetch ?? fetch);
@@ -170,7 +157,7 @@ export async function apply(plan: Plan, target: Target, options: Options = {}): 
       continue;
     }
     // A flag that points to a segment that is not there, or means something else, would be wrong.
-    const blocked = usedSegments(flag).find((key) => unusable.has(key));
+    const blocked = segmentsUsedBy(flag).find((key) => unusable.has(key));
     if (blocked !== undefined) {
       outcome.flags.failed.push(`${flag.key}: the segment '${blocked}': ${unusable.get(blocked)}`);
       continue;

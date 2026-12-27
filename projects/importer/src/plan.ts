@@ -101,11 +101,28 @@ export function isoTime(value: unknown): string {
 export function without(plan: Plan, skipped: string[]): Plan {
   if (skipped.length === 0) return plan;
   const drop = new Set(skipped);
+  const flags = plan.flags.map((f) => ({ ...f, environments: Object.fromEntries(Object.entries(f.environments).filter(([name]) => !drop.has(name))) }));
+  // Segments that only the skipped environments used are not needed.
+  const used = new Set(flags.flatMap(segmentsUsedBy));
   return {
     ...plan,
-    flags: plan.flags.map((f) => ({ ...f, environments: Object.fromEntries(Object.entries(f.environments).filter(([name]) => !drop.has(name))) })),
+    flags,
+    segments: plan.segments.filter((s) => used.has(s.key)),
     remarks: plan.remarks.filter((r) => r.environment === undefined || !drop.has(r.environment)),
   };
+}
+
+/** Keys of the segments that a flag refers to. */
+export function segmentsUsedBy(flag: PlannedFlag): string[] {
+  const keys: string[] = [];
+  for (const config of Object.values(flag.environments ?? {})) {
+    for (const rule of config.rules ?? []) {
+      for (const condition of rule.conditions) {
+        if (condition.operator === 'in_segment' || condition.operator === 'not_in_segment') keys.push(...condition.values.map(String));
+      }
+    }
+  }
+  return keys;
 }
 
 const NEGATING = new Set(['not_one_of', 'not_contains', 'not_starts_with', 'not_ends_with']);

@@ -100,14 +100,19 @@ interface Context {
   remarks: Remark[];
   /** Segments of the export that have their constraints, by id. */
   segments: Map<number, string>;
+  /** Ids of segments by the id of the strategy, from the list of links in the export. */
+  links: Map<string, number[]>;
 }
 
 /** A strategy as a rule that serves `on`, and the share of users that it takes. */
 function strategy(raw: Record<string, unknown>, context: Context): { rule: Rule; partial: boolean } | null {
-  const name = text(raw.name);
+  // The export names it `strategyName`, the API `name`.
+  const name = text(raw.strategyName) || text(raw.name);
   const parameters = isObject(raw.parameters) ? raw.parameters : {};
   const conditions: Condition[] = list(raw.constraints).map(constraint);
-  for (const id of list(raw.segments)) {
+  // The segments are in the strategy, or in a list of links of the export.
+  const linked = typeof raw.id === 'string' || typeof raw.id === 'number' ? (context.links.get(String(raw.id)) ?? []) : [];
+  for (const id of [...list(raw.segments), ...linked]) {
     const key = typeof id === 'number' ? context.segments.get(id) : undefined;
     if (!key) throw new Unmappable(`it uses a segment whose rules are not in the export (id ${String(id)})`);
     conditions.push({ attribute: '', operator: 'in_segment', values: [key] });
@@ -230,6 +235,12 @@ export function fromUnleash(input: unknown): Plan {
     if (!name) continue;
     environmentsOf.set(name, [...(environmentsOf.get(name) ?? []), raw]);
   }
+  const links = new Map<string, number[]>();
+  for (const raw of list(input.featureStrategySegments)) {
+    if (!isObject(raw) || typeof raw.segmentId !== 'number') continue;
+    const id = String(raw.featureStrategyId ?? '');
+    links.set(id, [...(links.get(id) ?? []), raw.segmentId]);
+  }
   const strategiesOf = new Map<string, Record<string, unknown>[]>();
   for (const raw of list(input.featureStrategies)) {
     if (!isObject(raw)) continue;
@@ -276,7 +287,7 @@ export function fromUnleash(input: unknown): Plan {
         continue;
       }
       const local: Remark[] = [];
-      const context: Context = { remarks: local, segments: segmentIds };
+      const context: Context = { remarks: local, segments: segmentIds, links };
       try {
         let own = list(environment.strategies).filter(isObject);
         if (own.length === 0) own = strategies.filter((s) => text(s.environment) === env);

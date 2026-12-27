@@ -357,3 +357,24 @@ test('flagsmith: an integer without a value stays a number, and shares are added
   assert.equal(p.flags[0].type, 'number');
   assert.equal(p.flags[1].environments.production.enabled, true);
 });
+
+test('unleash: the real export names the strategy strategyName and links segments in a list of its own', () => {
+  const p = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ id: 'abc', featureName: 'f', environment: 'production', strategyName: 'default', parameters: {}, constraints: [] }],
+    featureStrategySegments: [{ featureStrategyId: 'abc', segmentId: 3 }],
+    segments: [{ id: 3, name: 'Beta', constraints: [{ contextName: 'plan', operator: 'IN', values: ['pro'] }] }],
+  });
+  const config = p.flags[0].environments.production;
+  assert.deepEqual(config.rules[0].conditions, [{ attribute: '', operator: 'in_segment', values: ['beta'] }]);
+  assert.deepEqual(config.fallthrough, { variant: 'off' });
+});
+
+test('skipped environments take the segments that only they used', async () => {
+  const { without } = await import('../dist/plan.js');
+  const p = plan();
+  p.flags[0].environments.staging = { enabled: true, off_variant: null, rules: [], fallthrough: { variant: null } };
+  assert.equal(without(p, ['production']).segments.length, 0);
+  assert.equal(without(p, ['staging']).segments.length, 1);
+});
