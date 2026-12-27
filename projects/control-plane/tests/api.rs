@@ -1425,7 +1425,9 @@ async fn without_a_provider_no_message_is_sent() {
     test.ok(&acme, "POST", "/invitations", json!({"role": "viewer"})).await;
 }
 
-/// A configuration can destroy a flag and an environment at the same moment (issue 54).
+/// Deleting an archived flag and its environment at the same moment ends with both gone and
+/// with a hub that can still publish (issue 54). The environment is not protected, as only
+/// those can be deleted. The requests interleave at their awaits: this is best effort.
 #[tokio::test]
 async fn a_flag_and_its_environment_are_deleted_at_the_same_moment() {
     let (test, admin) = Test::new().await;
@@ -1466,6 +1468,10 @@ async fn a_flag_and_its_environment_are_deleted_at_the_same_moment() {
             "round {round}: {}",
             environment_result.1
         );
+        test.fails(&admin, "GET", &flag_path, none.clone(), "not_found").await;
+        let listed = test.ok(&admin, "GET", "/environments", none.clone()).await;
+        assert!(listed.as_array().unwrap().iter().all(|e| e["key"] != json!(environment)));
+        test.app.hub.refresh().await.unwrap();
     }
 }
 
