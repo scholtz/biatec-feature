@@ -40,10 +40,10 @@ async function read(path: string): Promise<unknown> {
 /** Text of the export is shown as it is, but without what a terminal would obey. */
 const plain = (text: string): string => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '?');
 /** One line, so that a name from the export cannot make lines of its own or reorder the text. */
-const line = (text: string): string => plain(text).replace(/[\n\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
+const line = (text: string): string => plain(text).replace(/[\n\u2028\u2029\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, '?');
 /** JSON as it is, but what could reorder text on a screen is written as an escape. */
 const json = (value: unknown): void =>
-  console.log(JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
+  console.log(JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
 const say = (text: string): void => console.log(plain(text));
 const complain = (text: string): void => console.error(plain(text));
 
@@ -103,6 +103,13 @@ async function main(): Promise<number> {
       complain(`Unknown source '${source}'.\n\n${USAGE}`);
       return 2;
   }
+  const known = new Set(plan.flags.flatMap((f) => Object.keys(f.environments)));
+  for (const name of [...(values.skip ?? []), ...(values.map ?? []).map((m) => m.split('=')[0] ?? '')]) {
+    if (!known.has(name)) {
+      complain(`The export has no environment '${name}'. It has: ${[...known].join(', ') || 'none'}.`);
+      return 2;
+    }
+  }
   plan = without(plan, values.skip ?? []);
   if (Boolean(values.url) !== Boolean(values.project)) {
     complain('\n--url and --project belong together.');
@@ -128,6 +135,10 @@ async function main(): Promise<number> {
     const parts = mapping.split('=');
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
       complain(`--map wants from=to, for example production=prod, and not '${mapping}'.`);
+      return 2;
+    }
+    if (parts[0] in environments) {
+      complain(`--map names '${parts[0]}' twice.`);
       return 2;
     }
     environments[parts[0]] = parts[1];

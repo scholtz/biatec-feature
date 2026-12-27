@@ -178,7 +178,7 @@ function build(key: string, states: { default: Value; overrides: { segment: stri
   const serveOf = (state: Value) => {
     if (state.multivariate.length > 0) {
       const shares = state.multivariate.map((m) => ({ variant: name(m.value), share: m.percentage }));
-      const used = shares.reduce((sum, s) => sum + s.share, 0);
+      const used = shares.reduce((sum, s) => sum + Math.round(s.share * 1000), 0) / 1000;
       if (used > 100) throw new Unmappable('the shares of a multivariate feature add up to more than 100');
       return { split: weights([{ variant: name(control), share: 100 - used }, ...shares]) };
     }
@@ -272,6 +272,7 @@ function exportPlan(input: unknown[], environment: string): Plan {
       const value = raw.value ?? raw.initial_value;
       const multivariate = list(raw.multivariate).filter(isObject).map((m) => ({ value: m.value, percentage: Number(m.percentage_allocation) }));
       const integer = raw.type === 'int';
+      if (integer && (value === null || value === undefined || value === '')) throw new Unmappable('an integer has no value');
       if (integer && typeof value === 'string' && decimal(value) === undefined) throw new Unmappable(`'${value}' is not a number`);
       const number = integer && typeof value === 'string' ? decimal(value) : value;
       if (typeof number === 'number' && !Number.isFinite(number)) throw new Unmappable(`'${String(value)}' is not a number`);

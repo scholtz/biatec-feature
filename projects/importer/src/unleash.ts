@@ -237,6 +237,11 @@ export function fromUnleash(input: unknown): Plan {
     strategiesOf.set(name, [...(strategiesOf.get(name) ?? []), raw]);
   }
 
+  const tagsOf = new Map<string, string[]>();
+  for (const t of list(input.featureTags)) {
+    if (isObject(t) && typeof t.featureName === 'string' && typeof t.tagValue === 'string') tagsOf.set(t.featureName, [...(tagsOf.get(t.featureName) ?? []), t.tagValue]);
+  }
+
   for (const raw of input.features) {
     if (!isObject(raw)) continue;
     const name = text(raw.name);
@@ -256,10 +261,7 @@ export function fromUnleash(input: unknown): Plan {
       type: 'boolean',
       kind: KINDS[type] ?? 'release',
       description: text(raw.description),
-      tags: list(input.featureTags)
-        .filter((t) => isObject(t) && t.featureName === name && typeof t.tagValue === 'string')
-        .map((t) => text((t as Record<string, unknown>).tagValue))
-        .slice(0, 20),
+      tags: (tagsOf.get(name) ?? []).slice(0, 20),
       environments: {},
     };
     const environments = environmentsOf.get(name) ?? [];

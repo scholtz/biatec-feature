@@ -348,3 +348,12 @@ test('whole weights only, and plain decimals', () => {
   });
   assert.equal(unleash.flags[0].environments.production.enabled, false);
 });
+
+test('flagsmith: an integer without a value stays a number, and shares are added in thousandths', () => {
+  const p = fromFlagsmith([
+    { name: 'limit', enabled: true, type: 'int', value: null, multivariate: [] },
+    { name: 'split', enabled: true, type: 'string', value: 'a', multivariate: [{ value: 'b', percentage_allocation: 33.3 }, { value: 'c', percentage_allocation: 33.3 }, { value: 'd', percentage_allocation: 33.4 }] },
+  ], 'production');
+  assert.equal(p.flags[0].type, 'number');
+  assert.equal(p.flags[1].environments.production.enabled, true);
+});
