@@ -48,7 +48,7 @@ new BiatecFeatureProvider({ address: 'edge:8013', url: 'http://edge:8080', key, 
 client.track('purchase', { targetingKey: user.id }, { value: 49.9 });
 ```
 
-Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
+Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent, and the provider says so once in its log. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
 
 ## Reasons
 
@@ -64,6 +64,7 @@ The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLI
 | `tls` | `true` for the certificates of the system, `{ rootCerts }` for your own |
 | `url` | Address of the HTTP port of the edge, for exposure and `track`. Without it nothing is sent |
 | `flushInterval` | Milliseconds between deliveries of events. Default 5000 |
+| `closeTimeout` | Milliseconds that `OpenFeature.close()` waits for the last events. Default 5000 |
 | `copy` | `{ directory, maxAge?, refresh? }`, see above |
 | `connectTimeout` | Milliseconds that the start waits for the edge before it looks at the copy. Default 2000 |
 | `backoff`, `maxBackoff` | Pause between connection attempts, doubling. Default 500 and 30000 ms |

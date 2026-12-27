@@ -44,10 +44,44 @@ test('every evaluation passes the hook of the collector', async () => {
   assert.deepEqual(collector.exposed, ['text', 'on']);
 });
 
-test('without an address for events, tracking and the hook do nothing', async () => {
-  const { client } = await connected();
+test('without an address for events, nothing is sent, and the provider says so once', async () => {
+  const warnings = [];
+  const { client } = await connected({ logger: { error() {}, warn: (m) => warnings.push(m), info() {}, debug() {} } });
   client.track('purchase', { targetingKey: 'u1' });
+  client.track('purchase', { targetingKey: 'u2' });
   assert.equal(await client.getStringValue('text', 'code'), 'hello');
+  assert.equal(warnings.filter((m) => m.includes('url')).length, 1);
+});
+
+test('a flag with a running experiment says it too, when evaluated', async () => {
+  const warnings = [];
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider({ ...options, logger: { error() {}, warn: (m) => warnings.push(m), info() {}, debug() {} } }, { source });
+  const { client, ready } = await start(provider);
+  source.snapshot(JSON.stringify({ flags: { f: { state: 'ENABLED', variants: { a: 1 }, defaultVariant: 'a', metadata: { biatecExposure: true } } } }));
+  await ready;
+  await client.getNumberValue('f', 0, { targetingKey: 'u' });
+  await client.getNumberValue('f', 0, { targetingKey: 'u2' });
+  assert.equal(warnings.filter((m) => m.includes('url')).length, 1);
+});
+
+test('a key with a line break is trimmed for the events as well', async () => {
+  const received = [];
+  const server = http.createServer((request, response) => { received.push(request.headers.authorization); request.resume(); response.writeHead(202).end(); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { client, provider } = await connected({ key: 'server-key\n', url: `http://127.0.0.1:${server.address().port}`, flushInterval: 20 });
+  client.track('purchase', { targetingKey: 'u1' });
+  await provider.onClose();
+  await new Promise((resolve) => server.close(resolve));
+  assert.deepEqual(received, ['Bearer server-key']);
+});
+
+test('closing does not wait for ever for a collector that does not finish', async () => {
+  const hanging = { hook: {}, track() {}, close: () => new Promise(() => {}) };
+  const { provider } = await connected({ closeTimeout: 30 }, { collector: () => hanging });
+  const started = Date.now();
+  await provider.onClose();
+  assert.ok(Date.now() - started < 1000);
 });
 
 test('closing delivers what is left, and a new start has a new collector', async () => {

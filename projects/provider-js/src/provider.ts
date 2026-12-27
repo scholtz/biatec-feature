@@ -41,6 +41,8 @@ export interface BiatecFeatureOptions extends GrpcSourceOptions {
   url?: string;
   /** Milliseconds between deliveries of events. */
   flushInterval?: number;
+  /** Milliseconds that closing waits for the last events. Default 5000. */
+  closeTimeout?: number;
   logger?: Logger;
 }
 
@@ -62,6 +64,7 @@ export interface Parts {
 
 const DEFAULT_CONNECT_TIMEOUT = 2000;
 const DEFAULT_REFRESH = 5 * 60_000;
+const DEFAULT_CLOSE_TIMEOUT = 5000;
 const FUTURE_TOLERANCE = 60_000;
 // Whatever the settings say, the copy is not written more often than this.
 const MIN_REFRESH = 1000;
@@ -103,6 +106,7 @@ export class BiatecFeatureProvider implements Provider {
   private readonly now: () => number;
   private readonly createCollector?: () => Collector;
   private collector?: Collector;
+  private warnedEvents = false;
   private flags: Flags;
   private context: Record<string, unknown> = {};
   private phase: Phase = 'starting';
@@ -125,18 +129,31 @@ export class BiatecFeatureProvider implements Provider {
       : undefined);
     this.flags = new Flags(this.logger);
     const { url, key, flushInterval } = options;
-    this.createCollector = parts.collector ?? (url ? () => new FeatureEvents({ baseUrl: url, key, flushInterval }) as Collector : undefined);
+    this.createCollector = parts.collector ?? (url ? () => new FeatureEvents({ baseUrl: url, key: String(key).trim(), flushInterval }) as Collector : undefined);
     this.hooks = [
       // Values that the edge adds, such as the region, win over those of the application.
       { before: () => this.context as EvaluationContext },
       // The exposure of experiments, for flags that the edge does not evaluate.
-      { after: (context, details, hints) => this.collector?.hook.after?.(context, details, hints) },
+      {
+        after: (context, details, hints) => {
+          if (!this.collector && details.flagMetadata?.biatecExposure === true) this.noEvents();
+          this.collector?.hook.after?.(context, details, hints);
+        },
+      },
     ];
   }
 
   /** Lets `client.track()` of OpenFeature reach the edge. Events without a targeting key belong to nobody and are left out. */
   track(name: string, context: EvaluationContext, details?: TrackingEventDetails): void {
+    if (!this.collector) this.noEvents();
     if (context.targetingKey) this.collector?.track(name, context.targetingKey, details?.value);
+  }
+
+  /** Experiment data that goes nowhere is a mistake that nothing else would show. Said once. */
+  private noEvents(): void {
+    if (this.warnedEvents) return;
+    this.warnedEvents = true;
+    this.logger.warn('Biatec Feature: exposures and tracked events are not sent, because the option url is not set');
   }
 
   async initialize(): Promise<void> {
@@ -178,7 +195,15 @@ export class BiatecFeatureProvider implements Provider {
     this.first.reject(new GeneralError('the provider was closed'));
     const { collector } = this;
     this.collector = undefined;
-    await Promise.all([this.saving, collector?.close().catch(() => undefined)]);
+    // A server that does not answer must not keep the application from stopping.
+    const limit = this.options.closeTimeout ?? DEFAULT_CLOSE_TIMEOUT;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const delivered = collector ? Promise.race([
+      collector.close().catch(() => undefined),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, limit); }),
+    ]) : undefined;
+    await Promise.all([this.saving, delivered]);
+    clearTimeout(timer);
     // A provider that is started again starts from nothing.
     this.flags = new Flags(this.logger);
     this.context = {};

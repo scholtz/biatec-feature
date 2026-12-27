@@ -3,19 +3,24 @@ import { createServer } from 'node:http';
 import { after, before, beforeEach, test } from 'node:test';
 import { FeatureEvents } from '../dist/index.js';
 
-let server, baseUrl, requests, status;
+let server, baseUrl, requests, status, delay, active, overlapped;
 
 before(async () => {
   server = createServer(async (request, response) => {
     let body = '';
     for await (const part of request) body += part;
     requests.push({ url: request.url, key: request.headers.authorization, ...JSON.parse(body) });
+    active++;
+    if (active > 1) overlapped = true;
+    if (delay === Infinity) return;
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    active--;
     response.writeHead(status).end();
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   baseUrl = `http://127.0.0.1:${server.address().port}/`;
 });
-beforeEach(() => { requests = []; status = 202; });
+beforeEach(() => { requests = []; status = 202; delay = 0; active = 0; overlapped = false; });
 after(() => server.close());
 
 const create = (options) => new FeatureEvents({ baseUrl, key: 'bfs_test', flushInterval: 60_000, ...options });
@@ -173,7 +178,45 @@ test('metrics come after the exposures of the same people, also when the exposur
   assert.ok(requests.length >= 3);
   assert.equal(requests.reduce((sum, r) => sum + r.exposures.length, 0), 120);
   assert.equal(requests.reduce((sum, r) => sum + r.metrics.length, 0), 120);
-  // No metric before the last exposure.
-  const last = requests.findLastIndex((r) => r.exposures.length > 0);
-  assert.ok(requests.slice(0, last).every((r) => r.metrics.length === 0));
+  // Every metric comes in the request of its exposure, or later.
+  const exposed = new Set();
+  for (const request of requests) {
+    for (const exposure of request.exposures) exposed.add(exposure.targetingKey);
+    for (const metric of request.metrics) assert.ok(exposed.has(metric.targetingKey), metric.targetingKey);
+  }
+});
+
+test('deliveries do not overlap, so a metric cannot overtake the exposure before it', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  delay = 60;
+  events.hook.after({ context: { targetingKey: 'u1', plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  const first = events.flush();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  events.track('click', 'u1');
+  await Promise.all([first, events.flush(), events.close()]);
+  assert.equal(overlapped, false);
+  assert.deepEqual(requests.map((r) => [r.exposures.length, r.metrics.length]), [[1, 0], [0, 1]]);
+});
+
+test('a metric is not held back by exposures that were recorded after it', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  events.hook.after({ context: { targetingKey: 'early', plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  events.track('click', 'early');
+  for (let i = 0; i < 120; i++) events.hook.after({ context: { targetingKey: `late${i}`, plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+  await events.close();
+  assert.ok(requests.length >= 3);
+  // The first request already has the metric, with the exposure before it.
+  assert.deepEqual([requests[0].exposures[0].targetingKey, requests[0].metrics.map((m) => m.targetingKey)], ['early', ['early']]);
+});
+
+test('a server that does not answer does not hold the delivery for ever', async () => {
+  const events = create({ timeout: 80 });
+  delay = Infinity;
+  events.track('click', 'u1');
+  await events.close();
+  delay = 0;
+  await events.close();
+  assert.deepEqual(requests.map((r) => r.metrics.length), [1, 1]);
 });
