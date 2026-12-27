@@ -273,9 +273,13 @@ test('a webhook with a test message', async () => {
   const receiver = createServer(async (request, response) => {
     let body = '';
     for await (const part of request) body += part;
-    messages.push(JSON.parse(body));
-    // Slow enough to see the page while the message is on its way.
-    setTimeout(() => response.writeHead(answer).end(), 4000);
+    const message = JSON.parse(body);
+    const isTest = message.type === 'webhook.test';
+    messages.push(message);
+    // Slow enough to see the page while the test message is on its way. Other changes that
+    // the webhook gets, when it wants all of them, are accepted at once: tests that run at the
+    // same time make many, and they would go out one after another.
+    setTimeout(() => response.writeHead(isTest ? answer : 204).end(), isTest ? 4000 : 0);
   });
   await new Promise((resolve) => receiver.listen(0, '0.0.0.0', resolve));
   try {
@@ -303,7 +307,8 @@ test('a webhook with a test message', async () => {
     await page.getByText('Attempts: 1').waitFor();
     assert.equal(await page.getByText('Next attempt').count(), 0, 'it is being sent now');
     await page.getByText('Delivered', { exact: true }).waitFor();
-    assert.deepEqual(messages.map(({ type, data }) => [type, data.target]), [['webhook.test', name]]);
+    const tests = messages.filter(({ type }) => type === 'webhook.test');
+    assert.deepEqual(tests.map(({ type, data }) => [type, data.target]), [['webhook.test', name]]);
     await picture('webhooks');
 
     await row.getByRole('button', { name: 'Edit' }).click();
