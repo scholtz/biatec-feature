@@ -11,7 +11,8 @@ use crate::db::{
 #[async_trait]
 impl Accounts for SqlServer {
     async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>> {
-        let row = sql("select id, name, organization, owner, role, project, environment
+        let row =
+            sql("select id, name, organization, owner, permissions, role, project, environment
              from organization_tokens t
              where hash = @P1 and (expires_at is null or expires_at > sysutcdatetime())
                and not exists (select 1 from organizations

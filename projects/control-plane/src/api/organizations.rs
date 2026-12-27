@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{Body, created, valid_name};
 use crate::App;
-use crate::auth::{self, OPERATOR, Principal, Role, SESSION_COOKIE, secret};
+use crate::auth::{self, OPERATOR, Permission, Principal, Role, SESSION_COOKIE, secret};
 use crate::change::{AuditEntry, audit, name, republish};
 use crate::db::{
     InvitationRecord, NewInvitation as InvitationToInsert, NewRole, OrganizationRecord,
@@ -150,7 +150,7 @@ pub async fn update(
     principal: Principal,
     Body(body): Body<OrganizationUpdate>,
 ) -> Result<Json<OrganizationRecord>> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::OrganizationManage, None, None)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
     principal.still_administrator(&mut *tx, None, None).await?;
@@ -180,7 +180,7 @@ pub async fn delete(
     principal: Principal,
     Body(body): Body<Selection>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::OrganizationManage, None, None)?;
     if principal.organization == OPERATOR || body.organization != principal.organization {
         return Err(Error::Conflict(Message::OrganizationNotConfirmed));
     }
@@ -236,8 +236,10 @@ pub async fn invitations(
     State(app): State<App>,
     principal: Principal,
 ) -> Result<Json<Vec<InvitationRecord>>> {
-    principal.require(Role::Admin, None, None)?;
-    Ok(Json(app.db.invitations(&principal.organization).await?))
+    principal.require_somewhere(Permission::MembersManage)?;
+    let mut all = app.db.invitations(&principal.organization).await?;
+    all.retain(|i| principal.permits(Permission::MembersManage, i.project.as_deref(), None));
+    Ok(Json(all))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -253,11 +255,14 @@ pub async fn invite(
     principal: Principal,
     Body(body): Body<NewInvitation>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    let project = body.project.as_deref();
+    principal.require_permission(Permission::MembersManage, project, None)?;
+    // Nobody invites with more than they have.
+    principal.require_to_give(body.role.permissions(), project, None)?;
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    limits::lock(&mut *tx, &principal.organization, project).await?;
+    principal.still_administrator(&mut *tx, project, None).await?;
     let id = Uuid::new_v4();
     let row = InvitationToInsert {
         id,
@@ -290,11 +295,14 @@ pub async fn revoke_invitation(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_somewhere(Permission::MembersManage)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
     let project = tx.invitation_project(&principal.organization, id).await?;
+    if !principal.permits(Permission::MembersManage, project.as_deref(), None) {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
+    principal.still_administrator(&mut *tx, project.as_deref(), None).await?;
     tx.delete_invitation(&principal.organization, id).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
@@ -331,7 +339,8 @@ pub async fn accept(
     // not be able to return with an invitation of their own.
     let invitation = tx.open_invitation(&hash).await?;
     let invitation = invitation.ok_or(Error::NotFound(Message::InvitationInvalid))?;
-    if !tx.is_administrator(&invitation.creator, &organization, None, None).await? {
+    // Within the project of the invitation, whoever manages only it counts too.
+    if !tx.is_administrator(&invitation.creator, &organization, project.as_deref(), None).await? {
         return Err(Error::NotFound(Message::InvitationInvalid));
     }
     tx.delete_invitation(&organization, invitation.id).await?;

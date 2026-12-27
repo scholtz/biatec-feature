@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Binding, Invitation, Role, User } from '../api';
-import { attempt, getNew, isOperator, state } from '../state';
+import { attempt, getNew, isOperator, permits, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import TokensPanel from '../components/TokensPanel.vue';
@@ -27,8 +27,10 @@ const binding = reactive({ kind: isOperator.value ? 'group' : 'user', group_name
 const invitation = reactive({ role: 'editor' as Role, project: null as string | null });
 
 async function load() {
+  // Those who manage only a project do not see all accounts of the installation.
+  const members = !isOperator.value || permits('members_manage');
   [users.value, bindings.value, invitations.value] = await Promise.all([
-    get<User[]>('/users'), get<Binding[]>('/role-bindings'), getNew<Invitation>('/invitations'),
+    members ? get<User[]>('/users') : Promise.resolve([]), get<Binding[]>('/role-bindings'), getNew<Invitation>('/invitations'),
   ]);
 }
 onMounted(() => attempt(load));

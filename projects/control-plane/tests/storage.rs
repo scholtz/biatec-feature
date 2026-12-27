@@ -549,6 +549,7 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
         created_by: "",
         owner: Some("user:x"),
         expires_in_days: None,
+        permissions: None,
     };
     tx.insert_token(&new).await.unwrap();
     tx.commit().await.unwrap();

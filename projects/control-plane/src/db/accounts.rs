@@ -50,6 +50,8 @@ pub struct TokenHolder {
     pub organization: String,
     /// `None` for one of a version that did not store it.
     pub owner: Option<String>,
+    /// A list of permissions, `None` for all of the role.
+    pub permissions: Option<serde_json::Value>,
     pub grant: GrantRecord,
 }
 

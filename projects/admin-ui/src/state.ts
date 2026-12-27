@@ -1,6 +1,6 @@
 import { computed, reactive, readonly, ref } from 'vue';
 import { ApiError, actIn, applyChange, get, request } from './api';
-import type { Change, Environment, Methods, Organization, Principal, Project, Role } from './api';
+import type { Change, Environment, Methods, Organization, Permission, Principal, Project, Role } from './api';
 import { t } from './i18n';
 
 export const state = reactive({
@@ -80,6 +80,13 @@ export function can(role: Role, project?: string, environment?: string) {
       ranks.indexOf(g.role) >= ranks.indexOf(role) &&
       (g.project === null || g.project === project) &&
       (g.environment === null || g.environment === environment),
+  );
+}
+
+/** Whether the person has the permission in some project or, without `somewhere`, in all of them. */
+export function permits(permission: Permission, project?: string, somewhere = false) {
+  return !!state.me?.grants.some(
+    (g) => g.permissions.includes(permission) && (somewhere || g.project === null || g.project === project),
   );
 }
 

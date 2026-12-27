@@ -1194,6 +1194,74 @@ async fn an_invitation_of_a_token_ends_with_the_rights_of_its_owner() {
     test.fails(&bob, "POST", "/invitations/accept", accept, "not_found").await;
 }
 
+#[tokio::test]
+async fn the_administrator_of_a_project_delegates_within_it() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    test.ok(&admin, "POST", "/projects", json!({"key": "blog", "name": "Blog"})).await;
+    let none = json!({});
+    let pia = test.user(&admin, "pia", "admin", json!({"project": "shop"})).await;
+    let eva = test.user(&admin, "eva", "viewer", json!({"project": "blog"})).await;
+
+    // They see and change the roles within their project, and nothing else.
+    let bindings = test.ok(&pia, "GET", "/role-bindings", none.clone()).await;
+    assert!(bindings.as_array().unwrap().iter().all(|b| b["project"] == "shop"), "{bindings}");
+    let users = test.ok(&admin, "GET", "/users", none.clone()).await;
+    let eva_id =
+        users.as_array().unwrap().iter().find(|u| u["username"] == "eva").unwrap()["id"].clone();
+    let give =
+        |role: &str, project: Value| json!({"user_id": eva_id, "role": role, "project": project});
+    let given = test.ok(&pia, "POST", "/role-bindings", give("editor", json!("shop"))).await;
+    test.fails(&pia, "POST", "/role-bindings", give("viewer", Value::Null), "forbidden").await;
+    test.fails(&pia, "POST", "/role-bindings", give("viewer", json!("blog")), "not_found").await;
+    test.ok(&eva, "GET", "/projects/shop/flags", none.clone()).await;
+    let path = format!("/role-bindings/{}", given["id"].as_str().unwrap());
+    test.ok(&pia, "DELETE", &path, none.clone()).await;
+    let org_wide = bindings_of(&test, &admin, "admin").await;
+    test.fails(&pia, "DELETE", &format!("/role-bindings/{org_wide}"), none.clone(), "not_found")
+        .await;
+
+    // Invitations: only to their project, and never with more than they have.
+    let invite = |project: Value| json!({"role": "editor", "project": project});
+    test.ok(&pia, "POST", "/invitations", invite(json!("shop"))).await;
+    test.fails(&pia, "POST", "/invitations", invite(Value::Null), "forbidden").await;
+    test.fails(&pia, "POST", "/invitations", invite(json!("blog")), "not_found").await;
+    // The administrator of one project does not manage the organization.
+    for path in ["/webhooks", "/audit"] {
+        test.fails(&pia, "GET", path, none.clone(), "forbidden").await;
+    }
+
+    // A token with fewer permissions than its role: reads the audit log, changes nothing.
+    let wish = json!({"name": "audit", "role": "admin", "permissions": ["audit_read"]});
+    let token =
+        User(test.ok(&admin, "POST", "/tokens", wish).await["token"].as_str().unwrap().into());
+    test.ok(&token, "GET", "/audit", none.clone()).await;
+    test.fails(&token, "GET", "/webhooks", none.clone(), "forbidden").await;
+    test.fails(
+        &token,
+        "POST",
+        "/role-bindings",
+        json!({"group_name": "x", "role": "viewer"}),
+        "forbidden",
+    )
+    .await;
+    let flag = json!({"key": "x", "type": "boolean"});
+    test.fails(&token, "POST", "/projects/shop/flags", flag, "forbidden").await;
+    // And a person cannot give a token more than they have.
+    let wish = json!({"name": "more", "role": "admin", "project": "shop"});
+    test.ok(&pia, "POST", "/tokens", wish).await;
+    let wish = json!({"name": "more", "role": "editor", "project": "blog"});
+    test.fails(&eva, "POST", "/tokens", wish, "forbidden").await;
+}
+
+/// The id of the role binding of the first person with this role in the whole organization.
+async fn bindings_of(test: &Test, admin: &User, role: &str) -> String {
+    let all = test.ok(admin, "GET", "/role-bindings", json!({})).await;
+    let found =
+        all.as_array().unwrap().iter().find(|b| b["role"] == role && b["project"].is_null());
+    found.unwrap()["id"].as_str().unwrap().to_owned()
+}
+
 /// Another person with an organization of their own, which has one project.
 async fn stranger(test: &Test, admin: &User, name: &str) -> User {
     test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;

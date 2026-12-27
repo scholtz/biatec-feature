@@ -38,7 +38,7 @@ impl Catalog for Postgres {
     async fn tokens(&self, organization: &str) -> Result<Vec<TokenRecord>> {
         let rows = sqlx::query_as(
             "select id, name, hint, role, project, environment, organization, created_by,
-                 owner, created_at, expires_at
+                 owner, permissions, created_at, expires_at
              from organization_tokens where organization = $1 order by created_at",
         );
         Ok(rows.bind(organization).fetch_all(&self.pool).await?)

@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role, hint, secret};
+use crate::auth::{Permission, Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit};
 use crate::db::{
     AuditFilter, AuditRecord, EdgeKeyRecord, EdgeRecord, EnvironmentRecord, EnvironmentSummary,
@@ -280,11 +280,11 @@ pub async fn audit_log(
 ) -> Result<Json<Vec<AuditRecord>>> {
     match &query.project {
         // An administrator can also look for a project that was deleted.
-        Some(project) if !principal.can(Role::Admin, None, None) => {
+        Some(project) if !principal.permits(Permission::AuditRead, None, None) => {
             principal.require_view(project)?
         }
         // Without a filter the log shows access changes of everybody.
-        _ => principal.require(Role::Admin, None, None)?,
+        _ => principal.require_permission(Permission::AuditRead, None, None)?,
     }
     let filter = AuditFilter {
         organization: &principal.organization,

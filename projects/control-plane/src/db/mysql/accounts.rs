@@ -9,7 +9,7 @@ use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder
 impl Accounts for MySql {
     async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>> {
         let row = sqlx::query_as(
-            "select id, name, organization, owner, role, project, environment
+            "select id, name, organization, owner, permissions, role, project, environment
              from organization_tokens t
              where hash = ? and (expires_at is null or expires_at > now(6))
                and not exists (select 1 from organizations where `key` = t.organization and blocked)",

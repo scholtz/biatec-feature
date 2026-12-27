@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role};
+use crate::auth::{Permission, Principal};
 use crate::change::{AuditEntry, audit, name};
 use crate::db::{
     DeliveryRecord, NewWebhook as WebhookToInsert, Transaction, WebhookRecord, WebhookSettings,
@@ -94,7 +94,7 @@ pub async fn list(
     State(app): State<App>,
     principal: Principal,
 ) -> Result<Json<Vec<WebhookRecord>>> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::WebhooksManage, None, None)?;
     Ok(Json(app.db.webhooks(&principal.organization).await?))
 }
 
@@ -103,7 +103,7 @@ pub async fn deliveries(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<DeliveryRecord>>> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::WebhooksManage, None, None)?;
     let organization = &principal.organization;
     if !app.db.webhooks(organization).await?.iter().any(|webhook| webhook.id == id) {
         return Err(Error::NotFound(Message::ItemNotFound));
@@ -116,7 +116,7 @@ pub async fn create(
     principal: Principal,
     Body(body): Body<NewWebhook>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::WebhooksManage, None, None)?;
     let organization = &principal.organization;
     let label = super::valid_name(&body.name)?;
     let url = valid_url(app.webhook_targets, organization, &body.url)?;
@@ -157,7 +157,7 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Body(body): Body<WebhookUpdate>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::WebhooksManage, None, None)?;
     let organization = &principal.organization;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
@@ -225,7 +225,7 @@ pub async fn delete(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::WebhooksManage, None, None)?;
     let organization = &principal.organization;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;
@@ -250,7 +250,7 @@ pub async fn test(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::WebhooksManage, None, None)?;
     let organization = &principal.organization;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, organization, None).await?;

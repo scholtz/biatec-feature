@@ -38,7 +38,7 @@ impl Catalog for SqlServer {
     async fn tokens(&self, organization: &str) -> Result<Vec<TokenRecord>> {
         let rows =
             sql("select id, name, hint, role, project, environment, organization, created_by,
-                 owner, created_at, expires_at
+                 owner, permissions, created_at, expires_at
              from organization_tokens where organization = @P1 order by created_at");
         rows.bind(organization).all(&mut self.connection().await?).await
     }
