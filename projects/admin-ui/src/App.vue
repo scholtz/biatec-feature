@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Boxes, Braces, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
+import { Bot, Boxes, Braces, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
@@ -75,6 +75,7 @@ async function logout() {
         <RouterLink v-if="isOperator && state.me?.grants.length" to="/environments"><Server />{{ t('environments.title') }}</RouterLink>
         <RouterLink v-if="permits('members_manage', undefined, true)" to="/access"><UsersRound />{{ t('access.title') }}</RouterLink>
         <RouterLink v-else-if="state.me?.grants.length" to="/tokens"><KeyRound />{{ t('access.tokens') }}</RouterLink>
+        <RouterLink v-if="state.me?.grants.length" to="/assistants"><Bot />{{ t('assistants.title') }}</RouterLink>
         <RouterLink v-if="permits('webhooks_manage')" to="/webhooks"><Webhook />{{ t('webhooks.title') }}</RouterLink>
         <RouterLink v-if="permits('organization_manage', undefined, true)" to="/mail"><Mail />{{ t('mail.title') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
