@@ -69,6 +69,7 @@
   "SecondPersonRequired": "bunu ikinci bir kişinin onaylaması gerekiyor",
   "PersonUnknown": "önceki bir sürüm bu token'ı kimin oluşturduğunu kaydetmedi. Token'ı ve önerilerini yeniden oluşturun",
   "MailNotSetUp": "bu kurulum e-posta göndermiyor",
+  "MailTooSoon": "yeni bir kuruluş henüz e-posta gönderemez, davet bağlantısını kendiniz iletin",
   "ExperimentsOff": "deneyler kapalı",
   "MetricRequired": "koruma metriği olmayan en az bir metrik gerekli",
   "MetricEventLength": "metrik olayları 1 ile 100 karakter arasında olmalıdır",

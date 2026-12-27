@@ -32,6 +32,7 @@ onMounted(() => attempt(load));
 // Switching with unsaved changes asks first.
 let shown = { kind: kind.value, lang: lang.value };
 watch([kind, lang], () => {
+  if (kind.value === shown.kind && lang.value === shown.lang) return;
   if (dirty.value && !confirm(t('mail.confirmDiscard'))) {
     [kind.value, lang.value] = [shown.kind, shown.lang];
     return;

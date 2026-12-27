@@ -119,7 +119,9 @@ pub fn check(kind: &Kind, text: &Text) -> Result<(), String> {
             match piece {
                 Piece::Placeholder(name) if kind.placeholders.contains(&name) => {}
                 Piece::Placeholder(name) => return Err(format!("{{{name}}} is not known here")),
-                Piece::Stray => return Err("a { must be a placeholder such as {link}".into()),
+                Piece::Stray => {
+                    return Err("{ and } are only for placeholders such as {link}".into());
+                }
                 Piece::Text(_) => {}
             }
         }
@@ -232,7 +234,9 @@ pub fn render(text: &Text, values: &[(&str, &str)]) -> Rendered {
     let html = html.replace("\r\n", "\n");
     let paragraphs: Vec<String> = html
         .split("\n\n")
-        .map(|paragraph| format!("<p>{}</p>", paragraph.trim().replace('\n', "<br>\n")))
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(|paragraph| format!("<p>{}</p>", paragraph.replace('\n', "<br>\n")))
         .collect();
     Rendered {
         subject: tidy(&plain(&text.subject)),

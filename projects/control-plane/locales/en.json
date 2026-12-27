@@ -69,6 +69,7 @@
   "SecondPersonRequired": "a second person has to approve this",
   "PersonUnknown": "an earlier version did not store who created this token. Create the token and its proposals again",
   "MailNotSetUp": "this installation does not send e-mail",
+  "MailTooSoon": "a new organization cannot send e-mail yet, give the link of the invitation to the invitee yourself",
   "ExperimentsOff": "experiments are switched off",
   "MetricRequired": "at least one metric that is not a guardrail is required",
   "MetricEventLength": "metric events must have 1 to 100 characters",

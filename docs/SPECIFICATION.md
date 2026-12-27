@@ -296,7 +296,7 @@ The control plane sends messages by e-mail, for now invitations: an administrato
 
 - Each message has a text for each of the 17 languages. An administrator of the organization (permission `organization_manage`) changes the subject and the text per language in the GUI, sees a preview, and restores the original. Placeholders in `{}` (`organization`, `inviter`, `role`, `days`, `link`) are filled in as plain text: values are escaped in the HTML part, nothing is evaluated, and `{link}` is required in an invitation.
 - The link points to `PUBLIC_URL` and carries the secret after `#`, so it is in no server log.
-- An organization sends at most 20 messages a day (the operator's own organization has no limit), counted in the audit log as `mail`.
+- Every message ends with a line that the organization cannot change: who sent it, and that the text is the organization's. A new organization sends no mail in its first 24 hours. An organization sends at most 20 messages a day (the operator's own organization has no limit), counted in the audit log as `mail`.
 
 ## 5. Non-functional requirements
 

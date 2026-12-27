@@ -69,6 +69,7 @@
   "SecondPersonRequired": "musi to zatwierdzić druga osoba",
   "PersonUnknown": "wcześniejsza wersja nie zapisała, kto utworzył ten token. Utwórz ponownie token i jego propozycje",
   "MailNotSetUp": "ta instalacja nie wysyła e-maili",
+  "MailTooSoon": "nowa organizacja nie może jeszcze wysyłać e-maili, przekaż link do zaproszenia samodzielnie",
   "ExperimentsOff": "eksperymenty są wyłączone",
   "MetricRequired": "wymagana jest co najmniej jedna metryka, która nie jest metryką ochronną",
   "MetricEventLength": "nazwy zdarzeń metryk muszą mieć od 1 do 100 znaków",

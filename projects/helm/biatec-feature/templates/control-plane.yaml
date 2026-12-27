@@ -73,6 +73,7 @@ spec:
             - { name: WEBHOOK_PRIVATE_NETWORK, value: {{ .Values.webhooks.privateNetwork | quote }} }
             - { name: MAIL_PROVIDER, value: {{ .Values.mail.provider | quote }} }
             {{- if ne .Values.mail.provider "none" }}
+            {{- $_ := required "ingress.host is required for mail, the links in the messages point to it" .Values.ingress.host }}
             - { name: MAIL_FROM, value: {{ required "mail.from is required" .Values.mail.from | quote }} }
             - { name: MAIL_FROM_NAME, value: {{ .Values.mail.fromName | quote }} }
             {{- end }}

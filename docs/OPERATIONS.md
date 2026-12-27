@@ -155,7 +155,7 @@ Assistants connect to `/api/v1/mcp` with an API token. Nothing has to be switche
 
 ### E-mail
 
-Invitations can be sent by e-mail. Set `MAIL_PROVIDER` to `smtp` or `sendgrid` (default: `none`), and `MAIL_FROM` (address of the sender), optionally `MAIL_FROM_NAME`. `PUBLIC_URL` is required, the links in the messages point to it.
+Invitations can be sent by e-mail. Set `MAIL_PROVIDER` to `smtp` or `sendgrid` (default: `none`), and `MAIL_FROM` (address of the sender), optionally `MAIL_FROM_NAME`. `PUBLIC_URL` is required, the links in the messages point to it. An organization that others created sends no mail before it is 24 hours old (`MAIL_NEW_ORGANIZATION_HOURS`), so that deleting and creating one again gives no new daily allowance; the organization of the operator is not limited.
 
 | Provider | Setting |
 |----------|---------|

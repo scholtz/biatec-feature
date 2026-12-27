@@ -305,6 +305,10 @@ pub async fn invite(
     audit(&mut *tx, entry).await?;
     let organization = tx.organization(&principal.organization).await?;
     if address.is_some() {
+        let waited = organization.created_at.is_older_than(app.auth.mail_wait);
+        if !waited && principal.organization != crate::auth::OPERATOR {
+            return Err(Error::Conflict(Message::MailTooSoon));
+        }
         limits::mail(&mut *tx, &principal.organization).await?;
         let entry = AuditEntry {
             organization: Some(&principal.organization),

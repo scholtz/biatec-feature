@@ -72,6 +72,7 @@ fn configuration(id_claim: IdClaim) -> Config {
             max_organizations: 200,
             links: Default::default(),
             public_url: Some("https://feature.example".into()),
+            mail_wait: std::time::Duration::ZERO,
             scim: Some(ScimConfig { url: SCIM.into(), id_claim }),
         },
         providers: Default::default(),
@@ -1391,6 +1392,23 @@ async fn an_organization_changes_the_texts_of_its_messages() {
 }
 
 #[tokio::test]
+async fn a_new_organization_sends_no_mail_at_first() {
+    let (mut test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let mut auth = (*test.app.auth).clone();
+    auth.mail_wait = std::time::Duration::from_secs(24 * 3600);
+    test.router = api::router(App { auth: Arc::new(auth), ..test.app.clone() });
+    let by_mail = json!({"role": "viewer", "email": "eva@example.com"});
+    test.fails(&acme, "POST", "/invitations", by_mail, "conflict").await;
+    assert!(test.mail.sent().is_empty());
+    // The organization of the operator has no such wait, and links work for everybody.
+    test.ok(&acme, "POST", "/invitations", json!({"role": "viewer"})).await;
+    let operator_mail = json!({"role": "viewer", "email": "eva@example.com"});
+    test.ok(&operator, "POST", "/invitations", operator_mail).await;
+    assert_eq!(test.mail.sent().len(), 1);
+}
+
+#[tokio::test]
 async fn without_a_provider_no_message_is_sent() {
     let (mut test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;
@@ -1705,6 +1723,7 @@ fn closed() -> AuthConfig {
         max_organizations: 200,
         links: Default::default(),
         public_url: None,
+        mail_wait: std::time::Duration::ZERO,
         scim: None,
     }
 }

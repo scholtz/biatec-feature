@@ -161,6 +161,7 @@ messages! {
     SecondPersonRequired,
     PersonUnknown,
     MailNotSetUp,
+    MailTooSoon,
     // Experiments
     ExperimentsOff,
     MetricRequired,

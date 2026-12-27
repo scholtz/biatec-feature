@@ -14,6 +14,13 @@ impl Timestamp {
     }
 }
 
+impl Timestamp {
+    /// Whether it is at least this long ago.
+    pub fn is_older_than(&self, age: std::time::Duration) -> bool {
+        OffsetDateTime::now_utc() - self.0 >= age
+    }
+}
+
 impl std::fmt::Display for Timestamp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let at = self.0.to_offset(UtcOffset::UTC);

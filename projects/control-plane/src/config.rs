@@ -44,6 +44,7 @@ pub struct ProviderConfig {
     pub github: Option<GithubConfig>,
 }
 
+#[derive(Clone)]
 pub struct AuthConfig {
     /// `COOKIE_SECURE`: set to `false` only for local use without TLS.
     pub cookie_secure: bool,
@@ -55,6 +56,9 @@ pub struct AuthConfig {
     pub links: Links,
     /// `PUBLIC_URL`: address of the GUI, for the links in messages. Required for them.
     pub public_url: Option<String>,
+    /// `MAIL_NEW_ORGANIZATION_HOURS`: an organization that others created sends no mail before
+    /// it is this old, so that deleting and creating one again gives no new daily allowance.
+    pub mail_wait: std::time::Duration,
     /// `None` without OpenID Connect, as only its accounts can be managed.
     pub scim: Option<ScimConfig>,
 }
@@ -341,6 +345,12 @@ impl Config {
                     privacy_url: var("PRIVACY_URL"),
                 },
                 public_url: var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
+                mail_wait: std::time::Duration::from_secs(
+                    3600 * var("MAIL_NEW_ORGANIZATION_HOURS")
+                        .map(|hours| hours.parse().context("MAIL_NEW_ORGANIZATION_HOURS"))
+                        .transpose()?
+                        .unwrap_or(24),
+                ),
                 scim,
             },
             providers: ProviderConfig { ldap, oidc, github },
