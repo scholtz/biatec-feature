@@ -325,3 +325,26 @@ test('days with a zone that do not exist are refused, and numbers are plain deci
   assert.deepEqual(make('NOT_IN', '123').rules[0].conditions[0].values, ['123', 123]);
   assert.deepEqual(make('IN', '0x10').rules[0].conditions[0].values, ['0x10']);
 });
+
+test('flagsmith: integers stay numbers, also with options and when they are not usable', () => {
+  const p = fromFlagsmith([
+    { name: 'multi', enabled: true, type: 'int', value: '10', multivariate: [{ value: '5', percentage_allocation: 10 }] },
+    { name: 'broken', enabled: true, type: 'int', value: 'abc', multivariate: [] },
+    { name: 'empty', enabled: true, type: 'int', value: '', multivariate: [] },
+  ], 'production');
+  assert.deepEqual(p.flags.map((f) => f.type), ['number', 'number', 'number']);
+  assert.deepEqual(Object.values(p.flags[0].variants).sort(), [10, 5].sort());
+  assert.equal(p.flags[1].environments.production.enabled, false);
+});
+
+test('whole weights only, and plain decimals', () => {
+  const ld = fromLaunchDarkly([{ key: 'f', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: 1,
+    fallthrough: { rollout: { variations: [{ variation: 0, weight: 33333.5 }, { variation: 1, weight: 66666 }] } } } } }]);
+  assert.equal(ld.flags[0].environments.production.enabled, false);
+  const unleash = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'default', constraints: [{ contextName: 'age', operator: 'NUM_GT', value: '0x10' }] }],
+  });
+  assert.equal(unleash.flags[0].environments.production.enabled, false);
+});

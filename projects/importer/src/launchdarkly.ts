@@ -111,6 +111,7 @@ function serve(raw: unknown, names: string[], context: Context): Serve {
     if (!isObject(v) || typeof v.variation !== 'number' || typeof v.weight !== 'number') throw new Unmappable('a rollout is not readable');
     const variant = names[v.variation];
     if (variant === undefined) throw new Unmappable(`variation ${v.variation} does not exist`);
+    if (!Number.isInteger(v.weight) || v.weight < 0) throw new Unmappable('a weight of a rollout is not a whole number');
     return { variant, weight: v.weight };
   });
   const total = split.reduce((sum, p) => sum + p.weight, 0);

@@ -9,6 +9,7 @@ import {
   type Remark,
   type Rule,
   Unmappable,
+  decimal,
   disabled,
   withNumber,
   guarded,
@@ -67,8 +68,8 @@ function condition(raw: unknown): Condition {
   if (!mapped) throw new Unmappable(`the operator ${operator || '(none)'} has no equivalent`);
   if (mapped === 'exists' || mapped === 'not_exists') return { attribute: name, operator: mapped, values: [] };
   if (mapped.includes('than') || mapped.includes('or_equal')) {
-    const number = Number(value);
-    if (value.trim() === '' || !Number.isFinite(number)) throw new Unmappable(`'${value}' is not a number`);
+    const number = decimal(value);
+    if (number === undefined) throw new Unmappable(`'${value}' is not a number`);
     return { attribute: name, operator: mapped, values: [number] };
   }
   if (mapped === 'not_one_of') return { attribute: name, operator: mapped, values: numeric(value) };
@@ -127,8 +128,10 @@ function typed(values: Record<string, unknown>, type: FlagType): Record<string, 
  * be changed afterwards, and a number that is served as a boolean would stay one.
  */
 function stopped(key: string, value: unknown, integer: boolean): PlannedFlag {
-  const v = integer && typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  const v = integer && typeof value === 'string' ? decimal(value) : value;
   const base = { key, kind: 'release' as const, description: '', tags: [] as string[] };
+  // A number that is not usable is served never, and the flag still has to be one of numbers.
+  if (integer) return { ...base, type: 'number', variants: { 'no-value': typeof v === 'number' && Number.isFinite(v) ? v : 0 }, environments: {} };
   if (v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v))) {
     return { ...base, type: 'boolean', environments: {} };
   }
@@ -143,7 +146,7 @@ function nothing(flag: PlannedFlag): Config {
 }
 
 /** A feature of one environment as a flag with one value, or on and off. */
-function build(key: string, states: { default: Value; overrides: { segment: string; state: Value }[] }, remarks: Remark[], environment: string): { flag: Omit<PlannedFlag, 'environments'>; config: Config } {
+function build(key: string, states: { default: Value; overrides: { segment: string; state: Value }[] }, remarks: Remark[], environment: string, hint?: FlagType): { flag: Omit<PlannedFlag, 'environments'>; config: Config } {
   const present = (v: unknown) => v !== null && v !== undefined && v !== '';
   const all = [states.default, ...states.overrides.map((o) => o.state)];
   const hasValue = all.some((s) => present(s.value) || s.multivariate.length > 0);
@@ -189,7 +192,7 @@ function build(key: string, states: { default: Value; overrides: { segment: stri
     rules.push({ name: `segment ${o.segment}`, match: 'all', conditions: [{ attribute: '', operator: 'in_segment', values: [o.segment] }], serve: serveOf(o.state) });
   }
   const fallthrough = serveOf(states.default);
-  const type = valueType(Object.values(variants));
+  const type = hint ?? valueType(Object.values(variants));
   remarks.push({ level: 'warning', flag: key, environment, message: 'Enabled and value are separate in Flagsmith. Here the value is served while the flag is on.' });
   return { flag: { ...base, type, variants: typed(variants, type) }, config: { enabled: states.default.enabled, off_variant: null, rules, fallthrough } };
 }
@@ -268,12 +271,20 @@ function exportPlan(input: unknown[], environment: string): Plan {
     try {
       const value = raw.value ?? raw.initial_value;
       const multivariate = list(raw.multivariate).filter(isObject).map((m) => ({ value: m.value, percentage: Number(m.percentage_allocation) }));
-      if (raw.type === 'int' && typeof value === 'string' && value.trim() === '') throw new Unmappable('an integer has no value');
-      const number = raw.type === 'int' && typeof value === 'string' ? Number(value) : value;
+      const integer = raw.type === 'int';
+      if (integer && typeof value === 'string' && decimal(value) === undefined) throw new Unmappable(`'${value}' is not a number`);
+      const number = integer && typeof value === 'string' ? decimal(value) : value;
       if (typeof number === 'number' && !Number.isFinite(number)) throw new Unmappable(`'${String(value)}' is not a number`);
+      if (integer) {
+        for (const m of multivariate) {
+          const n = decimal(m.value);
+          if (n === undefined) throw new Unmappable(`an option '${String(m.value)}' is not a number`);
+          m.value = n;
+        }
+      }
       if (multivariate.some((m) => m.value === undefined || m.value === null)) throw new Unmappable('an option of a multivariate feature has no value');
       const state: Value = { enabled: raw.enabled === true, value: number, multivariate };
-      const built = build(key, { default: state, overrides: [] }, plan.remarks, environment);
+      const built = build(key, { default: state, overrides: [] }, plan.remarks, environment, integer ? 'number' : undefined);
       plan.flags.push({ ...built.flag, environments: { [environment]: built.config } });
     } catch (error) {
       if (!(error instanceof Unmappable)) throw error;

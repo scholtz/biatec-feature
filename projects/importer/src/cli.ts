@@ -41,6 +41,9 @@ async function read(path: string): Promise<unknown> {
 const plain = (text: string): string => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '?');
 /** One line, so that a name from the export cannot make lines of its own or reorder the text. */
 const line = (text: string): string => plain(text).replace(/[\n\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
+/** JSON as it is, but what could reorder text on a screen is written as an escape. */
+const json = (value: unknown): void =>
+  console.log(JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
 const say = (text: string): void => console.log(plain(text));
 const complain = (text: string): void => console.error(plain(text));
 
@@ -101,9 +104,6 @@ async function main(): Promise<number> {
       return 2;
   }
   plan = without(plan, values.skip ?? []);
-  const talking = !values.json;
-  if (values.json && !(values.url && values.project)) say(JSON.stringify({ plan }, null, 2));
-  else if (talking) report(plan);
   if (Boolean(values.url) !== Boolean(values.project)) {
     complain('\n--url and --project belong together.');
     return 2;
@@ -113,8 +113,11 @@ async function main(): Promise<number> {
       complain('\n--apply needs --url and --project.');
       return 2;
     }
+    if (values.json) json({ plan });
+    else report(plan);
     return 0;
   }
+  if (!values.json) report(plan);
   const token = process.env.BIATEC_FEATURE_TOKEN;
   if (!token) {
     complain('\nSet the variable BIATEC_FEATURE_TOKEN to an API token.');
@@ -132,7 +135,7 @@ async function main(): Promise<number> {
   const outcome = await apply(plan, { baseUrl: values.url, token, project: values.project }, { environments, dryRun: !values.apply });
   const failed = outcome.segments.failed.length + outcome.flags.failed.length + outcome.configurations.length;
   if (values.json) {
-    say(JSON.stringify({ plan, outcome }, null, 2));
+    json({ plan, outcome });
     return failed > 0 ? 1 : 0;
   }
   const verb = values.apply ? 'Created' : 'Would create';

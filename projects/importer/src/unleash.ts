@@ -9,6 +9,7 @@ import {
   type Remark,
   type Rule,
   Unmappable,
+  decimal,
   isoTime,
   withNumber,
   disabled,
@@ -80,7 +81,7 @@ function constraint(raw: unknown): Condition {
   if (values.length === 0) throw new Unmappable(`a constraint on '${name}' has no values`);
   if (NUMERIC.has(unleash)) {
     if (values.some((v) => String(v).trim() === '')) throw new Unmappable(`a constraint on '${name}' has an empty value`);
-    values = values.map(Number);
+    values = values.map((v) => decimal(String(v).trim()) ?? Number.NaN);
     if (values.some((v) => !Number.isFinite(v))) throw new Unmappable(`a constraint on '${name}' has a value that is not a number`);
   }
   if (operator === 'after' || operator === 'before') values = values.map(isoTime);

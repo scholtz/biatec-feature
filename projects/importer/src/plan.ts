@@ -68,6 +68,12 @@ export interface Plan {
 /** Raised by a converter for something that cannot be mapped without widening or changing the audience. */
 export class Unmappable extends Error {}
 
+/** A number as written in plain decimals, and nothing else. */
+export function decimal(value: unknown): number | undefined {
+  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value : '';
+  return /^-?\d+(\.\d+)?$/.test(text) && Number.isFinite(Number(text)) ? Number(text) : undefined;
+}
+
 /** A text and the number that it reads as, because an application may send either. Only plain decimals. */
 export function withNumber(value: string): unknown[] {
   const number = Number(value);
