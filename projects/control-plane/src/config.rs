@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use biatec_signing::Signer;
 
 use crate::api::scim;
+use crate::mail::{MailConfig, Provider};
 use crate::webhooks::Targets;
 
 /// Settings, read from environment variables.
@@ -31,6 +32,8 @@ pub struct Config {
     pub webhook_targets: Targets,
     pub auth: AuthConfig,
     pub providers: ProviderConfig,
+    /// `MAIL_PROVIDER`: `smtp` or `sendgrid`. `None` sends no messages.
+    pub mail: Option<MailConfig>,
 }
 
 /// The providers that people sign in with, besides the local accounts.
@@ -41,6 +44,7 @@ pub struct ProviderConfig {
     pub github: Option<GithubConfig>,
 }
 
+#[derive(Clone)]
 pub struct AuthConfig {
     /// `COOKIE_SECURE`: set to `false` only for local use without TLS.
     pub cookie_secure: bool,
@@ -50,6 +54,11 @@ pub struct AuthConfig {
     /// flags of all of them in memory.
     pub max_organizations: i64,
     pub links: Links,
+    /// `PUBLIC_URL`: address of the GUI, for the links in messages. Required for them.
+    pub public_url: Option<String>,
+    /// `MAIL_NEW_ORGANIZATION_HOURS`: an organization that others created sends no mail before
+    /// it is this old, so that deleting and creating one again gives no new daily allowance.
+    pub mail_wait: std::time::Duration,
     /// `None` without OpenID Connect, as only its accounts can be managed.
     pub scim: Option<ScimConfig>,
 }
@@ -131,6 +140,22 @@ fn var(name: &str) -> Option<String> {
 
 pub fn signer_from_env() -> Result<Option<Signer>> {
     var("SIGNING_KEY").map(|key| key.parse()).transpose().context("SIGNING_KEY")
+}
+
+/// `MAIL_PROVIDER=smtp` needs `SMTP_URL`, `sendgrid` needs `SENDGRID_API_KEY`. Both need
+/// `MAIL_FROM` and `PUBLIC_URL`, for the links in the messages.
+fn mail_from_env() -> Result<Option<MailConfig>> {
+    let provider = match var("MAIL_PROVIDER").as_deref() {
+        None | Some("none") => return Ok(None),
+        Some("smtp") => Provider::Smtp { url: required("SMTP_URL")? },
+        Some("sendgrid") => Provider::SendGrid {
+            key: required("SENDGRID_API_KEY")?,
+            url: var("SENDGRID_URL").unwrap_or_else(|| "https://api.sendgrid.com".into()),
+        },
+        Some(other) => bail!("MAIL_PROVIDER must be smtp, sendgrid or none, not '{other}'"),
+    };
+    required("PUBLIC_URL")?;
+    Ok(Some(MailConfig { provider, from: required("MAIL_FROM")?, name: var("MAIL_FROM_NAME") }))
 }
 
 fn required(name: &str) -> Result<String> {
@@ -319,9 +344,17 @@ impl Config {
                     terms_url: var("TERMS_URL"),
                     privacy_url: var("PRIVACY_URL"),
                 },
+                public_url: var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
+                mail_wait: std::time::Duration::from_secs(
+                    3600 * var("MAIL_NEW_ORGANIZATION_HOURS")
+                        .map(|hours| hours.parse().context("MAIL_NEW_ORGANIZATION_HOURS"))
+                        .transpose()?
+                        .unwrap_or(24),
+                ),
                 scim,
             },
             providers: ProviderConfig { ldap, oidc, github },
+            mail: mail_from_env()?,
         })
     }
 }

@@ -290,6 +290,14 @@ A change can wait for its time. A rollout raises the share of a variant in steps
 
 The source of the flags, the place of the copy and the collector of events are injected (`FlagSource`, `CopyStore`), and the unit tests use neither network nor disk. The comparison checks `outageStart`, `reasonSplit` and `tracking`, and the end-to-end test `provider.test.mjs`, run the real thing.
 
+### 4.13 Messages by e-mail
+
+The control plane sends messages by e-mail, for now invitations: an administrator enters the address of the invitee and the language, and the message with the link is sent. Providers are behind one interface (`Mailer`): **SMTP** (also with STARTTLS or TLS) and **SendGrid**; with none, nothing is sent and the invitation link is shown as before. The address is used for sending only and is not stored.
+
+- Each message has a text for each of the 17 languages. An administrator of the organization (permission `organization_manage`) changes the subject and the text per language in the GUI, sees a preview, and restores the original. Placeholders in `{}` (`organization`, `inviter`, `role`, `days`, `link`) are filled in as plain text: values are escaped in the HTML part, nothing is evaluated, and `{link}` is required in an invitation.
+- The link points to `PUBLIC_URL` and carries the secret after `#`, so it is in no server log.
+- Every message ends with a line that the organization cannot change: who sent it, and that the text is the organization's. A new organization sends no mail in its first 24 hours. An organization sends at most 20 messages a day (the operator's own organization has no limit), counted in the audit log as `mail`.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.

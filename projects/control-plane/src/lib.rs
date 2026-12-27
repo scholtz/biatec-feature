@@ -13,6 +13,7 @@ pub mod hub;
 pub mod internal;
 pub mod limits;
 pub mod logging;
+pub mod mail;
 pub mod messages;
 pub mod model;
 pub mod schedule;
@@ -36,6 +37,7 @@ pub struct App {
     pub turns: Arc<limits::Turns>,
     pub clock: Arc<dyn Clock>,
     pub webhook_targets: webhooks::Targets,
+    pub mailer: Arc<dyn mail::Mailer>,
 }
 
 /// `ring` builds without extra tools on all platforms. Its lack of

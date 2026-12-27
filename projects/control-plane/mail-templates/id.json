@@ -1,0 +1,5 @@
+{
+  "invitation.subject": "{inviter} mengundang Anda ke {organization} di Biatec Feature",
+  "invitation.body": "Halo,\n\n{inviter} mengundang Anda bergabung dengan {organization} di Biatec Feature dengan peran {role}.\n\nBuka tautan ini untuk menerima undangan:\n{link}\n\nTautan hanya berfungsi sekali dan berlaku selama {days} hari. Jika Anda tidak mengenal {inviter}, abaikan pesan ini.",
+  "footer": "Dikirim oleh {inviter} dari {organization} dengan Biatec Feature. Teks ditulis oleh organisasi, bukan Biatec Feature. Laporkan penyalahgunaan di github.com/scholtz/biatec-feature/issues."
+}

@@ -68,6 +68,8 @@
   "RequestNotOpen": "esta solicitud de cambio no está abierta",
   "SecondPersonRequired": "una segunda persona debe aprobar esto",
   "PersonUnknown": "una versión anterior no guardó quién creó este token. Cree de nuevo el token y sus propuestas",
+  "MailNotSetUp": "esta instalación no envía correos electrónicos",
+  "MailTooSoon": "una organización nueva aún no puede enviar correos, entregue usted mismo el enlace de la invitación",
   "ExperimentsOff": "los experimentos están desactivados",
   "MetricRequired": "se requiere al menos una métrica que no sea guardrail",
   "MetricEventLength": "los eventos de las métricas deben tener entre 1 y 100 caracteres",

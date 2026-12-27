@@ -44,6 +44,8 @@ const PASSWORD: &str = "correct horse battery";
 struct Test {
     /// To look at what is stored, and to change it behind the back of the control plane.
     direct: Arc<dyn Direct>,
+    /// What would have been sent by e-mail.
+    mail: Arc<biatec_control_plane::mail::Memory>,
     app: App,
     router: Router,
     _own: database::Own,
@@ -63,11 +65,14 @@ fn configuration(id_claim: IdClaim) -> Config {
         self_environment: "production".into(),
         signer: None,
         webhook_targets: Default::default(),
+        mail: None,
         auth: AuthConfig {
             cookie_secure: true,
             sign_up: true,
             max_organizations: 200,
             links: Default::default(),
+            public_url: Some("https://feature.example".into()),
+            mail_wait: std::time::Duration::ZERO,
             scim: Some(ScimConfig { url: SCIM.into(), id_claim }),
         },
         providers: Default::default(),
@@ -84,7 +89,9 @@ impl Test {
         // Twice, as with two replicas.
         setup::prepare(&*db, &config).await.unwrap();
         setup::prepare(&*db, &config).await.unwrap();
+        let mail = Arc::new(biatec_control_plane::mail::Memory::default());
         let app = App {
+            mailer: mail.clone(),
             db: db.clone(),
             hub: Arc::new(Hub::new(db.clone(), config.signer)),
             auth: Arc::new(config.auth),
@@ -94,7 +101,7 @@ impl Test {
             clock: Arc::new(SystemClock),
             webhook_targets: config.webhook_targets,
         };
-        let test = Self { direct, router: api::router(app.clone()), app, _own: own };
+        let test = Self { direct, mail, router: api::router(app.clone()), app, _own: own };
         let admin = test.login("admin").await;
         (test, admin)
     }
@@ -142,6 +149,7 @@ impl Test {
             "organization_tokens",
             "invitations",
             "webhooks",
+            "mail_templates",
             "audit",
         ]
         .map(|table| (table, format!("organization = '{organization}'")));
@@ -1269,6 +1277,154 @@ async fn bindings_of(test: &Test, admin: &User, role: &str) -> String {
     found.unwrap()["id"].as_str().unwrap().to_owned()
 }
 
+#[tokio::test]
+async fn an_organization_changes_the_texts_of_its_messages() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let none = json!({});
+
+    // All languages, with the text of the program.
+    let listed = test.ok(&acme, "GET", "/mail-templates", none.clone()).await;
+    assert_eq!(listed["enabled"], true);
+    let all = listed["templates"].as_array().unwrap();
+    assert_eq!(all.len(), 17);
+    assert!(
+        all.iter().all(|t| t["custom"] == false && t["body"].as_str().unwrap().contains("{link}"))
+    );
+    assert_eq!(listed["placeholders"]["invitation"].as_array().unwrap().len(), 5);
+
+    // What is not accepted: unknown or missing placeholders, markup is only text.
+    let path = "/mail-templates/invitation/cs";
+    for (subject, body) in [
+        ("Pozvánka", "Bez odkazu"),
+        ("{secret}", "{link}"),
+        ("Dva\nřádky", "{link}"),
+        ("Pozvánka", "{link} {"),
+    ] {
+        test.fails(&acme, "PUT", path, json!({"subject": subject, "body": body}), "invalid").await;
+    }
+    test.fails(
+        &acme,
+        "PUT",
+        "/mail-templates/invitation/xx",
+        json!({"subject": "x", "body": "{link}"}),
+        "not_found",
+    )
+    .await;
+    test.fails(
+        &acme,
+        "PUT",
+        "/mail-templates/welcome/cs",
+        json!({"subject": "x", "body": "{link}"}),
+        "not_found",
+    )
+    .await;
+
+    // Preview shows the values escaped, and saves nothing.
+    let text = json!({"subject": "Pozvánka do {organization}", "body": "<b>Dobrý den</b>\n\n{inviter}: {link}"});
+    let shown = test.ok(&acme, "POST", &format!("{path}/preview"), text.clone()).await;
+    assert_eq!(shown["subject"], "Pozvánka do acme");
+    assert!(shown["html"].as_str().unwrap().contains("&lt;b&gt;Dobrý den&lt;/b&gt;"), "{shown}");
+    let listed = test.ok(&acme, "GET", "/mail-templates", none.clone()).await;
+    assert!(listed["templates"].as_array().unwrap().iter().all(|t| t["custom"] == false));
+
+    // Saved for one language of one organization.
+    test.ok(&acme, "PUT", path, text).await;
+    let listed = test.ok(&acme, "GET", "/mail-templates", none.clone()).await;
+    let changed: Vec<_> =
+        listed["templates"].as_array().unwrap().iter().filter(|t| t["custom"] == true).collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(
+        (changed[0]["language"].as_str(), changed[0]["subject"].as_str()),
+        (Some("cs"), Some("Pozvánka do {organization}"))
+    );
+    let others = test.ok(&bob, "GET", "/mail-templates", none.clone()).await;
+    assert!(others["templates"].as_array().unwrap().iter().all(|t| t["custom"] == false));
+
+    // Only those who manage the organization.
+    let eva = test.user(&operator, "eva", "viewer", json!({})).await;
+    test.fails(&eva, "GET", "/mail-templates", none.clone(), "forbidden").await;
+    test.fails(&eva, "PUT", path, json!({"subject": "x", "body": "{link}"}), "forbidden").await;
+
+    // Invitations by e-mail use it, in the language that was asked for.
+    let invite = |email: &str, language: &str| json!({"role": "viewer", "project": "acme.web", "email": email, "language": language});
+    let sent = test.ok(&acme, "POST", "/invitations", invite("eva@example.com", "cs")).await;
+    assert_eq!(sent["mail_sent"], true);
+    let czech = test.mail.sent().pop().unwrap();
+    assert_eq!(
+        (czech.to.as_str(), czech.subject.as_str()),
+        ("eva@example.com", "Pozvánka do acme")
+    );
+    let link =
+        format!("https://feature.example/invitation#{}", sent["invitation"].as_str().unwrap());
+    assert!(czech.text.contains(&link) && czech.html.contains(&format!("<a href=\"{link}\">")));
+    // Another language, and the text of the program.
+    test.ok(&acme, "POST", "/invitations", invite("jan@example.com", "de")).await;
+    assert!(test.mail.sent().pop().unwrap().subject.contains("lädt Sie zu acme"));
+    // A language that the program does not have is refused, not replaced.
+    test.fails(&acme, "POST", "/invitations", invite("jan@example.com", "xx"), "invalid").await;
+    test.ok(&acme, "POST", "/invitations", json!({"role": "viewer", "email": "jan@example.com"}))
+        .await;
+    assert!(test.mail.sent().pop().unwrap().subject.contains("invites you to acme"));
+    // Not to something else than an address.
+    for bad in ["eva", "eva@example.com\r\nBcc: x@example.com", "Eva <eva@example.com>"] {
+        test.fails(&acme, "POST", "/invitations", invite(bad, "en"), "invalid").await;
+    }
+    // The address is not stored.
+    let stored = test.ok(&acme, "GET", "/invitations", none.clone()).await;
+    assert!(!stored.to_string().contains("example.com"), "{stored}");
+
+    // Back to the text of the program.
+    test.ok(&acme, "DELETE", path, none.clone()).await;
+    test.fails(&acme, "DELETE", path, none.clone(), "not_found").await;
+    test.ok(&acme, "POST", "/invitations", invite("eva@example.com", "cs")).await;
+    assert!(test.mail.sent().pop().unwrap().subject.contains("vás zve do organizace acme"));
+
+    // At most 20 messages a day for an organization, and none where nothing is set up.
+    let before = test.mail.sent().len();
+    for _ in before..=20 {
+        let (status, _) =
+            test.call(&acme, "POST", "/invitations", invite("eva@example.com", "en")).await;
+        if !status.is_success() {
+            break;
+        }
+    }
+    test.fails(&acme, "POST", "/invitations", invite("eva@example.com", "en"), "conflict").await;
+    assert!(test.mail.sent().len() <= 20);
+}
+
+#[tokio::test]
+async fn a_new_organization_sends_no_mail_at_first() {
+    let (mut test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let mut auth = (*test.app.auth).clone();
+    auth.mail_wait = std::time::Duration::from_secs(24 * 3600);
+    test.router = api::router(App { auth: Arc::new(auth), ..test.app.clone() });
+    let by_mail = json!({"role": "viewer", "email": "eva@example.com"});
+    test.fails(&acme, "POST", "/invitations", by_mail, "conflict").await;
+    assert!(test.mail.sent().is_empty());
+    // The organization of the operator has no such wait, and links work for everybody.
+    test.ok(&acme, "POST", "/invitations", json!({"role": "viewer"})).await;
+    let operator_mail = json!({"role": "viewer", "email": "eva@example.com"});
+    test.ok(&operator, "POST", "/invitations", operator_mail).await;
+    assert_eq!(test.mail.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn without_a_provider_no_message_is_sent() {
+    let (mut test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let silent = App { mailer: Arc::new(biatec_control_plane::mail::Disabled), ..test.app.clone() };
+    test.router = api::router(silent);
+    let listed = test.ok(&acme, "GET", "/mail-templates", json!({})).await;
+    assert_eq!(listed["enabled"], false);
+    let by_mail = json!({"role": "viewer", "email": "eva@example.com"});
+    test.fails(&acme, "POST", "/invitations", by_mail, "conflict").await;
+    // The invitation by link works as before.
+    test.ok(&acme, "POST", "/invitations", json!({"role": "viewer"})).await;
+}
+
 /// Another person with an organization of their own, which has one project.
 async fn stranger(test: &Test, admin: &User, name: &str) -> User {
     test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;
@@ -1327,6 +1483,10 @@ fn body_of(method: &str, path: &str) -> Value {
     let config = json!({"enabled": true, "fallthrough": {"variant": "on"}});
     match (method, path) {
         ("post", "/environments") => json!({"key": "x", "name": "x"}),
+        ("put", "/mail-templates/{kind}/{language}") => json!({"subject": "x", "body": "{link}"}),
+        ("post", "/mail-templates/{kind}/{language}/preview") => {
+            json!({"subject": "x", "body": "{link}"})
+        }
         ("post", "/edge-keys") => json!({"environment": "development", "name": "x"}),
         ("post", "/projects") => json!({"key": "web", "name": "x"}),
         ("post", "/projects/{project}/sdk-keys") => {
@@ -1565,6 +1725,8 @@ fn closed() -> AuthConfig {
         sign_up: false,
         max_organizations: 200,
         links: Default::default(),
+        public_url: None,
+        mail_wait: std::time::Duration::ZERO,
         scim: None,
     }
 }

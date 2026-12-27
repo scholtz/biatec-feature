@@ -77,6 +77,13 @@ webhooks:
   # addresses without TLS. Others who sign up never can.
   privateNetwork: false
 
+# Messages by e-mail, for now invitations. The address of the server (`SMTP_URL`) or the
+# key (`SENDGRID_API_KEY`) belongs into the secret `existingSecret`.
+mail:
+  provider: none   # none, smtp or sendgrid
+  from: ""         # for example noreply@example.com
+  fromName: ""
+
 # Address of the edges for applications, shown in the examples of the GUI.
 # {environment} is replaced: https://{environment}.flags.example.com
 publicEdgeUrl: ""

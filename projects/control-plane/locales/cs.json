@@ -68,6 +68,8 @@
   "RequestNotOpen": "tato žádost o změnu není otevřená",
   "SecondPersonRequired": "toto musí schválit druhá osoba",
   "PersonUnknown": "starší verze neuložila, kdo tento token vytvořil. Vytvořte token i jeho návrhy znovu",
+  "MailNotSetUp": "tato instalace neposílá e-maily",
+  "MailTooSoon": "nová organizace zatím nemůže posílat e-maily, odkaz na pozvánku předejte zvanému sami",
   "ExperimentsOff": "experimenty jsou vypnuté",
   "MetricRequired": "vyžaduje se alespoň jedna metrika, která není ochranná",
   "MetricEventLength": "události metrik musí mít 1 až 100 znaků",

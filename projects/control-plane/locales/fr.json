@@ -68,6 +68,8 @@
   "RequestNotOpen": "cette demande de modification n’est pas ouverte",
   "SecondPersonRequired": "une deuxième personne doit approuver cette demande",
   "PersonUnknown": "une version antérieure n'a pas enregistré qui a créé ce jeton. Créez de nouveau le jeton et ses propositions",
+  "MailNotSetUp": "cette installation n'envoie pas de courriels",
+  "MailTooSoon": "une nouvelle organisation ne peut pas encore envoyer d'e-mails, transmettez vous-même le lien de l'invitation",
   "ExperimentsOff": "les expériences sont désactivées",
   "MetricRequired": "il faut au moins une métrique qui ne soit pas un garde-fou",
   "MetricEventLength": "les événements de métrique doivent contenir de 1 à 100 caractères",

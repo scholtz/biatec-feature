@@ -10,7 +10,7 @@ import { Rich, t } from '../i18n';
 const route = useRoute();
 const router = useRouter();
 const methods = ref<Methods>({
-  local: true, ldap: false, oidc: false, github: false, sign_up: false,
+  local: true, ldap: false, oidc: false, github: false, sign_up: false, mail: false,
   links: { edge_url: null, terms_url: null, privacy_url: null },
 });
 /** Almost everybody of a public service comes with GitHub. */

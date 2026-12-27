@@ -1,0 +1,5 @@
+{
+  "invitation.subject": "{inviter} zaprasza Cię do {organization} w Biatec Feature",
+  "invitation.body": "Dzień dobry,\n\n{inviter} zaprasza Cię do organizacji {organization} w Biatec Feature z rolą {role}.\n\nOtwórz ten link, aby przyjąć zaproszenie:\n{link}\n\nLink działa jeden raz i jest ważny {days} dni. Jeśli nie znasz {inviter}, zignoruj tę wiadomość.",
+  "footer": "Wysłane przez {inviter} z organizacji {organization} za pomocą Biatec Feature. Tekst napisała organizacja, nie Biatec Feature. Nadużycia zgłaszaj na github.com/scholtz/biatec-feature/issues."
+}

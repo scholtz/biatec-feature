@@ -30,7 +30,7 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `SIGNING_KEY` |
+| `existingSecret` | | Required. Secret with `DATABASE_URL` and, as needed, `BOOTSTRAP_ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `OIDC_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `SIGNING_KEY`, `SMTP_URL` (for `mail.provider=smtp`), `SENDGRID_API_KEY` (for `sendgrid`) |
 | `ingress.*` | disabled | GUI and REST API |
 | `syncIngress.*` | disabled | gRPC for edges in other clusters; the ingress controller must support gRPC |
 | `database.caConfigMap` | | ConfigMap with `ca.crt`, for a database with a private CA. The file is `/etc/database-ca/ca.crt` |
@@ -40,6 +40,7 @@ Then create an edge key in the GUI under *Environments* and install an edge.
 | `signUp.enabled` | `false` | Everybody who can sign in may create an organization of their own |
 | `signUp.maxOrganizations` | `200` | Sign-up closes at this number. Give every edge 10 MiB of memory for each organization, and every replica of the control plane 5 MiB |
 | `publicEdgeUrl` | | Address of the edges for applications, shown in the examples of the GUI. `{environment}` is replaced |
+| `mail.provider`, `mail.from`, `mail.fromName` | `none` | Sends invitations by e-mail: `smtp` or `sendgrid`, the credentials are in the secret |
 | `webhooks.privateNetwork` | `false` | Webhooks of your own organization (`default`) may reach private addresses, and addresses without TLS |
 | `controlPlane.adminGroup` | | Directory group whose members are administrators |
 | `controlPlane.cookieSecure` | `true` | Set to `false` only when the GUI is used without TLS |

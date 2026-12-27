@@ -244,6 +244,21 @@
         }
       }
     },
+    "mail": {
+      "type": "object",
+      "description": "Messages by e-mail",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["none", "smtp", "sendgrid"],
+          "description": "How messages are sent. `none` sends nothing",
+          "default": "none"
+        },
+        "from": { "type": "string", "description": "Address of the sender", "default": "" },
+        "fromName": { "type": "string", "description": "Name of the sender", "default": "" }
+      }
+    },
     "signUp": {
       "type": "object",
       "description": "Organizations for everybody who can sign in",

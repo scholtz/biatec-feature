@@ -153,6 +153,17 @@ To change the key, first give the edges both public keys, then change `SIGNING_K
 
 Assistants connect to `/api/v1/mcp` with an API token. Nothing has to be switched on, and a proxy needs no sticky sessions. Give each assistant a token of its own, with the smallest role that does its work: the audit log then shows its name, and revoking the token ends its access.
 
+### E-mail
+
+Invitations can be sent by e-mail. Set `MAIL_PROVIDER` to `smtp` or `sendgrid` (default: `none`), and `MAIL_FROM` (address of the sender), optionally `MAIL_FROM_NAME`. `PUBLIC_URL` is required, the links in the messages point to it. An organization that others created sends no mail before it is 24 hours old (`MAIL_NEW_ORGANIZATION_HOURS`), so that deleting and creating one again gives no new daily allowance; the organization of the operator is not limited.
+
+| Provider | Setting |
+|----------|---------|
+| `smtp` | `SMTP_URL`, for example `smtps://user:password@mail.example.com:465` or `smtp://user:password@mail.example.com:587?tls=required`. Percent-encode special characters in the password. |
+| `sendgrid` | `SENDGRID_API_KEY` with the permission "Mail Send" only. `SENDGRID_URL` changes the address of the API, for example for the EU region. |
+
+Keep the URL or the key in the secret, in the Helm chart in `existingSecret`. Texts of the messages are changed by administrators of each organization, in the GUI under "E-mail messages".
+
 ### Webhooks
 
 The administrators of an organization create webhooks, see [section 4.11 of the specification](SPECIFICATION.md#411-webhooks). The control plane needs a way out to the receivers: DNS, and HTTPS to the internet.

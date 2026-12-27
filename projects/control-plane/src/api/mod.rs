@@ -7,6 +7,7 @@ mod access;
 mod experiments;
 mod flags;
 mod installation;
+mod mail;
 mod mcp;
 mod organizations;
 mod projects;
@@ -282,6 +283,15 @@ routes! {
     get "/webhooks/{id}/deliveries" webhooks::deliveries, private,
         "The newest messages to a webhook, of the last 7 days";
     post "/webhooks/{id}/test" webhooks::test, private, "Send a message without a change";
+
+    get "/mail-templates" mail::list, private,
+        "The texts of the messages of the organization, in every language";
+    put "/mail-templates/{kind}/{language}" mail::save, private,
+        "Change the text of a message in a language", mail::NewText;
+    delete "/mail-templates/{kind}/{language}" mail::reset, private,
+        "Go back to the text of the program";
+    post "/mail-templates/{kind}/{language}/preview" mail::preview, private,
+        "Show a text with example values. Nothing is saved or sent", mail::NewText;
 
     post "/self/ofrep/v1/evaluate/flags" installation::own_flags, private,
         "Flags that control this product, in OFREP format";

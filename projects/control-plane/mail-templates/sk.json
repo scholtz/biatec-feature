@@ -1,0 +1,5 @@
+{
+  "invitation.subject": "{inviter} vás pozýva do organizácie {organization} v Biatec Feature",
+  "invitation.body": "Dobrý deň,\n\n{inviter} vás pozýva do organizácie {organization} v Biatec Feature s rolou {role}.\n\nPozvanie prijmete na tomto odkaze:\n{link}\n\nOdkaz funguje raz a platí {days} dní. Ak {inviter} nepoznáte, správu ignorujte.",
+  "footer": "Odoslal {inviter} z organizácie {organization} cez Biatec Feature. Text napísala organizácia, nie Biatec Feature. Zneužitie nahláste na github.com/scholtz/biatec-feature/issues."
+}

@@ -10,7 +10,7 @@ use biatec_control_plane::{
     config::{Config, ProviderConfig, signer_from_env},
     grpc::SyncApi,
     hub::Hub,
-    internal, logging,
+    internal, logging, mail,
     schedule::Scheduler,
     setup,
     webhooks::{Http, Post},
@@ -78,6 +78,7 @@ async fn main() -> Result<()> {
         turns: Default::default(),
         clock,
         webhook_targets: config.webhook_targets,
+        mailer: mail::build(config.mail).context("MAIL_PROVIDER")?,
     };
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {

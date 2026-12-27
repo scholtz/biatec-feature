@@ -24,6 +24,8 @@ pub async fn methods(State(app): State<App>) -> Json<Value> {
         "oidc": app.providers.oidc.is_some(),
         "github": app.providers.github.is_some(),
         "sign_up": app.auth.sign_up,
+        // Invitations can be sent by e-mail.
+        "mail": app.mailer.enabled() && app.auth.public_url.is_some(),
         "links": app.auth.links,
     }))
 }
