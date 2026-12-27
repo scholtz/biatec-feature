@@ -615,7 +615,10 @@ pub async fn login(app: &App, method: &str, username: &str, password: &str) -> R
     guess.allow(&username).await?;
     match (method, &app.providers.directory) {
         ("local", _) => login_local(&guess).await,
-        ("ldap", Some(directory)) => directory::login(&**directory, &guess).await,
+        ("ldap", Some(directory)) => {
+            static GATE: Semaphore = Semaphore::const_new(directory::SIMULTANEOUS);
+            directory::login(&**directory, &GATE, &guess).await
+        }
         _ => Err(Error::Invalid(Message::UnknownSignInMethod)),
     }
 }

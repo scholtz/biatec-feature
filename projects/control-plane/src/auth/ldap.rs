@@ -95,10 +95,11 @@ impl Bound {
 impl Connection for Bound {
     async fn find(&mut self, username: &str) -> Result<Option<Entry>> {
         let filter = self.config.user_filter.replace("{username}", &ldap_escape(username));
-        let attributes = ["sAMAccountName", "uid", "displayName", "cn"];
+        let attributes = ["sAMAccountName", "uid", "displayName", "cn", "objectGUID", "entryUUID"];
         let mut users = self.search(&filter, &attributes).await?.into_iter();
         let (Some(user), None) = (users.next(), users.next()) else { return Ok(None) };
         Ok(Some(Entry {
+            unique: unique(&user),
             name: first(&user, "sAMAccountName").or_else(|| first(&user, "uid")),
             display_name: first(&user, "displayName").or_else(|| first(&user, "cn")),
             id: user.dn,
@@ -133,6 +134,18 @@ impl Connection for Bound {
     async fn close(&mut self) {
         let _ = self.ldap.unbind().await;
     }
+}
+
+/// Active Directory has the `objectGUID` as bytes, other directories the `entryUUID` as text.
+fn unique(entry: &SearchEntry) -> Option<String> {
+    let text = first(entry, "entryUUID").filter(|value| !value.is_empty());
+    text.or_else(|| {
+        let found =
+            entry.bin_attrs.iter().find(|(name, _)| name.eq_ignore_ascii_case("objectGUID"));
+        let bytes = found.and_then(|(_, values)| values.first()).filter(|b| !b.is_empty())?;
+        Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    })
+    .or_else(|| first(entry, "objectGUID").filter(|value| !value.is_empty()))
 }
 
 fn first(entry: &SearchEntry, attribute: &str) -> Option<String> {
