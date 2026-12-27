@@ -88,6 +88,10 @@ function clause(raw: unknown, context: Context): Condition {
     const negated = NEGATED[operator];
     if (!negated) throw new Unmappable(`a negated '${op}' has no equivalent`);
     operator = negated;
+    // The opposite comparison holds for any of the values, and a negation of alternatives holds for all of them.
+    if (values.length > 1 && !['not_one_of', 'not_contains', 'not_in_segment', 'not_starts_with', 'not_ends_with'].includes(operator)) {
+      throw new Unmappable(`a negated '${op}' on '${name}' has several values, which has no equivalent`);
+    }
   }
   return { attribute: name, operator, values };
 }

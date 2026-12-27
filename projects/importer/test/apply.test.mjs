@@ -426,3 +426,19 @@ test('unleash dependencies and flagsmith identities are not lost without a word'
   }, 'production');
   assert.equal(f.flags[0].environments.production.enabled, false);
 });
+
+test('launchdarkly: a negated comparison with several values has no equivalent, and fractions of a percent round', () => {
+  const make = (negate, values) => fromLaunchDarkly([{ key: 'f', variations: [{ value: true }, { value: false }], environments: { production: { on: true, offVariation: 1,
+    rules: [{ clauses: [{ attribute: 'age', op: 'greaterThan', values, negate }], variation: 0 }], fallthrough: { variation: 1 } } } }]).flags[0].environments.production;
+  assert.equal(make(true, [5, 10]).enabled, false);
+  assert.equal(make(true, [5]).enabled, true);
+  assert.equal(make(false, [5, 10]).enabled, true);
+  const u = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', environment: 'production', name: 'flexibleRollout', parameters: { rollout: '33.3335', stickiness: 'default' } }],
+  });
+  assert.equal(u.flags[0].environments.production.enabled, true);
+  const total = u.flags[0].environments.production.fallthrough.split ?? u.flags[0].environments.production.rules[0].serve.split;
+  assert.equal(total.reduce((s, p) => s + p.weight, 0), 100000);
+});
