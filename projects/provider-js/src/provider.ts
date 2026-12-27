@@ -25,6 +25,12 @@ export interface BiatecFeatureOptions extends GrpcSourceOptions {
     directory: string;
     /** Older copies are not used, in milliseconds. Without it a copy never expires. */
     maxAge?: number;
+    /**
+     * While the edge can be reached, the copy is written again this often (milliseconds, default five
+     * minutes), because the stream sends nothing when the flags do not change. So the age of a copy is the
+     * time since the edge was last reachable.
+     */
+    refresh?: number;
   };
   logger?: Logger;
 }
@@ -37,6 +43,7 @@ export interface Parts {
 }
 
 const DEFAULT_CONNECT_TIMEOUT = 2000;
+const DEFAULT_REFRESH = 5 * 60_000;
 
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
 
@@ -78,7 +85,9 @@ export class BiatecFeatureProvider implements Provider {
   private phase: Phase = 'starting';
   private abort?: AbortController;
   private first = deferred();
-  private copyTried = false;
+  private copyRead?: Promise<void>;
+  private current?: Snapshot;
+  private refresher?: ReturnType<typeof setInterval>;
   private lastSaved = '';
   private saving: Promise<unknown> = Promise.resolve();
 
@@ -99,6 +108,12 @@ export class BiatecFeatureProvider implements Provider {
     if (this.abort) return this.first.promise;
     this.abort = new AbortController();
     const timeout = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
+    if (this.store) {
+      this.refresher = setInterval(() => {
+        if (this.phase === 'ready' && this.current) this.save(this.current, true);
+      }, this.options.copy?.refresh ?? DEFAULT_REFRESH);
+      (this.refresher as { unref?: () => void }).unref?.();
+    }
     this.source.watch(
       { snapshot: (snapshot) => this.received(snapshot), failure: (failure) => this.failed(failure) },
       this.abort.signal,
@@ -113,7 +128,16 @@ export class BiatecFeatureProvider implements Provider {
   async onClose(): Promise<void> {
     this.abort?.abort();
     this.abort = undefined;
+    clearInterval(this.refresher);
     await this.saving;
+    // A provider that is started again starts from nothing.
+    this.core = new FlagdCore(undefined, this.logger);
+    this.context = {};
+    this.current = undefined;
+    this.phase = 'starting';
+    this.first = deferred();
+    this.copyRead = undefined;
+    this.lastSaved = '';
   }
 
   resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
@@ -142,8 +166,10 @@ export class BiatecFeatureProvider implements Provider {
       return;
     }
     this.context = snapshot.context ?? {};
-    this.save(snapshot);
+    this.current = snapshot;
     const before = this.phase;
+    // After a start from the copy or an outage, the copy says again that the edge confirmed it.
+    this.save(snapshot, before !== 'ready');
     this.phase = 'ready';
     if (before === 'starting') {
       this.first.resolve();
@@ -161,6 +187,7 @@ export class BiatecFeatureProvider implements Provider {
       this.phase = 'error';
       this.core = new FlagdCore(undefined, this.logger);
       this.context = {};
+      this.current = undefined;
       this.lastSaved = '';
       void this.store?.clear();
       if (before === 'starting') this.first.reject(new GeneralError(`the edge refuses this key: ${failure.message}`));
@@ -181,11 +208,15 @@ export class BiatecFeatureProvider implements Provider {
     this.first.reject(new GeneralError(`the edge cannot be reached within ${this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT} ms${this.store ? ', and there is no usable copy of the flags' : ''}`));
   }
 
-  /** Starts from the saved flags, once. The edge may still answer, and then replaces them. */
-  private async useCopy(): Promise<void> {
-    if (!this.store || this.copyTried) return;
-    this.copyTried = true;
-    const saved = await this.store.read();
+  /** Starts from the saved flags, once; later calls wait for the same read. The edge may still answer, and then replaces them. */
+  private useCopy(): Promise<void> {
+    if (!this.store) return Promise.resolve();
+    this.copyRead ??= this.startFromCopy(this.store);
+    return this.copyRead;
+  }
+
+  private async startFromCopy(store: CopyStore): Promise<void> {
+    const saved = await store.read();
     if (this.phase !== 'starting') return;
     if (!saved) {
       this.logger.warn('Biatec Feature: there is no copy of the flags to start from');
@@ -203,8 +234,10 @@ export class BiatecFeatureProvider implements Provider {
     this.phase = 'stale';
     this.logger.warn('Biatec Feature: starting with the copy of the flags');
     this.first.resolve();
-    // After the start: the SDK would take the state for ready again.
-    setImmediate(() => this.events.emit(ProviderEvents.Stale, { message: 'the flags are from a copy' }));
+    // After the start: the SDK would take the state for ready again. Not if the edge has answered by then.
+    setImmediate(() => {
+      if (this.phase === 'stale' && this.abort) this.events.emit(ProviderEvents.Stale, { message: 'the flags are from a copy' });
+    });
   }
 
   private expired(saved: Saved): boolean {
@@ -218,10 +251,10 @@ export class BiatecFeatureProvider implements Provider {
     return JSON.stringify([snapshot.flags, snapshot.context ?? null]);
   }
 
-  private save(snapshot: Snapshot): void {
+  private save(snapshot: Snapshot, always = false): void {
     if (!this.store) return;
     const fingerprint = this.fingerprint(snapshot);
-    if (fingerprint === this.lastSaved) return;
+    if (fingerprint === this.lastSaved && !always) return;
     this.lastSaved = fingerprint;
     const { store } = this;
     // One after the other, so that an older snapshot does not replace a newer one.

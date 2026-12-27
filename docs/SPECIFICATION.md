@@ -278,7 +278,7 @@ A change can wait for its time. A rollout raises the share of a variant in steps
 
 - **When it is used.** Only when the edge cannot be reached: at once when the connection fails, otherwise after `connectTimeout` (2 seconds). A refusal of the edge (key not valid, revoked, or the project unknown) is never answered from the copy; it removes the copy, and a running provider that gets one drops its flags and reports an error.
 - **What is saved.** The flags in the format of flagd and the context values of the edge, written to a temporary file and renamed, readable only by the owner. The key of the SDK is not in the file. The name and the content tell the edge, the project and a hash of the key, so a copy of another edge, project or key is not used. A file that is missing, damaged, of another version or owned by another user counts as no copy.
-- **Age.** `copy.maxAge` leaves out older copies. Without it a copy never expires: flags that were switched off after the copy was made are still on in it.
+- **Age.** `copy.maxAge` leaves out older copies. The age is the time since the edge was last reachable, because the copy is written again every five minutes while it is (`copy.refresh`). Without `maxAge` a copy never expires: flags that were switched off after the copy was made are still on in it.
 - **Scope.** Node.js on a server. The sync stream is not signed, so neither is the copy; whoever can write to the directory can change the flags of that application. Browsers and other languages are not covered.
 
 The source of the flags and the place of the copy are injected (`FlagSource`, `CopyStore`), and the unit tests use neither network nor disk. The comparison checks `outageStart` and the end-to-end test `provider.test.mjs` run the real thing.

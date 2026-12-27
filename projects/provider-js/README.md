@@ -35,7 +35,7 @@ Rules for the copy:
 - It is used only when the edge cannot be reached. A refusal (key revoked, project unknown) is never answered from the copy. A provider that is running and gets a refusal drops its flags and reports an error.
 - The file is written to a temporary name and renamed, and only its owner can read it. The key is not in it. The name and the content say which edge, project and key the flags belong to, so a copy of another one is not used.
 - A file that is missing, damaged, from another version of this package or owned by another user counts as no copy.
-- `copy.maxAge` (milliseconds) leaves out older copies. Without it a copy never expires, so a flag that was switched off after the copy was made is on in it. Choose a value that fits your risk.
+- `copy.maxAge` (milliseconds) leaves out older copies. The age is the time since the edge was last reachable: while it is, the copy is written again every `copy.refresh` (default five minutes), because the stream sends nothing when the flags do not change. Without `maxAge` a copy never expires, so a flag that was switched off after the copy was made is on in it. Choose a value that fits your risk.
 - The sync stream is not signed. Whoever can write to the directory can change the flags of that application: give it to the service account of the application only.
 
 ## Options
@@ -46,12 +46,14 @@ Rules for the copy:
 | `key` | Server key. It is sent as `authorization: Bearer …`, so use `tls` outside a trusted network |
 | `project` | Name of the project. Sent as the selector `flagSetId=<project>` |
 | `tls` | `true` for the certificates of the system, `{ rootCerts }` for your own |
-| `copy` | `{ directory, maxAge? }`, see above |
+| `copy` | `{ directory, maxAge?, refresh? }`, see above |
 | `connectTimeout` | Milliseconds that the start waits for the edge before it looks at the copy. Default 2000 |
 | `backoff`, `maxBackoff` | Pause between connection attempts, doubling. Default 500 and 30000 ms |
 | `logger` | An OpenFeature logger. Nothing is logged without one |
 
 The second argument of the constructor takes the parts that a test replaces: `source` (a `FlagSource`), `store` (a `CopyStore`) and `now`.
+
+A provider whose start failed (key refused, or no edge and no copy) keeps trying in the background and recovers when the edge answers. Close it with `OpenFeature.close()` to stop that.
 
 Values that the edge adds to every evaluation (`CONTEXT_VALUES`, for example the region) win over those of your application, as with flagd.
 

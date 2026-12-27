@@ -205,3 +205,72 @@ test('closing stops the source', async () => {
   assert.equal(source.watching, 0);
   assert.ok(domain);
 });
+
+test('while the edge can be reached the copy is written again, so that its age is the time since the edge was last there', async () => {
+  const source = new FakeSource();
+  const store = new FakeStore();
+  let time = 1_000;
+  const provider = new BiatecFeatureProvider({ ...options, copy: { directory: 'unused', maxAge: 10_000, refresh: 10 } }, { source, store, now: () => time });
+  const { ready } = await start(provider);
+  source.snapshot(flags());
+  await ready;
+  await until(() => store.writes.length >= 3);
+  // Not while it cannot be reached.
+  source.unreachable();
+  await tick();
+  const before = store.writes.length;
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(store.writes.length, before);
+  await provider.onClose();
+});
+
+test('the copy is written again when the edge is back, although the flags are the same', async () => {
+  const source = new FakeSource();
+  const store = new FakeStore({ flags: flags(), savedAt: 1 });
+  const { ready } = await start(make(source, store));
+  source.unreachable();
+  await ready;
+  source.snapshot(flags());
+  await until(() => store.writes.length === 1);
+});
+
+test('an answer of the edge right after the start from the copy is not turned stale again', async () => {
+  const source = new FakeSource();
+  const { client, ready, events } = await start(make(source, new FakeStore({ flags: flags(), savedAt: 1 })));
+  source.unreachable();
+  await ready;
+  source.snapshot(flags());
+  await tick();
+  await tick();
+  assert.equal(client.providerStatus, ProviderStatus.READY);
+  assert.ok(!events.some((e) => e.name === 'PROVIDER_STALE'));
+});
+
+test('a slow read of the copy is waited for when the time is up', async () => {
+  const source = new FakeSource();
+  const store = new FakeStore({ flags: flags(), savedAt: 1 });
+  const read = store.read.bind(store);
+  store.read = async () => { await new Promise((resolve) => setTimeout(resolve, 80)); return read(); };
+  const { client, ready, failures } = await start(make(source, store, { connectTimeout: 30 }));
+  source.unreachable();
+  await ready;
+  assert.deepEqual(failures, []);
+  assert.equal(await client.getStringValue('text', 'code'), 'hello');
+});
+
+test('a provider that was closed starts again from nothing', async () => {
+  const source = new FakeSource();
+  const provider = make(source, new FakeStore());
+  const first = start(provider);
+  source.snapshot(flags());
+  await first.ready;
+  await provider.onClose();
+  assert.equal(source.watching, 0);
+  const again = provider.initialize();
+  assert.equal(source.watching, 1);
+  // Nothing is left from before.
+  assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).reason, 'ERROR');
+  source.snapshot(flags());
+  await again;
+  assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).value, 'hello');
+});

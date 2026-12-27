@@ -5,7 +5,7 @@ Runs the same OpenFeature checks against Biatec Feature and seven other products
 ```sh
 docker compose -f ../../compose.yaml build control-plane-1 edge-1 admin-ui
 (cd ../.. && node scripts/fetch-conformance.mjs)
-(cd ../events-js && npm ci) && (cd ../e2e && npm ci && npm run up)
+(cd ../events-js && npm ci) && (cd ../provider-js && npm ci) && (cd ../e2e && npm ci && npm run up)
 npm ci && npm start               # everything, about 45 minutes
 npm start -- flagd flipt          # only some products
 RAW=1 node product.mjs flagd      # shows every OFREP answer
