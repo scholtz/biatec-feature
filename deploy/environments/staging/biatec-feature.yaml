@@ -10,7 +10,7 @@ controlPlane:
 ingress:
   enabled: true
   className: cilium
-  host: staging.app.features.biatec.io
+  host: stage.app.feature.biatec.io
   tlsSecret: biatec-feature-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
 # Free for everybody. The client ID is the one of our OAuth app on GitHub. Without it,
@@ -20,6 +20,6 @@ github: { clientId: "" }
 # guide for the service and says in the terms that it is open.
 signUp:
   enabled: false
-  termsUrl: https://feature-stage.biatec.io/terms
-  privacyUrl: https://feature-stage.biatec.io/privacy
+  termsUrl: https://stage.feature.biatec.io/terms
+  privacyUrl: https://stage.feature.biatec.io/privacy
 publicEdgeUrl: "https://{environment}.staging.flags.features.biatec.io"

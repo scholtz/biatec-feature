@@ -13,4 +13,10 @@ export const company = {
  * The address is also written in the texts of docs.start in every language.
  * Sign-up is opened in deploy/environments, in biatec-feature.yaml of each stage.
  */
-export const service = { app: 'https://app.features.biatec.io', live: false as boolean };
+export const service = { app: appAddress(), live: false as boolean };
+
+/** The stage website (stage.feature.biatec.io) leads to the stage service, all others to the real one. */
+function appAddress(): string {
+  const stage = typeof location !== 'undefined' && location.hostname.startsWith('stage.');
+  return stage ? 'https://stage.app.feature.biatec.io' : 'https://app.feature.biatec.io';
+}

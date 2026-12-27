@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 60
     environment:
       name: ${{ inputs.stage == 'production' && 'Production' || 'Stage' }}
-      url: ${{ inputs.stage == 'production' && 'https://feature.biatec.io' || 'https://feature-stage.biatec.io' }}
+      url: ${{ inputs.stage == 'production' && 'https://feature.biatec.io' || 'https://stage.feature.biatec.io' }}
     # One deployment to a stage at a time, never interrupted.
     concurrency:
       group: deploy-${{ inputs.stage }}
