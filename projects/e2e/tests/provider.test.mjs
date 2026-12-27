@@ -70,8 +70,10 @@ test('evaluates the flags of the edge in the process, and keeps a copy without t
   assert.equal(await client.getStringValue('text', 'code'), 'hello');
   assert.equal(await client.getBooleanValue('plan', false, { plan: 'pro' }), true);
   assert.equal(await client.getBooleanValue('plan', true, { plan: 'free' }), false);
-  await until('the copy', async () => (await readdir(directory)).length === 1);
-  const text = await readFile(join(directory, (await readdir(directory))[0]), 'utf8');
+  // A file that is being written has the name of a temporary file.
+  const copies = async () => (await readdir(directory)).filter((name) => name.endsWith('.json'));
+  await until('the copy', async () => (await copies()).length === 1);
+  const text = await readFile(join(directory, (await copies())[0]), 'utf8');
   assert.ok(!text.includes(keys.server), 'the key is not in the copy');
   assert.ok(text.includes('plan'));
 });

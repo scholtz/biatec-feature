@@ -210,11 +210,11 @@ test('while the edge can be reached the copy is written again, so that its age i
   const source = new FakeSource();
   const store = new FakeStore();
   let time = 1_000;
-  const provider = new BiatecFeatureProvider({ ...options, copy: { directory: 'unused', maxAge: 10_000, refresh: 10 } }, { source, store, now: () => time });
+  const provider = new BiatecFeatureProvider({ ...options, copy: { directory: 'unused', maxAge: 10_000, refresh: 1000 } }, { source, store, now: () => time });
   const { ready } = await start(provider);
   source.snapshot(flags());
   await ready;
-  await until(() => store.writes.length >= 3);
+  await until(() => store.writes.length >= 2, 4000);
   // Not while it cannot be reached.
   source.unreachable();
   await tick();

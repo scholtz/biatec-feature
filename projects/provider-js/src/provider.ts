@@ -45,6 +45,8 @@ export interface Parts {
 const DEFAULT_CONNECT_TIMEOUT = 2000;
 const DEFAULT_REFRESH = 5 * 60_000;
 const FUTURE_TOLERANCE = 60_000;
+// Whatever the settings say, the copy is not written more often than this.
+const MIN_REFRESH = 1000;
 
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
 
@@ -99,7 +101,7 @@ export class BiatecFeatureProvider implements Provider {
     this.source = parts.source ?? new GrpcSource(options);
     this.store = parts.store ?? (options.copy
       // The key is part of the name, so that two keys without a project do not share a copy.
-      ? new DiskCopy(options.copy.directory, JSON.stringify([options.address, options.project ?? '', createHash('sha256').update(options.key).digest('hex')]), this.now)
+      ? new DiskCopy(options.copy.directory, JSON.stringify([options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '')).digest('hex')]), this.now)
       : undefined);
     this.core = new FlagdCore(undefined, this.logger);
     // Values that the edge adds, such as the region, win over those of the application.
@@ -115,7 +117,7 @@ export class BiatecFeatureProvider implements Provider {
       const { maxAge, refresh } = this.options.copy ?? {};
       this.refresher = setInterval(() => {
         if (this.phase === 'ready' && this.current) this.save(this.current, true);
-      }, refresh ?? Math.min(DEFAULT_REFRESH, (maxAge ?? Infinity) / 4));
+      }, Math.max(MIN_REFRESH, refresh ?? Math.min(DEFAULT_REFRESH, (maxAge ?? Infinity) / 4)) || DEFAULT_REFRESH);
       (this.refresher as { unref?: () => void }).unref?.();
     }
     try {
