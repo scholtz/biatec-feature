@@ -94,7 +94,6 @@ pub async fn save(
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     let known = which(&kind, &language)?;
     let text = checked(known, body)?;
-    // One statement on its own: a connection for it while another one is held could wait for ever.
     let template = NewTemplate {
         organization: &principal.organization,
         kind: known.name,
@@ -103,9 +102,9 @@ pub async fn save(
         body: &text.body,
         updated_by: &principal.name,
     };
-    app.db.save_template(&template).await?;
     let mut tx = app.db.begin().await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    tx.save_template(&template).await?;
     record(&mut *tx, &principal, "mail_template.update", &format!("{kind}/{language}")).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -118,11 +117,11 @@ pub async fn reset(
 ) -> Result<StatusCode> {
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     which(&kind, &language)?;
-    if !app.db.delete_template(&principal.organization, &kind, &language).await? {
-        return Err(Error::NotFound(Message::ItemNotFound));
-    }
     let mut tx = app.db.begin().await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    if !tx.delete_template(&principal.organization, &kind, &language).await? {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
     record(&mut *tx, &principal, "mail_template.revoke", &format!("{kind}/{language}")).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -153,6 +152,7 @@ pub struct Preview {
 
 /// Shows the message with example values, for a text that is not saved. Nothing is sent.
 pub async fn preview(
+    State(app): State<App>,
     principal: Principal,
     Path((kind, language)): Path<(String, String)>,
     Body(body): Body<NewText>,
@@ -161,14 +161,17 @@ pub async fn preview(
     let known = which(&kind, &language)?;
     let text = checked(known, body)?;
     let role = Message::RoleEditor.in_language(&language);
+    // The name that the invitee sees.
+    let organization = app.db.begin().await?.organization(&principal.organization).await?.name;
     let values = [
-        ("organization", principal.organization.as_str()),
+        ("organization", organization.as_str()),
         ("inviter", "Eva Example"),
         ("role", role.as_str()),
         ("days", "7"),
         ("link", "https://feature.example/invitation#bfi_example"),
     ];
     let message = templates::render(&text, &values);
+    let message = templates::with_footer(message, &language, &organization, "Eva Example");
     Ok(Json(Preview { subject: message.subject, text: message.text, html: message.html }))
 }
 

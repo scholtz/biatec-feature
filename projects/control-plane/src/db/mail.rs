@@ -13,13 +13,21 @@ pub trait MailTemplates: Send + Sync {
         kind: &str,
         language: &str,
     ) -> Result<Option<TemplateRecord>>;
+}
 
+/// Changes of the texts, in the transaction of the permission check and the audit entry.
+#[async_trait]
+pub trait TemplateChanges: Send {
     /// Replaces the text of the kind in the language.
-    async fn save_template(&self, template: &NewTemplate<'_>) -> Result<()>;
+    async fn save_template(&mut self, template: &NewTemplate<'_>) -> Result<()>;
 
     /// False when there was none.
-    async fn delete_template(&self, organization: &str, kind: &str, language: &str)
-    -> Result<bool>;
+    async fn delete_template(
+        &mut self,
+        organization: &str,
+        kind: &str,
+        language: &str,
+    ) -> Result<bool>;
 }
 
 pub struct NewTemplate<'a> {

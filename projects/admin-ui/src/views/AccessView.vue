@@ -6,7 +6,7 @@ import { attempt, getNew, isOperator, notify, permits, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import TokensPanel from '../components/TokensPanel.vue';
-import { languages, t, time } from '../i18n';
+import { language as current, languages, t, time } from '../i18n';
 
 const users = ref<User[]>([]);
 const bindings = ref<Binding[]>([]);
@@ -24,7 +24,8 @@ const roles = computed((): { value: Role; label: string }[] => [
 const user = reactive({ username: '', display_name: '', password: '' });
 const scope = { role: 'editor' as Role, project: null as string | null, environment: null as string | null };
 const binding = reactive({ kind: isOperator.value ? 'group' : 'user', group_name: '', user_id: '', ...scope });
-const invitation = reactive({ role: 'editor' as Role, project: null as string | null, email: '', language: '' });
+const invitation = reactive({ role: 'editor' as Role, project: null as string | null, email: '', language: '' })
+const mail = computed(() => !!state.methods?.mail);;
 
 async function load() {
   // Those who manage only a project do not see all accounts of the installation.
@@ -47,7 +48,7 @@ function createBinding() {
 const createInvitation = () =>
   run(async () => {
     const { email, language, ...rest } = invitation;
-    const created = await request<{ invitation: string; mail_sent?: boolean }>('POST', '/invitations', email ? { ...rest, email, language: language || undefined } : rest);
+    const created = await request<{ invitation: string; mail_sent?: boolean }>('POST', '/invitations', email ? { ...rest, email, language: language || current.value } : rest);
     if (email) notify(created.mail_sent ? t('invitation.mailSent') : t('invitation.mailFailed'), !created.mail_sent);
     // Browsers do not send the part after # to servers, so it is in no log.
     invitationLink.value = `${location.origin}/invitation#${created.invitation}`;
@@ -112,8 +113,8 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <form class="stack" @submit.prevent="createInvitation">
       <label class="field">{{ t('common.role') }}<select v-model="invitation.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option></select></label>
       <label class="field">{{ t('common.project') }}<select v-model="invitation.project"><option :value="null">{{ t('common.allProjects') }}</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
-      <label class="field">{{ t('invitation.email') }}<input v-model="invitation.email" type="email" autocomplete="off" /></label>
-      <label v-if="invitation.email" class="field">{{ t('common.language') }}<select v-model="invitation.language"><option value="">{{ t('invitation.sameLanguage') }}</option><option v-for="(name, code) in languages" :key="code" :value="code">{{ name }}</option></select></label>
+      <label v-if="mail" class="field">{{ t('invitation.email') }}<input v-model="invitation.email" type="email" autocomplete="off" /></label>
+      <label v-if="invitation.email" class="field">{{ t('common.language') }}<select v-model="invitation.language"><option value="">{{ languages[current] }}</option><option v-for="(name, code) in languages" :key="code" :value="code">{{ name }}</option></select></label>
       <p v-if="invitation.email" class="hint">{{ t('invitation.emailHint') }}</p>
       <div class="row"><button class="primary">{{ t('invitation.create') }}</button></div>
     </form>

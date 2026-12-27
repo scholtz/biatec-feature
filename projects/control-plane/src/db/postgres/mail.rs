@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
-use super::Postgres;
-use crate::db::{MailTemplates, NewTemplate, Result, TemplateRecord};
+use super::{Postgres, Session};
+use crate::db::{MailTemplates, NewTemplate, Result, TemplateChanges, TemplateRecord};
 
 #[async_trait]
 impl MailTemplates for Postgres {
@@ -25,8 +25,11 @@ impl MailTemplates for Postgres {
         );
         Ok(row.bind(organization).bind(kind).bind(language).fetch_optional(&self.pool).await?)
     }
+}
 
-    async fn save_template(&self, template: &NewTemplate<'_>) -> Result<()> {
+#[async_trait]
+impl TemplateChanges for Session {
+    async fn save_template(&mut self, template: &NewTemplate<'_>) -> Result<()> {
         sqlx::query(
             "insert into mail_templates (organization, kind, language, subject, body, updated_by)
              values ($1, $2, $3, $4, $5, $6)
@@ -39,13 +42,13 @@ impl MailTemplates for Postgres {
         .bind(template.subject)
         .bind(template.body)
         .bind(template.updated_by)
-        .execute(&self.pool)
+        .execute(&mut *self.0)
         .await?;
         Ok(())
     }
 
     async fn delete_template(
-        &self,
+        &mut self,
         organization: &str,
         kind: &str,
         language: &str,
@@ -53,7 +56,7 @@ impl MailTemplates for Postgres {
         let deleted = sqlx::query(
             "delete from mail_templates where organization = $1 and kind = $2 and language = $3",
         );
-        let deleted = deleted.bind(organization).bind(kind).bind(language).execute(&self.pool);
+        let deleted = deleted.bind(organization).bind(kind).bind(language).execute(&mut *self.0);
         Ok(deleted.await?.rows_affected() == 1)
     }
 }

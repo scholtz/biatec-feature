@@ -376,6 +376,7 @@ async fn send_invitation(
         ("link", link.as_str()),
     ];
     let message = templates::render(&text, &values);
+    let message = templates::with_footer(message, language, invited.organization, invited.inviter);
     let mail = crate::mail::Mail {
         to: invited.address.to_owned(),
         subject: message.subject,

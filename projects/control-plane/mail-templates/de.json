@@ -1,4 +1,5 @@
 {
   "invitation.subject": "{inviter} lädt Sie zu {organization} bei Biatec Feature ein",
-  "invitation.body": "Guten Tag,\n\n{inviter} lädt Sie ein, {organization} bei Biatec Feature mit der Rolle {role} beizutreten.\n\nÖffnen Sie diesen Link, um die Einladung anzunehmen:\n{link}\n\nDer Link funktioniert einmal und ist {days} Tage gültig. Wenn Sie {inviter} nicht kennen, ignorieren Sie diese Nachricht."
+  "invitation.body": "Guten Tag,\n\n{inviter} lädt Sie ein, {organization} bei Biatec Feature mit der Rolle {role} beizutreten.\n\nÖffnen Sie diesen Link, um die Einladung anzunehmen:\n{link}\n\nDer Link funktioniert einmal und ist {days} Tage gültig. Wenn Sie {inviter} nicht kennen, ignorieren Sie diese Nachricht.",
+  "footer": "Gesendet von {inviter} von {organization} mit Biatec Feature. Der Text stammt von der Organisation, nicht von Biatec Feature. Missbrauch melden Sie unter github.com/scholtz/biatec-feature/issues."
 }

@@ -295,6 +295,7 @@ export interface Methods {
   oidc: boolean;
   github: boolean;
   sign_up: boolean;
+  mail: boolean;
   links: { edge_url: string | null; terms_url: string | null; privacy_url: string | null };
 }
 

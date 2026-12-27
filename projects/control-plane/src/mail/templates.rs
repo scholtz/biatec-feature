@@ -63,6 +63,24 @@ pub fn default_text(kind: &Kind, language: &str) -> Text {
     Text { subject: get("subject"), body: get("body") }
 }
 
+/// A line that the organization cannot change: who sends the message and that the text is theirs,
+/// so that the service is not a way to send others' words in its name.
+pub fn with_footer(
+    mut message: Rendered,
+    language: &str,
+    organization: &str,
+    inviter: &str,
+) -> Rendered {
+    let texts = DEFAULTS.get(language).unwrap_or(&DEFAULTS["en"]);
+    let footer = texts.get("footer").cloned().unwrap_or_default();
+    let footer =
+        footer.replace("{organization}", &tidy(organization)).replace("{inviter}", &tidy(inviter));
+    message.text = format!("{}\n\n-- \n{footer}", message.text);
+    let html = format!("<hr>\n<p><small>{}</small></p></body></html>", escape(&footer));
+    message.html = message.html.replace("</body></html>", &html);
+    message
+}
+
 /// The language is one that the program has.
 pub fn known_language(language: &str) -> bool {
     languages().any(|known| known == language)
@@ -236,6 +254,20 @@ mod tests {
             }
         }
         assert_eq!(FILES.len(), languages().count());
+        for code in languages() {
+            let footer = DEFAULTS[code].get("footer").expect(code);
+            assert!(footer.contains("{organization}") && footer.contains("{inviter}"), "{code}");
+        }
+    }
+
+    #[test]
+    fn the_footer_cannot_be_changed_or_made_into_markup() {
+        let written = text("x", "{link}");
+        let message = render(&written, &[("link", "https://x.example/#a")]);
+        let message = with_footer(message, "en", "<b>Org</b>", "Jan");
+        assert!(message.text.contains("Jan of <b>Org</b>"));
+        assert!(message.html.contains("Jan of &lt;b&gt;Org&lt;/b&gt;"));
+        assert!(message.html.ends_with("</body></html>"));
     }
 
     #[test]

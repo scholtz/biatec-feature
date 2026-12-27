@@ -20,6 +20,7 @@ impl Smtp {
             .map_err(|_| {
                 MailError::Unavailable("the address of the SMTP server is not valid".into())
             })?
+            .timeout(Some(std::time::Duration::from_secs(15)))
             .build();
         let from =
             Mailbox::new(sender.name, sender.address.parse().map_err(|_| MailError::Address)?);

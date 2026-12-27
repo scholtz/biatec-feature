@@ -1,4 +1,5 @@
 {
   "invitation.subject": "{inviter} ti invita in {organization} su Biatec Feature",
-  "invitation.body": "Buongiorno,\n\n{inviter} ti invita a unirti a {organization} su Biatec Feature con il ruolo {role}.\n\nApri questo link per accettare l'invito:\n{link}\n\nIl link funziona una sola volta ed è valido per {days} giorni. Se non conosci {inviter}, ignora questo messaggio."
+  "invitation.body": "Buongiorno,\n\n{inviter} ti invita a unirti a {organization} su Biatec Feature con il ruolo {role}.\n\nApri questo link per accettare l'invito:\n{link}\n\nIl link funziona una sola volta ed è valido per {days} giorni. Se non conosci {inviter}, ignora questo messaggio.",
+  "footer": "Inviato da {inviter} di {organization} con Biatec Feature. Il testo è stato scritto dall'organizzazione, non da Biatec Feature. Segnala abusi su github.com/scholtz/biatec-feature/issues."
 }
