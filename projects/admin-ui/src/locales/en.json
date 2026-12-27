@@ -624,5 +624,6 @@
   "usage.changesHint": "Entries in the audit log, by day.",
   "usage.mails": "E-mails",
   "usage.mailsHint": "Messages sent by e-mail, by day.",
-  "usage.none": "Nothing in the last 30 days."
+  "usage.none": "Nothing in the last 30 days.",
+  "usage.page": "Usage"
 }

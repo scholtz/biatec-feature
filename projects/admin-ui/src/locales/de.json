@@ -624,5 +624,6 @@
   "usage.changesHint": "Einträge im Audit-Log pro Tag.",
   "usage.mails": "E-Mails",
   "usage.mailsHint": "Per E-Mail gesendete Nachrichten pro Tag.",
-  "usage.none": "Nichts in den letzten 30 Tagen."
+  "usage.none": "Nichts in den letzten 30 Tagen.",
+  "usage.page": "Nutzung"
 }

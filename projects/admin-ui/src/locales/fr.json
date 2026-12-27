@@ -624,5 +624,6 @@
   "usage.changesHint": "Entrées du journal d'audit, par jour.",
   "usage.mails": "E-mails",
   "usage.mailsHint": "Messages envoyés par e-mail, par jour.",
-  "usage.none": "Rien ces 30 derniers jours."
+  "usage.none": "Rien ces 30 derniers jours.",
+  "usage.page": "Utilisation"
 }

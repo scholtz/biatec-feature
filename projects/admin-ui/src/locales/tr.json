@@ -624,5 +624,6 @@
   "usage.changesHint": "Denetim günlüğü girişleri, günlere göre.",
   "usage.mails": "E-postalar",
   "usage.mailsHint": "E-posta ile gönderilen iletiler, günlere göre.",
-  "usage.none": "Son 30 günde hiçbir şey yok."
+  "usage.none": "Son 30 günde hiçbir şey yok.",
+  "usage.page": "Kullanım"
 }

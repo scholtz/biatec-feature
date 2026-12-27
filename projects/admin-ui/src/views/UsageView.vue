@@ -27,11 +27,11 @@ const series = computed(() => [
   { key: 'mails', days: usage.value?.mails ?? [] },
 ]);
 /** The bar of the day is as high as its share of the busiest day. */
-const height = (days: Day[], d: Day) => `${Math.max(4, Math.round((d.count / Math.max(...days.map((x) => x.count))) * 100))}%`;
+const height = (days: Day[], d: Day) => `${Math.max(4, Math.round((d.count / Math.max(1, ...days.map((x) => x.count))) * 100))}%`;
 </script>
 
 <template>
-  <h1>{{ t('usage.title') }}</h1>
+  <h1>{{ t('usage.page') }}</h1>
   <p class="hint">{{ t('usage.hint') }}</p>
   <p v-if="usage?.unlimited" class="note" role="status">{{ t('usage.unlimited') }}</p>
   <template v-if="usage">
@@ -39,17 +39,17 @@ const height = (days: Day[], d: Day) => `${Math.max(4, Math.round((d.count / Mat
       <h2>{{ t('usage.limits') }}</h2>
       <div v-for="i in usage.limits" :key="i.name" class="meter">
         <div class="spread"><span>{{ label(i.name) }}</span><span class="muted">{{ i.used }} / {{ usage.unlimited ? '∞' : i.max }}</span></div>
-        <progress :value="i.used" :max="i.max" :class="{ full: !usage.unlimited && percent(i) >= 90 }" :aria-label="label(i.name)" />
+        <progress v-if="!usage.unlimited" :value="i.used" :max="i.max" :class="{ full: !usage.unlimited && percent(i) >= 90 }" :aria-label="label(i.name)" />
       </div>
       <div v-for="p in usage.projects" :key="p.key" class="meter">
         <div class="spread"><span>{{ p.name }}: {{ t('usage.flags') }}</span><span class="muted">{{ p.flags.used }} / {{ usage.unlimited ? '∞' : p.flags.max }}</span></div>
-        <progress :value="p.flags.used" :max="p.flags.max" :class="{ full: !usage.unlimited && percent(p.flags) >= 90 }" :aria-label="p.name" />
+        <progress v-if="!usage.unlimited" :value="p.flags.used" :max="p.flags.max" :class="{ full: !usage.unlimited && percent(p.flags) >= 90 }" :aria-label="p.name" />
       </div>
     </section>
     <section v-for="s in series" :key="s.key" class="panel pad stack">
       <div class="spread"><h2>{{ t(`usage.${s.key}` as never) }}</h2><strong>{{ total(s.days) }}</strong></div>
       <p class="hint">{{ t(`usage.${s.key}Hint` as never) }}</p>
-      <div v-if="s.days.length" class="bars" role="img" :aria-label="t(`usage.${s.key}` as never)">
+      <div v-if="s.days.length" class="bars" role="img" :aria-label="`${t(`usage.${s.key}` as never)}: ${total(s.days)}`">
         <span v-for="d in s.days" :key="d.day" class="bar" :style="{ height: height(s.days, d) }" :title="`${d.day}: ${d.count}`" />
       </div>
       <p v-else class="muted">{{ t('usage.none') }}</p>

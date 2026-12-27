@@ -22,11 +22,11 @@ impl Metering for MySql {
         quota: Option<&str>,
     ) -> Result<Vec<DayCount>> {
         let rows = sqlx::query_as(
-            "select cast(date(at) as char) as day, count(*) as count
-             from audit
-             where organization = ? and at > utc_timestamp(6) - interval ? day
-                 and (? is null or quota = ?)
-             group by date(at) order by date(at)",
+            "select day, count(*) as count from (
+                 select cast(date(at) as char) as day from audit
+                 where organization = ? and at > utc_timestamp(6) - interval ? day
+                     and (? is null or quota = ?)
+             ) entries group by day order by day",
         );
         let rows = rows.bind(organization).bind(days).bind(quota).bind(quota);
         Ok(rows.fetch_all(&self.pool).await?)

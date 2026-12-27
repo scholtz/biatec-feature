@@ -1442,6 +1442,14 @@ async fn an_organization_sees_what_it_has_used() {
     // Every change so far is an entry of today, and nothing was sent by mail.
     assert!(usage["changes"].as_array().is_some_and(|days| !days.is_empty()));
     assert_eq!(usage["mails"], json!([]));
+    // Messages are counted on their own, and not as changes.
+    let sum = |usage: &Value, series: &str| -> i64 {
+        usage[series].as_array().unwrap().iter().map(|d| d["count"].as_i64().unwrap()).sum()
+    };
+    let changes_before = sum(&usage, "changes");
+    test.fill_audit(3, "invitation.mail", Some("mail")).await;
+    let again = test.ok(&acme, "GET", "/usage", none.clone()).await;
+    assert_eq!((sum(&again, "mails"), sum(&again, "changes")), (3, changes_before));
     assert_eq!(usage["evaluations"], json!([]));
     // Only those who read the audit log, and the other organizations do not show up.
     let eva = test.user(&operator, "eva", "viewer", json!({})).await;

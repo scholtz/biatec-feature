@@ -63,12 +63,19 @@ pub async fn usage(State(app): State<App>, principal: Principal) -> Result<Json<
         .filter(|p| principal.require_view(&p.project.key).is_ok())
         .map(|p| Project { key: p.project.key, name: p.project.name, flags: flags(p.flags) })
         .collect();
+    // Messages have their own series: a change is what is not one.
+    let mails = app.db.entries(organization, DAYS, Some(MAIL_QUOTA)).await?;
+    let mut changes = app.db.entries(organization, DAYS, None).await?;
+    for day in &mut changes {
+        day.count -= mails.iter().find(|m| m.day == day.day).map_or(0, |m| m.count);
+    }
+    changes.retain(|day| day.count > 0);
     Ok(Json(Usage {
         unlimited: organization == OPERATOR,
         limits,
         projects,
         evaluations: app.db.evaluations(organization, DAYS).await?,
-        changes: app.db.entries(organization, DAYS, None).await?,
-        mails: app.db.entries(organization, DAYS, Some(MAIL_QUOTA)).await?,
+        changes,
+        mails,
     }))
 }

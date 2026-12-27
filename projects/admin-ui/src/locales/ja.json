@@ -619,5 +619,6 @@
   "usage.changesHint": "監査ログのエントリの日別件数です。",
   "usage.mails": "メール",
   "usage.mailsHint": "メールで送信したメッセージの日別件数です。",
-  "usage.none": "直近 30 日はありません。"
+  "usage.none": "直近 30 日はありません。",
+  "usage.page": "使用状況"
 }

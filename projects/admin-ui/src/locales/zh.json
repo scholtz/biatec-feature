@@ -619,5 +619,6 @@
   "usage.changesHint": "审计日志条目，按天统计。",
   "usage.mails": "电子邮件",
   "usage.mailsHint": "通过电子邮件发送的消息，按天统计。",
-  "usage.none": "最近 30 天没有。"
+  "usage.none": "最近 30 天没有。",
+  "usage.page": "用量"
 }

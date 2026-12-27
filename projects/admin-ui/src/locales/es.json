@@ -624,5 +624,6 @@
   "usage.changesHint": "Entradas del registro de auditoría, por día.",
   "usage.mails": "Correos",
   "usage.mailsHint": "Mensajes enviados por correo, por día.",
-  "usage.none": "Nada en los últimos 30 días."
+  "usage.none": "Nada en los últimos 30 días.",
+  "usage.page": "Uso"
 }

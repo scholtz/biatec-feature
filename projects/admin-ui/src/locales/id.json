@@ -619,5 +619,6 @@
   "usage.changesHint": "Entri log audit, per hari.",
   "usage.mails": "E-mail",
   "usage.mailsHint": "Pesan yang dikirim lewat e-mail, per hari.",
-  "usage.none": "Tidak ada dalam 30 hari terakhir."
+  "usage.none": "Tidak ada dalam 30 hari terakhir.",
+  "usage.page": "Penggunaan"
 }

@@ -624,5 +624,6 @@
   "usage.changesHint": "Voci del registro di audit, per giorno.",
   "usage.mails": "E-mail",
   "usage.mailsHint": "Messaggi inviati per e-mail, per giorno.",
-  "usage.none": "Niente negli ultimi 30 giorni."
+  "usage.none": "Niente negli ultimi 30 giorni.",
+  "usage.page": "Utilizzo"
 }

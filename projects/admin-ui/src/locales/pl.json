@@ -629,5 +629,6 @@
   "usage.changesHint": "Wpisy w dzienniku audytu, według dni.",
   "usage.mails": "E-maile",
   "usage.mailsHint": "Wiadomości wysłane e-mailem, według dni.",
-  "usage.none": "Nic w ostatnich 30 dniach."
+  "usage.none": "Nic w ostatnich 30 dniach.",
+  "usage.page": "Wykorzystanie"
 }

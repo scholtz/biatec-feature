@@ -629,5 +629,6 @@
   "usage.changesHint": "Záznamy v auditním logu po dnech.",
   "usage.mails": "E-maily",
   "usage.mailsHint": "Zprávy odeslané e-mailem po dnech.",
-  "usage.none": "Za posledních 30 dní nic."
+  "usage.none": "Za posledních 30 dní nic.",
+  "usage.page": "Využití"
 }

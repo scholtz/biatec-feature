@@ -77,7 +77,7 @@ async function logout() {
         <RouterLink v-else-if="state.me?.grants.length" to="/tokens"><KeyRound />{{ t('access.tokens') }}</RouterLink>
         <RouterLink v-if="permits('webhooks_manage')" to="/webhooks"><Webhook />{{ t('webhooks.title') }}</RouterLink>
         <RouterLink v-if="permits('organization_manage', undefined, true)" to="/mail"><Mail />{{ t('mail.title') }}</RouterLink>
-        <RouterLink v-if="permits('audit_read')" to="/usage"><ChartColumnBig />{{ t('usage.title') }}</RouterLink>
+        <RouterLink v-if="permits('audit_read')" to="/usage"><ChartColumnBig />{{ t('usage.page') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
         <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>
         <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>

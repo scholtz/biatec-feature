@@ -619,5 +619,6 @@
   "usage.changesHint": "감사 로그 항목의 일별 수입니다.",
   "usage.mails": "이메일",
   "usage.mailsHint": "이메일로 보낸 메시지의 일별 수입니다.",
-  "usage.none": "최근 30일간 없음."
+  "usage.none": "최근 30일간 없음.",
+  "usage.page": "사용량"
 }
