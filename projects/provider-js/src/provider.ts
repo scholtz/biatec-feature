@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { FlagdCore } from '@openfeature/flagd-core';
 import {
   type EvaluationContext,
   GeneralError,
@@ -12,6 +11,7 @@ import {
   type ResolutionDetails,
 } from '@openfeature/server-sdk';
 import { type CopyStore, DiskCopy, type Saved } from './copy.js';
+import { Flags } from './flags.js';
 import { type FlagSource, type Failure, GrpcSource, type GrpcSourceOptions, type Snapshot } from './source.js';
 
 export interface BiatecFeatureOptions extends GrpcSourceOptions {
@@ -83,7 +83,7 @@ export class BiatecFeatureProvider implements Provider {
   private readonly source: FlagSource;
   private readonly store?: CopyStore;
   private readonly now: () => number;
-  private core: FlagdCore;
+  private flags: Flags;
   private context: Record<string, unknown> = {};
   private phase: Phase = 'starting';
   private abort?: AbortController;
@@ -103,7 +103,7 @@ export class BiatecFeatureProvider implements Provider {
       // The key is part of the name, so that two keys without a project do not share a copy.
       ? new DiskCopy(options.copy.directory, JSON.stringify([options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '')).digest('hex')]), this.now)
       : undefined);
-    this.core = new FlagdCore(undefined, this.logger);
+    this.flags = new Flags(this.logger);
     // Values that the edge adds, such as the region, win over those of the application.
     this.hooks = [{ before: () => this.context as EvaluationContext }];
   }
@@ -146,7 +146,7 @@ export class BiatecFeatureProvider implements Provider {
     this.first.reject(new GeneralError('the provider was closed'));
     await this.saving;
     // A provider that is started again starts from nothing.
-    this.core = new FlagdCore(undefined, this.logger);
+    this.flags = new Flags(this.logger);
     this.context = {};
     this.current = undefined;
     this.phase = 'starting';
@@ -156,25 +156,25 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
-    return Promise.resolve(this.core.resolveBooleanEvaluation(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, context, logger));
   }
 
   resolveStringEvaluation(flagKey: string, defaultValue: string, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<string>> {
-    return Promise.resolve(this.core.resolveStringEvaluation(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.string(flagKey, defaultValue, context, logger));
   }
 
   resolveNumberEvaluation(flagKey: string, defaultValue: number, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<number>> {
-    return Promise.resolve(this.core.resolveNumberEvaluation(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.number(flagKey, defaultValue, context, logger));
   }
 
   resolveObjectEvaluation<T extends JsonValue>(flagKey: string, defaultValue: T, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<T>> {
-    return Promise.resolve(this.core.resolveObjectEvaluation(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.object(flagKey, defaultValue, context, logger));
   }
 
   private received(snapshot: Snapshot): void {
     let changed: string[];
     try {
-      changed = this.core.setConfigurations(snapshot.flags);
+      changed = this.flags.load(snapshot.flags);
     } catch (error) {
       // The flags before stay in use.
       this.logger.error(`Biatec Feature: the flags that the edge sent cannot be read: ${(error as Error).message}`);
@@ -200,7 +200,7 @@ export class BiatecFeatureProvider implements Provider {
       // Not a matter of the network: the key or the project is not valid, so the flags are not trusted.
       const before = this.phase;
       this.phase = 'error';
-      this.core = new FlagdCore(undefined, this.logger);
+      this.flags = new Flags(this.logger);
       this.context = {};
       this.current = undefined;
       this.lastSaved = '';
@@ -239,7 +239,7 @@ export class BiatecFeatureProvider implements Provider {
     }
     if (this.expired(saved)) return;
     try {
-      this.core.setConfigurations(saved.flags);
+      this.flags.load(saved.flags);
     } catch {
       this.logger.warn('Biatec Feature: the copy of the flags cannot be read');
       return;

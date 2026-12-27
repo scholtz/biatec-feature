@@ -56,8 +56,7 @@
           "result": "pass"
         },
         "reasonSplit": {
-          "result": "differs",
-          "observed": "\"TARGETING_MATCH\" ≠ \"SPLIT\""
+          "result": "pass"
         },
         "reasonDisabled": {
           "result": "pass"

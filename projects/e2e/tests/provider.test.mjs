@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { BiatecFeatureProvider } from '@biatec/feature-provider';
 import { OpenFeature, ProviderStatus } from '@openfeature/server-sdk';
-import { Session, adminPassword, unique, until, variant } from '../lib.mjs';
+import { Session, adminPassword, edge, evaluate, unique, until, variant } from '../lib.mjs';
 
 const project = unique('provider');
 let keys, directory, proxy;
@@ -48,11 +48,16 @@ before(async () => {
   keys = await admin.project(project, [
     { key: 'text', type: 'string', variants: { hello: 'hello', bye: 'bye' } },
     { key: 'plan', type: 'boolean' },
+    { key: 'ab', type: 'string', variants: { a: 'A', b: 'B' } },
   ]);
   await admin.configure(project, 'text', variant('hello'));
   await admin.configure(project, 'plan', {
     enabled: true, fallthrough: { variant: 'off' },
     rules: [{ conditions: [{ attribute: 'plan', operator: 'one_of', values: ['pro'] }], serve: { variant: 'on' } }],
+  });
+  await admin.configure(project, 'ab', {
+    enabled: true, fallthrough: { split: [{ variant: 'a', weight: 50_000 }, { variant: 'b', weight: 50_000 }] },
+    rules: [{ conditions: [{ attribute: 'plan', operator: 'one_of', values: ['pro'] }], serve: { variant: 'b' } }],
   });
   proxy = await relay({ host: '127.0.0.1', port: 18013 });
 });
@@ -76,6 +81,20 @@ test('evaluates the flags of the edge in the process, and keeps a copy without t
   const text = await readFile(join(directory, (await copies())[0]), 'utf8');
   assert.ok(!text.includes(keys.server), 'the key is not in the copy');
   assert.ok(text.includes('plan'));
+});
+
+test('says SPLIT where the edge does, with the same variant', async () => {
+  const { client } = await connect('split');
+  for (const unit of ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']) {
+    for (const plan of ['free', 'pro']) {
+      const context = { targetingKey: unit, plan };
+      const mine = await client.getStringDetails('ab', 'code', context);
+      const theirs = (await evaluate(edge[0], keys.server, 'ab', context)).body;
+      assert.equal(mine.variant, theirs.variant, `${unit} ${plan}`);
+      assert.equal(mine.reason, plan === 'pro' ? 'TARGETING_MATCH' : 'SPLIT', `${unit} ${plan}`);
+      assert.equal(theirs.reason, mine.reason, `${unit} ${plan}`);
+    }
+  }
 });
 
 test('starts from the copy while the edge cannot be reached, and changes when it is back', async () => {

@@ -72,5 +72,5 @@ export const hosted: { name: string; provider: Cell; ofrep: Cell }[] = [
 ];
 
 /** What we learned and want to change, the most useful first. */
-export const improvements = ['split', 'provider', 'warehouse', 'git', 'size'];
+export const improvements = ['provider', 'warehouse', 'git', 'size'];
 export const key = (...parts: string[]) => `compare.${parts.join('.')}` as TextKey;

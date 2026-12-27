@@ -276,8 +276,6 @@
   "compare.observedText": "القيمة التي تلقاها الفحص، مع الإصدارات التي اختبرناها.",
   "compare.improve": "ما نريد تحسينه",
   "compare.improveText": "تبيّن الاختبارات وتوثيق المنتجات الأخرى أين تتأخر منصة Biatec Feature. رتّبنا النقاط بدءًا بالأكثر فائدة. ولا توجد مواعيد بعد.",
-  "compare.improve.split.title": "توضيح أن القيمة ناتجة عن توزيع.",
-  "compare.improve.split.text": "عبر OFREP يكون السبب `SPLIT`. أما مزوّد flagd العامل داخل العملية فيذكر `TARGETING_MATCH`.",
   "compare.improve.provider.title": "مزوّد خاص بنا.",
   "compare.improve.provider.text": "تستخدم اليوم مزوّدات OFREP أو flagd وتضيف مكتبتنا للتتبع. ستكون حزمة واحدة أبسط، كما في Unleash أو FeatBit.",
   "compare.improve.warehouse.title": "تجارب على بياناتك الخاصة.",

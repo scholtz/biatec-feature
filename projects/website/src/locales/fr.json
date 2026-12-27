@@ -276,8 +276,6 @@
   "compare.observedText": "La valeur reçue par la vérification, avec les versions testées.",
   "compare.improve": "Ce que nous voulons améliorer",
   "compare.improveText": "Les tests et la documentation des autres produits montrent où Biatec Feature est en retard. Les points sont classés du plus utile au moins utile. Il n’y a pas encore de dates.",
-  "compare.improve.split.title": "Indiquer quand une valeur vient d’une répartition.",
-  "compare.improve.split.text": "Avec OFREP, la raison est `SPLIT`. Le provider in-process de flagd indique `TARGETING_MATCH`.",
   "compare.improve.provider.title": "Notre propre provider.",
   "compare.improve.provider.text": "Aujourd’hui, vous utilisez les providers pour OFREP ou flagd et ajoutez notre bibliothèque pour le suivi. Un seul paquet serait plus simple, comme avec Unleash ou FeatBit.",
   "compare.improve.warehouse.title": "Des expériences sur vos propres données.",
