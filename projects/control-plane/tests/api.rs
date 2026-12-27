@@ -1425,6 +1425,39 @@ async fn without_a_provider_no_message_is_sent() {
     test.ok(&acme, "POST", "/invitations", json!({"role": "viewer"})).await;
 }
 
+#[tokio::test]
+async fn an_organization_sees_what_it_has_used() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let none = json!({});
+    let usage = test.ok(&acme, "GET", "/usage", none.clone()).await;
+    assert_eq!(usage["unlimited"], false);
+    let limit = |name: &str| {
+        let items = usage["limits"].as_array().unwrap();
+        items.iter().find(|i| i["name"] == name).map(|i| (i["used"].as_i64(), i["max"].as_i64()))
+    };
+    assert_eq!(limit("projects"), Some((Some(1), Some(5))));
+    assert_eq!(limit("members"), Some((Some(1), Some(25))));
+    assert_eq!(usage["projects"][0]["flags"]["max"], 200);
+    // Every change so far is an entry of today, and nothing was sent by mail.
+    assert!(usage["changes"].as_array().is_some_and(|days| !days.is_empty()));
+    assert_eq!(usage["mails"], json!([]));
+    // Messages are counted on their own, and not as changes.
+    let sum = |usage: &Value, series: &str| -> i64 {
+        usage[series].as_array().unwrap().iter().map(|d| d["count"].as_i64().unwrap()).sum()
+    };
+    let changes_before = sum(&usage, "changes");
+    test.fill_audit(3, "invitation.mail", Some("mail")).await;
+    let again = test.ok(&acme, "GET", "/usage", none.clone()).await;
+    assert_eq!((sum(&again, "mails"), sum(&again, "changes")), (3, changes_before));
+    assert_eq!(usage["evaluations"], json!([]));
+    // Only those who read the audit log, and the other organizations do not show up.
+    let eva = test.user(&operator, "eva", "viewer", json!({})).await;
+    test.fails(&eva, "GET", "/usage", none.clone(), "forbidden").await;
+    assert_eq!(test.ok(&operator, "GET", "/usage", none).await["unlimited"], true);
+    assert!(!usage.to_string().contains("shop"));
+}
+
 /// Deleting an archived flag and its environment at the same moment ends with both gone and
 /// with a hub that can still publish (issue 54). The environment is not protected, as only
 /// those can be deleted. The requests interleave at their awaits: this is best effort.

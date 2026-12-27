@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bot, Boxes, Braces, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
+import { Bot, Boxes, Braces, ChartColumnBig, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
@@ -78,6 +78,7 @@ async function logout() {
         <RouterLink v-if="state.me?.grants.length" to="/assistants"><Bot />{{ t('assistants.title') }}</RouterLink>
         <RouterLink v-if="permits('webhooks_manage')" to="/webhooks"><Webhook />{{ t('webhooks.title') }}</RouterLink>
         <RouterLink v-if="permits('organization_manage', undefined, true)" to="/mail"><Mail />{{ t('mail.title') }}</RouterLink>
+        <RouterLink v-if="permits('audit_read')" to="/usage"><ChartColumnBig />{{ t('usage.page') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
         <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>
         <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>
