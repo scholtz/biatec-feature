@@ -1,4 +1,3 @@
-import { FeatureEvents } from '@biatec/feature-events';
 import { BiatecFeatureProvider } from '@biatec/feature-provider';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +16,7 @@ export default {
   version: 'main',
   // What an installation needs at least.
   images: [...['control-plane', 'edge', 'admin-ui'].map((name) => `ghcr.io/scholtz/biatec-feature/${name}:0.1.0`), 'postgres:17-alpine'],
-  packages: ['@biatec/feature-provider', '@biatec/feature-events'],
+  packages: ['@biatec/feature-provider'],
   network: 'biatec-feature_default',
 
   // The control plane is the one of ../e2e, the edge is started here.
@@ -60,7 +59,8 @@ export default {
     };
   },
 
-  connect: ({ url, key, port, project: selected, directory }) => new FeatureEvents({ baseUrl: url, key }).withTracking(new BiatecFeatureProvider({
-    address: `127.0.0.1:${port}`, key, project: selected, copy: { directory },
-  })),
+  // One package: evaluation, the copy of the flags, exposure and tracking.
+  connect: ({ url, key, port, project: selected, directory }) => new BiatecFeatureProvider({
+    address: `127.0.0.1:${port}`, key, project: selected, copy: { directory }, url,
+  }),
 };

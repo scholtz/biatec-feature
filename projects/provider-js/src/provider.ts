@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { FeatureEvents } from '@biatec/feature-events';
 import {
   type EvaluationContext,
   GeneralError,
@@ -9,6 +10,7 @@ import {
   type Provider,
   ProviderEvents,
   type ResolutionDetails,
+  type TrackingEventDetails,
 } from '@openfeature/server-sdk';
 import { type CopyStore, DiskCopy, type Saved } from './copy.js';
 import { Flags } from './flags.js';
@@ -32,7 +34,21 @@ export interface BiatecFeatureOptions extends GrpcSourceOptions {
      */
     refresh?: number;
   };
+  /**
+   * Address of the HTTP port of the edge, usually 8080. With it the provider reports exposures for
+   * experiments and delivers what `client.track()` records. Without it nothing is sent.
+   */
+  url?: string;
+  /** Milliseconds between deliveries of events. */
+  flushInterval?: number;
   logger?: Logger;
+}
+
+/** Collects experiment data and delivers it in the background. `FeatureEvents` of `@biatec/feature-events` is one. */
+export interface Collector {
+  readonly hook: Hook;
+  track(name: string, targetingKey: string, value?: number): void;
+  close(): Promise<void>;
 }
 
 /** What a test replaces. */
@@ -40,6 +56,8 @@ export interface Parts {
   source?: FlagSource;
   store?: CopyStore;
   now?: () => number;
+  /** Creates the collector when the provider starts. */
+  collector?: () => Collector;
 }
 
 const DEFAULT_CONNECT_TIMEOUT = 2000;
@@ -83,6 +101,8 @@ export class BiatecFeatureProvider implements Provider {
   private readonly source: FlagSource;
   private readonly store?: CopyStore;
   private readonly now: () => number;
+  private readonly createCollector?: () => Collector;
+  private collector?: Collector;
   private flags: Flags;
   private context: Record<string, unknown> = {};
   private phase: Phase = 'starting';
@@ -104,13 +124,25 @@ export class BiatecFeatureProvider implements Provider {
       ? new DiskCopy(options.copy.directory, JSON.stringify([options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '')).digest('hex')]), this.now)
       : undefined);
     this.flags = new Flags(this.logger);
-    // Values that the edge adds, such as the region, win over those of the application.
-    this.hooks = [{ before: () => this.context as EvaluationContext }];
+    const { url, key, flushInterval } = options;
+    this.createCollector = parts.collector ?? (url ? () => new FeatureEvents({ baseUrl: url, key, flushInterval }) as Collector : undefined);
+    this.hooks = [
+      // Values that the edge adds, such as the region, win over those of the application.
+      { before: () => this.context as EvaluationContext },
+      // The exposure of experiments, for flags that the edge does not evaluate.
+      { after: (context, details, hints) => this.collector?.hook.after?.(context, details, hints) },
+    ];
+  }
+
+  /** Lets `client.track()` of OpenFeature reach the edge. Events without a targeting key belong to nobody and are left out. */
+  track(name: string, context: EvaluationContext, details?: TrackingEventDetails): void {
+    if (context.targetingKey) this.collector?.track(name, context.targetingKey, details?.value);
   }
 
   async initialize(): Promise<void> {
     if (this.abort) return this.first.promise;
     this.abort = new AbortController();
+    this.collector ??= this.createCollector?.();
     this.connectTimer = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
     if (this.store) {
       // Often enough for the age of a copy to mean something.
@@ -144,7 +176,9 @@ export class BiatecFeatureProvider implements Provider {
     clearTimeout(this.connectTimer);
     // Somebody who still waits for the start is told.
     this.first.reject(new GeneralError('the provider was closed'));
-    await this.saving;
+    const { collector } = this;
+    this.collector = undefined;
+    await Promise.all([this.saving, collector?.close().catch(() => undefined)]);
     // A provider that is started again starts from nothing.
     this.flags = new Flags(this.logger);
     this.context = {};

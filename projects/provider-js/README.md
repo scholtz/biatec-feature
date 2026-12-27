@@ -38,6 +38,18 @@ Rules for the copy:
 - `copy.maxAge` (milliseconds) leaves out older copies. The age is the time since the edge was last reachable: while it is, the copy is written again every `copy.refresh` (default five minutes), because the stream sends nothing when the flags do not change. Without `maxAge` a copy never expires, so a flag that was switched off after the copy was made is on in it. Choose a value that fits your risk.
 - The sync stream is not signed. Whoever can write to the directory can change the flags of that application: give it to the service account of the application only.
 
+## Experiments and tracking
+
+With `url`, the address of the HTTP port of the edge (usually 8080), the provider does what `@biatec/feature-events` does for other providers. Its hook reports who is in an experiment, also though the edge does not see in-process evaluations, `client.track()` reaches the edge, and `OpenFeature.close()` delivers what is left. The key is the same.
+
+```js
+new BiatecFeatureProvider({ address: 'edge:8013', url: 'http://edge:8080', key, project: 'shop' });
+
+client.track('purchase', { targetingKey: user.id }, { value: 49.9 });
+```
+
+Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
+
 ## Reasons
 
 The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLIT` when a percentage split chose the variant, `DISABLED` and `DEFAULT`. `@openfeature/flagd-core` alone says `TARGETING_MATCH` for a split. The provider agrees with the edge for the cases in [reasons-vectors.json](../engine/tests/reasons-vectors.json), which both run. It says `TARGETING_MATCH` where the edge says `SPLIT` if `fractional` only takes part in a condition, or if another operator changes its result (for example `cat` with text before it). Flags that the GUI makes never do that.
@@ -50,12 +62,14 @@ The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLI
 | `key` | Server key. It is sent as `authorization: Bearer …`, so use `tls` outside a trusted network |
 | `project` | Name of the project. Sent as the selector `flagSetId=<project>` |
 | `tls` | `true` for the certificates of the system, `{ rootCerts }` for your own |
+| `url` | Address of the HTTP port of the edge, for exposure and `track`. Without it nothing is sent |
+| `flushInterval` | Milliseconds between deliveries of events. Default 5000 |
 | `copy` | `{ directory, maxAge?, refresh? }`, see above |
 | `connectTimeout` | Milliseconds that the start waits for the edge before it looks at the copy. Default 2000 |
 | `backoff`, `maxBackoff` | Pause between connection attempts, doubling. Default 500 and 30000 ms |
 | `logger` | An OpenFeature logger. Nothing is logged without one |
 
-The second argument of the constructor takes the parts that a test replaces: `source` (a `FlagSource`), `store` (a `CopyStore`) and `now`.
+The second argument of the constructor takes the parts that a test replaces: `source` (a `FlagSource`), `store` (a `CopyStore`), `collector` (a function that makes a `Collector`) and `now`.
 
 A provider whose start failed (key refused, or no edge and no copy) keeps trying in the background and recovers when the edge answers. Close it with `OpenFeature.close()` to stop that.
 

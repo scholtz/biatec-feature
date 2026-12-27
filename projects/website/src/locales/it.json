@@ -276,8 +276,6 @@
   "compare.observedText": "Il valore ricevuto dalla verifica, con le versioni che abbiamo testato.",
   "compare.improve": "Che cosa vogliamo migliorare",
   "compare.improveText": "I test e la documentazione degli altri prodotti mostrano dove Biatec Feature è indietro. L'ordine va da ciò che aiuterebbe di più a ciò che aiuterebbe di meno. Non ci sono ancora date.",
-  "compare.improve.provider.title": "Un provider nostro.",
-  "compare.improve.provider.text": "Oggi usi i provider per OFREP o flagd e aggiungi la nostra libreria per il tracking. Un solo pacchetto sarebbe più semplice, come con Unleash o FeatBit.",
   "compare.improve.warehouse.title": "Esperimenti sui tuoi dati.",
   "compare.improve.warehouse.text": "GrowthBook analizza gli esperimenti nel tuo data warehouse. Biatec Feature li analizza da sé e un warehouse può solo leggere le esposizioni e aggiungere eventi tramite l'API.",
   "compare.improve.git.title": "Flag in Git.",
@@ -442,6 +440,7 @@
     "Usa `@openfeature/ofrep-web-provider` con una chiave client e rendi l'edge raggiungibile a un indirizzo pubblico. Il provider riceve le modifiche senza ricaricare la pagina.",
     "## {#inprocess} All'interno del tuo processo",
     "Un provider flagd in modalità in-process valuta i flag senza inviare una richiesta per ciascuno. Richiede `flagd.enabled=true` nel chart dell'edge. Il protocollo flagd non prevede autenticazione, quindi limita `networkPolicy.flagdFrom` alle tue applicazioni. Per le ripartizioni percentuali usa un provider con un core flagd attuale (`@openfeature/flagd-core` 5 per JavaScript), perché quelli più vecchi assegnano gli utenti ad altri gruppi.",
+    "In Node.js fa tutto un unico pacchetto, `@biatec/feature-provider`: valuta nel vostro processo, conserva una copia dei flag su disco perché un'applicazione possa avviarsi anche se nessun edge risponde, indica il motivo `SPLIT` per le ripartizioni percentuali come l'edge, e segnala l'esposizione degli esperimenti e gli eventi `track`. Non è ancora pubblicato su npm; compilatelo dal repository.",
     "## {#edges} Controlla gli edge",
     "**Ambienti** mostra ogni edge, la sua versione e se dispone dei flag più recenti. Gli edge senza contatto continuano a fornire l'ultimo stato.",
     "!environments| Gli edge di ogni ambiente e il loro stato"

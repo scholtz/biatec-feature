@@ -163,7 +163,9 @@ export class FeatureEvents {
   async flush(): Promise<void> {
     const room = { events: MAX_BATCH, bytes: MAX_REQUEST, checked: MAX_CHECKED };
     const exposures = take(this.exposures, room);
-    const metrics = take(this.metrics, room);
+    // The edge counts what a person does after the exposure of that person. So while exposures wait for
+    // the next request, the metrics wait too: they come after all exposures that were recorded before.
+    const metrics = this.exposures.length > 0 ? [] : take(this.metrics, room);
     this.queuedContexts -= exposures.filter((e) => e.context).length;
     if (exposures.length + metrics.length === 0) return;
     const body = JSON.stringify({ exposures, metrics });

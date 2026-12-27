@@ -136,3 +136,43 @@ test('without a copy there is nothing to start from, and a wrong key is not serv
     await rm(empty, { recursive: true, force: true });
   }
 });
+
+test('one package: experiments and clicks reach the edge without anything else installed', async () => {
+  const admin = await Session.login('admin', adminPassword);
+  const experiment = unique('one-package');
+  const own = await admin.project(experiment, [{ key: 'button', type: 'boolean' }]);
+  await admin.configure(experiment, 'button', {
+    enabled: true, fallthrough: { split: [{ variant: 'on', weight: 50_000 }, { variant: 'off', weight: 50_000 }] },
+  });
+  await admin.call('POST', `/projects/${experiment}/experiments`, {
+    key: 'button', name: 'Button', environment: 'development', flag: 'button', control_variant: 'off',
+    metrics: [{ event: 'click', kind: 'conversion' }],
+  });
+  await admin.call('POST', `/projects/${experiment}/experiments/button/start`);
+  await until('experiment on the edge', async () =>
+    (await evaluate(edge[1], own.server, 'button', { targetingKey: 'probe' })).body?.metadata?.experiment);
+
+  const provider = new BiatecFeatureProvider({ address: '127.0.0.1:18013', key: own.server, project: experiment, url: edge[1], flushInterval: 200 });
+  providers.push(provider);
+  await OpenFeature.setProviderAndWait('one-package', provider);
+  const client = OpenFeature.getClient('one-package');
+  // The definition has the experiment once the provider answers like this.
+  await until('definition', async () => (await client.getBooleanDetails('button', false, { targetingKey: 'x' })).flagMetadata?.biatecExposure === true);
+  const clicks = { on: 0, off: 0 };
+  for (let i = 0; i < 100; i++) {
+    const targetingKey = `person-${i}`;
+    const { value } = await client.getBooleanDetails('button', false, { targetingKey });
+    if (i % 10 < (value ? 6 : 2)) {
+      client.track('click', { targetingKey });
+      clicks[value ? 'on' : 'off'] += 1;
+    }
+  }
+  // `x` of the definition, the probe of the edge, and the 100 people.
+  await provider.onClose();
+  const results = await until('results', async () => {
+    const r = await admin.call('GET', `/projects/${experiment}/experiments/button/results`);
+    const complete = r.metrics[0].variants.every((v) => Math.round(v.mean * r.units[v.variant]) === clicks[v.variant]);
+    return (r.units.on ?? 0) + (r.units.off ?? 0) >= 102 && complete && r;
+  }, 40_000);
+  assert.equal(results.units.on + results.units.off, 102);
+});

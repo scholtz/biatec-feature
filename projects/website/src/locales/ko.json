@@ -276,8 +276,6 @@
   "compare.observedText": "검사에서 받은 값과 테스트한 버전입니다.",
   "compare.improve": "개선하려는 점",
   "compare.improveText": "테스트 결과와 다른 제품의 문서를 보면 Biatec Feature가 뒤처진 부분을 알 수 있습니다. 가장 도움이 될 순서대로 정리했습니다. 일정은 아직 정해지지 않았습니다.",
-  "compare.improve.provider.title": "자체 프로바이더.",
-  "compare.improve.provider.text": "지금은 OFREP 또는 flagd용 프로바이더를 사용하고 추적을 위해 저희 라이브러리를 추가해야 합니다. Unleash나 FeatBit처럼 패키지 하나로 해결되면 더 간단합니다.",
   "compare.improve.warehouse.title": "자체 데이터를 사용하는 실험.",
   "compare.improve.warehouse.text": "GrowthBook은 데이터 웨어하우스에서 실험을 분석합니다. Biatec Feature는 직접 분석하며 웨어하우스는 API로 노출을 읽고 이벤트를 추가할 수만 있습니다.",
   "compare.improve.git.title": "Git으로 플래그 관리하기.",
@@ -442,6 +440,7 @@
     "`@openfeature/ofrep-web-provider` 패키지를 클라이언트 키와 함께 사용하고, 엣지를 공개 주소로 접근할 수 있게 하세요. 프로바이더는 페이지를 새로 고치지 않아도 변경 사항을 받습니다.",
     "## {#inprocess} 프로세스 내부",
     "인프로세스 모드의 flagd 프로바이더는 플래그마다 요청을 보내지 않고 평가합니다. 엣지 차트에 `flagd.enabled=true` 설정이 필요합니다. flagd 프로토콜에는 인증 기능이 없으므로 `networkPolicy.flagdFrom` 값을 애플리케이션으로 제한하세요. 이전 버전의 코어는 사용자를 다른 그룹에 배정하므로, 비율 분할에는 최신 flagd 코어(JavaScript의 경우 `@openfeature/flagd-core` 5)를 사용하는 프로바이더를 쓰세요.",
+    "Node.js에서는 패키지 `@biatec/feature-provider` 하나로 이 모든 것을 합니다. 프로세스 안에서 평가하고, 어떤 엣지도 응답하지 않아도 애플리케이션이 시작할 수 있도록 플래그 사본을 디스크에 보관하며, 비율 분할에는 엣지처럼 이유 `SPLIT`을 알리고, 실험 노출과 `track` 이벤트를 보고합니다. 아직 npm에 게시되지 않았으니 저장소에서 빌드하세요.",
     "## {#edges} 엣지 확인",
     "**환경** 메뉴에는 모든 엣지와 버전, 최신 플래그 보유 여부가 표시됩니다. 연결이 끊긴 엣지는 마지막 상태를 계속 제공합니다.",
     "!environments| 환경별 엣지와 상태"

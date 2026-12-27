@@ -33,4 +33,4 @@ The workflow *Comparison* does the same on GitHub when you start it. It is not p
 - **Flipt**: the OpenFeature provider for Node.js asks the server for every flag. Flipt also has clients that evaluate in the application; they are not part of this test.
 - **Flagsmith**: a flag without a type is both a switch and a text. A boolean evaluation returns the switch, which is the default of the provider.
 - **flagd, Flipt and GO Feature Flag**: all three send the reason `DEFAULT` over OFREP. The published description of OFREP does not list this reason, although the OpenFeature specification knows it.
-- **flagd**: the in-process provider says `TARGETING_MATCH` for a percentage split. Biatec Feature says `SPLIT` over OFREP, and its own provider for Node.js (which the test uses) says it too.
+- **flagd**: the in-process provider says `TARGETING_MATCH` for a percentage split. Biatec Feature says `SPLIT` over OFREP, and its own provider for Node.js (which the test uses) says it too. The tracking, copy and exposure of that provider need no second package.

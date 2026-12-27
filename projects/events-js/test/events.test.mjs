@@ -161,3 +161,19 @@ test('a request stays small enough for the edge, and another context is another 
   for (const r of requests) assert.ok(r.exposures.length <= 50);
   for (const r of requests) assert.ok(JSON.stringify(r).length < 200_000);
 });
+
+test('metrics come after the exposures of the same people, also when the exposures need several requests', async () => {
+  const events = create();
+  const marked = { flagMetadata: { biatecExposure: true } };
+  for (let i = 0; i < 120; i++) {
+    events.hook.after({ context: { targetingKey: `u${i}`, plan: 'pro' } }, { flagKey: 'f', variant: 'on', ...marked });
+    events.track('click', `u${i}`);
+  }
+  await events.close();
+  assert.ok(requests.length >= 3);
+  assert.equal(requests.reduce((sum, r) => sum + r.exposures.length, 0), 120);
+  assert.equal(requests.reduce((sum, r) => sum + r.metrics.length, 0), 120);
+  // No metric before the last exposure.
+  const last = requests.findLastIndex((r) => r.exposures.length > 0);
+  assert.ok(requests.slice(0, last).every((r) => r.metrics.length === 0));
+});
