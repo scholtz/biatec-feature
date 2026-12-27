@@ -273,9 +273,12 @@ test('a webhook with a test message', async () => {
   const receiver = createServer(async (request, response) => {
     let body = '';
     for await (const part of request) body += part;
-    messages.push(JSON.parse(body));
-    // Slow enough to see the page while the message is on its way.
-    setTimeout(() => response.writeHead(answer).end(), 4000);
+    const message = JSON.parse(body);
+    messages.push(message);
+    // Slow enough to see the page while the test message is on its way. Other changes that
+    // the webhook gets, when it wants all of them, are answered at once: tests that run at the
+    // same time make many, and they would go out one after another.
+    setTimeout(() => response.writeHead(answer).end(), message.type === 'webhook.test' ? 4000 : 0);
   });
   await new Promise((resolve) => receiver.listen(0, '0.0.0.0', resolve));
   try {
