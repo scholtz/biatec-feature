@@ -1362,7 +1362,10 @@ async fn an_organization_changes_the_texts_of_its_messages() {
     // Another language, and the text of the program.
     test.ok(&acme, "POST", "/invitations", invite("jan@example.com", "de")).await;
     assert!(test.mail.sent().pop().unwrap().subject.contains("lädt Sie zu acme"));
-    test.ok(&acme, "POST", "/invitations", invite("jan@example.com", "xx")).await;
+    // A language that the program does not have is refused, not replaced.
+    test.fails(&acme, "POST", "/invitations", invite("jan@example.com", "xx"), "invalid").await;
+    test.ok(&acme, "POST", "/invitations", json!({"role": "viewer", "email": "jan@example.com"}))
+        .await;
     assert!(test.mail.sent().pop().unwrap().subject.contains("invites you to acme"));
     // Not to something else than an address.
     for bad in ["eva", "eva@example.com\r\nBcc: x@example.com", "Eva <eva@example.com>"] {

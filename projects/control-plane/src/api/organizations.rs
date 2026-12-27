@@ -271,6 +271,10 @@ pub async fn invite(
             if !app.mailer.enabled() || !public {
                 return Err(Error::Conflict(Message::MailNotSetUp));
             }
+            let known = body.language.as_deref().is_none_or(crate::mail::templates::known_language);
+            if !known {
+                return Err(Error::Invalid(Message::InvalidBody { detail: "language".into() }));
+            }
             let valid = crate::mail::valid_address(address);
             let invalid = |_| Error::Invalid(Message::InvalidBody { detail: "email".into() });
             Some(valid.map_err(invalid)?.to_owned())
@@ -392,7 +396,7 @@ async fn send_invitation(
     match app.mailer.send(&mail).await {
         Ok(()) => true,
         Err(error) => {
-            tracing::warn!(%error, "an invitation was not sent");
+            tracing::warn!(class = error.class(), "an invitation was not sent");
             false
         }
     }

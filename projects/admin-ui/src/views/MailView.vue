@@ -16,12 +16,15 @@ const preview = ref<Preview>();
 
 const selected = computed(() => data.value?.templates.find((x) => x.kind === kind.value && x.language === lang.value));
 const kinds = computed(() => Object.keys(data.value?.placeholders ?? {}));
-const dirty = computed(() => !!selected.value && (selected.value.subject !== form.subject || selected.value.body !== form.body));
+// What the form was filled with, to see whether it was changed.
+const saved = reactive({ subject: '', body: '' });
+const dirty = computed(() => saved.subject !== form.subject || saved.body !== form.body);
 const path = computed(() => `/mail-templates/${kind.value}/${lang.value}`);
 
 function fill() {
   form.subject = selected.value?.subject ?? '';
   form.body = selected.value?.body ?? '';
+  [saved.subject, saved.body] = [form.subject, form.body];
   preview.value = undefined;
 }
 async function load() {

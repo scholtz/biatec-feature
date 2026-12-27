@@ -47,7 +47,8 @@ function createBinding() {
 }
 const createInvitation = () =>
   run(async () => {
-    const { email, language, ...rest } = invitation;
+    const { email: typed, language, ...rest } = invitation;
+    const email = typed.trim();
     const created = await request<{ invitation: string; mail_sent?: boolean }>('POST', '/invitations', email ? { ...rest, email, language: language || current.value } : rest);
     if (email) notify(created.mail_sent ? t('invitation.mailSent') : t('invitation.mailFailed'), !created.mail_sent);
     invitation.email = '';

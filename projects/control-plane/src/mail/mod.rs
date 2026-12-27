@@ -31,6 +31,18 @@ pub enum MailError {
     Unavailable(String),
 }
 
+impl MailError {
+    /// What went wrong, without the text of the provider: that often has the address of the
+    /// receiver, which is not kept.
+    pub fn class(&self) -> &'static str {
+        match self {
+            Self::Address => "address",
+            Self::Refused(_) => "refused",
+            Self::Unavailable(_) => "unavailable",
+        }
+    }
+}
+
 #[async_trait]
 pub trait Mailer: Send + Sync {
     /// Whether messages leave at all. Without it, the GUI does not offer to send them.
