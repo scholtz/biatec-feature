@@ -411,3 +411,18 @@ test('flagsmith: the control may be one of the options', () => {
   const split = p.flags[0].environments.production.fallthrough.split;
   assert.deepEqual(split.map((s) => s.variant).sort(), ['a', 'b']);
 });
+
+test('unleash dependencies and flagsmith identities are not lost without a word', () => {
+  const u = fromUnleash({
+    features: [{ name: 'child' }],
+    featureEnvironments: [{ featureName: 'child', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'child', environment: 'production', name: 'default' }],
+    dependencies: [{ parent: 'parent', child: 'child' }],
+  });
+  assert.equal(u.flags[0].environments.production.enabled, false);
+  const f = fromFlagsmith({
+    feature_states: [{ feature: { name: 'beta-ui' }, enabled: true, feature_state_value: null, multivariate_feature_state_values: [] }],
+    identity_overrides: [{ identifier: 'vip', identity_features: [{ feature: { name: 'beta-ui' }, enabled: false }] }],
+  }, 'production');
+  assert.equal(f.flags[0].environments.production.enabled, false);
+});

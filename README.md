@@ -74,6 +74,7 @@ DATABASE_URL=postgres://… MYSQL_URL=mysql://… MSSQL_URL=mssql://… bash scr
 
 docker compose build
 (cd projects/events-js && npm ci)
+(cd projects/importer && npm ci)
 cd projects/e2e && npm ci
 npm run up            # starts everything, with Active Directory and OpenID Connect
 npm test              # OpenFeature providers, sign-in, experiments, GUI in Chrome

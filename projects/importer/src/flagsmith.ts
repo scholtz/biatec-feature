@@ -32,7 +32,6 @@ const SIMPLE: Record<string, string> = {
   IS_NOT_SET: 'not_exists',
 };
 
-/** Values of conditions are always text, and so are those that the application sends if it is lucky. */
 /** The server compares a text with a number as it is written, so the value is kept as it is. */
 const numeric = (value: string): unknown[] => [value];
 
@@ -213,6 +212,14 @@ function stateOf(raw: Record<string, unknown>): Value {
 function documentPlan(input: Record<string, unknown>, environment: string): Plan {
   const plan: Plan = { source: 'flagsmith', segments: [], flags: [], remarks: [] };
   const project = isObject(input.project) ? input.project : {};
+  // Features that identities override, which would be served more widely here.
+  const byIdentity = new Set<string>();
+  for (const identity of list(input.identity_overrides).filter(isObject)) {
+    for (const f of list(identity.identity_features).filter(isObject)) {
+      const feature = isObject(f.feature) ? text(f.feature.name) : text(f.feature_name);
+      if (feature) byIdentity.add(feature);
+    }
+  }
   const segmentStates = new Map<string, { segment: string; priority: number; state: Record<string, unknown> }[]>();
   for (const raw of list(project.segments)) {
     if (!isObject(raw)) continue;
@@ -248,6 +255,7 @@ function documentPlan(input: Record<string, unknown>, environment: string): Plan
     try {
       const overrides = (segmentStates.get(name) ?? []).sort((a, b) => a.priority - b.priority);
       if (overrides.some((o) => !o.segment)) throw new Unmappable('a segment that it depends on could not be imported');
+      if (byIdentity.has(name)) throw new Unmappable('an identity has an override of it, and identities are not imported');
       const built = build(key, { default: stateOf(raw), overrides: overrides.map((o) => ({ segment: o.segment, state: stateOf(o.state) })) }, plan.remarks, environment);
       plan.flags.push({ ...built.flag, environments: { [environment]: built.config } });
     } catch (error) {

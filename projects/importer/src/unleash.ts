@@ -246,6 +246,13 @@ export function fromUnleash(input: unknown): Plan {
     strategiesOf.set(name, [...(strategiesOf.get(name) ?? []), raw]);
   }
 
+  // Flags that only apply when a parent flag does.
+  const children = new Set<string>();
+  for (const d of [...list(input.dependencies), ...list(input.featureDependencies)]) {
+    if (!isObject(d)) continue;
+    const child = text(d.child) || text(d.feature) || text(d.childFeature);
+    if (child) children.add(child);
+  }
   const tagsOf = new Map<string, string[]>();
   for (const t of list(input.featureTags)) {
     if (isObject(t) && typeof t.featureName === 'string' && typeof t.tagValue === 'string') tagsOf.set(t.featureName, [...(tagsOf.get(t.featureName) ?? []), t.tagValue]);
@@ -275,6 +282,7 @@ export function fromUnleash(input: unknown): Plan {
     };
     const environments = environmentsOf.get(name) ?? [];
     const strategies = strategiesOf.get(name) ?? [];
+    const dependent = children.has(name) || list(raw.dependencies).length > 0;
     if (environments.length === 0) {
       remarks.push({ level: 'review', flag: key, message: 'The export says nothing about its environments, so it has no configuration.' });
     }
@@ -296,6 +304,7 @@ export function fromUnleash(input: unknown): Plan {
           }
           own = environments.length === 1 ? strategies.filter((s) => !text(s.environment)) : [];
         }
+        if (dependent && environment.enabled === true) throw new Unmappable('it depends on a parent flag, which is not imported as a condition');
         // Without a list of strategies in the export it is not known that there are none.
         if (environment.enabled === true && own.length === 0 && !Array.isArray(environment.strategies) && !Array.isArray(input.featureStrategies)) {
           throw new Unmappable('the export has no strategies, so it is not known whether the flag has rules');
