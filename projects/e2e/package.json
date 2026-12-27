@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@biatec/feature-events": "file:../events-js",
+    "@biatec/feature-provider": "file:../provider-js",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@openfeature/core": "^1.9.0",

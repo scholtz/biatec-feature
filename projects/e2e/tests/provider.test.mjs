@@ -1,0 +1,117 @@
+// The provider of Biatec Feature against the real edge: the flags, and a start while the edge cannot be reached.
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { BiatecFeatureProvider } from '@biatec/feature-provider';
+import { OpenFeature, ProviderStatus } from '@openfeature/server-sdk';
+import { Session, adminPassword, unique, until, variant } from '../lib.mjs';
+
+const project = unique('provider');
+let keys, directory, proxy;
+const providers = [];
+
+/** A connection to the edge that the test can cut: the provider needs the same address when it starts again. */
+function relay(target, port = 0) {
+  const sockets = new Set();
+  const server = net.createServer((client) => {
+    const upstream = net.connect(target);
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket)).on('error', () => socket.destroy());
+    }
+    client.pipe(upstream).pipe(client);
+  });
+  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({
+    port: server.address().port,
+    stop: () => new Promise((done) => { for (const socket of sockets) socket.destroy(); server.close(done); }),
+  })));
+}
+
+const connect = async (name, options = {}) => {
+  const provider = new BiatecFeatureProvider({
+    address: `127.0.0.1:${proxy.port}`, key: keys.server, project, copy: { directory }, connectTimeout: 3000, backoff: 100, maxBackoff: 500, ...options,
+  });
+  providers.push(provider);
+  const events = [];
+  provider.events.addHandler('PROVIDER_STALE', () => events.push('stale'));
+  provider.events.addHandler('PROVIDER_READY', () => events.push('ready'));
+  const started = await OpenFeature.setProviderAndWait(name, provider).then(() => undefined, (error) => error);
+  return { client: OpenFeature.getClient(name), events, started };
+};
+
+before(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'bf-provider-'));
+  const admin = await Session.login('admin', adminPassword);
+  keys = await admin.project(project, [
+    { key: 'text', type: 'string', variants: { hello: 'hello', bye: 'bye' } },
+    { key: 'plan', type: 'boolean' },
+  ]);
+  await admin.configure(project, 'text', variant('hello'));
+  await admin.configure(project, 'plan', {
+    enabled: true, fallthrough: { variant: 'off' },
+    rules: [{ conditions: [{ attribute: 'plan', operator: 'one_of', values: ['pro'] }], serve: { variant: 'on' } }],
+  });
+  proxy = await relay({ host: '127.0.0.1', port: 18013 });
+});
+
+after(async () => {
+  for (const provider of providers) await provider.onClose();
+  await proxy.stop();
+  await rm(directory, { recursive: true, force: true });
+});
+
+test('evaluates the flags of the edge in the process, and keeps a copy without the key', async () => {
+  const { client, started } = await connect('first');
+  assert.equal(started, undefined);
+  assert.equal(client.providerStatus, ProviderStatus.READY);
+  assert.equal(await client.getStringValue('text', 'code'), 'hello');
+  assert.equal(await client.getBooleanValue('plan', false, { plan: 'pro' }), true);
+  assert.equal(await client.getBooleanValue('plan', true, { plan: 'free' }), false);
+  await until('the copy', async () => (await readdir(directory)).length === 1);
+  const text = await readFile(join(directory, (await readdir(directory))[0]), 'utf8');
+  assert.ok(!text.includes(keys.server), 'the key is not in the copy');
+  assert.ok(text.includes('plan'));
+});
+
+test('starts from the copy while the edge cannot be reached, and changes when it is back', async () => {
+  await proxy.stop();
+  const port = proxy.port;
+  const started = Date.now();
+  const { client, started: failure } = await connect('offline');
+  assert.equal(failure, undefined);
+  assert.ok(Date.now() - started < 3000, 'a refused connection does not wait for the end of the time');
+  await until('stale', () => client.providerStatus === ProviderStatus.STALE);
+  assert.equal(await client.getStringValue('text', 'code'), 'hello');
+  assert.equal(await client.getBooleanValue('plan', false, { plan: 'pro' }), true);
+
+  // The edge is reachable again, with a change on the way.
+  const admin = await Session.login('admin', adminPassword);
+  await admin.configure(project, 'text', variant('bye'));
+  proxy = await relay({ host: '127.0.0.1', port: 18013 }, port);
+  await until('ready', () => client.providerStatus === ProviderStatus.READY, 30_000);
+  await until('the change', async () => (await client.getStringValue('text', 'code')) === 'bye', 30_000);
+});
+
+test('without a copy there is nothing to start from, and a wrong key is not served from the copy', async () => {
+  const empty = await mkdtemp(join(tmpdir(), 'bf-provider-empty-'));
+  try {
+    await proxy.stop();
+    const port = proxy.port;
+    const lonely = await connect('lonely', { copy: { directory: empty } });
+    assert.match(lonely.started.message, /no usable copy/);
+    assert.equal(lonely.client.providerStatus, ProviderStatus.ERROR);
+    assert.equal(await lonely.client.getStringValue('text', 'code'), 'code');
+    proxy = await relay({ host: '127.0.0.1', port: 18013 }, port);
+    await until('ready after the start failed', () => lonely.client.providerStatus === ProviderStatus.READY, 30_000);
+
+    const wrong = await connect('wrong', { key: 'server-not-a-key' });
+    assert.match(wrong.started.message, /refuses/);
+    assert.equal(wrong.client.providerStatus, ProviderStatus.ERROR);
+    assert.equal(await wrong.client.getStringValue('text', 'code'), 'code');
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+  }
+});

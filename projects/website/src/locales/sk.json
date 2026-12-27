@@ -276,8 +276,6 @@
   "compare.observedText": "Hodnota, ktorú test dostal, a verzie, ktoré sme testovali.",
   "compare.improve": "Čo chceme zlepšiť",
   "compare.improveText": "Testy a dokumentácia ostatných produktov ukazujú, v čom Biatec Feature zaostáva. Poradie zodpovedá tomu, čo by pomohlo najviac. Termíny zatiaľ nie sú.",
-  "compare.improve.start.title": "Štart bez servera.",
-  "compare.improve.start.text": "Aplikácia, ktorá sa spustí v čase, keď nie je dostupný žiadny edge server, dostane predvolené hodnoty zo svojho kódu. Vyriešila by to kópia flagov na disku.",
   "compare.improve.split.title": "Uviesť, že hodnota pochádza z rozdelenia.",
   "compare.improve.split.text": "Cez OFREP je dôvod `SPLIT`. In-process provider flagd uvádza `TARGETING_MATCH`.",
   "compare.improve.provider.title": "Vlastný provider.",

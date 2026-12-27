@@ -276,8 +276,6 @@
   "compare.observedText": "Il valore ricevuto dalla verifica, con le versioni che abbiamo testato.",
   "compare.improve": "Che cosa vogliamo migliorare",
   "compare.improveText": "I test e la documentazione degli altri prodotti mostrano dove Biatec Feature è indietro. L'ordine va da ciò che aiuterebbe di più a ciò che aiuterebbe di meno. Non ci sono ancora date.",
-  "compare.improve.start.title": "Avvio senza server.",
-  "compare.improve.start.text": "Un'applicazione che si avvia mentre nessun edge è raggiungibile riceve i valori predefiniti dal proprio codice. Una copia dei flag su disco colmerebbe questa lacuna.",
   "compare.improve.split.title": "Indicare quando un valore deriva da una ripartizione.",
   "compare.improve.split.text": "Con OFREP il motivo è `SPLIT`. Il provider in-process di flagd indica `TARGETING_MATCH`.",
   "compare.improve.provider.title": "Un provider nostro.",

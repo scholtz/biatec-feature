@@ -276,8 +276,6 @@
   "compare.observedText": "Test ettiğimiz sürümlerde denetimin aldığı değer.",
   "compare.improve": "İyileştirmek istediklerimiz",
   "compare.improveText": "Testler ve diğer ürünlerin belgeleri, Biatec Feature'ın nerede geride kaldığını gösteriyor. Sıralama, en çok fayda sağlayacak olandan başlar. Henüz tarih yok.",
-  "compare.improve.start.title": "Sunucu olmadan başlama.",
-  "compare.improve.start.text": "Hiçbir edge sunucusuna ulaşılamazken başlayan bir uygulama, kodundaki varsayılan değerleri alır. Bayrakların diskteki bir kopyası bu eksiği giderirdi.",
   "compare.improve.split.title": "Bir değerin dağılımdan geldiğini belirtme.",
   "compare.improve.split.text": "OFREP üzerinden neden `SPLIT` olur. flagd'nin süreç içi sağlayıcısı ise `TARGETING_MATCH` bildirir.",
   "compare.improve.provider.title": "Kendi sağlayıcımız.",

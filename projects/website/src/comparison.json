@@ -3,7 +3,7 @@
     "biatec": {
       "name": "Biatec Feature",
       "version": "main",
-      "date": "2026-12-24",
+      "date": "2026-12-27",
       "images": [
         "ghcr.io/scholtz/biatec-feature/control-plane:0.1.0",
         "ghcr.io/scholtz/biatec-feature/edge:0.1.0",
@@ -11,7 +11,7 @@
         "postgres:17-alpine"
       ],
       "packages": {
-        "@openfeature/flagd-provider": "0.18.0",
+        "@biatec/feature-provider": "0.1.0",
         "@biatec/feature-events": "0.1.0"
       },
       "download": {
@@ -88,8 +88,7 @@
           "result": "pass"
         },
         "outageStart": {
-          "result": "differs",
-          "observed": "[\"code\",false,true] ≠ [\"hello\",true,false]"
+          "result": "pass"
         }
       },
       "ofrep": {

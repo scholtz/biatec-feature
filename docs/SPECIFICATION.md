@@ -270,6 +270,19 @@ A change can wait for its time. A rollout raises the share of a variant in steps
 - **Formats**: LaunchDarkly (flags, segments, with the weights of 100000), Unleash (the export of features, strategies and segments, where segments carry no constraints), Flagsmith (the document of an environment, or the export of features). The input is limited to 8 MiB.
 - **Known differences**: percentages are decided by the hash of Biatec Feature, so some people are in another group than in the source. Unleash variants are not imported. Some operator and parameter names of the formats are inferred from documentation and are not verified against every version.
 
+### 4.14 Provider for Node.js
+
+`projects/provider-js`, the package `@biatec/feature-provider`, is an OpenFeature provider for the server SDK of Node.js. It reads the flags from the flagd sync stream of the edge (4.7) and evaluates them in the process with `@openfeature/flagd-core`, as the in-process provider of flagd does. It is not published to npm yet.
+
+**Start without an edge.** The application names a directory (`copy.directory`), and the provider keeps the last flags there. When the edge cannot be reached at the start, the provider starts from that copy and reports `STALE`; it goes on connecting and becomes `READY` again, and reports the changes, when the edge answers. Without a copy, or when the copy cannot be used, the start fails as with any provider, and the provider recovers when the edge answers later.
+
+- **When it is used.** Only when the edge cannot be reached: at once when the connection fails, otherwise after `connectTimeout` (2 seconds). A refusal of the edge (key not valid, revoked, or the project unknown) is never answered from the copy; it removes the copy, and a running provider that gets one drops its flags and reports an error.
+- **What is saved.** The flags in the format of flagd and the context values of the edge, written to a temporary file and renamed, readable only by the owner. The key of the SDK is not in the file. The name and the content tell the edge, the project and a hash of the key, so a copy of another edge, project or key is not used. A file that is missing, damaged, of another version or owned by another user counts as no copy.
+- **Age.** `copy.maxAge` leaves out older copies. Without it a copy never expires: flags that were switched off after the copy was made are still on in it.
+- **Scope.** Node.js on a server. The sync stream is not signed, so neither is the copy; whoever can write to the directory can change the flags of that application. Browsers and other languages are not covered.
+
+The source of the flags and the place of the copy are injected (`FlagSource`, `CopyStore`), and the unit tests use neither network nor disk. The comparison checks `outageStart` and the end-to-end test `provider.test.mjs` run the real thing.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
@@ -317,5 +330,6 @@ This table is the source of truth for claims on the website.
 | Importers for Unleash, LaunchDarkly and Flagsmith exports | ✔ | |
 | CUPED, exposures and events for a data warehouse | ✔ | |
 | Automatic exposure for in-process providers | ✔ | |
+| Provider for Node.js that starts from a copy of the flags on disk | ✔ | |
 
 The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code. The comparison with other products comes from the tests in `projects/comparison`, which write `projects/website/src/comparison.json`.

@@ -1,5 +1,8 @@
 import { FeatureEvents } from '@biatec/feature-events';
-import { FlagdProvider } from '@openfeature/flagd-provider';
+import { BiatecFeatureProvider } from '@biatec/feature-provider';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Session, adminPassword, savedEnv, unique, variant } from '../../e2e/lib.mjs';
 import { until } from '../docker.mjs';
 
@@ -14,7 +17,7 @@ export default {
   version: 'main',
   // What an installation needs at least.
   images: [...['control-plane', 'edge', 'admin-ui'].map((name) => `ghcr.io/scholtz/biatec-feature/${name}:0.1.0`), 'postgres:17-alpine'],
-  packages: ['@openfeature/flagd-provider', '@biatec/feature-events'],
+  packages: ['@biatec/feature-provider', '@biatec/feature-events'],
   network: 'biatec-feature_default',
 
   // The control plane is the one of ../e2e, the edge is started here.
@@ -51,12 +54,13 @@ export default {
     return {
       // The key of a browser: only these get an address for the event stream.
       ofrep: { url, headers: { Authorization: `Bearer ${keys.client}` } },
-      target: { url, key: keys.server, port: ports[8013], project },
+      // The provider keeps a copy of the flags. A new directory for each run, so that no earlier run leaves one.
+      target: { url, key: keys.server, port: ports[8013], project, directory: mkdtempSync(join(tmpdir(), 'bf-compare-biatec-')) },
       change: () => admin.configure(project, 'live', variant('two')),
     };
   },
 
-  connect: ({ url, key, port, project: selected }) => new FeatureEvents({ baseUrl: url, key }).withTracking(new FlagdProvider({
-    host: '127.0.0.1', port, syncPort: port, resolverType: 'in-process', selector: `flagSetId=${selected}`,
+  connect: ({ url, key, port, project: selected, directory }) => new FeatureEvents({ baseUrl: url, key }).withTracking(new BiatecFeatureProvider({
+    address: `127.0.0.1:${port}`, key, project: selected, copy: { directory },
   })),
 };

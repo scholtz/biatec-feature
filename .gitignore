@@ -9,3 +9,4 @@ projects/terraform-provider/terraform-provider-*
 lcov.info
 coverage.out
 projects/events-js/tmp/
+projects/provider-js/tmp/

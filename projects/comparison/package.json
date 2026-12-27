@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@biatec/feature-events": "file:../events-js",
+    "@biatec/feature-provider": "file:../provider-js",
     "@featbit/node-server-sdk": "^1.5.0",
     "@featbit/openfeature-provider-node-server": "^1.5.0",
     "@flipt-io/flipt": "^1.5.1",

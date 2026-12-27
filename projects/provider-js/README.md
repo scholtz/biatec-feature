@@ -1,0 +1,58 @@
+# @biatec/feature-provider
+
+An [OpenFeature](https://openfeature.dev) provider for Node.js servers. It reads the flags from the edge of Biatec Feature (the flagd sync stream, usually port 8013), evaluates them in your process with [`@openfeature/flagd-core`](https://github.com/open-feature/js-sdk-contrib/tree/main/libs/shared/flagd-core), and keeps working when the edge cannot be reached.
+
+Not published to npm yet: build it from this repository (`npm ci`, `npm test`).
+
+```js
+import { OpenFeature } from '@openfeature/server-sdk';
+import { BiatecFeatureProvider } from '@biatec/feature-provider';
+
+await OpenFeature.setProviderAndWait(new BiatecFeatureProvider({
+  address: 'edge.example.com:8013',
+  key: process.env.FEATURE_SERVER_KEY,   // server key of the project
+  project: 'shop',                       // not needed when the key belongs to one project
+  copy: { directory: '/var/lib/myapp/flags' },
+}));
+
+const client = OpenFeature.getClient();
+await client.getBooleanValue('new-checkout', false, { targetingKey: user.id, plan: user.plan });
+```
+
+## Start without an edge
+
+With `copy`, the provider keeps the last flags in that directory. If the edge cannot be reached when the application starts, the provider starts from the copy and reports `STALE`. It goes on connecting, and when the edge answers it becomes `READY` and reports the changes. Without a copy, nothing is written, and a start without an edge fails as with any provider; the provider still recovers when the edge answers later.
+
+| Situation at the start | Result |
+|---|---|
+| Edge answers | `READY`, the copy is updated |
+| Edge cannot be reached, a copy exists | `STALE`, the flags of the copy |
+| Edge cannot be reached, no usable copy | start fails after `connectTimeout`; `READY` when the edge answers |
+| Edge refuses the key or the project | start fails, the copy is deleted and never used |
+
+Rules for the copy:
+
+- It is used only when the edge cannot be reached. A refusal (key revoked, project unknown) is never answered from the copy. A provider that is running and gets a refusal drops its flags and reports an error.
+- The file is written to a temporary name and renamed, and only its owner can read it. The key is not in it. The name and the content say which edge, project and key the flags belong to, so a copy of another one is not used.
+- A file that is missing, damaged, from another version of this package or owned by another user counts as no copy.
+- `copy.maxAge` (milliseconds) leaves out older copies. Without it a copy never expires, so a flag that was switched off after the copy was made is on in it. Choose a value that fits your risk.
+- The sync stream is not signed. Whoever can write to the directory can change the flags of that application: give it to the service account of the application only.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `address` | `host:port` of the flagd port of the edge |
+| `key` | Server key. It is sent as `authorization: Bearer …`, so use `tls` outside a trusted network |
+| `project` | Name of the project. Sent as the selector `flagSetId=<project>` |
+| `tls` | `true` for the certificates of the system, `{ rootCerts }` for your own |
+| `copy` | `{ directory, maxAge? }`, see above |
+| `connectTimeout` | Milliseconds that the start waits for the edge before it looks at the copy. Default 2000 |
+| `backoff`, `maxBackoff` | Pause between connection attempts, doubling. Default 500 and 30000 ms |
+| `logger` | An OpenFeature logger. Nothing is logged without one |
+
+The second argument of the constructor takes the parts that a test replaces: `source` (a `FlagSource`), `store` (a `CopyStore`) and `now`.
+
+Values that the edge adds to every evaluation (`CONTEXT_VALUES`, for example the region) win over those of your application, as with flagd.
+
+Specification: section 4.14 of [docs/SPECIFICATION.md](../../docs/SPECIFICATION.md).

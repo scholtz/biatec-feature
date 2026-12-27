@@ -1,0 +1,32 @@
+{
+  "name": "@biatec/feature-provider",
+  "version": "0.1.0",
+  "description": "OpenFeature provider for Node.js that evaluates flags in the process, and keeps working when the Biatec Feature edge is not reachable.",
+  "license": "MIT",
+  "funding": "https://github.com/sponsors/scholtz",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "proto", "!dist/*.map"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc",
+    "test": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/*.js --test-coverage-lines=95 test/*.test.mjs",
+    "coverage": "tsc --sourceMap && c8 --check-coverage --lines=95 --reporter=lcovonly --reporter=text --report-dir=. --exclude-after-remap --include=\"src/**\" node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.0",
+    "@grpc/proto-loader": "^0.8.0",
+    "@openfeature/flagd-core": "^5.0.0"
+  },
+  "peerDependencies": {
+    "@openfeature/server-sdk": "^1.23.0"
+  },
+  "devDependencies": {
+    "@openfeature/server-sdk": "^1.23.0",
+    "@types/node": "^24.0.0",
+    "c8": "^12.0.0",
+    "typescript": "^5.9.0"
+  }
+}
