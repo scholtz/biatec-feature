@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{OPERATOR, Principal, Role, hint, secret};
+use crate::auth::{OPERATOR, Permission, Principal, hint, secret};
 use crate::change::{AuditEntry, audit, lock_project, republish};
 use crate::db::{
     NewProject as ProjectToInsert, NewSdkKey as KeyToInsert, ProjectRecord, ProjectSummary,
@@ -45,7 +45,7 @@ pub async fn create(
     principal: Principal,
     Body(body): Body<NewProject>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::ProjectManage, None, None)?;
     if !valid_key(&body.key) {
         return Err(Error::Invalid(Message::InvalidKey));
     }
@@ -93,7 +93,7 @@ pub async fn update(
     Path(project): Path<String>,
     Body(body): Body<ProjectUpdate>,
 ) -> Result<Json<ProjectRecord>> {
-    principal.require(Role::Admin, Some(&project), None)?;
+    principal.require_permission(Permission::ProjectManage, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
     tx.update_project(&project, body.name.as_deref(), body.description.as_deref()).await?;
     let row = tx.project(&project).await?;
@@ -115,7 +115,7 @@ pub async fn delete(
     principal: Principal,
     Path(project): Path<String>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_permission(Permission::ProjectManage, None, None)?;
     principal.require_view(&project)?;
     if project == OWN_PROJECT {
         return Err(Error::Conflict(Message::OwnProject));
@@ -182,7 +182,11 @@ pub async fn create_sdk_key(
     Path(project): Path<String>,
     Body(body): Body<NewSdkKey>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, Some(&project), Some(&body.environment))?;
+    principal.require_permission(
+        Permission::ProjectManage,
+        Some(&project),
+        Some(&body.environment),
+    )?;
     let (kind, prefix) = match body.kind {
         SdkKeyKind::Server => ("server", "bfs_"),
         SdkKeyKind::Client => ("client", "bfc_"),
@@ -191,7 +195,14 @@ pub async fn create_sdk_key(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, Some(&project), Some(&body.environment)).await?;
+    principal
+        .still_permitted(
+            &mut *tx,
+            Permission::ProjectManage,
+            Some(&project),
+            Some(&body.environment),
+        )
+        .await?;
     let id = Uuid::new_v4();
     let row = KeyToInsert {
         id,
@@ -228,7 +239,11 @@ pub async fn delete_sdk_key(
     principal.require_view(&project)?;
     lock_project(&mut *tx, &project).await?;
     let key = tx.sdk_key(&project, id).await?;
-    principal.require(Role::Admin, Some(&project), Some(&key.environment))?;
+    principal.require_permission(
+        Permission::ProjectManage,
+        Some(&project),
+        Some(&key.environment),
+    )?;
     tx.delete_sdk_key(id).await?;
     let entry = AuditEntry {
         actor: &principal.name,

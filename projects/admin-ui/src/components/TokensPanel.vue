@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
-import { get, request } from '../api';
-import type { Role, Token } from '../api';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { get, permissions, request } from '../api';
+import type { Permission, Role, Token } from '../api';
 import { attempt, state } from '../state';
 import ModalDialog from './ModalDialog.vue';
 import SecretDialog from './SecretDialog.vue';
@@ -20,14 +20,24 @@ const roles = ([
   { value: 'approver', label: () => t('role.approverHelp') },
   { value: 'admin', label: () => t('role.adminHelp') },
 ] as { value: Role; label: () => string }[]).filter((r) => !best || ranks.indexOf(r.value) <= ranks.indexOf(best.role));
-const token = reactive({ name: '', expires_in_days: 90 as number | null, role: (best?.role ?? 'viewer') as Role, project: best?.project ?? null, environment: best?.environment ?? null });
+const token = reactive({ name: '', permissions: [] as Permission[], expires_in_days: 90 as number | null, role: (best?.role ?? 'viewer') as Role, project: best?.project ?? null, environment: best?.environment ?? null });
+
+/** Those of the chosen role that the person has. */
+const rolePermissions: Record<Role, Permission[]> = {
+  viewer: [],
+  editor: ['flags_write'],
+  approver: ['flags_write', 'changes_approve'],
+  admin: permissions,
+};
+const allowed = computed(() => permissions.filter((p) => rolePermissions[token.role].includes(p) && (best?.permissions ?? []).includes(p)));
+watch(() => token.role, () => (token.permissions = token.permissions.filter((p) => allowed.value.includes(p))));
 
 const load = async () => void (tokens.value = await get<Token[]>('/tokens'));
 onMounted(() => attempt(load));
 
 async function create() {
   const created = await attempt(async () => {
-    const body = { ...token, expires_in_days: token.expires_in_days || null };
+    const body = { ...token, permissions: token.permissions.length ? token.permissions : undefined, expires_in_days: token.expires_in_days || null };
     secret.value = (await request<{ token: string }>('POST', '/tokens', body)).token;
   }, t('access.tokenCreated'));
   if (created) dialog.value = false;
@@ -47,7 +57,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <div class="scroll"><table>
       <thead><tr><th>{{ t('common.name') }}</th><th>{{ t('access.token') }}</th><th>{{ t('common.role') }}</th><th>{{ t('common.where') }}</th><th>{{ t('access.expires') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="x in tokens" :key="x.id"><td>{{ x.name }}<div class="hint">{{ x.created_by }}</div></td><td class="mono">{{ x.hint }}</td><td>{{ t(`role.${x.role}`) }}</td><td>{{ where(x) }}</td><td>{{ x.expires_at ? time(x.expires_at) : t('common.never') }}</td><td class="actions"><button class="quiet" @click="revoke(x)">{{ t('common.revoke') }}</button></td></tr>
+        <tr v-for="x in tokens" :key="x.id"><td>{{ x.name }}<div class="hint">{{ x.created_by }}</div></td><td class="mono">{{ x.hint }}</td><td>{{ t(`role.${x.role}`) }}<div v-if="x.permissions" class="hint">{{ x.permissions.map((p) => t(`permission.${p}`)).join(', ') || '–' }}</div></td><td>{{ where(x) }}</td><td>{{ x.expires_at ? time(x.expires_at) : t('common.never') }}</td><td class="actions"><button class="quiet" @click="revoke(x)">{{ t('common.revoke') }}</button></td></tr>
         <tr v-if="!tokens.length"><td colspan="6" class="muted">{{ t('access.noTokens') }}</td></tr>
       </tbody>
     </table></div>
@@ -56,6 +66,10 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <form class="stack" @submit.prevent="create">
       <label class="field">{{ t('common.name') }}<input v-model="token.name" required autofocus /></label>
       <label class="field">{{ t('common.role') }}<select v-model="token.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label() }}</option></select></label>
+      <fieldset class="field"><legend>{{ t('permission.title') }}</legend>
+        <label v-for="p in allowed" :key="p" class="check"><input v-model="token.permissions" type="checkbox" :value="p" /> {{ t(`permission.${p}`) }}</label>
+        <small>{{ t('permission.hint') }}</small>
+      </fieldset>
       <div class="grid-2">
         <label class="field">{{ t('common.project') }}<select v-model="token.project"><option :value="null">{{ t('common.allProjects') }}</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
         <label class="field">{{ t('common.environment') }}<select v-model="token.environment"><option :value="null">{{ t('common.allEnvironments') }}</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>

@@ -80,9 +80,10 @@ macro_rules! records {
             StoredSnapshot { schema_version, checksum, content, published_at };
             Waiting { series } json { changes };
             Subscription { id } lists { events, projects };
-            TokenHolder { id, name, organization, owner } flatten { grant };
+            TokenHolder { id, name, organization, owner } optional { permissions } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,
-                created_by, owner, created_at, expires_at };
+                created_by, owner, created_at, expires_at }
+                optional { permissions };
             UsageRecord { environment, variant, day, count };
             UserRecord { id, provider, external_id, username, display_name,
                 disabled, created_at, last_login_at, last_organization, provisioned }

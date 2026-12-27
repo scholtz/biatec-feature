@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use super::row::Json;
 use super::statement::Text;
 use super::{Session, added, sql};
 use crate::db::{
@@ -133,8 +134,8 @@ impl Access for Session {
         }
         // SQL Server knows no later years.
         sql("insert into organization_tokens (id, name, hash, hint, role, project, environment,
-                 created_by, organization, owner, expires_at)
-             values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8, @P9, @P10,
+                 created_by, organization, owner, permissions, expires_at)
+             values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8, @P9, @P10, @P12,
                  case when @P11 > datediff(day, sysutcdatetime(), '9999-12-30')
                      then cast('9999-12-31T23:59:59.999999' as datetime2(6))
                      else dateadd(day, @P11, sysutcdatetime()) end)")
@@ -149,6 +150,7 @@ impl Access for Session {
         .bind(token.organization)
         .bind(token.owner)
         .bind(token.expires_in_days)
+        .bind(token.permissions.map(Json))
         .run(&mut self.db)
         .await?;
         Ok(())

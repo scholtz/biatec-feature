@@ -89,6 +89,8 @@ pub struct NewToken<'a> {
     pub owner: Option<&'a str>,
     /// `None` for one that does not expire.
     pub expires_in_days: Option<i32>,
+    /// A list of permissions, `None` for all of the role.
+    pub permissions: Option<&'a serde_json::Value>,
 }
 
 #[derive(Debug)]

@@ -98,6 +98,8 @@ pub struct TokenRecord {
     /// Those who may not manage all tokens see only their own.
     #[serde(skip)]
     pub owner: Option<String>,
+    /// `None` for all of the role.
+    pub permissions: Option<serde_json::Value>,
     pub created_at: Timestamp,
     pub expires_at: Option<Timestamp>,
 }

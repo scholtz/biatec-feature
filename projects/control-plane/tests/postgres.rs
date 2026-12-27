@@ -42,6 +42,7 @@ async fn the_previous_version_sees_only_roles_of_the_operator() {
         created_by: "acme",
         owner: Some("user:acme"),
         expires_in_days: None,
+        permissions: None,
     };
     tx.insert_token(&token).await.unwrap();
     tx.commit().await.unwrap();

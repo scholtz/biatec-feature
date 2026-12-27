@@ -6,7 +6,7 @@ test('Active Directory: nested groups give roles', async () => {
   const alice = await Session.login('ALICE', 'Alice-Passw0rd!', 'ldap');
   const me = await alice.call('GET', '/auth/me');
   assert.equal(me.name, 'alice (ldap)');
-  assert.deepEqual(me.grants, [{ role: 'admin', project: null, environment: null }]);
+  assert.deepEqual(me.grants.map(({ role, project, environment }) => ({ role, project, environment })), [{ role: 'admin', project: null, environment: null }]);
   // By user principal name.
   assert.ok(await Session.login('alice@biatec.test', 'Alice-Passw0rd!', 'ldap'));
 });

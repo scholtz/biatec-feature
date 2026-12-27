@@ -240,6 +240,8 @@ export interface Token {
   name: string;
   hint: string;
   role: Role;
+  /** Fewer than those of the role, or none for all of them. */
+  permissions: Permission[] | null;
   project: string | null;
   environment: string | null;
   created_by: string;
@@ -300,8 +302,19 @@ export interface Principal {
   id: string;
   name: string;
   organization: string;
-  grants: { role: Role; project: string | null; environment: string | null }[];
+  grants: { role: Role; permissions: Permission[]; project: string | null; environment: string | null }[];
 }
+
+export type Permission =
+  | 'flags_write'
+  | 'changes_approve'
+  | 'project_manage'
+  | 'members_manage'
+  | 'tokens_manage'
+  | 'webhooks_manage'
+  | 'audit_read'
+  | 'organization_manage';
+export const permissions: Permission[] = ['flags_write', 'changes_approve', 'project_manage', 'members_manage', 'tokens_manage', 'webhooks_manage', 'audit_read', 'organization_manage'];
 
 export class ApiError extends Error {
   constructor(

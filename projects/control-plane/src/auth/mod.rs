@@ -4,6 +4,7 @@ pub mod directory;
 pub mod github;
 pub mod ldap;
 pub mod oidc;
+pub mod permissions;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use self::directory::Directory;
+pub use self::permissions::{Permission, Permissions};
 use crate::App;
 use crate::change::{AuditEntry, audit};
 use crate::db::{Access, Accounts, GrantRecord, NewIdentity, NewSession};
@@ -67,8 +69,26 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Grant {
     pub role: Role,
+    /// Those of the role, or fewer for a token that was made with fewer.
+    pub permissions: Permissions,
     pub project: Option<String>,
     pub environment: Option<String>,
+}
+
+impl Grant {
+    pub fn new(role: Role, project: Option<String>, environment: Option<String>) -> Self {
+        Self { role, permissions: role.permissions(), project, environment }
+    }
+
+    /// Whether the scope of this one includes the project and the environment. `None` asks
+    /// for all of them.
+    fn covers(&self, project: Option<&str>, environment: Option<&str>) -> bool {
+        let covers = |scope: &Option<String>, wanted: Option<&str>| match scope {
+            None => true,
+            Some(scope) => Some(scope.as_str()) == wanted,
+        };
+        covers(&self.project, project) && covers(&self.environment, environment)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -117,13 +137,73 @@ impl Principal {
         if project.is_some_and(|p| !self.owns(p)) {
             return false;
         }
-        let covers = |scope: &Option<String>, wanted: Option<&str>| match scope {
-            None => true,
-            Some(scope) => Some(scope.as_str()) == wanted,
-        };
-        self.grants.iter().any(|g| {
-            g.role >= role && covers(&g.project, project) && covers(&g.environment, environment)
-        })
+        let wanted = role.permissions();
+        self.grants.iter().any(|g| g.permissions.includes(wanted) && g.covers(project, environment))
+    }
+
+    /// Like `can`, for a permission. A token that was made with fewer permissions than its role
+    /// has only these.
+    pub fn permits(
+        &self,
+        permission: Permission,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> bool {
+        if project.is_some_and(|p| !self.owns(p)) {
+            return false;
+        }
+        let given =
+            |g: &&Grant| g.permissions.contains(permission) && g.covers(project, environment);
+        self.grants.iter().any(|g| given(&g))
+    }
+
+    /// Whether the permission is given in some project or environment, for those who may see only
+    /// what is within their reach.
+    pub fn permits_somewhere(&self, permission: Permission) -> bool {
+        self.grants.iter().any(|g| g.permissions.contains(permission))
+    }
+
+    /// Every one of the permissions here, so that nobody gives more than they have.
+    pub fn holds(
+        &self,
+        wanted: Permissions,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> bool {
+        wanted.iter().all(|p| self.permits(p, project, environment))
+    }
+
+    /// For lists that show only what is within the reach of the caller.
+    pub fn require_somewhere(&self, permission: Permission) -> Result<()> {
+        match self.permits_somewhere(permission) {
+            true => Ok(()),
+            false => Err(self.refuse(permission.smallest_role(), None, None)),
+        }
+    }
+
+    pub fn require_permission(
+        &self,
+        permission: Permission,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        match self.permits(permission, project, environment) {
+            true => Ok(()),
+            false => Err(self.refuse(permission.smallest_role(), project, environment)),
+        }
+    }
+
+    /// The caller may not give permissions that they do not have in the scope.
+    pub fn require_to_give(
+        &self,
+        wanted: Permissions,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        match self.holds(wanted, project, environment) {
+            true => Ok(()),
+            false => Err(self.refuse(wanted.smallest_role(), project, environment)),
+        }
     }
 
     pub fn require(
@@ -132,12 +212,16 @@ impl Principal {
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
-        if self.can(role, project, environment) {
-            return Ok(());
+        match self.can(role, project, environment) {
+            true => Ok(()),
+            false => Err(self.refuse(role, project, environment)),
         }
+    }
+
+    fn refuse(&self, role: Role, project: Option<&str>, environment: Option<&str>) -> Error {
         // Do not reveal a project to somebody who has no role in it.
-        if let Some(project) = project {
-            self.require_view(project)?;
+        if let Some(Err(error)) = project.map(|project| self.require_view(project)) {
+            return error;
         }
         let role = Part::from(match role {
             Role::Viewer => Message::RoleViewer,
@@ -145,7 +229,7 @@ impl Principal {
             Role::Approver => Message::RoleApprover,
             Role::Admin => Message::RoleAdmin,
         });
-        Err(Error::Forbidden(match (project, environment) {
+        Error::Forbidden(match (project, environment) {
             (Some(project), Some(environment)) => Message::EnvironmentRoleRequired {
                 role,
                 project: project.into(),
@@ -153,26 +237,39 @@ impl Principal {
             },
             (Some(project), None) => Message::ProjectRoleRequired { role, project: project.into() },
             _ => Message::RoleRequired { role },
-        }))
+        })
     }
 
     /// The rights were read before the body arrived. Call this with the lock of the
     /// organization before giving somebody access: whoever was removed meanwhile
-    /// must not leave a way back.
-    pub async fn still_administrator(
+    /// must not leave a way back. A token counts with its owner, and must still exist.
+    pub async fn still_permitted(
         &self,
         tx: &mut dyn Access,
+        wanted: impl Into<Permissions>,
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
-        let still = tx.is_administrator(&self.id, &self.organization, project, environment).await?;
-        let role = Part::from(Message::RoleAdmin);
-        still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))?;
-        // A token has no more than its owner, who may have lost the role meanwhile.
-        if self.id.starts_with("token:") && self.person.is_some() {
-            self.still_holds(tx, Role::Admin, project, environment).await?;
+        let wanted = wanted.into();
+        let Some(token) = self.id.strip_prefix("token:") else {
+            return self.still_holds(tx, wanted, project, environment).await;
+        };
+        let token = token.parse::<Uuid>().map_err(|_| Error::Unauthorized)?;
+        // Revoked meanwhile?
+        match tx.token(&self.organization, token).await {
+            Err(crate::db::Error::NotFound) => return Err(Error::Unauthorized),
+            other => other.map(|_| ())?,
         }
-        Ok(())
+        match self.person {
+            Some(_) => self.still_holds(tx, wanted, project, environment).await,
+            // Of a version that did not store the person: what the token says.
+            None => {
+                let still =
+                    tx.is_administrator(&self.id, &self.organization, project, environment).await?;
+                let role = Part::from(Message::RoleAdmin);
+                still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))
+            }
+        }
     }
 
     /// The person still has the role in the scope. Call this with the lock of the
@@ -181,7 +278,7 @@ impl Principal {
     pub async fn still_holds(
         &self,
         tx: &mut dyn Access,
-        role: Role,
+        wanted: Permissions,
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
@@ -189,20 +286,15 @@ impl Principal {
         let person = person.and_then(|p| p.parse::<Uuid>().ok()).ok_or(Error::Unauthorized)?;
         let held = tx.active_grants(person, &self.organization).await?;
         let held: Vec<Grant> = held.into_iter().map(Grant::try_from).collect::<Result<_>>()?;
-        let covers = |scope: &Option<String>, wanted: Option<&str>| match scope {
-            None => true,
-            Some(scope) => Some(scope.as_str()) == wanted,
-        };
-        let holds = held.iter().any(|g| {
-            g.role >= role && covers(&g.project, project) && covers(&g.environment, environment)
-        });
-        let wanted = Part::from(match role {
+        let holds =
+            held.iter().any(|g| g.permissions.includes(wanted) && g.covers(project, environment));
+        let shown = Part::from(match wanted.smallest_role() {
             Role::Viewer => Message::RoleViewer,
             Role::Editor => Message::RoleEditor,
             Role::Approver => Message::RoleApprover,
             Role::Admin => Message::RoleAdmin,
         });
-        holds.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role: wanted }))
+        holds.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role: shown }))
     }
 
     /// Reading needs any role that touches the project.
@@ -301,7 +393,8 @@ impl TryFrom<GrantRecord> for Grant {
 
     fn try_from(grant: GrantRecord) -> Result<Self> {
         let GrantRecord { role, project, environment } = grant;
-        Ok(Self { role: serde_json::from_value(role.into())?, project, environment })
+        let role: Role = serde_json::from_value(role.into())?;
+        Ok(Self::new(role, project, environment))
     }
 }
 
@@ -319,6 +412,7 @@ pub fn limited_to(token: &Grant, owner: &[Grant]) -> Vec<Grant> {
         .filter_map(|g| {
             Some(Grant {
                 role: g.role.min(token.role),
+                permissions: g.permissions.intersect(token.permissions),
                 project: narrower(&token.project, &g.project)?,
                 environment: narrower(&token.environment, &g.environment)?,
             })
@@ -329,7 +423,15 @@ pub fn limited_to(token: &Grant, owner: &[Grant]) -> Vec<Grant> {
 
 async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
     let token = accounts.token(&sha256(token)).await?.ok_or(Error::Unauthorized)?;
-    let own: Grant = token.grant.try_into()?;
+    let mut own: Grant = token.grant.try_into()?;
+    if let Some(list) = token.permissions {
+        // A name that this version does not know gives nothing: a newer one may have written it.
+        let names: Vec<serde_json::Value> = serde_json::from_value(list)?;
+        let list: Vec<Permission> =
+            names.into_iter().filter_map(|name| serde_json::from_value(name).ok()).collect();
+        // The role that is stored has no more, for versions that do not know the list.
+        own.permissions = Permissions::of(&list);
+    }
     let grants = match token.owner.as_deref() {
         // Of a version that did not store the person.
         None => vec![own],
@@ -652,11 +754,7 @@ mod tests {
     use super::*;
 
     fn principal(role: Role, project: Option<&str>, environment: Option<&str>) -> Principal {
-        let grant = Grant {
-            role,
-            project: project.map(Into::into),
-            environment: environment.map(Into::into),
-        };
+        let grant = Grant::new(role, project.map(Into::into), environment.map(Into::into));
         Principal {
             id: String::new(),
             person: None,
@@ -698,10 +796,8 @@ mod tests {
 
     #[test]
     fn tokens_never_exceed_their_owner() {
-        let grant = |role, project: Option<&str>, environment: Option<&str>| Grant {
-            role,
-            project: project.map(Into::into),
-            environment: environment.map(Into::into),
+        let grant = |role, project: Option<&str>, environment: Option<&str>| {
+            Grant::new(role, project.map(Into::into), environment.map(Into::into))
         };
         let token = grant(Role::Admin, None, None);
         // A smaller role of the owner makes the token smaller.
@@ -718,6 +814,33 @@ mod tests {
         assert!(limited_to(&token, &[]).is_empty());
         let owner = [grant(Role::Admin, Some("a"), Some("prod"))];
         assert!(limited_to(&token, &owner).is_empty());
+    }
+
+    #[test]
+    fn permissions_follow_the_scope() {
+        let mut principal = principal(Role::Admin, Some("a"), None);
+        // An administrator of one project manages its members, not those of all.
+        assert!(principal.permits(Permission::MembersManage, Some("a"), Some("prod")));
+        assert!(!principal.permits(Permission::MembersManage, None, None));
+        assert!(!principal.permits(Permission::MembersManage, Some("b"), None));
+        assert!(principal.permits_somewhere(Permission::MembersManage));
+        // Nobody gives what they do not have.
+        assert!(principal.holds(Role::Editor.permissions(), Some("a"), None));
+        principal.grants[0].permissions = Role::Editor.permissions();
+        assert!(!principal.holds(Role::Admin.permissions(), Some("a"), None));
+        assert!(principal.require_to_give(Role::Approver.permissions(), Some("a"), None).is_err());
+        // A token with fewer permissions than its role.
+        let token = Grant {
+            permissions: Permissions::of(&[Permission::AuditRead]),
+            ..Grant::new(Role::Admin, None, None)
+        };
+        let owner =
+            [Grant::new(Role::Editor, None, None), Grant::new(Role::Admin, Some("a".into()), None)];
+        let limited = limited_to(&token, &owner);
+        assert_eq!(limited[0].permissions, Permissions::NONE);
+        assert_eq!(limited[1].permissions, Permissions::of(&[Permission::AuditRead]));
+        assert_eq!(Permissions::of(&[Permission::AuditRead]).largest_role_within(), Role::Viewer);
+        assert_eq!(Role::Approver.permissions().largest_role_within(), Role::Approver);
     }
 
     #[test]

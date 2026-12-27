@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role, hint, secret};
+use crate::auth::{Permission, Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit};
 use crate::db::{
     AuditFilter, AuditRecord, EdgeKeyRecord, EdgeRecord, EnvironmentRecord, EnvironmentSummary,
@@ -218,7 +218,7 @@ pub async fn create_edge_key(
     let key = secret("bfe_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let id = Uuid::new_v4();
     let row = KeyToInsert {
         id,
@@ -280,11 +280,11 @@ pub async fn audit_log(
 ) -> Result<Json<Vec<AuditRecord>>> {
     match &query.project {
         // An administrator can also look for a project that was deleted.
-        Some(project) if !principal.can(Role::Admin, None, None) => {
+        Some(project) if !principal.permits(Permission::AuditRead, None, None) => {
             principal.require_view(project)?
         }
         // Without a filter the log shows access changes of everybody.
-        _ => principal.require(Role::Admin, None, None)?,
+        _ => principal.require_permission(Permission::AuditRead, None, None)?,
     }
     let filter = AuditFilter {
         organization: &principal.organization,

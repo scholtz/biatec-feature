@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{LONGEST_NAME, OPERATOR, Principal, Role, hash_password, hint, secret};
+use crate::auth::{
+    LONGEST_NAME, OPERATOR, Permission, Permissions, Principal, Role, hash_password, hint, secret,
+};
 use crate::change::{AuditEntry, audit, name};
 use crate::db::{
     MemberRecord, NewRole, NewToken as TokenToInsert, NewUser as UserToInsert, RoleBinding,
@@ -32,8 +34,10 @@ struct Member {
 }
 
 pub async fn users(State(app): State<App>, principal: Principal) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    // Also those who manage only a project: they choose among the members.
+    principal.require_somewhere(Permission::MembersManage)?;
     if principal.organization == OPERATOR {
+        principal.require_permission(Permission::MembersManage, None, None)?;
         return Ok(Json(app.db.users().await?).into_response());
     }
     let members = app.db.members(&principal.organization).await?;
@@ -107,7 +111,7 @@ pub async fn update_user(
     let hash = body.password.as_deref().map(hash_password).transpose()?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, None, None).await?;
     tx.update_user(id, body.disabled, hash.as_deref()).await?;
     let person = tx.person(id).await?;
     if hash.is_some() && person.provider != "local" {
@@ -133,8 +137,14 @@ pub async fn bindings(
     State(app): State<App>,
     principal: Principal,
 ) -> Result<Json<Vec<RoleBinding>>> {
-    principal.require(Role::Admin, None, None)?;
-    Ok(Json(app.db.role_bindings(&principal.organization).await?))
+    principal.require_somewhere(Permission::MembersManage)?;
+    let mut all = app.db.role_bindings(&principal.organization).await?;
+    // Those who manage a project see the roles within their reach.
+    all.retain(|b| {
+        let (project, environment) = (b.role.project.as_deref(), b.role.environment.as_deref());
+        principal.permits(Permission::MembersManage, project, environment)
+    });
+    Ok(Json(all))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -156,14 +166,17 @@ pub async fn create_binding(
     principal: Principal,
     Body(body): Body<NewBinding>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    let (project, environment) = (body.project.as_deref(), body.environment.as_deref());
+    principal.require_permission(Permission::MembersManage, project, environment)?;
+    // Nobody gives more than they have.
+    principal.require_to_give(body.role.permissions(), project, environment)?;
     let group = body.group_name.map(|g| g.trim().to_lowercase()).filter(|g| !g.is_empty());
     if body.user_id.is_some() == group.is_some() {
         return Err(Error::Invalid(Message::UserOrGroupRequired));
     }
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, project, environment).await?;
     if principal.organization != OPERATOR {
         // Others join with an invitation. This also keeps their names private.
         let member = match body.user_id {
@@ -204,12 +217,19 @@ pub async fn delete_binding(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    principal.require_somewhere(Permission::MembersManage)?;
     let mut tx = app.db.begin().await?;
     // Otherwise two administrators could remove each other at the same moment.
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
     let before = tx.role(&principal.organization, id).await?;
+    let (project, environment) = (before.project.as_deref(), before.environment.as_deref());
+    // Not the roles of those who have more than the caller, or in places beyond their reach.
+    if !principal.permits(Permission::MembersManage, project, environment) {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
+    let given: Role = serde_json::from_value(before.role.clone().into())?;
+    principal.require_to_give(given.permissions(), project, environment)?;
+    principal.still_permitted(&mut *tx, Permission::MembersManage, project, environment).await?;
     tx.delete_role(id).await?;
     if tx.count_administrators(&principal.organization).await? == 0 {
         return Err(Error::Conflict(Message::LastAdministrator));
@@ -229,23 +249,27 @@ pub async fn delete_binding(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Administrators of the organization see and revoke all tokens, others only their own.
+/// Those who manage tokens see and revoke those in their reach, others only their own.
 pub async fn tokens(
     State(app): State<App>,
     principal: Principal,
 ) -> Result<Json<Vec<TokenRecord>>> {
-    let all = principal.can(Role::Admin, None, None);
     // The list of a leaked token of a small role does not show the other tokens.
     if principal.id.starts_with("token:") {
-        principal.require(Role::Admin, None, None)?;
+        principal.require_permission(Permission::TokensManage, None, None)?;
     }
-    if !all && principal.grants.is_empty() {
+    if principal.grants.is_empty() {
         return Err(Error::Forbidden(Message::RoleRequired { role: Message::RoleViewer.into() }));
     }
     let mut tokens = app.db.tokens(&principal.organization).await?;
-    if !all {
-        tokens.retain(|t| t.owner.is_some() && t.owner == principal.person);
-    }
+    tokens.retain(|t| {
+        let own = t.owner.is_some() && t.owner == principal.person;
+        own || principal.permits(
+            Permission::TokensManage,
+            t.project.as_deref(),
+            t.environment.as_deref(),
+        )
+    });
     Ok(Json(tokens))
 }
 
@@ -254,6 +278,9 @@ pub async fn tokens(
 pub struct NewToken {
     name: String,
     role: Role,
+    /// Fewer than those of the role, to give a token only what it needs. Those that the role does
+    /// not have are left out. Omit for all of them.
+    permissions: Option<Vec<Permission>>,
     /// Omit for all projects.
     project: Option<String>,
     /// Omit for all environments.
@@ -267,8 +294,14 @@ pub async fn create_token(
     principal: Principal,
     Body(body): Body<NewToken>,
 ) -> Result<Response> {
-    // Everybody may create tokens for themselves, with at most their own role in the scope.
-    principal.require(body.role, body.project.as_deref(), body.environment.as_deref())?;
+    let (project, environment) = (body.project.as_deref(), body.environment.as_deref());
+    // Everybody may create tokens for themselves, with at most their own permissions in the scope.
+    principal.require(Role::Viewer, project, environment)?;
+    let wanted = match &body.permissions {
+        Some(list) => body.role.permissions().intersect(Permissions::of(list)),
+        None => body.role.permissions(),
+    };
+    principal.require_to_give(wanted, project, environment)?;
     // A token of a small role that leaked does not make others: only administrator tokens do,
     // as before.
     if principal.id.starts_with("token:") {
@@ -278,11 +311,13 @@ pub async fn create_token(
     let owner = principal.person.as_deref().ok_or(Error::Forbidden(Message::PersonUnknown))?;
     let token = secret("bft_");
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
+    limits::lock(&mut *tx, &principal.organization, project).await?;
     // Whoever was removed meanwhile must not leave a token that works again with a new role.
-    principal
-        .still_holds(&mut *tx, body.role, body.project.as_deref(), body.environment.as_deref())
-        .await?;
+    principal.still_permitted(&mut *tx, wanted, project, environment).await?;
+    // The role is the largest without more than these permissions: a version that does not
+    // know them must not give more.
+    let stored = if body.permissions.is_some() { wanted.largest_role_within() } else { body.role };
+    let list = body.permissions.is_some().then(|| serde_json::to_value(wanted)).transpose()?;
     let id = Uuid::new_v4();
     let row = TokenToInsert {
         id,
@@ -290,17 +325,18 @@ pub async fn create_token(
         name: &body.name,
         hash: &sha256(&token),
         hint: &hint(&token),
-        role: &name(body.role)?,
-        project: body.project.as_deref(),
-        environment: body.environment.as_deref(),
+        role: &name(stored)?,
+        project,
+        environment,
         created_by: &principal.name,
         owner: Some(owner),
         expires_in_days: body.expires_in_days,
+        permissions: list.as_ref(),
     };
     tx.insert_token(&row).await?;
     limits::in_organization(&mut *tx, &principal.organization, Limit::Tokens).await?;
     // Otherwise one member could use up the tokens of the whole organization.
-    if !principal.can(Role::Admin, None, None)
+    if !principal.permits(Permission::TokensManage, None, None)
         && tx.count_tokens_of(&principal.organization, owner).await? > TOKENS_PER_PERSON
     {
         return Err(limits::reached(TOKENS_PER_PERSON));
@@ -309,10 +345,10 @@ pub async fn create_token(
         organization: Some(&principal.organization),
         actor: &principal.name,
         action: "token.create",
-        project: body.project.as_deref(),
-        environment: body.environment.as_deref(),
+        project,
+        environment,
         target: &body.name,
-        after: Some(json!({ "role": body.role })),
+        after: Some(json!({ "role": stored, "permissions": wanted })),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -325,16 +361,19 @@ pub async fn delete_token(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    let all = principal.can(Role::Admin, None, None);
     // As with creating them: a leaked token of a small role does not end the others.
     if principal.id.starts_with("token:") {
-        principal.require(Role::Admin, None, None)?;
+        principal.require_permission(Permission::TokensManage, None, None)?;
+    }
+    if principal.grants.is_empty() {
+        return Err(Error::Forbidden(Message::RoleRequired { role: Message::RoleViewer.into() }));
     }
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
     let token = tx.token(&principal.organization, id).await?;
-    if all {
-        principal.still_administrator(&mut *tx, None, None).await?;
+    let (project, environment) = (token.project.as_deref(), token.environment.as_deref());
+    if principal.permits(Permission::TokensManage, project, environment) {
+        principal.still_permitted(&mut *tx, Permission::TokensManage, project, environment).await?;
     } else if token.owner.is_none() || token.owner != principal.person {
         // Others do not learn that it exists.
         return Err(Error::NotFound(Message::ItemNotFound));

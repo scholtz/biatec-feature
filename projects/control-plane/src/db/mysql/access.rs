@@ -137,10 +137,10 @@ impl Access for Session {
         // MySQL knows no later years.
         sqlx::query(
             "insert into organization_tokens (id, name, hash, hint, role, project, environment,
-                 created_by, expires_at, organization, owner)
+                 created_by, expires_at, organization, owner, permissions)
              values (?, ?, ?, ?, ?, ?, ?, ?, if(
                  ? > timestampdiff(day, now(6), '9999-12-31'), '9999-12-31 23:59:59.999999',
-                 now(6) + interval ? day), ?, ?)",
+                 now(6) + interval ? day), ?, ?, ?)",
         )
         .bind(token.id)
         .bind(token.name)
@@ -154,6 +154,7 @@ impl Access for Session {
         .bind(token.expires_in_days)
         .bind(token.organization)
         .bind(token.owner)
+        .bind(token.permissions)
         .execute(&mut *self.0)
         .await?;
         Ok(())

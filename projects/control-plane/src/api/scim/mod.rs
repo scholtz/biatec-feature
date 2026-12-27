@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::Body;
 use crate::App;
-use crate::auth::Principal;
+use crate::auth::{Permission, Principal};
 use crate::change::{AuditEntry, audit};
 use crate::config::ScimConfig;
 use crate::db::{self, Transaction};
@@ -322,7 +322,7 @@ fn key_of(name: &str) -> String {
 async fn begin(app: &App, caller: &Caller) -> Result<Box<dyn Transaction>> {
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &caller.principal.organization, None).await?;
-    caller.principal.still_administrator(&mut *tx, None, None).await?;
+    caller.principal.still_permitted(&mut *tx, Permission::MembersManage, None, None).await?;
     Ok(tx)
 }
 

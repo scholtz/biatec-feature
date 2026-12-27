@@ -8,7 +8,7 @@ use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder
 impl Accounts for Postgres {
     async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>> {
         let row = sqlx::query_as(
-            "select id, name, organization, owner, role, project, environment
+            "select id, name, organization, owner, permissions, role, project, environment
              from organization_tokens t
              where hash = $1 and (expires_at is null or expires_at > now())
                and not exists (select 1 from organizations where key = t.organization and blocked)",

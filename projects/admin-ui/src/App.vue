@@ -3,7 +3,7 @@ import { Boxes, Braces, KeyRound, Building2, FlaskConical, Flag, FolderKanban, G
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
-import { attempt, can, dismiss, isOperator, organization, showOrganization, state, toasts } from './state';
+import { attempt, dismiss, isOperator, organization, permits, showOrganization, state, toasts } from './state';
 import { own } from './own-flags';
 import PersonBadge from './components/PersonBadge.vue';
 import LanguageSelect from './components/LanguageSelect.vue';
@@ -73,12 +73,10 @@ async function logout() {
         </template>
         <RouterLink to="/" :class="{ exact: route.path === '/' }" class="plain"><FolderKanban />{{ t('projects.title') }}</RouterLink>
         <RouterLink v-if="isOperator && state.me?.grants.length" to="/environments"><Server />{{ t('environments.title') }}</RouterLink>
-        <template v-if="can('admin')">
-          <RouterLink to="/access"><UsersRound />{{ t('access.title') }}</RouterLink>
-          <RouterLink to="/webhooks"><Webhook />{{ t('webhooks.title') }}</RouterLink>
-          <RouterLink to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
-        </template>
+        <RouterLink v-if="permits('members_manage', undefined, true)" to="/access"><UsersRound />{{ t('access.title') }}</RouterLink>
         <RouterLink v-else-if="state.me?.grants.length" to="/tokens"><KeyRound />{{ t('access.tokens') }}</RouterLink>
+        <RouterLink v-if="permits('webhooks_manage')" to="/webhooks"><Webhook />{{ t('webhooks.title') }}</RouterLink>
+        <RouterLink v-if="permits('audit_read')" to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
         <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>
         <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>
         <div class="me">
