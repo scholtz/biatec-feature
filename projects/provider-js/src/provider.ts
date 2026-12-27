@@ -151,7 +151,8 @@ export class BiatecFeatureProvider implements Provider {
 
   /** Experiment data that goes nowhere is a mistake that nothing else would show. Said once. */
   private noEvents(): void {
-    if (this.warnedEvents) return;
+    // With an address there is a collector, only not now: before the start, or after the close.
+    if (this.warnedEvents || this.createCollector) return;
     this.warnedEvents = true;
     this.logger.warn('Biatec Feature: exposures and tracked events are not sent, because the option url is not set');
   }

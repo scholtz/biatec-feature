@@ -48,7 +48,7 @@ new BiatecFeatureProvider({ address: 'edge:8013', url: 'http://edge:8080', key, 
 client.track('purchase', { targetingKey: user.id }, { value: 49.9 });
 ```
 
-Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent, and the provider says so once in its log. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
+Do not combine this with `withTracking` or the hook of `@biatec/feature-events`: every event would be sent twice. Metrics are sent after the exposures that were recorded before them. Without `url` nothing is sent, and the provider says so once in its log. Contexts of up to 8 KiB leave the application with the exposure of flags that have a running experiment, so that the edge can decide who takes part.
 
 ## Reasons
 

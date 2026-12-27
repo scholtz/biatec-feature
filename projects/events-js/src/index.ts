@@ -102,10 +102,12 @@ export class FeatureEvents {
   private readonly tracked = new WeakSet<object>();
   /** Deliveries one after the other: a metric must not overtake the exposure before it. */
   private pending: Promise<void> = Promise.resolve();
+  private running = 0;
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(private readonly options: EventsOptions) {
-    this.timer = setInterval(() => void this.flush(), options.flushInterval ?? 5000);
+    // A tick does nothing while a delivery is on its way, so that a server that does not answer cannot build a queue of them.
+    this.timer = setInterval(() => { if (this.running === 0) void this.flush(); }, options.flushInterval ?? 5000);
     // Do not keep a Node.js process alive only for this.
     (this.timer as { unref?: () => void }).unref?.();
   }
@@ -175,7 +177,8 @@ export class FeatureEvents {
 
   /** Delivers what is queued. Several calls are carried out one after the other. */
   flush(): Promise<void> {
-    const run = this.pending.then(async () => { while (await this.deliver()); });
+    this.running++;
+    const run = this.pending.then(async () => { while (await this.deliver()); }).finally(() => { this.running--; });
     this.pending = run;
     return run;
   }
@@ -202,6 +205,8 @@ export class FeatureEvents {
         keepalive: exposures.length + metrics.length < 100 && utf8.encode(body).length < MAX_KEEPALIVE,
         signal: AbortSignal.timeout(this.options.timeout ?? 10_000),
       });
+      // The connection is not kept for a body that nobody reads.
+      await response.body?.cancel().catch(() => undefined);
       if (response.status < 500 && response.status !== 429) return this.exposures.length + this.metrics.length > 0;
     } catch {
       // Network problem, handled below.

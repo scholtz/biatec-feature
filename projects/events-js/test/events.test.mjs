@@ -220,3 +220,14 @@ test('a server that does not answer does not hold the delivery for ever', async 
   await events.close();
   assert.deepEqual(requests.map((r) => r.metrics.length), [1, 1]);
 });
+
+test('timer ticks do not pile up behind a delivery that does not finish', async () => {
+  const events = create({ flushInterval: 10, timeout: 150 });
+  delay = Infinity;
+  events.track('click', 'u1');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // Only one request has started, although many ticks passed.
+  assert.equal(requests.length, 1);
+  delay = 0;
+  await events.close();
+});
