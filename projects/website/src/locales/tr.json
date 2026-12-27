@@ -276,8 +276,6 @@
   "compare.observedText": "Test ettiğimiz sürümlerde denetimin aldığı değer.",
   "compare.improve": "İyileştirmek istediklerimiz",
   "compare.improveText": "Testler ve diğer ürünlerin belgeleri, Biatec Feature'ın nerede geride kaldığını gösteriyor. Sıralama, en çok fayda sağlayacak olandan başlar. Henüz tarih yok.",
-  "compare.improve.split.title": "Bir değerin dağılımdan geldiğini belirtme.",
-  "compare.improve.split.text": "OFREP üzerinden neden `SPLIT` olur. flagd'nin süreç içi sağlayıcısı ise `TARGETING_MATCH` bildirir.",
   "compare.improve.provider.title": "Kendi sağlayıcımız.",
   "compare.improve.provider.text": "Bugün OFREP veya flagd sağlayıcılarını kullanır, izleme için de kitaplığımızı eklersiniz. Unleash veya FeatBit'te olduğu gibi tek bir paket daha basit olurdu.",
   "compare.improve.warehouse.title": "Kendi verilerinizle deneyler.",

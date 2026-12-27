@@ -276,8 +276,6 @@
   "compare.observedText": "检查收到的值，以及我们测试的版本。",
   "compare.improve": "我们希望改进的地方",
   "compare.improveText": "测试结果和其他产品的文档表明了 Biatec Feature 的不足之处。以下按预计帮助从大到小排列，目前没有具体日期。",
-  "compare.improve.split.title": "说明值来自分流。",
-  "compare.improve.split.text": "通过 OFREP 时，原因为 `SPLIT`。flagd 的进程内 Provider 给出的则是 `TARGETING_MATCH`。",
   "compare.improve.provider.title": "我们自己的 Provider。",
   "compare.improve.provider.text": "目前您需要使用 OFREP 或 flagd 的 Provider，并添加我们的库来实现跟踪。像 Unleash 或 FeatBit 那样只用一个软件包会更简单。",
   "compare.improve.warehouse.title": "基于您自有数据的实验。",

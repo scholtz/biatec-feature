@@ -276,8 +276,6 @@
   "compare.observedText": "जाँच में मिली वैल्यू, और वे वर्शन जिन्हें हमने टेस्ट किया।",
   "compare.improve": "हम क्या बेहतर करना चाहते हैं",
   "compare.improveText": "टेस्ट और दूसरे प्रोडक्ट के डॉक्यूमेंटेशन से पता चलता है कि Biatec Feature कहाँ पीछे है। क्रम इस हिसाब से है कि किससे सबसे ज़्यादा फ़ायदा होगा। अभी कोई तारीख तय नहीं है।",
-  "compare.improve.split.title": "यह बताना कि वैल्यू स्प्लिट से आई है।",
-  "compare.improve.split.text": "OFREP में कारण `SPLIT` होता है। flagd का इन-प्रोसेस प्रोवाइडर `TARGETING_MATCH` बताता है।",
   "compare.improve.provider.title": "हमारा अपना प्रोवाइडर।",
   "compare.improve.provider.text": "आज आप OFREP या flagd के प्रोवाइडर इस्तेमाल करते हैं और ट्रैकिंग के लिए हमारी लाइब्रेरी जोड़ते हैं। एक ही पैकेज ज़्यादा आसान होगा, जैसा Unleash या FeatBit में है।",
   "compare.improve.warehouse.title": "आपके अपने डेटा पर एक्सपेरिमेंट।",

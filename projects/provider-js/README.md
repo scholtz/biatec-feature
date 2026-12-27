@@ -38,6 +38,10 @@ Rules for the copy:
 - `copy.maxAge` (milliseconds) leaves out older copies. The age is the time since the edge was last reachable: while it is, the copy is written again every `copy.refresh` (default five minutes), because the stream sends nothing when the flags do not change. Without `maxAge` a copy never expires, so a flag that was switched off after the copy was made is on in it. Choose a value that fits your risk.
 - The sync stream is not signed. Whoever can write to the directory can change the flags of that application: give it to the service account of the application only.
 
+## Reasons
+
+The reason of an answer is the one of the edge, as it is over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLIT` when a percentage split chose the variant, `DISABLED` and `DEFAULT`. `@openfeature/flagd-core` alone says `TARGETING_MATCH` for a split. See section 4.14 of the specification for the one case in which the provider differs from the edge.
+
 ## Options
 
 | Option | Meaning |

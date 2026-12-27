@@ -1,0 +1,39 @@
+{
+  "comment": "Reasons of the engine. The Rust test and the tests of projects/provider-js evaluate the same cases, so the provider says SPLIT where the edge does. The weights are 100 and 0, so no case depends on a hash.",
+  "definition": {
+    "$evaluators": {
+      "alwaysA": { "fractional": [["a", 100], ["b", 0]] },
+      "isPro": { "==": [{ "var": "plan" }, "pro"] }
+    },
+    "flags": {
+      "plain": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "a" },
+      "fallthrough": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "fractional": [["a", 100], ["b", 0]] } },
+      "ruleThenSplit": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "if": [{ "==": [{ "var": "plan" }, "pro"] }, "b", { "fractional": [["a", 100], ["b", 0]] }] } },
+      "splitInRule": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "a", "targeting": { "if": [{ "==": [{ "var": "plan" }, "pro"] }, { "fractional": [["a", 100], ["b", 0]] }, "b"] } },
+      "noMatch": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "if": [{ "==": [{ "var": "plan" }, "pro"] }, { "fractional": [["a", 100], ["b", 0]] }, null] } },
+      "bucketKey": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "fractional": [{ "var": "unit" }, ["a", 100], ["b", 0]] } },
+      "reference": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "$ref": "alwaysA" } },
+      "referenceInRule": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "if": [{ "$ref": "isPro" }, { "$ref": "alwaysA" }, "b"] } },
+      "referenceWithoutSplit": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "if": [{ "$ref": "isPro" }, "a", "b"] } },
+      "text": { "state": "ENABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "b", "targeting": { "cat": ["", { "fractional": [["a", 100], ["b", 0]] }] } },
+      "disabled": { "state": "DISABLED", "variants": { "a": "A", "b": "B" }, "defaultVariant": "a", "targeting": { "fractional": [["a", 100], ["b", 0]] } }
+    }
+  },
+  "cases": [
+    { "flag": "plain", "context": {}, "expect": { "value": "A", "variant": "a", "reason": "STATIC" } },
+    { "flag": "fallthrough", "context": { "targetingKey": "u1" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "ruleThenSplit", "context": { "targetingKey": "u1", "plan": "pro" }, "expect": { "value": "B", "variant": "b", "reason": "TARGETING_MATCH" } },
+    { "flag": "ruleThenSplit", "context": { "targetingKey": "u1", "plan": "free" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "splitInRule", "context": { "targetingKey": "u1", "plan": "pro" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "splitInRule", "context": { "targetingKey": "u1", "plan": "free" }, "expect": { "value": "B", "variant": "b", "reason": "TARGETING_MATCH" } },
+    { "flag": "noMatch", "context": { "targetingKey": "u1", "plan": "pro" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "noMatch", "context": { "targetingKey": "u1", "plan": "free" }, "expect": { "value": "B", "variant": "b", "reason": "DEFAULT" } },
+    { "flag": "bucketKey", "context": { "unit": "x" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "reference", "context": { "targetingKey": "u1" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "referenceInRule", "context": { "targetingKey": "u1", "plan": "pro" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "referenceInRule", "context": { "targetingKey": "u1", "plan": "free" }, "expect": { "value": "B", "variant": "b", "reason": "TARGETING_MATCH" } },
+    { "flag": "referenceWithoutSplit", "context": { "targetingKey": "u1", "plan": "pro" }, "expect": { "value": "A", "variant": "a", "reason": "TARGETING_MATCH" } },
+    { "flag": "text", "context": { "targetingKey": "u1" }, "expect": { "value": "A", "variant": "a", "reason": "SPLIT" } },
+    { "flag": "disabled", "context": { "targetingKey": "u1" }, "expect": { "value": null, "variant": null, "reason": "DISABLED" } }
+  ]
+}

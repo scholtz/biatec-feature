@@ -276,8 +276,6 @@
   "compare.observedText": "チェックで受け取った値と、テストしたバージョンです。",
   "compare.improve": "改善したい点",
   "compare.improveText": "テストとほかの製品のドキュメントから、Biatec Featureが後れを取っている点がわかります。効果が大きいと考えられる順に並べています。時期は未定です。",
-  "compare.improve.split.title": "振り分けによる値であることの明示。",
-  "compare.improve.split.text": "OFREPでは理由は`SPLIT`です。flagdのインプロセスのプロバイダーは`TARGETING_MATCH`を返します。",
   "compare.improve.provider.title": "独自のプロバイダー。",
   "compare.improve.provider.text": "現在は、OFREPまたはflagdのプロバイダーを使用し、トラッキング用に当社のライブラリを追加します。UnleashやFeatBitのように、1つのパッケージにまとまっているほうが簡単です。",
   "compare.improve.warehouse.title": "自社データでの実験。",

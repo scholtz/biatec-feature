@@ -276,8 +276,6 @@
   "compare.observedText": "Nilai yang diterima pemeriksaan, dengan versi yang kami uji.",
   "compare.improve": "Yang ingin kami perbaiki",
   "compare.improveText": "Pengujian dan dokumentasi produk lain menunjukkan di mana Biatec Feature tertinggal. Urutannya dimulai dari yang paling bermanfaat. Belum ada tanggal.",
-  "compare.improve.split.title": "Menyatakan bahwa suatu nilai berasal dari pembagian.",
-  "compare.improve.split.text": "Melalui OFREP, alasannya adalah `SPLIT`. Provider in-process flagd menyebutkan `TARGETING_MATCH`.",
   "compare.improve.provider.title": "Provider kami sendiri.",
   "compare.improve.provider.text": "Saat ini Anda menggunakan provider untuk OFREP atau flagd dan menambahkan pustaka kami untuk pelacakan. Satu paket akan lebih sederhana, seperti pada Unleash atau FeatBit.",
   "compare.improve.warehouse.title": "Eksperimen dengan data Anda sendiri.",
