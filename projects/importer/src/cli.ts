@@ -29,7 +29,9 @@ Flags, segments and configurations that exist already are never changed.`;
 async function read(path: string): Promise<unknown> {
   const { size } = await stat(path);
   if (size > MAX_INPUT_BYTES) throw new Error(`${path} is larger than ${MAX_INPUT_BYTES / 1024 / 1024} MiB.`);
-  const text = await readFile(path, 'utf8');
+  const bytes = await readFile(path);
+  // Windows PowerShell 5 writes UTF-16 with `>`.
+  const text = bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.toString('utf16le') : bytes.toString('utf8');
   try {
     return JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
@@ -79,6 +81,10 @@ async function main(): Promise<number> {
   if (values.help || !source || !file) {
     say(USAGE);
     return values.help ? 0 : 2;
+  }
+  if (!['unleash', 'launchdarkly', 'flagsmith'].includes(source)) {
+    complain(`Unknown source '${line(source)}'.\n\n${USAGE}`);
+    return 2;
   }
   const input = await read(file);
   let plan: Plan;

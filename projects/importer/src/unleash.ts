@@ -148,7 +148,8 @@ function strategy(raw: Record<string, unknown>, context: Context): { rule: Rule;
     case 'applicationHostname': {
       const hosts = text(parameters.hostNames).split(',').map((h) => h.trim()).filter(Boolean);
       if (hosts.length === 0) return null;
-      return make([{ attribute: 'hostname', operator: 'one_of', values: hosts }], on, false);
+      // Unleash reads the name of the host from the SDK, and an application of OpenFeature does not send it.
+      throw new Unmappable('it is limited to hosts, which is not in the context of an application here');
     }
     case 'remoteAddress': {
       const ips = text(parameters.IPs).split(',').map((h) => h.trim()).filter(Boolean);
@@ -293,10 +294,10 @@ export function fromUnleash(input: unknown): Plan {
         if (own.length === 0) own = strategies.filter((s) => text(s.environment) === env);
         // The export of a project has no environment in its strategies.
         if (own.length === 0 && strategies.some((s) => !text(s.environment))) {
-          if (environments.length !== 1) {
+          if (environments.length !== 1 && environment.enabled === true) {
             throw new Unmappable('the export does not say which environment its strategies belong to');
           }
-          own = strategies.filter((s) => !text(s.environment));
+          own = environments.length === 1 ? strategies.filter((s) => !text(s.environment)) : [];
         }
         // Without a list of strategies in the export it is not known that there are none.
         if (environment.enabled === true && own.length === 0 && !Array.isArray(environment.strategies) && !Array.isArray(input.featureStrategies)) {

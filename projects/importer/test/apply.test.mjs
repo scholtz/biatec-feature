@@ -378,3 +378,19 @@ test('skipped environments take the segments that only they used', async () => {
   assert.equal(without(p, ['production']).segments.length, 0);
   assert.equal(without(p, ['staging']).segments.length, 1);
 });
+
+test('unleash: hosts are not in the context, and a disabled environment needs no attribution', () => {
+  const p = fromUnleash({
+    features: [{ name: 'f' }],
+    featureEnvironments: [{ featureName: 'f', environment: 'development', enabled: false }, { featureName: 'f', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'f', name: 'applicationHostname', parameters: { hostNames: 'web-1' } }],
+  });
+  assert.equal(p.flags[0].environments.development.enabled, false);
+  assert.deepEqual(p.remarks.filter((r) => r.level === 'review').map((r) => r.environment), ['production']);
+  const host = fromUnleash({
+    features: [{ name: 'h' }],
+    featureEnvironments: [{ featureName: 'h', environment: 'production', enabled: true }],
+    featureStrategies: [{ featureName: 'h', environment: 'production', name: 'applicationHostname', parameters: { hostNames: 'web-1' } }],
+  });
+  assert.equal(host.flags[0].environments.production.enabled, false);
+});

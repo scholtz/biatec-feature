@@ -184,6 +184,7 @@ export function disabled(off: string): Config {
 
 export function weights(parts: { variant: string; share: number }[]): { variant: string; weight: number }[] {
   if (parts.some((p) => !Number.isFinite(p.share) || p.share < 0)) throw new Unmappable('a share is not a number from 0 to 100');
+  if (parts.reduce((sum, p) => sum + Math.round(p.share * 1000), 0) > 100_000) throw new Unmappable('the shares add up to more than 100');
   // Thousandths of a percent that add up to 100000, the rest goes to the largest.
   const split = parts.map((p) => ({ variant: p.variant, weight: Math.max(0, Math.round(p.share * 1000)) }));
   const total = split.reduce((sum, p) => sum + p.weight, 0);
