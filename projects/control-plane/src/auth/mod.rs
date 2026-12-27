@@ -314,7 +314,7 @@ pub fn limited_to(token: &Grant, owner: &[Grant]) -> Vec<Grant> {
         (Some(a), Some(b)) if a == b => Some(Some(a.clone())),
         _ => None,
     };
-    let mut limited: Vec<Grant> = owner
+    let limited: Vec<Grant> = owner
         .iter()
         .filter_map(|g| {
             Some(Grant {
@@ -324,7 +324,6 @@ pub fn limited_to(token: &Grant, owner: &[Grant]) -> Vec<Grant> {
             })
         })
         .collect();
-    limited.dedup();
     limited
 }
 

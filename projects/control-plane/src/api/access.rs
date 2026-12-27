@@ -235,6 +235,10 @@ pub async fn tokens(
     principal: Principal,
 ) -> Result<Json<Vec<TokenRecord>>> {
     let all = principal.can(Role::Admin, None, None);
+    // The list of a leaked token of a small role does not show the other tokens.
+    if principal.id.starts_with("token:") {
+        principal.require(Role::Admin, None, None)?;
+    }
     if !all && principal.grants.is_empty() {
         return Err(Error::Forbidden(Message::RoleRequired { role: Message::RoleViewer.into() }));
     }
@@ -265,8 +269,8 @@ pub async fn create_token(
 ) -> Result<Response> {
     // Everybody may create tokens for themselves, with at most their own role in the scope.
     principal.require(body.role, body.project.as_deref(), body.environment.as_deref())?;
-    // A token that leaked must not make others that last longer than itself: only the
-    // administrators among them do it, as before.
+    // A token of a small role that leaked does not make others: only administrator tokens do,
+    // as before.
     if principal.id.starts_with("token:") {
         principal.require(Role::Admin, None, None)?;
     }

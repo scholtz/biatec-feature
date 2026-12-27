@@ -1184,7 +1184,10 @@ async fn an_invitation_of_a_token_ends_with_the_rights_of_its_owner() {
     assert_eq!(status, StatusCode::OK);
     let invitation = json!({"role": "admin"});
     let invitation = test.ok(&token, "POST", "/invitations", invitation).await;
-    test.direct.run("update users set disabled = true where username = 'acme'").await.unwrap();
+    let users = test.ok(&operator, "GET", "/users", json!({})).await;
+    let acme_id = users.as_array().unwrap().iter().find(|u| u["username"] == "acme").unwrap();
+    let path = format!("/users/{}", acme_id["id"].as_str().unwrap());
+    test.ok(&operator, "PATCH", &path, json!({"disabled": true})).await;
     let (status, _) = test.call(&token, "GET", "/tokens", json!({})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let accept = json!({"invitation": invitation["invitation"]});
