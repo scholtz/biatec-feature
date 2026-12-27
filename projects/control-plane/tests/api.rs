@@ -1120,6 +1120,14 @@ async fn people_create_tokens_for_themselves_that_end_with_their_membership() {
     // A token makes no tokens, only that of an administrator does as before.
     test.fails(&mine, "POST", "/tokens", wish("viewer", json!({"project": "shop"})), "forbidden")
         .await;
+    test.fails(
+        &mine,
+        "DELETE",
+        &format!("/tokens/{}", created["id"].as_str().unwrap()),
+        none.clone(),
+        "forbidden",
+    )
+    .await;
     // One member does not use up the tokens of the organization.
     for _ in 0..9 {
         test.ok(&eva, "POST", "/tokens", wish("viewer", json!({"project": "shop"}))).await;
@@ -1162,6 +1170,25 @@ async fn people_create_tokens_for_themselves_that_end_with_their_membership() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let id = test.ok(&admin, "GET", "/tokens", none.clone()).await[0]["id"].clone();
     assert!(id.is_string(), "the administrator can still revoke it");
+}
+
+#[tokio::test]
+async fn an_invitation_of_a_token_ends_with_the_rights_of_its_owner() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let token = json!({"name": "ci", "role": "admin"});
+    let token =
+        User(test.ok(&acme, "POST", "/tokens", token).await["token"].as_str().unwrap().into());
+    let (status, _) = test.call(&token, "GET", "/tokens", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let invitation = json!({"role": "admin"});
+    let invitation = test.ok(&token, "POST", "/invitations", invitation).await;
+    test.direct.run("update users set disabled = true where username = 'acme'").await.unwrap();
+    let (status, _) = test.call(&token, "GET", "/tokens", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.fails(&bob, "POST", "/invitations/accept", accept, "not_found").await;
 }
 
 /// Another person with an organization of their own, which has one project.

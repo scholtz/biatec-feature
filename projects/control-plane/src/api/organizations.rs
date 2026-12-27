@@ -266,7 +266,8 @@ pub async fn invite(
         role: &name(body.role)?,
         project: body.project.as_deref(),
         created_by: &principal.name,
-        creator: &principal.id,
+        // A token has no more rights than its owner, who counts when it is used.
+        creator: principal.person.as_deref().unwrap_or(&principal.id),
     };
     tx.insert_invitation(&row).await?;
     limits::in_organization(&mut *tx, &principal.organization, Limit::Invitations).await?;

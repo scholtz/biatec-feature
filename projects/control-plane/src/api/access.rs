@@ -322,6 +322,10 @@ pub async fn delete_token(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
     let all = principal.can(Role::Admin, None, None);
+    // As with creating them: a leaked token of a small role does not end the others.
+    if principal.id.starts_with("token:") {
+        principal.require(Role::Admin, None, None)?;
+    }
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
     let token = tx.token(&principal.organization, id).await?;

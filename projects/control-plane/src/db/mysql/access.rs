@@ -94,7 +94,8 @@ impl Access for Session {
 
     async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64> {
         let count = sqlx::query_scalar(
-            "select count(*) from organization_tokens where organization = ? and owner = ?",
+            "select count(*) from organization_tokens where organization = ? and owner = ?
+                 and (expires_at is null or expires_at > now(6))",
         );
         Ok(count.bind(organization).bind(owner).fetch_one(&mut *self.0).await?)
     }

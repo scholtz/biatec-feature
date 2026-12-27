@@ -89,7 +89,8 @@ impl Access for Session {
 
     async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64> {
         let count = sql("select count(*) from organization_tokens
-             where organization = @P1 and owner = @P2");
+             where organization = @P1 and owner = @P2
+                 and (expires_at is null or expires_at > sysutcdatetime())");
         count.bind(organization).bind(owner).one(&mut self.db).await
     }
 
