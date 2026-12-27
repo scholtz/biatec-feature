@@ -167,7 +167,12 @@ impl Principal {
     ) -> Result<()> {
         let still = tx.is_administrator(&self.id, &self.organization, project, environment).await?;
         let role = Part::from(Message::RoleAdmin);
-        still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))
+        still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))?;
+        // A token has no more than its owner, who may have lost the role meanwhile.
+        if self.id.starts_with("token:") && self.person.is_some() {
+            self.still_holds(tx, Role::Admin, project, environment).await?;
+        }
+        Ok(())
     }
 
     /// The person still has the role in the scope. Call this with the lock of the
@@ -191,9 +196,13 @@ impl Principal {
         let holds = held.iter().any(|g| {
             g.role >= role && covers(&g.project, project) && covers(&g.environment, environment)
         });
-        holds
-            .then_some(())
-            .ok_or(Error::Forbidden(Message::RoleRequired { role: Part::from(Message::RoleAdmin) }))
+        let wanted = Part::from(match role {
+            Role::Viewer => Message::RoleViewer,
+            Role::Editor => Message::RoleEditor,
+            Role::Approver => Message::RoleApprover,
+            Role::Admin => Message::RoleAdmin,
+        });
+        holds.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role: wanted }))
     }
 
     /// Reading needs any role that touches the project.

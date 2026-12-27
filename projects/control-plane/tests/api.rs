@@ -1117,6 +1117,22 @@ async fn people_create_tokens_for_themselves_that_end_with_their_membership() {
     let mine = User(created["token"].as_str().unwrap().to_owned());
     test.ok(&mine, "GET", "/projects/shop/flags", none.clone()).await;
 
+    // A token makes no tokens, only that of an administrator does as before.
+    test.fails(&mine, "POST", "/tokens", wish("viewer", json!({"project": "shop"})), "forbidden")
+        .await;
+    // One member does not use up the tokens of the organization.
+    for _ in 0..9 {
+        test.ok(&eva, "POST", "/tokens", wish("viewer", json!({"project": "shop"}))).await;
+    }
+    test.fails(&eva, "POST", "/tokens", wish("viewer", json!({"project": "shop"})), "conflict")
+        .await;
+    for token in
+        test.ok(&eva, "GET", "/tokens", none.clone()).await.as_array().unwrap().iter().skip(1)
+    {
+        let path = format!("/tokens/{}", token["id"].as_str().unwrap());
+        test.ok(&eva, "DELETE", &path, none.clone()).await;
+    }
+
     // Each sees only their own, and cannot revoke the tokens of others.
     let theirs = test.ok(&jan, "POST", "/tokens", wish("viewer", json!({"project": "shop"}))).await;
     for (who, count) in [(&eva, 1), (&jan, 1), (&admin, 2)] {

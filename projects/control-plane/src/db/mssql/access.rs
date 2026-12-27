@@ -81,8 +81,16 @@ impl Access for Session {
     ) -> Result<Vec<GrantRecord>> {
         let rows = sql("select g.role, g.project, g.environment
              from granted_roles g join users u on u.id = g.person
-             where g.person = @P1 and u.disabled = 0 and g.organization = @P2");
+             where g.person = @P1 and u.disabled = 0 and g.organization = @P2
+               and not exists (select 1 from organizations
+                   where [key] = g.organization and blocked = 1)");
         rows.bind(person).bind(organization).all(&mut self.db).await
+    }
+
+    async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64> {
+        let count = sql("select count(*) from organization_tokens
+             where organization = @P1 and owner = @P2");
+        count.bind(organization).bind(owner).one(&mut self.db).await
     }
 
     async fn count_administrators(&mut self, organization: &str) -> Result<i64> {

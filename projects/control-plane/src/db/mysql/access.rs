@@ -83,11 +83,20 @@ impl Access for Session {
     ) -> Result<Vec<GrantRecord>> {
         let rows = sqlx::query_as(
             "select b.role, b.project, b.environment from organization_roles b, users u
-             where u.id = ? and not u.disabled and b.organization = ? and (b.user_id = u.id
+             where u.id = ? and not u.disabled and b.organization = ?
+               and not exists (select 1 from organizations where `key` = b.organization and blocked)
+               and (b.user_id = u.id
                  or (b.organization = 'default' and u.provider in ('ldap', 'oidc')
                      and b.group_name member of (u.`groups`)))",
         );
         Ok(rows.bind(person).bind(organization).fetch_all(&mut *self.0).await?)
+    }
+
+    async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count(*) from organization_tokens where organization = ? and owner = ?",
+        );
+        Ok(count.bind(organization).bind(owner).fetch_one(&mut *self.0).await?)
     }
 
     async fn count_administrators(&mut self, organization: &str) -> Result<i64> {

@@ -11,13 +11,16 @@ import { t, time } from '../i18n';
 const tokens = ref<Token[]>([]);
 const dialog = ref(false);
 const secret = ref('');
-const roles = [
+const ranks: Role[] = ['viewer', 'editor', 'approver', 'admin'];
+/** The server refuses more than the person has: start with their best role and its scope. */
+const best = [...(state.me?.grants ?? [])].sort((a, b) => ranks.indexOf(b.role) - ranks.indexOf(a.role))[0];
+const roles = ([
   { value: 'viewer', label: () => t('role.viewerHelp') },
   { value: 'editor', label: () => t('role.editorHelp') },
   { value: 'approver', label: () => t('role.approverHelp') },
   { value: 'admin', label: () => t('role.adminHelp') },
-] as { value: Role; label: () => string }[];
-const token = reactive({ name: '', expires_in_days: 90 as number | null, role: 'editor' as Role, project: null as string | null, environment: null as string | null });
+] as { value: Role; label: () => string }[]).filter((r) => !best || ranks.indexOf(r.value) <= ranks.indexOf(best.role));
+const token = reactive({ name: '', expires_in_days: 90 as number | null, role: (best?.role ?? 'viewer') as Role, project: best?.project ?? null, environment: best?.environment ?? null });
 
 const load = async () => void (tokens.value = await get<Token[]>('/tokens'));
 onMounted(() => attempt(load));

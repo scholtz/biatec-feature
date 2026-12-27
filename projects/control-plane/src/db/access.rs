@@ -23,6 +23,8 @@ pub trait Access: Send {
     /// does not exist or cannot sign in.
     async fn active_grants(&mut self, person: Uuid, organization: &str)
     -> Result<Vec<GrantRecord>>;
+    /// The tokens that the person has created in the organization.
+    async fn count_tokens_of(&mut self, organization: &str, owner: &str) -> Result<i64>;
     /// Those of the whole organization.
     async fn count_administrators(&mut self, organization: &str) -> Result<i64>;
 

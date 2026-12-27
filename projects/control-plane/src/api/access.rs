@@ -20,6 +20,9 @@ use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
 
+/// Tokens of a person who does not administer the organization.
+const TOKENS_PER_PERSON: i64 = 10;
+
 /// Members of other organizations do not show what they do elsewhere.
 #[derive(Serialize)]
 struct Member {
@@ -262,6 +265,11 @@ pub async fn create_token(
 ) -> Result<Response> {
     // Everybody may create tokens for themselves, with at most their own role in the scope.
     principal.require(body.role, body.project.as_deref(), body.environment.as_deref())?;
+    // A token that leaked must not make others that last longer than itself: only the
+    // administrators among them do it, as before.
+    if principal.id.starts_with("token:") {
+        principal.require(Role::Admin, None, None)?;
+    }
     // The new one would not have a known person either.
     let owner = principal.person.as_deref().ok_or(Error::Forbidden(Message::PersonUnknown))?;
     let token = secret("bft_");
@@ -287,6 +295,12 @@ pub async fn create_token(
     };
     tx.insert_token(&row).await?;
     limits::in_organization(&mut *tx, &principal.organization, Limit::Tokens).await?;
+    // Otherwise one member could use up the tokens of the whole organization.
+    if !principal.can(Role::Admin, None, None)
+        && tx.count_tokens_of(&principal.organization, owner).await? > TOKENS_PER_PERSON
+    {
+        return Err(limits::reached(TOKENS_PER_PERSON));
+    }
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
