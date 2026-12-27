@@ -166,6 +166,8 @@ jobs:
           docker build -f deploy/web.Dockerfile --build-arg APP=website -t biatec-feature/website:dev .
       - run: npm ci && npm test
         working-directory: projects/events-js
+      - run: npm ci && npm test
+        working-directory: projects/importer
       - run: node scripts/fetch-conformance.mjs
       - run: npm ci && npm run up && npm test
         working-directory: projects/e2e

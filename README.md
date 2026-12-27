@@ -7,6 +7,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 - **Works without the management server.** Every environment runs its own edges with a complete copy of its flags. New edges start from their peers when the control plane and the database are down.
 - **No SDK of its own.** Applications use the unmodified OpenFeature providers for OFREP or flagd.
 - **Made for companies.** Active Directory, OpenID Connect, roles by project and environment, approval by a second person, audit log.
+- **From other products.** An importer reads exports of Unleash, LaunchDarkly and Flagsmith, shows a plan, and creates flags and segments. [How to use it](projects/importer/README.md)
 - **As code.** A provider for Terraform and OpenTofu manages projects, flags, segments, keys, roles and webhooks. [How to use it](projects/terraform-provider/README.md)
 - **Follows your identity provider.** With SCIM 2.0, it creates accounts and manages groups. When somebody leaves, it disables the account, which ends the sessions at once. [How to connect](https://feature.biatec.io/docs/scim)
 - **Open to AI assistants.** They can read, try out, change and propose over the Model Context Protocol (MCP), with the permissions of an API token. [How to connect](https://feature.biatec.io/docs/assistants)
@@ -47,6 +48,7 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/admin-ui](projects/admin-ui) | GUI (Vue 3) |
 | [projects/website](projects/website) | feature.biatec.io (Vue 3) |
 | [projects/events-js](projects/events-js) | Optional: experiment data from JavaScript |
+| [projects/importer](projects/importer) | Imports exports of Unleash, LaunchDarkly and Flagsmith |
 | [projects/helm](projects/helm) | Helm charts |
 | [projects/e2e](projects/e2e) | Tests of the whole system |
 | [projects/benchmarks](projects/benchmarks) | Speed compared with other OpenFeature engines |
@@ -74,6 +76,7 @@ DATABASE_URL=postgres://… MYSQL_URL=mysql://… MSSQL_URL=mssql://… bash scr
 
 docker compose build
 (cd projects/events-js && npm ci)
+(cd projects/importer && npm ci)
 cd projects/e2e && npm ci
 npm run up            # starts everything, with Active Directory and OpenID Connect
 npm test              # OpenFeature providers, sign-in, experiments, GUI in Chrome

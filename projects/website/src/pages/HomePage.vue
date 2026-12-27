@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, Bot, CalendarClock, FileCheck, FolderTree, Heart, IdCard, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Webhook, Workflow } from '@lucide/vue';
+import { ArrowRight, Bot, CalendarClock, FileCheck, FileUp, FolderTree, Heart, IdCard, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Webhook, Workflow } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
@@ -21,6 +21,7 @@ const included = [
   { icon: Bot, title: t('status.assistants.name'), text: t('status.assistants.note'), to: link('/docs/assistants') },
   { icon: Webhook, title: t('status.webhooks.name'), text: t('status.webhooks.note'), to: link('/docs/webhooks') },
   { icon: CalendarClock, title: t('status.schedule.name'), text: t('status.schedule.note'), to: link('/docs/schedules') },
+  { icon: FileUp, title: t('status.importers.name'), text: t('status.importers.note'), to: link('/docs/import') },
   { icon: FileCheck, title: t('status.signed.name'), text: t('status.signed.note') },
 ];
 

@@ -19,7 +19,7 @@ const label = (evidence: string) => evidence.split('/').at(-1);
   <div class="scroll">
     <table>
       <thead><tr><th>{{ first }}</th><th>{{ t('status.status') }}</th><th>{{ notes }}</th><th>{{ t('status.evidence') }}</th></tr></thead>
-      <tbody v-for="group in groups" :key="group.id">
+      <tbody v-for="group in groups.filter((g) => g.rows.length > 0)" :key="group.id">
         <tr class="group"><th colspan="4" scope="rowgroup">{{ t(groupTitle(group)) }}</th></tr>
         <tr v-for="row in group.rows" :key="row.id">
           <th scope="row"><RichText :text="t(text(row, 'name'))" /></th>
