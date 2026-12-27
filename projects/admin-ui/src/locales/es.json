@@ -628,5 +628,6 @@
   "assistants.rulesTitle": "Lo que los asistentes pueden y no pueden hacer",
   "assistants.rule1": "Actúan con los permisos del token. Los cambios en entornos protegidos siguen necesitando la aprobación de una persona.",
   "assistants.rule2": "No pueden mostrar ni crear claves y tokens, gestionar miembros, aprobar un cambio ni borrar nada. Un borrado solo se puede proponer.",
-  "assistants.rule3": "Todo lo que hacen queda en el registro de auditoría con el nombre del token, y revocar el token termina su acceso."
+  "assistants.rule3": "Todo lo que hacen queda en el registro de auditoría con el nombre del token, y revocar el token termina su acceso.",
+  "assistants.copyFailed": "No se pudo copiar el texto. Selecciónelo y cópielo a mano."
 }

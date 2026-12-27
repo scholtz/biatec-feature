@@ -628,5 +628,6 @@
   "assistants.rulesTitle": "Was Assistenten können und nicht können",
   "assistants.rule1": "Sie handeln mit den Rechten des Tokens. Änderungen in geschützten Umgebungen brauchen weiterhin die Freigabe einer Person.",
   "assistants.rule2": "Sie können keine Schlüssel oder Tokens anzeigen oder erstellen, keine Mitglieder verwalten, keine Änderung freigeben und nichts löschen. Ein Löschen kann nur vorgeschlagen werden.",
-  "assistants.rule3": "Alles, was sie tun, steht im Audit-Log unter dem Namen des Tokens; mit dem Widerruf des Tokens endet ihr Zugriff."
+  "assistants.rule3": "Alles, was sie tun, steht im Audit-Log unter dem Namen des Tokens; mit dem Widerruf des Tokens endet ihr Zugriff.",
+  "assistants.copyFailed": "Der Text konnte nicht kopiert werden. Markieren und kopieren Sie ihn von Hand."
 }

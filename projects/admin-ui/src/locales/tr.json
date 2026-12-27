@@ -628,5 +628,6 @@
   "assistants.rulesTitle": "Asistanlar neler yapabilir, neler yapamaz",
   "assistants.rule1": "Belirtecin yetkileriyle hareket ederler. Korumalı ortamlardaki değişiklikler yine bir kişinin onayını gerektirir.",
   "assistants.rule2": "Anahtar ve belirteçleri gösteremez veya oluşturamaz, üyeleri yönetemez, değişikliği onaylayamaz, hiçbir şeyi silemez. Silme yalnızca önerilebilir.",
-  "assistants.rule3": "Yaptıkları her şey denetim günlüğünde belirtecin adıyla görünür ve belirteci iptal etmek erişimlerini sonlandırır."
+  "assistants.rule3": "Yaptıkları her şey denetim günlüğünde belirtecin adıyla görünür ve belirteci iptal etmek erişimlerini sonlandırır.",
+  "assistants.copyFailed": "Metin kopyalanamadı. Seçip elle kopyalayın."
 }

@@ -633,5 +633,6 @@
   "assistants.rulesTitle": "Co asystenci mogą, a czego nie",
   "assistants.rule1": "Działają z uprawnieniami tokenu. Zmiany w chronionych środowiskach nadal wymagają zatwierdzenia przez człowieka.",
   "assistants.rule2": "Nie mogą pokazać ani utworzyć kluczy i tokenów, zarządzać członkami, zatwierdzić zmiany ani niczego usunąć. Usunięcie można tylko zaproponować.",
-  "assistants.rule3": "Wszystko, co robią, jest w dzienniku audytu pod nazwą tokenu, a unieważnienie tokenu kończy ich dostęp."
+  "assistants.rule3": "Wszystko, co robią, jest w dzienniku audytu pod nazwą tokenu, a unieważnienie tokenu kończy ich dostęp.",
+  "assistants.copyFailed": "Nie udało się skopiować tekstu. Zaznacz go i skopiuj ręcznie."
 }

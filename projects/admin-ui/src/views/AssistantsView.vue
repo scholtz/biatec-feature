@@ -2,6 +2,7 @@
 import { Check, Copy } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { t } from '../i18n';
+import { notify } from '../state';
 
 /** The address of this installation, which is where the assistants connect. */
 const address = `${location.origin}/api/v1/mcp`;
@@ -33,14 +34,22 @@ const clients = computed((): Record<string, { label: string; where: string; code
   other: {
     label: t('assistants.other'),
     where: t('assistants.otherWhere'),
-    code: `curl -X POST ${address} \\\n  -H "${header}" -H 'Content-Type: application/json' \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
+    code: `curl -X POST ${address} \\\n  -H "${header}" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
   },
 }));
 
+let timer: ReturnType<typeof setTimeout> | undefined;
 async function copy(text: string, id: string) {
-  await navigator.clipboard.writeText(text);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Not on HTTPS, or not allowed: the text is shown, and can be selected.
+    notify(t('assistants.copyFailed'), true);
+    return;
+  }
   copied.value = id;
-  setTimeout(() => (copied.value = ''), 1500);
+  clearTimeout(timer);
+  timer = setTimeout(() => (copied.value = ''), 1500);
 }
 </script>
 

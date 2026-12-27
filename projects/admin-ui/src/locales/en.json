@@ -628,5 +628,6 @@
   "assistants.rulesTitle": "What assistants can and cannot do",
   "assistants.rule1": "They act with the permissions of the token. Changes in protected environments still need the approval of a person.",
   "assistants.rule2": "They cannot show or create keys and tokens, manage members, approve a change or delete anything. A deletion can only be proposed.",
-  "assistants.rule3": "Everything they do is in the audit log under the name of the token, and revoking the token ends their access."
+  "assistants.rule3": "Everything they do is in the audit log under the name of the token, and revoking the token ends their access.",
+  "assistants.copyFailed": "The text could not be copied. Select it and copy it by hand."
 }

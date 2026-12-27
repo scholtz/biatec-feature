@@ -628,5 +628,6 @@
   "assistants.rulesTitle": "Ce que les assistants peuvent et ne peuvent pas faire",
   "assistants.rule1": "Ils agissent avec les droits du jeton. Les modifications dans les environnements protégés exigent toujours l'approbation d'une personne.",
   "assistants.rule2": "Ils ne peuvent ni afficher ni créer de clés et de jetons, ni gérer les membres, ni approuver une modification, ni rien supprimer. Une suppression peut seulement être proposée.",
-  "assistants.rule3": "Tout ce qu'ils font figure dans le journal d'audit sous le nom du jeton, et révoquer le jeton met fin à leur accès."
+  "assistants.rule3": "Tout ce qu'ils font figure dans le journal d'audit sous le nom du jeton, et révoquer le jeton met fin à leur accès.",
+  "assistants.copyFailed": "Le texte n'a pas pu être copié. Sélectionnez-le et copiez-le à la main."
 }

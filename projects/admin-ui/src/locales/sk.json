@@ -633,5 +633,6 @@
   "assistants.rulesTitle": "Čo asistenti môžu a nemôžu",
   "assistants.rule1": "Konajú s oprávneniami tokenu. Zmeny v chránených prostrediach stále potrebujú schválenie človeka.",
   "assistants.rule2": "Nemôžu zobraziť ani vytvoriť kľúče a tokeny, spravovať členov, schváliť zmenu ani niečo zmazať. Zmazanie možno iba navrhnúť.",
-  "assistants.rule3": "Všetko, čo robia, je v audit logu pod menom tokenu a zrušením tokenu ich prístup končí."
+  "assistants.rule3": "Všetko, čo robia, je v audit logu pod menom tokenu a zrušením tokenu ich prístup končí.",
+  "assistants.copyFailed": "Text sa nepodarilo skopírovať. Označte ho a skopírujte ručne."
 }
