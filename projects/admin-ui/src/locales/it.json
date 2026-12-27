@@ -606,7 +606,7 @@
   "mail.confirmReset": "Ripristinare il testo originale di questo messaggio?",
   "invitation.email": "E-mail dell'invitato (facoltativo)",
   "invitation.emailHint": "L'invito viene inviato a questo indirizzo. L'indirizzo non viene salvato.",
-  "invitation.sameLanguage": "Lingua del destinatario",
   "invitation.mailSent": "L'invito è stato inviato per e-mail",
-  "invitation.mailFailed": "L'invito è stato creato, ma non è stato possibile inviare l'e-mail. Invia il link tu stesso."
+  "invitation.mailFailed": "L'invito è stato creato, ma non è stato possibile inviare l'e-mail. Invia il link tu stesso.",
+  "mail.confirmDiscard": "Scartare le modifiche non salvate?"
 }

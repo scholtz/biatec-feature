@@ -78,8 +78,10 @@ fn which(kind: &str, language: &str) -> Result<&'static Kind> {
 }
 
 fn checked(kind: &Kind, body: NewText) -> Result<Text> {
-    let text =
-        Text { subject: body.subject.trim().to_owned(), body: body.body.replace("\r\n", "\n") };
+    let text = Text {
+        subject: body.subject.trim().to_owned(),
+        body: body.body.replace("\r\n", "\n").replace('\r', "\n"),
+    };
     templates::check(kind, &text)
         .map_err(|detail| Error::Invalid(Message::InvalidBody { detail: detail.into() }))?;
     Ok(text)
@@ -105,7 +107,9 @@ pub async fn save(
     let mut tx = app.db.begin().await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     tx.save_template(&template).await?;
-    record(&mut *tx, &principal, "mail_template.update", &format!("{kind}/{language}")).await?;
+    let after = Some(json!({ "subject": text.subject, "body": text.body }));
+    record(&mut *tx, &principal, "mail_template.update", &format!("{kind}/{language}"), after)
+        .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -122,7 +126,8 @@ pub async fn reset(
     if !tx.delete_template(&principal.organization, &kind, &language).await? {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
-    record(&mut *tx, &principal, "mail_template.revoke", &format!("{kind}/{language}")).await?;
+    record(&mut *tx, &principal, "mail_template.revoke", &format!("{kind}/{language}"), None)
+        .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -132,12 +137,14 @@ async fn record(
     principal: &Principal,
     action: &str,
     target: &str,
+    after: Option<Value>,
 ) -> Result<()> {
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
         action,
         target,
+        after,
         ..Default::default()
     };
     audit(tx, entry).await

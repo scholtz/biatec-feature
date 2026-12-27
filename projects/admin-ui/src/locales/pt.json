@@ -606,7 +606,7 @@
   "mail.confirmReset": "Repor o texto original desta mensagem?",
   "invitation.email": "E-mail do convidado (opcional)",
   "invitation.emailHint": "O convite é enviado para este endereço. O endereço não é guardado.",
-  "invitation.sameLanguage": "Idioma do destinatário",
   "invitation.mailSent": "O convite foi enviado por e-mail",
-  "invitation.mailFailed": "O convite foi criado, mas não foi possível enviar o e-mail. Envie a ligação você mesmo."
+  "invitation.mailFailed": "O convite foi criado, mas não foi possível enviar o e-mail. Envie a ligação você mesmo.",
+  "mail.confirmDiscard": "Descartar as alterações não guardadas?"
 }

@@ -601,7 +601,7 @@
   "mail.confirmReset": "Pulihkan teks asli pesan ini?",
   "invitation.email": "E-mail yang diundang (opsional)",
   "invitation.emailHint": "Undangan dikirim ke alamat ini. Alamat tidak disimpan.",
-  "invitation.sameLanguage": "Bahasa penerima",
   "invitation.mailSent": "Undangan telah dikirim lewat e-mail",
-  "invitation.mailFailed": "Undangan dibuat, tetapi e-mail tidak dapat dikirim. Kirim tautannya sendiri."
+  "invitation.mailFailed": "Undangan dibuat, tetapi e-mail tidak dapat dikirim. Kirim tautannya sendiri.",
+  "mail.confirmDiscard": "Buang perubahan yang belum disimpan?"
 }

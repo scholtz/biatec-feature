@@ -24,8 +24,8 @@ const roles = computed((): { value: Role; label: string }[] => [
 const user = reactive({ username: '', display_name: '', password: '' });
 const scope = { role: 'editor' as Role, project: null as string | null, environment: null as string | null };
 const binding = reactive({ kind: isOperator.value ? 'group' : 'user', group_name: '', user_id: '', ...scope });
-const invitation = reactive({ role: 'editor' as Role, project: null as string | null, email: '', language: '' })
-const mail = computed(() => !!state.methods?.mail);;
+const invitation = reactive({ role: 'editor' as Role, project: null as string | null, email: '', language: '' });
+const mail = computed(() => !!state.methods?.mail);
 
 async function load() {
   // Those who manage only a project do not see all accounts of the installation.
@@ -50,6 +50,8 @@ const createInvitation = () =>
     const { email, language, ...rest } = invitation;
     const created = await request<{ invitation: string; mail_sent?: boolean }>('POST', '/invitations', email ? { ...rest, email, language: language || current.value } : rest);
     if (email) notify(created.mail_sent ? t('invitation.mailSent') : t('invitation.mailFailed'), !created.mail_sent);
+    invitation.email = '';
+    invitation.language = '';
     // Browsers do not send the part after # to servers, so it is in no log.
     invitationLink.value = `${location.origin}/invitation#${created.invitation}`;
   }, t('action.invitation.create'));

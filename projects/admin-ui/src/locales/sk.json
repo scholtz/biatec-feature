@@ -611,7 +611,7 @@
   "mail.confirmReset": "Obnoviť pôvodný text tejto správy?",
   "invitation.email": "E-mail pozvaného (voliteľné)",
   "invitation.emailHint": "Pozvánka sa pošle na túto adresu. Adresa sa neukladá.",
-  "invitation.sameLanguage": "Jazyk príjemcu",
   "invitation.mailSent": "Pozvánka bola odoslaná e-mailom",
-  "invitation.mailFailed": "Pozvánka bola vytvorená, ale e-mail sa nepodarilo odoslať. Odkaz pošlite sami."
+  "invitation.mailFailed": "Pozvánka bola vytvorená, ale e-mail sa nepodarilo odoslať. Odkaz pošlite sami.",
+  "mail.confirmDiscard": "Zahodiť neuložené zmeny?"
 }

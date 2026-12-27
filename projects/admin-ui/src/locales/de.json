@@ -606,7 +606,7 @@
   "mail.confirmReset": "Originaltext dieser Nachricht wiederherstellen?",
   "invitation.email": "E-Mail der eingeladenen Person (optional)",
   "invitation.emailHint": "Die Einladung wird an diese Adresse gesendet. Die Adresse wird nicht gespeichert.",
-  "invitation.sameLanguage": "Sprache des Empfängers",
   "invitation.mailSent": "Die Einladung wurde per E-Mail gesendet",
-  "invitation.mailFailed": "Die Einladung wurde erstellt, die E-Mail konnte aber nicht gesendet werden. Senden Sie den Link selbst."
+  "invitation.mailFailed": "Die Einladung wurde erstellt, die E-Mail konnte aber nicht gesendet werden. Senden Sie den Link selbst.",
+  "mail.confirmDiscard": "Nicht gespeicherte Änderungen verwerfen?"
 }

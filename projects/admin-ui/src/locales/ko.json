@@ -601,7 +601,7 @@
   "mail.confirmReset": "이 메시지를 원래 문구로 되돌릴까요?",
   "invitation.email": "초대받는 사람의 이메일(선택)",
   "invitation.emailHint": "초대는 이 주소로 전송됩니다. 주소는 저장되지 않습니다.",
-  "invitation.sameLanguage": "수신자 언어",
   "invitation.mailSent": "초대를 이메일로 보냈습니다",
-  "invitation.mailFailed": "초대를 만들었지만 이메일을 보내지 못했습니다. 링크를 직접 보내 주세요."
+  "invitation.mailFailed": "초대를 만들었지만 이메일을 보내지 못했습니다. 링크를 직접 보내 주세요.",
+  "mail.confirmDiscard": "저장하지 않은 변경 사항을 버릴까요?"
 }

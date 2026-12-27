@@ -606,7 +606,7 @@
   "mail.confirmReset": "इस संदेश का मूल पाठ वापस लाएँ?",
   "invitation.email": "आमंत्रित व्यक्ति का ईमेल (वैकल्पिक)",
   "invitation.emailHint": "आमंत्रण इसी पते पर भेजा जाता है। पता सहेजा नहीं जाता।",
-  "invitation.sameLanguage": "प्राप्तकर्ता की भाषा",
   "invitation.mailSent": "आमंत्रण ईमेल से भेजा गया",
-  "invitation.mailFailed": "आमंत्रण बन गया, लेकिन ईमेल नहीं भेजा जा सका। लिंक स्वयं भेजें।"
+  "invitation.mailFailed": "आमंत्रण बन गया, लेकिन ईमेल नहीं भेजा जा सका। लिंक स्वयं भेजें।",
+  "mail.confirmDiscard": "बिना सहेजे बदलाव छोड़ दें?"
 }

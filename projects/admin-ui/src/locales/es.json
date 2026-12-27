@@ -606,7 +606,7 @@
   "mail.confirmReset": "¿Restaurar el texto original de este mensaje?",
   "invitation.email": "Correo de la persona invitada (opcional)",
   "invitation.emailHint": "La invitación se envía a esta dirección. La dirección no se guarda.",
-  "invitation.sameLanguage": "Idioma del destinatario",
   "invitation.mailSent": "La invitación se envió por correo",
-  "invitation.mailFailed": "La invitación se creó, pero no se pudo enviar el correo. Envíe el enlace usted mismo."
+  "invitation.mailFailed": "La invitación se creó, pero no se pudo enviar el correo. Envíe el enlace usted mismo.",
+  "mail.confirmDiscard": "¿Descartar los cambios sin guardar?"
 }

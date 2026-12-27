@@ -29,7 +29,16 @@ async function load() {
   fill();
 }
 onMounted(() => attempt(load));
-watch([kind, lang], fill);
+// Switching with unsaved changes asks first.
+let shown = { kind: kind.value, lang: lang.value };
+watch([kind, lang], () => {
+  if (dirty.value && !confirm(t('mail.confirmDiscard'))) {
+    [kind.value, lang.value] = [shown.kind, shown.lang];
+    return;
+  }
+  shown = { kind: kind.value, lang: lang.value };
+  fill();
+});
 
 const save = () => attempt(async () => { await request('PUT', path.value, form); await load(); }, t('mail.saved'));
 const reset = () => {

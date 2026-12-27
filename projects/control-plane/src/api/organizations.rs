@@ -329,7 +329,9 @@ pub async fn invite(
         };
         let language = body.language.as_deref().unwrap_or("en");
         let sent = send_invitation(&app, &invited, language, &principal.organization, &invitation);
-        answer["mail_sent"] = json!(sent.await);
+        // A server that stalls must not hold the answer with the secret of the invitation.
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(20), sent);
+        answer["mail_sent"] = json!(sent.await.unwrap_or(false));
     }
     Ok(created(answer))
 }
@@ -372,7 +374,7 @@ async fn send_invitation(
         ("organization", invited.organization),
         ("inviter", invited.inviter),
         ("role", role.as_str()),
-        ("days", "7"),
+        ("days", templates::INVITATION_DAYS),
         ("link", link.as_str()),
     ];
     let message = templates::render(&text, &values);

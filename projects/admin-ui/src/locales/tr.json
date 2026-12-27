@@ -606,7 +606,7 @@
   "mail.confirmReset": "Bu iletinin özgün metni geri yüklensin mi?",
   "invitation.email": "Davet edilenin e-postası (isteğe bağlı)",
   "invitation.emailHint": "Davet bu adrese gönderilir. Adres saklanmaz.",
-  "invitation.sameLanguage": "Alıcının dili",
   "invitation.mailSent": "Davet e-posta ile gönderildi",
-  "invitation.mailFailed": "Davet oluşturuldu ancak e-posta gönderilemedi. Bağlantıyı kendiniz gönderin."
+  "invitation.mailFailed": "Davet oluşturuldu ancak e-posta gönderilemedi. Bağlantıyı kendiniz gönderin.",
+  "mail.confirmDiscard": "Kaydedilmemiş değişiklikler silinsin mi?"
 }

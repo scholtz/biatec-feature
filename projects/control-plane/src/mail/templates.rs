@@ -63,6 +63,9 @@ pub fn default_text(kind: &Kind, language: &str) -> Text {
     Text { subject: get("subject"), body: get("body") }
 }
 
+/// The days that an invitation is valid, as shown in the message.
+pub const INVITATION_DAYS: &str = "7";
+
 /// A line that the organization cannot change: who sends the message and that the text is theirs,
 /// so that the service is not a way to send others' words in its name.
 pub fn with_footer(
@@ -73,8 +76,17 @@ pub fn with_footer(
 ) -> Rendered {
     let texts = DEFAULTS.get(language).unwrap_or(&DEFAULTS["en"]);
     let footer = texts.get("footer").cloned().unwrap_or_default();
-    let footer =
-        footer.replace("{organization}", &tidy(organization)).replace("{inviter}", &tidy(inviter));
+    // In one pass: what is filled in is not read again.
+    let mut filled = String::new();
+    for piece in pieces(&footer) {
+        match piece {
+            Piece::Text(text) => filled += text,
+            Piece::Placeholder("organization") => filled += &tidy(organization),
+            Piece::Placeholder("inviter") => filled += &tidy(inviter),
+            Piece::Placeholder(_) | Piece::Stray => {}
+        }
+    }
+    let footer = filled;
     message.text = format!("{}\n\n-- \n{footer}", message.text);
     let html = format!("<hr>\n<p><small>{}</small></p></body></html>", escape(&footer));
     message.html = message.html.replace("</body></html>", &html);
@@ -268,6 +280,9 @@ mod tests {
         assert!(message.text.contains("Jan of <b>Org</b>"));
         assert!(message.html.contains("Jan of &lt;b&gt;Org&lt;/b&gt;"));
         assert!(message.html.ends_with("</body></html>"));
+        let message = render(&written, &[("link", "x")]);
+        let message = with_footer(message, "en", "{inviter}", "Jan");
+        assert!(message.text.contains("Jan of {inviter}"), "{}", message.text);
     }
 
     #[test]

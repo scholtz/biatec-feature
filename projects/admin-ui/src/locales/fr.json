@@ -606,7 +606,7 @@
   "mail.confirmReset": "Rétablir le texte d'origine de ce message ?",
   "invitation.email": "E-mail de la personne invitée (facultatif)",
   "invitation.emailHint": "L'invitation est envoyée à cette adresse. L'adresse n'est pas conservée.",
-  "invitation.sameLanguage": "Langue du destinataire",
   "invitation.mailSent": "L'invitation a été envoyée par e-mail",
-  "invitation.mailFailed": "L'invitation a été créée, mais l'e-mail n'a pas pu être envoyé. Envoyez le lien vous-même."
+  "invitation.mailFailed": "L'invitation a été créée, mais l'e-mail n'a pas pu être envoyé. Envoyez le lien vous-même.",
+  "mail.confirmDiscard": "Abandonner les modifications non enregistrées ?"
 }

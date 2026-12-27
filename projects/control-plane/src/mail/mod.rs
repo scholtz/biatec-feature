@@ -126,15 +126,24 @@ pub fn valid_address(address: &str) -> Result<&str, MailError> {
     let (local, host) = address.split_once('@').ok_or(MailError::Address)?;
     let fits = address.len() <= 254 && !local.is_empty() && local.len() <= 64;
     let plain = |part: &str| {
-        part.chars().all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c))
+        part.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
             && !part.starts_with('.')
             && !part.ends_with('.')
             && !part.contains("..")
     };
+    let label = |label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    // The last label is a name: an address of numbers is not one.
     let host_ok = host.contains('.')
-        && host.split('.').all(|label| {
-            !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        });
+        && host.split('.').all(label)
+        && host
+            .rsplit('.')
+            .next()
+            .is_some_and(|last| last.chars().any(|c| c.is_ascii_alphabetic()));
     // Addresses with quotes or comments exist, and nobody needs them here.
     (fits && plain(local) && host_ok).then_some(address).ok_or(MailError::Address)
 }
@@ -160,6 +169,9 @@ mod tests {
             "\"e@x\"@example.com",
             "eva..x@example.com",
             "eva@exa_mple.com",
+            "eva@10.0.0.5",
+            "eva@-x-.example.com",
+            "a%victim.com@relay.example",
         ] {
             assert!(valid_address(bad).is_err(), "{bad:?}");
         }

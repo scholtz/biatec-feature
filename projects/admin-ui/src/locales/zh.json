@@ -601,7 +601,7 @@
   "mail.confirmReset": "恢复此消息的原文？",
   "invitation.email": "受邀人的电子邮件（可选）",
   "invitation.emailHint": "邀请将发送到此地址。该地址不会被保存。",
-  "invitation.sameLanguage": "收件人语言",
   "invitation.mailSent": "邀请已通过电子邮件发送",
-  "invitation.mailFailed": "邀请已创建，但电子邮件发送失败。请自行发送链接。"
+  "invitation.mailFailed": "邀请已创建，但电子邮件发送失败。请自行发送链接。",
+  "mail.confirmDiscard": "放弃未保存的更改？"
 }

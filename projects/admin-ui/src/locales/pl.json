@@ -611,7 +611,7 @@
   "mail.confirmReset": "Przywrócić oryginalny tekst tej wiadomości?",
   "invitation.email": "E-mail zaproszonej osoby (opcjonalnie)",
   "invitation.emailHint": "Zaproszenie zostanie wysłane na ten adres. Adres nie jest zapisywany.",
-  "invitation.sameLanguage": "Język odbiorcy",
   "invitation.mailSent": "Zaproszenie zostało wysłane e-mailem",
-  "invitation.mailFailed": "Zaproszenie utworzono, ale nie udało się wysłać e-maila. Wyślij link samodzielnie."
+  "invitation.mailFailed": "Zaproszenie utworzono, ale nie udało się wysłać e-maila. Wyślij link samodzielnie.",
+  "mail.confirmDiscard": "Odrzucić niezapisane zmiany?"
 }

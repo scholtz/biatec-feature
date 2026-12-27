@@ -601,7 +601,7 @@
   "mail.confirmReset": "このメッセージを元の文面に戻しますか？",
   "invitation.email": "招待する人のメールアドレス（任意）",
   "invitation.emailHint": "招待はこのアドレスに送信されます。アドレスは保存されません。",
-  "invitation.sameLanguage": "受信者の言語",
   "invitation.mailSent": "招待をメールで送信しました",
-  "invitation.mailFailed": "招待は作成されましたが、メールを送信できませんでした。リンクを自分で送ってください。"
+  "invitation.mailFailed": "招待は作成されましたが、メールを送信できませんでした。リンクを自分で送ってください。",
+  "mail.confirmDiscard": "保存していない変更を破棄しますか？"
 }
