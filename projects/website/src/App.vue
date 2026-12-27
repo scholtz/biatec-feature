@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, provide } from 'vue';
+import { computed, onMounted, provide, ref } from 'vue';
 import LanguageMenu from './components/LanguageMenu.vue';
 import PictureViewer from './components/PictureViewer.vue';
 import { createSite, siteKey } from './i18n';
 import type { Catalog, Language, TextKey } from './i18n';
 import { pages } from './pages';
-import { repository, service, sponsors } from './site';
+import { onStage, repository, service, sponsors, stageApp } from './site';
 
 const props = defineProps<{ language: Language; catalog: Catalog; path: string }>();
 const current = createSite(props.language, props.catalog);
 provide(siteKey, current);
 const { t, link } = current;
+const app = ref(service.app);
+onMounted(() => { if (onStage()) app.value = stageApp; });
 const page = computed(() => pages[props.path].component);
 const links: [string, TextKey][] = [['/docs', 'nav.docs'], ['/openfeature', 'nav.openfeature'], ['/compare', 'nav.compare']];
 const active = (to: string) => props.path === to || (to === '/docs' && props.path.startsWith('/docs/'));
@@ -25,7 +27,7 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
       <nav :aria-label="t('nav.main')">
         <a v-for="[to, label] in links" :key="to" :href="link(to)" :aria-current="active(to) ? 'page' : undefined">{{ t(label) }}</a>
         <a :href="repository">GitHub</a>
-        <a class="signin" :href="service.app">{{ t('nav.signin') }}</a>
+        <a class="signin" :href="app">{{ t('nav.signin') }}</a>
         <LanguageMenu :target="target" />
       </nav>
     </div>
