@@ -9,7 +9,10 @@ fn reasons_match_the_vectors() {
     let doc: Value = serde_json::from_str(include_str!("reasons-vectors.json")).unwrap();
     let flags = FlagSet::parse(&doc["definition"].to_string()).unwrap();
     let cases = doc["cases"].as_array().unwrap();
-    assert!(cases.len() >= 15);
+    // Every flag of the definition has a case, or a new pattern would pass unchecked.
+    for key in doc["definition"]["flags"].as_object().unwrap().keys() {
+        assert!(cases.iter().any(|case| case["flag"] == *key), "no case for {key}");
+    }
     let mut wrong = Vec::new();
     for case in cases {
         let (key, context) = (case["flag"].as_str().unwrap(), &case["context"]);

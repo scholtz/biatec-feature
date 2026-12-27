@@ -18,7 +18,8 @@ async function connected(definition) {
 
 test('the reasons are those of the engine of the edge', async () => {
   const client = await connected(vectors.definition);
-  assert.ok(vectors.cases.length >= 15);
+  // Every flag of the definition has a case, or a new pattern would pass unchecked.
+  for (const key of Object.keys(vectors.definition.flags)) assert.ok(vectors.cases.some((c) => c.flag === key), `no case for ${key}`);
   const wrong = [];
   for (const { flag, context, expect } of vectors.cases) {
     const details = await client.getStringDetails(flag, 'code', context);

@@ -114,7 +114,10 @@ export class Flags {
       flags[key] = { ...flag, targeting: node as Json, variants: { ...variants, [SPLIT]: first ?? null } };
       keys.push(key);
     }
-    if (keys.length === 0) return [];
+    if (keys.length === 0) {
+      this.warned = false;
+      return [];
+    }
     const rewritten: Obj = {};
     for (const [name, evaluator] of Object.entries(evaluators)) rewritten[name] = rewrite(evaluator, [name]).node as Json;
     try {
