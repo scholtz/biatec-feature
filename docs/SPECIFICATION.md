@@ -231,6 +231,7 @@ Every route of the management API is tested with a member of another organizatio
 
 - A tool is a name for a route of the REST API and runs through it with the caller's API token. Permissions, approvals, limits and audit log are therefore those of the API.
 - Only API tokens are accepted, never the cookie of a browser, and requests with an `Origin` header are refused.
+- The GUI has a page *AI assistants* for everybody with a role: how to create a token, the address of the installation, and the settings to copy for Claude Code, Claude Desktop, Cursor, VS Code and other clients, in all 17 languages.
 - No tool shows or creates a key or token, manages members, approves a change or deletes something. An assistant can propose to delete a segment, and a person decides.
 
 ### 4.11 Webhooks
@@ -315,7 +316,7 @@ Every push builds and tests. Main and version tags publish multi-arch images to 
 | Default | Where to change it |
 |---|---|
 | Images and charts under `ghcr.io/scholtz/biatec-feature`, repository `github.com/scholtz/biatec-feature` | `image.registry` in the charts, `src/site.ts` and `src/code.ts` of the website; the pipeline uses the real repository name |
-| Hosts `feature.biatec.io` and `feature-stage.biatec.io` (website), `app.features.biatec.io` and `staging.app.features.biatec.io` (GUI) | `deploy/environments` |
+| Hosts `feature.biatec.io` and `stage.feature.biatec.io` (website), `app.feature.biatec.io` and `stage.app.feature.biatec.io` (GUI) | `deploy/environments` |
 | NGINX ingress and a cert-manager issuer named `letsencrypt` | `deploy/environments` |
 | Only the website is deployed until the variable `DEPLOY_CHARTS` has more charts | [Operations](OPERATIONS.md#our-own-deployment) |
 

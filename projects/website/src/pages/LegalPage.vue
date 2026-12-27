@@ -17,7 +17,7 @@ const terms = [
   version,
   '## {#who} Who we are',
   `${who} (“we”). Contact: ${contact}. Issues are public, so send confidential matters by post.`,
-  'These terms apply to this website and to the free service at app.features.biatec.io (“the service”). By using them you accept these terms. If you use the service for a company, you confirm that you may act for it.',
+  'These terms apply to this website and to the free service at app.feature.biatec.io (“the service”). By using them you accept these terms. If you use the service for a company, you confirm that you may act for it.',
   ...opening,
   '## {#software} The software',
   'Everybody may use, change and distribute the software under the [MIT licence](repo:LICENSE). For the software, that licence alone counts, and nothing on this page limits the rights that it gives you. Parts by other authors have licences of their own.',
@@ -67,7 +67,7 @@ const terms = [
 ];
 const privacy = [
   '# Privacy notice',
-  '> This notice is for this website and the free service at app.features.biatec.io. If somebody else runs Biatec Feature for you, ask them.',
+  '> This notice is for this website and the free service at app.feature.biatec.io. If somebody else runs Biatec Feature for you, ask them.',
   version,
   '## {#who} Who is responsible',
   `${who}.`,

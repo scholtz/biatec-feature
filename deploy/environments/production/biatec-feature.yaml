@@ -10,7 +10,7 @@ controlPlane:
 ingress:
   enabled: true
   className: cilium
-  host: app.features.biatec.io
+  host: app.feature.biatec.io
   tlsSecret: biatec-feature-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
 # Free for everybody. The client ID is the one of our OAuth app on GitHub. Without it,
