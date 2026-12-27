@@ -271,8 +271,6 @@
   "compare.observedText": "The value that the check received, with the versions that we tested.",
   "compare.improve": "What we want to improve",
   "compare.improveText": "The tests and the documentation of the others show where Biatec Feature is behind. This is the order in which it would help most. There are no dates yet.",
-  "compare.improve.provider.title": "A provider of our own.",
-  "compare.improve.provider.text": "Today you use the providers for OFREP or flagd and add our library for tracking. One package would be simpler, as with Unleash or FeatBit.",
   "compare.improve.warehouse.title": "Experiments on your own data.",
   "compare.improve.warehouse.text": "GrowthBook analyses experiments in your data warehouse. Biatec Feature analyses them itself, and a warehouse can only read the exposures and add events through the API.",
   "compare.improve.git.title": "Flags in Git.",
@@ -430,6 +428,7 @@
     "Use `@openfeature/ofrep-web-provider` with a client key, and make the edge available on a public address. The provider gets changes without a reload of the page.",
     "## {#inprocess} Inside your process",
     "A flagd provider in in-process mode evaluates without a request for each flag. It needs `flagd.enabled=true` in the edge chart. The flagd protocol has no authentication, so limit `networkPolicy.flagdFrom` to your applications. For percentage splits, use a provider with a current flagd core (`@openfeature/flagd-core` 5 for JavaScript), because older ones put users into other groups.",
+    "In Node.js, the package `@biatec/feature-provider` does all of this in one: it evaluates in your process, keeps a copy of the flags on disk so that an application can start while no edge answers, says `SPLIT` for percentage splits as the edge does, and reports exposure for experiments and `track` events. It is not published to npm yet; build it from the repository.",
     "## {#edges} Check the edges",
     "**Environments** shows every edge, its version and whether it has the newest flags. Edges without contact keep serving their last state.",
     "!environments| Edges of each environment and their state"

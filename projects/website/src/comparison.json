@@ -11,8 +11,7 @@
         "postgres:17-alpine"
       ],
       "packages": {
-        "@biatec/feature-provider": "0.1.0",
-        "@biatec/feature-events": "0.1.0"
+        "@biatec/feature-provider": "0.1.0"
       },
       "download": {
         "containers": 4,

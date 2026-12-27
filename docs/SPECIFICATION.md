@@ -189,7 +189,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 
 **Context values of the edge.** `CONTEXT_VALUES`, a JSON object, is added to the context of every evaluation, for example the region. As in flagd, it wins over values with the same name from the application. `targetingKey` is not allowed, because all users would be the same one. In-process providers receive it as the sync context.
 
-**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript. Other languages send `POST /v1/events`. Metric values are between -1e15 and 1e15.
+**Tracking.** The community providers do not implement `track`. `withTracking` of `@biatec/feature-events` adds it in JavaScript; the provider for Node.js (4.14) has it. Other languages send `POST /v1/events`. Metric values are between -1e15 and 1e15.
 
 The published OFREP description is part of the tests: every kind of answer of a real edge is validated against it.
 
@@ -283,7 +283,9 @@ A change can wait for its time. A rollout raises the share of a variant in steps
 
 **Reason `SPLIT`.** `@openfeature/flagd-core` does not tell that `fractional` ran. For flags that use it (also through `$evaluators` and `$ref`), the provider evaluates a hidden copy of the definition in which every `fractional` is replaced by a marker, and reports `SPLIT` when the copy answers with the marker: when the variant is chosen by the split, in the fallthrough or inside a rule. A rule that matches and serves a variant is `TARGETING_MATCH`, also in a flag that has a split elsewhere. Where `fractional` only takes part in a condition, for example compared with a value, or where another operator changes its result, for example `cat` with text before it, the edge says `SPLIT` and the provider `TARGETING_MATCH`. Flags that the GUI makes never do that. The cases in `projects/engine/tests/reasons-vectors.json` are run by the Rust tests of the engine and by the tests of the provider, so that both say the same. Flags without `fractional` are evaluated once.
 
-The source of the flags and the place of the copy are injected (`FlagSource`, `CopyStore`), and the unit tests use neither network nor disk. The comparison checks `outageStart` and the end-to-end test `provider.test.mjs` run the real thing.
+**Exposure and tracking.** With `url`, the address of the HTTP port of the edge, the provider contains what `@biatec/feature-events` does for other providers: its hook reports the exposure of experiments for in-process evaluation (4.6), `client.track()` of OpenFeature reaches `POST /v1/events`, and closing the provider delivers what is left. The same key is used. Without `url` nothing is sent. Metrics are delivered only after the exposures that were recorded before them, because the edge counts what a person does after their exposure. `@biatec/feature-events` stays for the providers for OFREP and flagd; it must not be added to this provider as well, because every event would be sent twice.
+
+The source of the flags, the place of the copy and the collector of events are injected (`FlagSource`, `CopyStore`), and the unit tests use neither network nor disk. The comparison checks `outageStart`, `reasonSplit` and `tracking`, and the end-to-end test `provider.test.mjs`, run the real thing.
 
 ## 5. Non-functional requirements
 

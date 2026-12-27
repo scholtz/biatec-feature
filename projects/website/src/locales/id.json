@@ -276,8 +276,6 @@
   "compare.observedText": "Nilai yang diterima pemeriksaan, dengan versi yang kami uji.",
   "compare.improve": "Yang ingin kami perbaiki",
   "compare.improveText": "Pengujian dan dokumentasi produk lain menunjukkan di mana Biatec Feature tertinggal. Urutannya dimulai dari yang paling bermanfaat. Belum ada tanggal.",
-  "compare.improve.provider.title": "Provider kami sendiri.",
-  "compare.improve.provider.text": "Saat ini Anda menggunakan provider untuk OFREP atau flagd dan menambahkan pustaka kami untuk pelacakan. Satu paket akan lebih sederhana, seperti pada Unleash atau FeatBit.",
   "compare.improve.warehouse.title": "Eksperimen dengan data Anda sendiri.",
   "compare.improve.warehouse.text": "GrowthBook menganalisis eksperimen di data warehouse Anda. Biatec Feature menganalisisnya sendiri, dan warehouse hanya dapat membaca paparan dan menambah peristiwa lewat API.",
   "compare.improve.git.title": "Flag di Git.",
@@ -442,6 +440,7 @@
     "Gunakan `@openfeature/ofrep-web-provider` dengan kunci klien, dan sediakan edge di alamat publik. Provider mendapat perubahan tanpa memuat ulang halaman.",
     "## {#inprocess} Di dalam proses Anda",
     "Provider flagd dalam mode in-process melakukan evaluasi tanpa permintaan untuk setiap flag. Mode ini memerlukan `flagd.enabled=true` di chart edge. Protokol flagd tidak memiliki autentikasi, jadi batasi `networkPolicy.flagdFrom` ke aplikasi Anda. Untuk pembagian persentase, gunakan provider dengan core flagd terkini (`@openfeature/flagd-core` 5 untuk JavaScript), karena yang lebih lama menempatkan pengguna di grup lain.",
+    "Di Node.js, satu paket melakukan semuanya, `@biatec/feature-provider`: mengevaluasi di proses Anda, menyimpan salinan flag di disk agar aplikasi dapat mulai saat tidak ada edge yang menjawab, menyatakan alasan `SPLIT` untuk pembagian persentase seperti edge, dan melaporkan eksposur eksperimen serta peristiwa `track`. Belum dipublikasikan di npm; bangun dari repositori.",
     "## {#edges} Periksa edge",
     "**Lingkungan** menampilkan setiap edge, versinya, dan apakah edge itu memiliki flag terbaru. Edge tanpa kontak tetap menyajikan status terakhirnya.",
     "!environments| Edge di setiap lingkungan beserta statusnya"

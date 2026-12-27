@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { FeatureEvents } from '@biatec/feature-events';
 import {
   type EvaluationContext,
   GeneralError,
@@ -9,6 +10,7 @@ import {
   type Provider,
   ProviderEvents,
   type ResolutionDetails,
+  type TrackingEventDetails,
 } from '@openfeature/server-sdk';
 import { type CopyStore, DiskCopy, type Saved } from './copy.js';
 import { Flags } from './flags.js';
@@ -32,7 +34,23 @@ export interface BiatecFeatureOptions extends GrpcSourceOptions {
      */
     refresh?: number;
   };
+  /**
+   * Address of the HTTP port of the edge, usually 8080. With it the provider reports exposures for
+   * experiments and delivers what `client.track()` records. Without it nothing is sent.
+   */
+  url?: string;
+  /** Milliseconds between deliveries of events. */
+  flushInterval?: number;
+  /** Milliseconds that closing waits for the last events. Default 5000. */
+  closeTimeout?: number;
   logger?: Logger;
+}
+
+/** Collects experiment data and delivers it in the background. `FeatureEvents` of `@biatec/feature-events` is one. */
+export interface Collector {
+  readonly hook: Hook;
+  track(name: string, targetingKey: string, value?: number): void;
+  close(): Promise<void>;
 }
 
 /** What a test replaces. */
@@ -40,10 +58,13 @@ export interface Parts {
   source?: FlagSource;
   store?: CopyStore;
   now?: () => number;
+  /** Creates the collector when the provider starts. */
+  collector?: () => Collector;
 }
 
 const DEFAULT_CONNECT_TIMEOUT = 2000;
 const DEFAULT_REFRESH = 5 * 60_000;
+const DEFAULT_CLOSE_TIMEOUT = 5000;
 const FUTURE_TOLERANCE = 60_000;
 // Whatever the settings say, the copy is not written more often than this.
 const MIN_REFRESH = 1000;
@@ -83,6 +104,9 @@ export class BiatecFeatureProvider implements Provider {
   private readonly source: FlagSource;
   private readonly store?: CopyStore;
   private readonly now: () => number;
+  private readonly createCollector?: () => Collector;
+  private collector?: Collector;
+  private warnedEvents = false;
   private flags: Flags;
   private context: Record<string, unknown> = {};
   private phase: Phase = 'starting';
@@ -104,13 +128,39 @@ export class BiatecFeatureProvider implements Provider {
       ? new DiskCopy(options.copy.directory, JSON.stringify([options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '')).digest('hex')]), this.now)
       : undefined);
     this.flags = new Flags(this.logger);
-    // Values that the edge adds, such as the region, win over those of the application.
-    this.hooks = [{ before: () => this.context as EvaluationContext }];
+    const { url, key, flushInterval } = options;
+    this.createCollector = parts.collector ?? (url ? () => new FeatureEvents({ baseUrl: url, key: String(key).trim(), flushInterval }) as Collector : undefined);
+    this.hooks = [
+      // Values that the edge adds, such as the region, win over those of the application.
+      { before: () => this.context as EvaluationContext },
+      // The exposure of experiments, for flags that the edge does not evaluate.
+      {
+        after: (context, details, hints) => {
+          if (!this.collector && details.flagMetadata?.biatecExposure === true) this.noEvents();
+          this.collector?.hook.after?.(context, details, hints);
+        },
+      },
+    ];
+  }
+
+  /** Lets `client.track()` of OpenFeature reach the edge. Events without a targeting key belong to nobody and are left out. */
+  track(name: string, context: EvaluationContext, details?: TrackingEventDetails): void {
+    if (!this.collector) this.noEvents();
+    if (context.targetingKey) this.collector?.track(name, context.targetingKey, details?.value);
+  }
+
+  /** Experiment data that goes nowhere is a mistake that nothing else would show. Said once. */
+  private noEvents(): void {
+    // With an address there is a collector, only not now: before the start, or after the close.
+    if (this.warnedEvents || this.createCollector) return;
+    this.warnedEvents = true;
+    this.logger.warn('Biatec Feature: exposures and tracked events are not sent, because the option url is not set');
   }
 
   async initialize(): Promise<void> {
     if (this.abort) return this.first.promise;
     this.abort = new AbortController();
+    this.collector ??= this.createCollector?.();
     this.connectTimer = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
     if (this.store) {
       // Often enough for the age of a copy to mean something.
@@ -144,7 +194,17 @@ export class BiatecFeatureProvider implements Provider {
     clearTimeout(this.connectTimer);
     // Somebody who still waits for the start is told.
     this.first.reject(new GeneralError('the provider was closed'));
-    await this.saving;
+    const { collector } = this;
+    this.collector = undefined;
+    // A server that does not answer must not keep the application from stopping.
+    const limit = this.options.closeTimeout ?? DEFAULT_CLOSE_TIMEOUT;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const delivered = collector ? Promise.race([
+      collector.close().catch(() => undefined),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, limit); }),
+    ]) : undefined;
+    await Promise.all([this.saving, delivered]);
+    clearTimeout(timer);
     // A provider that is started again starts from nothing.
     this.flags = new Flags(this.logger);
     this.context = {};

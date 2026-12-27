@@ -14,6 +14,8 @@ export interface EventsOptions {
   key: string;
   /** Milliseconds between deliveries. */
   flushInterval?: number;
+  /** Milliseconds that one request may take. Default 10000. */
+  timeout?: number;
 }
 
 interface Exposure {
@@ -43,10 +45,19 @@ const MAX_TRIES = 3;
 const MAX_KEEPALIVE = 60_000;
 const utf8 = new TextEncoder();
 
-/** Takes events from the front of a queue, as many as one request may have. */
-function take<T extends object>(queue: T[], room: { events: number; bytes: number; checked: number }): T[] {
+/** The order in which events were recorded. It is not part of what is sent. */
+let sequence = 0;
+const order = new WeakMap<object, number>();
+function stamp<T extends object>(event: T): T {
+  order.set(event, sequence++);
+  return event;
+}
+const before = (event: object, limit: number) => (order.get(event) ?? 0) < limit;
+
+/** Takes events from the front of a queue, as many as one request may have, and only those that were recorded before `limit`. */
+function take<T extends object>(queue: T[], room: { events: number; bytes: number; checked: number }, limit = Infinity): T[] {
   let count = 0;
-  while (count < queue.length && count < room.events) {
+  while (count < queue.length && count < room.events && before(queue[count], limit)) {
     const size = utf8.encode(JSON.stringify(queue[count])).length + 1;
     const checked = (queue[count] as { context?: unknown }).context ? 1 : 0;
     // One event always fits, whatever its size.
@@ -89,10 +100,14 @@ export class FeatureEvents {
   /** Evaluations whose context was too large or unreadable, so that no exposure was sent. */
   dropped = 0;
   private readonly tracked = new WeakSet<object>();
+  /** Deliveries one after the other: a metric must not overtake the exposure before it. */
+  private pending: Promise<void> = Promise.resolve();
+  private running = 0;
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(private readonly options: EventsOptions) {
-    this.timer = setInterval(() => void this.flush(), options.flushInterval ?? 5000);
+    // A tick does nothing while a delivery is on its way, so that a server that does not answer cannot build a queue of them.
+    this.timer = setInterval(() => { if (this.running === 0) void this.flush(); }, options.flushInterval ?? 5000);
     // Do not keep a Node.js process alive only for this.
     (this.timer as { unref?: () => void }).unref?.();
   }
@@ -107,7 +122,7 @@ export class FeatureEvents {
       // context that it gets here.
       const decided = Boolean(details.flagMetadata?.experiment);
       if (!decided && details.flagMetadata?.biatecExposure !== true) return;
-      const exposure: Exposure = { flag: details.flagKey, variant: details.variant, targetingKey };
+      const exposure: Exposure = stamp({ flag: details.flagKey, variant: details.variant, targetingKey });
       const base = JSON.stringify([details.flagKey, details.variant, targetingKey]);
       if (!decided) {
         // Cheap checks first, because this runs for every evaluation.
@@ -139,7 +154,7 @@ export class FeatureEvents {
   track(name: string, targetingKey: string, value = 1): void {
     // The edge refuses a whole batch for one unreadable event.
     if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !Number.isFinite(value) || Math.abs(value) > MAX_VALUE) return;
-    this.push(this.metrics, { name, targetingKey, value });
+    this.push(this.metrics, stamp({ name, targetingKey, value }));
   }
 
   /**
@@ -160,12 +175,25 @@ export class FeatureEvents {
     });
   }
 
-  async flush(): Promise<void> {
+  /** Delivers what is queued. Several calls are carried out one after the other. */
+  flush(): Promise<void> {
+    this.running++;
+    const run = this.pending.then(async () => { while (await this.deliver()); }).finally(() => { this.running--; });
+    // The chain goes on after a delivery that failed.
+    this.pending = run.catch(() => undefined);
+    return run;
+  }
+
+  /** One request. Tells whether there is more to send right after it. */
+  private async deliver(): Promise<boolean> {
     const room = { events: MAX_BATCH, bytes: MAX_REQUEST, checked: MAX_CHECKED };
     const exposures = take(this.exposures, room);
-    const metrics = take(this.metrics, room);
+    // The edge counts what a person does after the exposure of that person. So a metric waits until
+    // all exposures that were recorded before it are sent, and sent with this request at the earliest.
+    const first = this.exposures[0];
+    const metrics = take(this.metrics, room, first ? (order.get(first) ?? 0) : Infinity);
     this.queuedContexts -= exposures.filter((e) => e.context).length;
-    if (exposures.length + metrics.length === 0) return;
+    if (exposures.length + metrics.length === 0) return false;
     const body = JSON.stringify({ exposures, metrics });
     try {
       const response = await fetch(`${this.options.baseUrl.replace(/\/$/, '')}/v1/events`, {
@@ -176,17 +204,18 @@ export class FeatureEvents {
         },
         body,
         keepalive: exposures.length + metrics.length < 100 && utf8.encode(body).length < MAX_KEEPALIVE,
+        signal: AbortSignal.timeout(this.options.timeout ?? 10_000),
       });
-      if (response.status < 500 && response.status !== 429) {
-        if (this.exposures.length + this.metrics.length > 0) await this.flush();
-        return;
-      }
+      // The connection is not kept for a body that nobody reads.
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status < 500 && response.status !== 429) return this.exposures.length + this.metrics.length > 0;
     } catch {
       // Network problem, handled below.
     }
     this.queuedContexts += exposures.filter((e) => e.context).length;
     this.exposures.unshift(...exposures);
     this.metrics.unshift(...metrics);
+    return false;
   }
 
   /** Delivers what is left and stops. */

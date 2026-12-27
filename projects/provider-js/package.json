@@ -16,6 +16,7 @@
     "coverage": "tsc --sourceMap && c8 --check-coverage --lines=95 --reporter=lcovonly --reporter=text --report-dir=. --exclude-after-remap --include=\"src/**\" node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@biatec/feature-events": "file:../events-js",
     "@grpc/grpc-js": "^1.14.0",
     "@grpc/proto-loader": "^0.8.0",
     "@openfeature/flagd-core": "^5.0.0"

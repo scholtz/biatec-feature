@@ -276,8 +276,6 @@
   "compare.observedText": "チェックで受け取った値と、テストしたバージョンです。",
   "compare.improve": "改善したい点",
   "compare.improveText": "テストとほかの製品のドキュメントから、Biatec Featureが後れを取っている点がわかります。効果が大きいと考えられる順に並べています。時期は未定です。",
-  "compare.improve.provider.title": "独自のプロバイダー。",
-  "compare.improve.provider.text": "現在は、OFREPまたはflagdのプロバイダーを使用し、トラッキング用に当社のライブラリを追加します。UnleashやFeatBitのように、1つのパッケージにまとまっているほうが簡単です。",
   "compare.improve.warehouse.title": "自社データでの実験。",
   "compare.improve.warehouse.text": "GrowthBookはデータウェアハウスで実験を分析します。Biatec Featureは自分で分析し、ウェアハウスはAPIで表示を読み取りイベントを追加することしかできません。",
   "compare.improve.git.title": "Gitでのフラグ管理。",
@@ -442,6 +440,7 @@
     "クライアントキーで`@openfeature/ofrep-web-provider`を使用し、エッジを公開アドレスで利用できるようにします。プロバイダーは、ページを再読み込みしなくても変更を受け取ります。",
     "## {#inprocess} プロセス内",
     "インプロセスモードのflagdプロバイダーは、フラグごとにリクエストを送信せずに評価します。エッジ用チャートで`flagd.enabled=true`の設定が必要です。flagdプロトコルには認証がないため、`networkPolicy.flagdFrom`でアクセス元を自社のアプリケーションに限定してください。割合による振り分けには、現行のflagdコア（JavaScriptでは`@openfeature/flagd-core` 5）を使うプロバイダーを使用してください。古いコアでは、ユーザーが別のグループに振り分けられます。",
+    "Node.js では、パッケージ `@biatec/feature-provider` ひとつでこれらすべてをまかなえます。プロセス内で評価し、どのエッジも応答しなくてもアプリケーションが起動できるようにフラグのコピーをディスクに保存し、割合による分割にはエッジと同じく理由 `SPLIT` を返し、実験のエクスポージャーと `track` イベントを報告します。npm にはまだ公開されていません。リポジトリからビルドしてください。",
     "## {#edges} エッジを確認する",
     "**環境**には、すべてのエッジとそのバージョン、最新のフラグを保持しているかどうかが表示されます。通信が途絶えたエッジも、最後の状態で配信を続けます。",
     "!environments| 各環境のエッジとその状態"

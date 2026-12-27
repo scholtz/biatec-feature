@@ -276,8 +276,6 @@
   "compare.observedText": "La valeur reçue par la vérification, avec les versions testées.",
   "compare.improve": "Ce que nous voulons améliorer",
   "compare.improveText": "Les tests et la documentation des autres produits montrent où Biatec Feature est en retard. Les points sont classés du plus utile au moins utile. Il n’y a pas encore de dates.",
-  "compare.improve.provider.title": "Notre propre provider.",
-  "compare.improve.provider.text": "Aujourd’hui, vous utilisez les providers pour OFREP ou flagd et ajoutez notre bibliothèque pour le suivi. Un seul paquet serait plus simple, comme avec Unleash ou FeatBit.",
   "compare.improve.warehouse.title": "Des expériences sur vos propres données.",
   "compare.improve.warehouse.text": "GrowthBook analyse les expériences dans votre entrepôt de données. Biatec Feature les analyse lui-même, et un entrepôt peut seulement lire les expositions et ajouter des événements via l'API.",
   "compare.improve.git.title": "Des flags dans Git.",
@@ -442,6 +440,7 @@
     "Utilisez `@openfeature/ofrep-web-provider` avec une clé client, et rendez l’edge accessible à une adresse publique. Le provider reçoit les modifications sans rechargement de la page.",
     "## {#inprocess} Dans votre processus",
     "Un provider flagd en mode in-process évalue les flags sans envoyer de requête pour chacun d’eux. Il nécessite `flagd.enabled=true` dans le chart de l’edge. Le protocole flagd n’a pas d’authentification : limitez donc `networkPolicy.flagdFrom` à vos applications. Pour les répartitions en pourcentage, utilisez un provider doté d’un noyau flagd actuel (`@openfeature/flagd-core` 5 pour JavaScript), car les plus anciens placent les utilisateurs dans d’autres groupes.",
+    "En Node.js, un seul paquet fait tout cela, `@biatec/feature-provider` : il évalue dans votre processus, garde une copie des flags sur le disque pour qu'une application puisse démarrer même si aucun edge ne répond, indique la raison `SPLIT` pour les répartitions en pourcentage comme l'edge, et signale l'exposition des expériences ainsi que les événements `track`. Il n'est pas encore publié sur npm ; compilez-le depuis le dépôt.",
     "## {#edges} Vérifier les edges",
     "**Environnements** affiche chaque edge, sa version et s’il dispose des flags les plus récents. Les edges sans contact continuent de servir leur dernier état.",
     "!environments| Les edges de chaque environnement et leur état"

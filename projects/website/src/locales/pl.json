@@ -276,8 +276,6 @@
   "compare.observedText": "Wartość, którą otrzymał test, oraz wersje, które testowaliśmy.",
   "compare.improve": "Co chcemy poprawić",
   "compare.improveText": "Testy i dokumentacja innych produktów pokazują, w czym Biatec Feature pozostaje w tyle. Kolejność odpowiada temu, co pomogłoby najbardziej. Terminów jeszcze nie ma.",
-  "compare.improve.provider.title": "Własny provider.",
-  "compare.improve.provider.text": "Dziś używasz providerów OFREP lub flagd i dodajesz naszą bibliotekę do śledzenia. Jeden pakiet byłby prostszy, tak jak w Unleash lub FeatBit.",
   "compare.improve.warehouse.title": "Eksperymenty na własnych danych.",
   "compare.improve.warehouse.text": "GrowthBook analizuje eksperymenty w Twojej hurtowni danych. Biatec Feature analizuje je sam, a hurtownia może przez API tylko czytać ekspozycje i dodawać zdarzenia.",
   "compare.improve.git.title": "Flagi w Git.",
@@ -442,6 +440,7 @@
     "Użyj `@openfeature/ofrep-web-provider` z kluczem klienckim i udostępnij serwer edge pod publicznym adresem. Provider otrzymuje zmiany bez ponownego ładowania strony.",
     "## {#inprocess} Wewnątrz Twojego procesu",
     "Provider flagd w trybie in-process wykonuje ewaluację bez żądania dla każdej flagi. Wymaga ustawienia `flagd.enabled=true` w charcie edge. Protokół flagd nie ma uwierzytelniania, więc ogranicz `networkPolicy.flagdFrom` do swoich aplikacji. Do podziałów procentowych używaj providera z aktualnym rdzeniem flagd (`@openfeature/flagd-core` 5 dla JavaScript), ponieważ starsze przydzielają użytkowników do innych grup.",
+    "W Node.js robi to wszystko jeden pakiet, `@biatec/feature-provider`: ocenia w Twoim procesie, trzyma kopię flag na dysku, aby aplikacja mogła wystartować, gdy żaden edge nie odpowiada, przy podziałach procentowych podaje powód `SPLIT` tak jak edge oraz zgłasza ekspozycję eksperymentów i zdarzenia `track`. Nie ma go jeszcze w npm; zbuduj go z repozytorium.",
     "## {#edges} Sprawdź serwery edge",
     "Strona **Środowiska** pokazuje każdy serwer edge, jego wersję i to, czy ma najnowsze flagi. Serwery edge bez kontaktu nadal udostępniają swój ostatni stan.",
     "!environments| Serwery edge w każdym środowisku i ich stan"
