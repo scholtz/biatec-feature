@@ -14,12 +14,14 @@ const isObject = (node: Json | undefined): node is Obj => typeof node === 'objec
  * `SPLIT`. The engine of the edge says it when a percentage split decides, flagd-core says
  * `TARGETING_MATCH` for it. For flags that use `fractional`, a hidden copy of the definition is evaluated as
  * well, in which every `fractional` is replaced by a marker. If the copy answers with the marker, a split decided.
- * Flags without `fractional` cost nothing more.
+ * Flags without `fractional` cost nothing more. The marker is the whole answer of the targeting: where another
+ * operator changes the result of `fractional`, for example `cat` with text before it, the reason stays `TARGETING_MATCH`.
  */
 export class Flags {
   private core: FlagdCore;
   private probe: FlagdCore;
   private readonly splits = new Set<string>();
+  private warned = false;
 
   constructor(private readonly logger?: Logger) {
     this.core = new FlagdCore(undefined, logger);
@@ -31,9 +33,9 @@ export class Flags {
     // Something that is not a set of flags must not empty the ones in use.
     const parsed: unknown = JSON.parse(text);
     if (!isObject(parsed as Json) || !isObject((parsed as Obj).flags)) throw new Error('the definition has no flags');
+    const changed = this.core.setConfigurations(text);
     const probe = new FlagdCore(undefined, this.logger);
     const splits = this.prepare(parsed as Obj, probe);
-    const changed = this.core.setConfigurations(text);
     this.probe = probe;
     this.splits.clear();
     for (const key of splits) this.splits.add(key);
@@ -118,10 +120,12 @@ export class Flags {
     try {
       probe.setConfigurations(JSON.stringify({ ...definition, $evaluators: rewritten, flags }));
     } catch (error) {
-      // Without the copy, the reasons are the ones of flagd-core. The flags themselves are not affected.
-      this.logger?.warn(`Biatec Feature: the reason SPLIT is not available: ${(error as Error).message}`);
+      // Without the copy, the reasons of all flags are the ones of flagd-core. The flags themselves are not affected.
+      if (!this.warned) this.logger?.warn(`Biatec Feature: the reason SPLIT is not available: ${(error as Error).message}`);
+      this.warned = true;
       return [];
     }
+    this.warned = false;
     return keys;
   }
 }

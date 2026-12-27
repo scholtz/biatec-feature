@@ -40,7 +40,8 @@ test('flags without a split, and a definition with something unusual, work as be
       circle: { state: 'ENABLED', variants: { a: 'A' }, defaultVariant: 'a', targeting: { if: [{ $ref: 'loop' }, 'a', 'a'] } },
       lost: { state: 'ENABLED', variants: { a: 'A' }, defaultVariant: 'a', targeting: { if: [{ $ref: 'missing' }, 'a', 'a'] } },
       chain: { state: 'ENABLED', variants: { a: 'A' }, defaultVariant: 'a', targeting: { if: [{ $ref: 'deep' }, 'a', 'a'] } },
-      empty: { state: 'ENABLED', variants: {}, defaultVariant: undefined },
+      // The result of another operator is not the marker: documented, and the answer is still right.
+      prefixed: { state: 'ENABLED', variants: { 'v-a': 'A' }, defaultVariant: 'v-a', targeting: { cat: ['v-', { fractional: [['a', 100]] }] } },
     },
   };
   const source = new FakeSource();
@@ -50,11 +51,15 @@ test('flags without a split, and a definition with something unusual, work as be
   source.snapshot(flags());
   await ready;
   source.snapshot(JSON.stringify(unusual));
+  // A reference in a circle, or to nothing, is an error of the flag, as in flagd-core. The others work.
+  const answers = {};
   for (const key of ['circle', 'lost', 'chain']) {
-    const details = await client.getStringDetails(key, 'code');
-    assert.ok(['TARGETING_MATCH', 'ERROR'].includes(details.reason), `${key}: ${details.reason}`);
-    assert.notEqual(details.reason, 'SPLIT');
+    const { reason, errorCode } = await client.getStringDetails(key, 'code', { targetingKey: 'u' });
+    answers[key] = [reason, errorCode ?? null];
   }
+  assert.deepEqual(answers, { circle: ['ERROR', 'PARSE_ERROR'], lost: ['ERROR', 'PARSE_ERROR'], chain: ['TARGETING_MATCH', null] });
+  assert.equal(await client.getStringValue('prefixed', 'code', { targetingKey: 'u' }), 'A');
+  assert.ok(!messages.some((message) => message.includes('SPLIT is not available')), messages.join('\n'));
 });
 
 test('a text that is not a set of flags does not empty the ones in use', async () => {

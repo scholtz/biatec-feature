@@ -40,7 +40,7 @@ Rules for the copy:
 
 ## Reasons
 
-The reason of an answer is the one of the edge, as it is over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLIT` when a percentage split chose the variant, `DISABLED` and `DEFAULT`. `@openfeature/flagd-core` alone says `TARGETING_MATCH` for a split. See section 4.14 of the specification for the one case in which the provider differs from the edge.
+The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLIT` when a percentage split chose the variant, `DISABLED` and `DEFAULT`. `@openfeature/flagd-core` alone says `TARGETING_MATCH` for a split. The provider agrees with the edge for the cases in [reasons-vectors.json](../engine/tests/reasons-vectors.json), which both run. It says `TARGETING_MATCH` where the edge says `SPLIT` if `fractional` only takes part in a condition, or if another operator changes its result (for example `cat` with text before it). Flags that the GUI makes never do that.
 
 ## Options
 
