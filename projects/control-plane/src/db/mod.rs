@@ -18,6 +18,7 @@ mod groups;
 mod housekeeping;
 mod installation;
 mod keys;
+mod mail;
 mod monitoring;
 mod mssql;
 mod mysql;
@@ -63,6 +64,7 @@ pub use groups::{
 pub use housekeeping::{Housekeeping, Outdated};
 pub use installation::{EnvironmentRecord, Environments, NewEnvironment};
 pub use keys::{KeyRecord, Keys, NewEdgeKey, NewSdkKey};
+pub use mail::{MailTemplates, NewTemplate, TemplateRecord};
 pub use monitoring::{Connections, EdgeCount, Monitoring};
 pub use organizations::{OrganizationRecord, Organizations};
 pub use people::{NewSession, NewUser, People, Person};
@@ -94,6 +96,7 @@ pub trait Database:
     Accounts
     + Catalog
     + Housekeeping
+    + MailTemplates
     + Monitoring
     + Outbox
     + Provisioned

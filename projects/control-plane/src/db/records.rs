@@ -84,6 +84,7 @@ macro_rules! records {
             TokenRecord { id, name, hint, role, project, environment, organization,
                 created_by, owner, created_at, expires_at }
                 optional { permissions };
+            TemplateRecord { kind, language, subject, body, updated_by, updated_at };
             UsageRecord { environment, variant, day, count };
             UserRecord { id, provider, external_id, username, display_name,
                 disabled, created_at, last_login_at, last_organization, provisioned }

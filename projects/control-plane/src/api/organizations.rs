@@ -248,6 +248,11 @@ pub struct NewInvitation {
     role: Role,
     /// Omit for all projects.
     project: Option<String>,
+    /// Sends the invitation to this address, if the installation can send messages. The address
+    /// is not stored. The invitation works for everybody who has the link.
+    email: Option<String>,
+    /// The language of the message, one of the languages of the program. Default: English.
+    language: Option<String>,
 }
 
 pub async fn invite(
@@ -259,6 +264,18 @@ pub async fn invite(
     principal.require_permission(Permission::MembersManage, project, None)?;
     // Nobody invites with more than they have.
     principal.require_to_give(body.role.permissions(), project, None)?;
+    let address = match body.email.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        None => None,
+        Some(address) => {
+            let public = app.auth.public_url.is_some();
+            if !app.mailer.enabled() || !public {
+                return Err(Error::Conflict(Message::MailNotSetUp));
+            }
+            let valid = crate::mail::valid_address(address);
+            let invalid = |_| Error::Invalid(Message::InvalidBody { detail: "email".into() });
+            Some(valid.map_err(invalid)?.to_owned())
+        }
+    };
     let invitation = secret("bfi_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, project).await?;
@@ -286,8 +303,92 @@ pub async fn invite(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    let organization = tx.organization(&principal.organization).await?;
+    if address.is_some() {
+        limits::mail(&mut *tx, &principal.organization).await?;
+        let entry = AuditEntry {
+            organization: Some(&principal.organization),
+            actor: &principal.name,
+            action: "invitation.mail",
+            project,
+            target: &id.to_string(),
+            ..Default::default()
+        };
+        tx.append(&principal.organization, entry, Some(limits::MAIL_QUOTA)).await?;
+    }
     tx.commit().await?;
-    Ok(created(json!({ "id": id, "invitation": invitation })))
+    let mut answer = json!({ "id": id, "invitation": invitation });
+    if let Some(address) = address {
+        // After the commit: the invitation exists also when the message does not leave.
+        let inviter = principal.name.rsplit_once(" (").map_or(principal.name.as_str(), |(n, _)| n);
+        let invited = Invited {
+            organization: &organization.name,
+            inviter,
+            role: body.role,
+            address: &address,
+        };
+        let language = body.language.as_deref().unwrap_or("en");
+        let sent = send_invitation(&app, &invited, language, &principal.organization, &invitation);
+        answer["mail_sent"] = json!(sent.await);
+    }
+    Ok(created(answer))
+}
+
+struct Invited<'a> {
+    organization: &'a str,
+    inviter: &'a str,
+    role: Role,
+    address: &'a str,
+}
+
+/// Whether the message has left. A failure is logged and the person who invites is told, as the
+/// link can also be given by hand.
+async fn send_invitation(
+    app: &App,
+    invited: &Invited<'_>,
+    language: &str,
+    organization: &str,
+    secret: &str,
+) -> bool {
+    use crate::mail::templates::{self, INVITATION};
+    let language = if templates::known_language(language) { language } else { "en" };
+    let text = match super::mail::text_for(app, organization, &INVITATION, language).await {
+        Ok(text) => text,
+        Err(error) => {
+            tracing::warn!(%error, "the text of an invitation is not available");
+            return false;
+        }
+    };
+    let link =
+        format!("{}/invitation#{secret}", app.auth.public_url.as_deref().unwrap_or_default());
+    let role = match invited.role {
+        Role::Viewer => Message::RoleViewer,
+        Role::Editor => Message::RoleEditor,
+        Role::Approver => Message::RoleApprover,
+        Role::Admin => Message::RoleAdmin,
+    };
+    let role = role.in_language(language);
+    let values = [
+        ("organization", invited.organization),
+        ("inviter", invited.inviter),
+        ("role", role.as_str()),
+        ("days", "7"),
+        ("link", link.as_str()),
+    ];
+    let message = templates::render(&text, &values);
+    let mail = crate::mail::Mail {
+        to: invited.address.to_owned(),
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+    };
+    match app.mailer.send(&mail).await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "an invitation was not sent");
+            false
+        }
+    }
 }
 
 pub async fn revoke_invitation(

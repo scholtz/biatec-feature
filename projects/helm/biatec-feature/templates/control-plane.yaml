@@ -71,6 +71,11 @@ spec:
             - { name: PRIVACY_URL, value: {{ .Values.signUp.privacyUrl | quote }} }
             - { name: PUBLIC_EDGE_URL, value: {{ .Values.publicEdgeUrl | quote }} }
             - { name: WEBHOOK_PRIVATE_NETWORK, value: {{ .Values.webhooks.privateNetwork | quote }} }
+            - { name: MAIL_PROVIDER, value: {{ .Values.mail.provider | quote }} }
+            {{- if ne .Values.mail.provider "none" }}
+            - { name: MAIL_FROM, value: {{ required "mail.from is required" .Values.mail.from | quote }} }
+            - { name: MAIL_FROM_NAME, value: {{ .Values.mail.fromName | quote }} }
+            {{- end }}
             {{- with .Values.controlPlane.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

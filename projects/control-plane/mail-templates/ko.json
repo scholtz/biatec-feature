@@ -1,0 +1,4 @@
+{
+  "invitation.subject": "{inviter}님이 Biatec Feature의 {organization}에 초대했습니다",
+  "invitation.body": "안녕하세요.\n\n{inviter}님이 Biatec Feature의 {organization}에 {role} 역할로 초대했습니다.\n\n초대를 수락하려면 다음 링크를 여세요.\n{link}\n\n링크는 한 번만 사용할 수 있으며 {days}일 동안 유효합니다. {inviter}님을 모르는 경우 이 메시지를 무시하세요."
+}

@@ -1,0 +1,4 @@
+{
+  "invitation.subject": "{inviter} vás zve do organizace {organization} v Biatec Feature",
+  "invitation.body": "Dobrý den,\n\n{inviter} vás zve do organizace {organization} v Biatec Feature s rolí {role}.\n\nPozvání přijmete na tomto odkazu:\n{link}\n\nOdkaz funguje jednou a platí {days} dní. Pokud {inviter} neznáte, zprávu ignorujte."
+}

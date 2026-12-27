@@ -25,6 +25,11 @@ locales! {
     "en" "ar" "cs" "de" "es" "fr" "hi" "id" "it" "ja" "ko" "pl" "pt" "ru" "sk" "tr" "zh"
 }
 
+/// The codes of the languages, English first.
+pub fn languages() -> impl Iterator<Item = &'static str> {
+    LOCALES.iter().map(|(code, _)| *code)
+}
+
 /// Part of a message: text that is the same in all languages, or a message.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Part {
@@ -155,6 +160,7 @@ messages! {
     RequestNotOpen,
     SecondPersonRequired,
     PersonUnknown,
+    MailNotSetUp,
     // Experiments
     ExperimentsOff,
     MetricRequired,
@@ -241,6 +247,12 @@ impl Message {
             rest = after;
         }
         out + rest
+    }
+
+    /// Text in a language, English for one that does not exist.
+    pub fn in_language(&self, code: &str) -> String {
+        let index = LOCALES.iter().position(|(known, _)| *known == code).unwrap_or(0);
+        self.render(&CATALOGS[index].1)
     }
 
     /// Text in the language of the current request.

@@ -68,6 +68,7 @@
   "RequestNotOpen": "대기 중인 변경 요청이 아닙니다",
   "SecondPersonRequired": "다른 사람이 승인해야 합니다",
   "PersonUnknown": "이전 버전에서는 이 토큰을 만든 사람을 저장하지 않았습니다. 토큰과 그 제안을 다시 만드세요",
+  "MailNotSetUp": "이 설치는 이메일을 보내지 않습니다",
   "ExperimentsOff": "실험 기능이 꺼져 있습니다",
   "MetricRequired": "가드레일이 아닌 지표가 하나 이상 필요합니다",
   "MetricEventLength": "지표 이벤트는 1~100자여야 합니다",

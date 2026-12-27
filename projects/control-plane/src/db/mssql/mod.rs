@@ -11,6 +11,7 @@ mod groups;
 mod housekeeping;
 mod installation;
 mod keys;
+mod mail;
 mod migrations;
 mod monitoring;
 mod organizations;

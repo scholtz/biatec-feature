@@ -9,6 +9,7 @@ mod groups;
 mod housekeeping;
 mod installation;
 mod keys;
+mod mail;
 mod monitoring;
 mod organizations;
 mod people;

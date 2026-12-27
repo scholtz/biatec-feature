@@ -245,6 +245,21 @@ pub async fn quota(
     Err(Error::Conflict(Message::DailyLimitReached { limit }))
 }
 
+/// Messages that an organization may send in a day, so that nobody uses the service to send
+/// mail to others. The installation of the operator has no limit.
+pub const MAILS_PER_DAY: i64 = 20;
+
+pub const MAIL_QUOTA: &str = "mail";
+
+/// Call this before sending a message, and put its entry in the audit log with the quota `mail`.
+pub async fn mail(tx: &mut dyn Quotas, organization: &str) -> Result<()> {
+    if organization == OPERATOR || !tx.has_entries(organization, MAIL_QUOTA, MAILS_PER_DAY).await? {
+        return Ok(());
+    }
+    let limit = MAILS_PER_DAY.to_string().into();
+    Err(Error::Conflict(Message::DailyLimitReached { limit }))
+}
+
 /// Call this after adding something. An error rolls the addition back.
 pub async fn in_organization(tx: &mut dyn Quotas, organization: &str, limit: Limit) -> Result<()> {
     if organization == OPERATOR {

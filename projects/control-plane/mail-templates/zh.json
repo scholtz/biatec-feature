@@ -1,0 +1,4 @@
+{
+  "invitation.subject": "{inviter} 邀请您加入 Biatec Feature 中的 {organization}",
+  "invitation.body": "您好，\n\n{inviter} 邀请您以“{role}”角色加入 Biatec Feature 中的 {organization}。\n\n请打开以下链接接受邀请：\n{link}\n\n该链接仅可使用一次，有效期为 {days} 天。如果您不认识 {inviter}，请忽略此消息。"
+}

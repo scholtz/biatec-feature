@@ -1,0 +1,4 @@
+{
+  "invitation.subject": "{inviter} invites you to {organization} on Biatec Feature",
+  "invitation.body": "Hello,\n\n{inviter} invites you to join {organization} on Biatec Feature with the role {role}.\n\nOpen this link to accept the invitation:\n{link}\n\nThe link works once and is valid for {days} days. If you do not know {inviter}, ignore this message."
+}
