@@ -603,5 +603,21 @@
   "invitation.emailHint": "邀请将发送到此地址。该地址不会被保存。",
   "invitation.mailSent": "邀请已通过电子邮件发送",
   "invitation.mailFailed": "邀请已创建，但电子邮件发送失败。请自行发送链接。",
-  "mail.confirmDiscard": "放弃未保存的更改？"
+  "mail.confirmDiscard": "放弃未保存的更改？",
+  "usage.hint": "本组织相对于限额的使用情况，以及最近 30 天发生的事。",
+  "usage.unlimited": "本组织没有限额。",
+  "usage.limits": "限额",
+  "usage.projects": "项目",
+  "usage.members": "成员",
+  "usage.tokens": "API 令牌",
+  "usage.invitations": "待用邀请",
+  "usage.webhooks": "Webhook",
+  "usage.flags": "标志",
+  "usage.evaluations": "标志评估",
+  "usage.evaluationsHint": "由您的边缘节点上报的评估，按天统计。",
+  "usage.changes": "更改",
+  "usage.changesHint": "审计日志条目，按天统计。",
+  "usage.mails": "电子邮件",
+  "usage.mailsHint": "通过电子邮件发送的消息，按天统计。",
+  "usage.none": "最近 30 天没有。"
 }

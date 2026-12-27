@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/tokens', component: () => import('./views/TokensView.vue') },
     { path: '/mail', component: () => import('./views/MailView.vue') },
     { path: '/webhooks', component: () => import('./views/WebhooksView.vue') },
+    { path: '/usage', component: () => import('./views/UsageView.vue') },
     { path: '/audit', component: () => import('./views/AuditView.vue') },
     {
       path: '/projects/:project',

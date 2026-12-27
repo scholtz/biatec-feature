@@ -12,6 +12,7 @@ mod housekeeping;
 mod installation;
 mod keys;
 mod mail;
+mod metering;
 mod migrations;
 mod monitoring;
 mod organizations;

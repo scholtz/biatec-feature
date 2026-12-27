@@ -14,6 +14,7 @@ mod projects;
 mod schedules;
 pub mod scim;
 mod sign_in;
+mod usage;
 mod webhooks;
 
 use std::sync::Arc;
@@ -188,6 +189,8 @@ routes! {
     post "/edge-keys" installation::create_edge_key, private,
         "Create an edge key. The secret is returned once", installation::NewEdgeKey;
     delete "/edge-keys/{id}" installation::delete_edge_key, private, "Revoke an edge key";
+    get "/usage" usage::usage, private,
+        "What the organization has used: limits, evaluations, changes and messages of 30 days";
     get "/audit" installation::audit_log, private,
         "Audit log, newest first. Filters: project, target, environment, before, limit";
 

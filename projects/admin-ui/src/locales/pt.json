@@ -608,5 +608,21 @@
   "invitation.emailHint": "O convite é enviado para este endereço. O endereço não é guardado.",
   "invitation.mailSent": "O convite foi enviado por e-mail",
   "invitation.mailFailed": "O convite foi criado, mas não foi possível enviar o e-mail. Envie a ligação você mesmo.",
-  "mail.confirmDiscard": "Descartar as alterações não guardadas?"
+  "mail.confirmDiscard": "Descartar as alterações não guardadas?",
+  "usage.hint": "O que esta organização utilizou face aos seus limites e o que aconteceu nos últimos 30 dias.",
+  "usage.unlimited": "Esta organização não tem limites.",
+  "usage.limits": "Limites",
+  "usage.projects": "Projetos",
+  "usage.members": "Membros",
+  "usage.tokens": "Tokens de API",
+  "usage.invitations": "Convites abertos",
+  "usage.webhooks": "Webhooks",
+  "usage.flags": "flags",
+  "usage.evaluations": "Avaliações de flags",
+  "usage.evaluationsHint": "Avaliações comunicadas pelos seus edges, por dia.",
+  "usage.changes": "Alterações",
+  "usage.changesHint": "Entradas do registo de auditoria, por dia.",
+  "usage.mails": "E-mails",
+  "usage.mailsHint": "Mensagens enviadas por e-mail, por dia.",
+  "usage.none": "Nada nos últimos 30 dias."
 }

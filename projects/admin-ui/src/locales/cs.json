@@ -613,5 +613,21 @@
   "invitation.emailHint": "Pozvánka se pošle na tuto adresu. Adresa se neukládá.",
   "invitation.mailSent": "Pozvánka byla odeslána e-mailem",
   "invitation.mailFailed": "Pozvánka byla vytvořena, ale e-mail se nepodařilo odeslat. Odkaz pošlete sami.",
-  "mail.confirmDiscard": "Zahodit neuložené změny?"
+  "mail.confirmDiscard": "Zahodit neuložené změny?",
+  "usage.hint": "Co tato organizace využila oproti svým limitům a co se dělo za posledních 30 dní.",
+  "usage.unlimited": "Tato organizace nemá žádné limity.",
+  "usage.limits": "Limity",
+  "usage.projects": "Projekty",
+  "usage.members": "Členové",
+  "usage.tokens": "API tokeny",
+  "usage.invitations": "Otevřené pozvánky",
+  "usage.webhooks": "Webhooky",
+  "usage.flags": "příznaky",
+  "usage.evaluations": "Vyhodnocení příznaků",
+  "usage.evaluationsHint": "Vyhodnocení, která nahlásily vaše edge, po dnech.",
+  "usage.changes": "Změny",
+  "usage.changesHint": "Záznamy v auditním logu po dnech.",
+  "usage.mails": "E-maily",
+  "usage.mailsHint": "Zprávy odeslané e-mailem po dnech.",
+  "usage.none": "Za posledních 30 dní nic."
 }

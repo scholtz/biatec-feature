@@ -603,5 +603,21 @@
   "invitation.emailHint": "Undangan dikirim ke alamat ini. Alamat tidak disimpan.",
   "invitation.mailSent": "Undangan telah dikirim lewat e-mail",
   "invitation.mailFailed": "Undangan dibuat, tetapi e-mail tidak dapat dikirim. Kirim tautannya sendiri.",
-  "mail.confirmDiscard": "Buang perubahan yang belum disimpan?"
+  "mail.confirmDiscard": "Buang perubahan yang belum disimpan?",
+  "usage.hint": "Yang telah dipakai organisasi ini terhadap batasnya dan yang terjadi dalam 30 hari terakhir.",
+  "usage.unlimited": "Organisasi ini tidak memiliki batas.",
+  "usage.limits": "Batas",
+  "usage.projects": "Proyek",
+  "usage.members": "Anggota",
+  "usage.tokens": "Token API",
+  "usage.invitations": "Undangan terbuka",
+  "usage.webhooks": "Webhook",
+  "usage.flags": "flag",
+  "usage.evaluations": "Evaluasi flag",
+  "usage.evaluationsHint": "Evaluasi yang dilaporkan edge Anda, per hari.",
+  "usage.changes": "Perubahan",
+  "usage.changesHint": "Entri log audit, per hari.",
+  "usage.mails": "E-mail",
+  "usage.mailsHint": "Pesan yang dikirim lewat e-mail, per hari.",
+  "usage.none": "Tidak ada dalam 30 hari terakhir."
 }

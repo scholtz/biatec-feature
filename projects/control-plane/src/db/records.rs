@@ -23,6 +23,7 @@ macro_rules! records {
                 problem }
                 json { data };
             DueSchedule { id, project, title, series, approved, author } json { changes };
+            DayCount { day, count };
             EdgeCount { environment, online, behind };
             EdgeKeyRecord { id, environment, name, hint, created_by, created_at };
             EdgeRecord { environment, instance_id, version, seen_at, last_error,

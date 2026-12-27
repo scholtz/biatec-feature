@@ -608,5 +608,21 @@
   "invitation.emailHint": "Die Einladung wird an diese Adresse gesendet. Die Adresse wird nicht gespeichert.",
   "invitation.mailSent": "Die Einladung wurde per E-Mail gesendet",
   "invitation.mailFailed": "Die Einladung wurde erstellt, die E-Mail konnte aber nicht gesendet werden. Senden Sie den Link selbst.",
-  "mail.confirmDiscard": "Nicht gespeicherte Änderungen verwerfen?"
+  "mail.confirmDiscard": "Nicht gespeicherte Änderungen verwerfen?",
+  "usage.hint": "Was diese Organisation im Vergleich zu ihren Limits genutzt hat und was in den letzten 30 Tagen geschah.",
+  "usage.unlimited": "Diese Organisation hat keine Limits.",
+  "usage.limits": "Limits",
+  "usage.projects": "Projekte",
+  "usage.members": "Mitglieder",
+  "usage.tokens": "API-Tokens",
+  "usage.invitations": "Offene Einladungen",
+  "usage.webhooks": "Webhooks",
+  "usage.flags": "Flags",
+  "usage.evaluations": "Flag-Auswertungen",
+  "usage.evaluationsHint": "Auswertungen, die Ihre Edges gemeldet haben, pro Tag.",
+  "usage.changes": "Änderungen",
+  "usage.changesHint": "Einträge im Audit-Log pro Tag.",
+  "usage.mails": "E-Mails",
+  "usage.mailsHint": "Per E-Mail gesendete Nachrichten pro Tag.",
+  "usage.none": "Nichts in den letzten 30 Tagen."
 }

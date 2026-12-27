@@ -603,5 +603,21 @@
   "invitation.emailHint": "招待はこのアドレスに送信されます。アドレスは保存されません。",
   "invitation.mailSent": "招待をメールで送信しました",
   "invitation.mailFailed": "招待は作成されましたが、メールを送信できませんでした。リンクを自分で送ってください。",
-  "mail.confirmDiscard": "保存していない変更を破棄しますか？"
+  "mail.confirmDiscard": "保存していない変更を破棄しますか？",
+  "usage.hint": "この組織が上限に対してどれだけ使ったかと、直近 30 日の動きです。",
+  "usage.unlimited": "この組織に上限はありません。",
+  "usage.limits": "上限",
+  "usage.projects": "プロジェクト",
+  "usage.members": "メンバー",
+  "usage.tokens": "API トークン",
+  "usage.invitations": "未使用の招待",
+  "usage.webhooks": "Webhook",
+  "usage.flags": "フラグ",
+  "usage.evaluations": "フラグの評価",
+  "usage.evaluationsHint": "エッジが報告した評価の日別件数です。",
+  "usage.changes": "変更",
+  "usage.changesHint": "監査ログのエントリの日別件数です。",
+  "usage.mails": "メール",
+  "usage.mailsHint": "メールで送信したメッセージの日別件数です。",
+  "usage.none": "直近 30 日はありません。"
 }

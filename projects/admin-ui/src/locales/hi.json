@@ -608,5 +608,21 @@
   "invitation.emailHint": "आमंत्रण इसी पते पर भेजा जाता है। पता सहेजा नहीं जाता।",
   "invitation.mailSent": "आमंत्रण ईमेल से भेजा गया",
   "invitation.mailFailed": "आमंत्रण बन गया, लेकिन ईमेल नहीं भेजा जा सका। लिंक स्वयं भेजें।",
-  "mail.confirmDiscard": "बिना सहेजे बदलाव छोड़ दें?"
+  "mail.confirmDiscard": "बिना सहेजे बदलाव छोड़ दें?",
+  "usage.hint": "इस संगठन ने अपनी सीमाओं के मुकाबले क्या उपयोग किया और पिछले 30 दिनों में क्या हुआ।",
+  "usage.unlimited": "इस संगठन की कोई सीमा नहीं है।",
+  "usage.limits": "सीमाएँ",
+  "usage.projects": "प्रोजेक्ट",
+  "usage.members": "सदस्य",
+  "usage.tokens": "API टोकन",
+  "usage.invitations": "खुले आमंत्रण",
+  "usage.webhooks": "वेबहुक",
+  "usage.flags": "फ़्लैग",
+  "usage.evaluations": "फ़्लैग मूल्यांकन",
+  "usage.evaluationsHint": "आपके एज द्वारा बताए गए मूल्यांकन, दिन के अनुसार।",
+  "usage.changes": "बदलाव",
+  "usage.changesHint": "ऑडिट लॉग की प्रविष्टियाँ, दिन के अनुसार।",
+  "usage.mails": "ईमेल",
+  "usage.mailsHint": "ईमेल से भेजे गए संदेश, दिन के अनुसार।",
+  "usage.none": "पिछले 30 दिनों में कुछ नहीं।"
 }
