@@ -34,6 +34,7 @@
   "access.tokenCreated": "토큰을 만들었습니다",
   "access.tokens": "API 토큰",
   "access.tokensHint": "파이프라인과 스크립트에서 사용합니다.",
+  "access.ownTokensHint": "내 토큰은 내가 해당 역할을 가지고 있는 동안에만 작동하며, 내 역할보다 큰 권한을 가지지 않습니다.",
   "access.user": "사용자",
   "access.userCreated": "사용자를 만들었습니다. 이제 역할을 할당하세요.",
   "access.userDisabled": "사용자를 비활성화했습니다",

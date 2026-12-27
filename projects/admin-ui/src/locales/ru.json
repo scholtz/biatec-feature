@@ -34,6 +34,7 @@
   "access.tokenCreated": "Токен создан",
   "access.tokens": "Токены API",
   "access.tokensHint": "Для пайплайнов и скриптов.",
+  "access.ownTokensHint": "Ваши токены работают, только пока у вас есть ваша роль, и никогда не дают больше прав, чем у вас.",
   "access.user": "Пользователь",
   "access.userCreated": "Пользователь создан. Теперь назначьте ему роль.",
   "access.userDisabled": "Пользователь отключён",

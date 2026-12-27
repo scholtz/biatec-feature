@@ -34,6 +34,7 @@
   "access.tokenCreated": "令牌已创建",
   "access.tokens": "API 令牌",
   "access.tokensHint": "供流水线和脚本使用。",
+  "access.ownTokensHint": "您的令牌仅在您拥有该角色期间有效，且权限永远不会超过您自己的角色。",
   "access.user": "用户",
   "access.userCreated": "用户已创建。接下来请为其分配角色。",
   "access.userDisabled": "用户已停用",

@@ -76,13 +76,13 @@ macro_rules! records {
             SegmentRecord { project, key, name, description, version, updated_at } json { rule };
             SessionHolder { id, username, provider, organization };
             StoredConfig { version } json { config };
-            StoredToken { name, project, environment };
+            StoredToken { name, project, environment, owner };
             StoredSnapshot { schema_version, checksum, content, published_at };
             Waiting { series } json { changes };
             Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,
-                created_by, created_at, expires_at };
+                created_by, owner, created_at, expires_at };
             UsageRecord { environment, variant, day, count };
             UserRecord { id, provider, external_id, username, display_name,
                 disabled, created_at, last_login_at, last_organization, provisioned }

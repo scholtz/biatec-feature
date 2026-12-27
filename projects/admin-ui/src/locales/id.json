@@ -34,6 +34,7 @@
   "access.tokenCreated": "Token dibuat",
   "access.tokens": "Token API",
   "access.tokensHint": "Untuk pipeline dan skrip.",
+  "access.ownTokensHint": "Token Anda hanya berfungsi selama Anda memiliki peran Anda, dan tidak pernah dengan hak lebih dari peran Anda sendiri.",
   "access.user": "Pengguna",
   "access.userCreated": "Pengguna dibuat. Selanjutnya, tetapkan perannya.",
   "access.userDisabled": "Pengguna dinonaktifkan",

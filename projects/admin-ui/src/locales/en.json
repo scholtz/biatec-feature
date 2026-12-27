@@ -34,6 +34,7 @@
   "access.tokenCreated": "Token created",
   "access.tokens": "API tokens",
   "access.tokensHint": "For pipelines and scripts.",
+  "access.ownTokensHint": "Your tokens work only as long as you have your role, and never with more than your own role.",
   "access.user": "User",
   "access.userCreated": "User created. Give them a role next.",
   "access.userDisabled": "User disabled",

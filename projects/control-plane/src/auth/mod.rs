@@ -170,6 +170,32 @@ impl Principal {
         still.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role }))
     }
 
+    /// The person still has the role in the scope. Call this with the lock of the
+    /// organization before something outlasts their rights, like a token. The lock keeps others
+    /// from changing roles, so what is committed is what counts.
+    pub async fn still_holds(
+        &self,
+        tx: &mut dyn Access,
+        role: Role,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        let person = self.person.as_deref().and_then(|p| p.strip_prefix("user:"));
+        let person = person.and_then(|p| p.parse::<Uuid>().ok()).ok_or(Error::Unauthorized)?;
+        let held = tx.active_grants(person, &self.organization).await?;
+        let held: Vec<Grant> = held.into_iter().map(Grant::try_from).collect::<Result<_>>()?;
+        let covers = |scope: &Option<String>, wanted: Option<&str>| match scope {
+            None => true,
+            Some(scope) => Some(scope.as_str()) == wanted,
+        };
+        let holds = held.iter().any(|g| {
+            g.role >= role && covers(&g.project, project) && covers(&g.environment, environment)
+        });
+        holds
+            .then_some(())
+            .ok_or(Error::Forbidden(Message::RoleRequired { role: Part::from(Message::RoleAdmin) }))
+    }
+
     /// Reading needs any role that touches the project.
     pub fn require_view(&self, project: &str) -> Result<()> {
         let visible = self.owns(project)
@@ -270,13 +296,55 @@ impl TryFrom<GrantRecord> for Grant {
     }
 }
 
+/// What a token may do while its owner has rights: never more than the owner, so a token
+/// ends with the membership and gets smaller when the owner loses a role. Each right of the
+/// owner that overlaps the scope of the token gives one, the smaller role in the smaller scope.
+pub fn limited_to(token: &Grant, owner: &[Grant]) -> Vec<Grant> {
+    let narrower = |a: &Option<String>, b: &Option<String>| match (a, b) {
+        (None, other) | (other, None) => Some(other.clone()),
+        (Some(a), Some(b)) if a == b => Some(Some(a.clone())),
+        _ => None,
+    };
+    let mut limited: Vec<Grant> = owner
+        .iter()
+        .filter_map(|g| {
+            Some(Grant {
+                role: g.role.min(token.role),
+                project: narrower(&token.project, &g.project)?,
+                environment: narrower(&token.environment, &g.environment)?,
+            })
+        })
+        .collect();
+    limited.dedup();
+    limited
+}
+
 async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
     let token = accounts.token(&sha256(token)).await?.ok_or(Error::Unauthorized)?;
+    let own: Grant = token.grant.try_into()?;
+    let grants = match token.owner.as_deref() {
+        // Of a version that did not store the person.
+        None => vec![own],
+        Some(owner) => {
+            let person = owner.strip_prefix("user:").and_then(|id| id.parse::<Uuid>().ok());
+            let person = person.ok_or(Error::Unauthorized)?;
+            if !accounts.person_active(person).await? {
+                return Err(Error::Unauthorized);
+            }
+            let held = accounts.grants(person, &token.organization).await?;
+            let held: Vec<Grant> = held.into_iter().map(Grant::try_from).collect::<Result<_>>()?;
+            let limited = limited_to(&own, &held);
+            if limited.is_empty() {
+                return Err(Error::Unauthorized);
+            }
+            limited
+        }
+    };
     Ok(Principal {
         id: format!("token:{}", token.id),
         person: token.owner,
         name: format!("{} (token)", token.name),
-        grants: vec![token.grant.try_into()?],
+        grants,
         projects: accounts.projects_of(&token.organization).await?,
         turn: None,
         organization: token.organization,
@@ -618,6 +686,30 @@ mod tests {
         // The project of another organization, for an administrator.
         assert!(!admin.can(Role::Viewer, Some("c"), None) && admin.require_view("c").is_err());
         assert!(admin.require_operator().is_err());
+    }
+
+    #[test]
+    fn tokens_never_exceed_their_owner() {
+        let grant = |role, project: Option<&str>, environment: Option<&str>| Grant {
+            role,
+            project: project.map(Into::into),
+            environment: environment.map(Into::into),
+        };
+        let token = grant(Role::Admin, None, None);
+        // A smaller role of the owner makes the token smaller.
+        let owner = [grant(Role::Editor, None, None)];
+        assert_eq!(limited_to(&token, &owner), owner);
+        // A smaller scope of the owner too.
+        let owner = [grant(Role::Admin, Some("a"), None)];
+        assert_eq!(limited_to(&token, &owner), owner);
+        // A token of one project does not reach another project of the owner.
+        let token = grant(Role::Editor, Some("a"), Some("dev"));
+        let owner = [grant(Role::Admin, Some("b"), None), grant(Role::Viewer, Some("a"), None)];
+        assert_eq!(limited_to(&token, &owner), [grant(Role::Viewer, Some("a"), Some("dev"))]);
+        // Without any right of the owner nothing is left.
+        assert!(limited_to(&token, &[]).is_empty());
+        let owner = [grant(Role::Admin, Some("a"), Some("prod"))];
+        assert!(limited_to(&token, &owner).is_empty());
     }
 
     #[test]

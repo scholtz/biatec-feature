@@ -226,12 +226,20 @@ pub async fn delete_binding(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Administrators of the organization see and revoke all tokens, others only their own.
 pub async fn tokens(
     State(app): State<App>,
     principal: Principal,
 ) -> Result<Json<Vec<TokenRecord>>> {
-    principal.require(Role::Admin, None, None)?;
-    Ok(Json(app.db.tokens(&principal.organization).await?))
+    let all = principal.can(Role::Admin, None, None);
+    if !all && principal.grants.is_empty() {
+        return Err(Error::Forbidden(Message::RoleRequired { role: Message::RoleViewer.into() }));
+    }
+    let mut tokens = app.db.tokens(&principal.organization).await?;
+    if !all {
+        tokens.retain(|t| t.owner.is_some() && t.owner == principal.person);
+    }
+    Ok(Json(tokens))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -252,13 +260,17 @@ pub async fn create_token(
     principal: Principal,
     Body(body): Body<NewToken>,
 ) -> Result<Response> {
-    principal.require(Role::Admin, None, None)?;
+    // Everybody may create tokens for themselves, with at most their own role in the scope.
+    principal.require(body.role, body.project.as_deref(), body.environment.as_deref())?;
     // The new one would not have a known person either.
     let owner = principal.person.as_deref().ok_or(Error::Forbidden(Message::PersonUnknown))?;
     let token = secret("bft_");
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, body.project.as_deref()).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
+    // Whoever was removed meanwhile must not leave a token that works again with a new role.
+    principal
+        .still_holds(&mut *tx, body.role, body.project.as_deref(), body.environment.as_deref())
+        .await?;
     let id = Uuid::new_v4();
     let row = TokenToInsert {
         id,
@@ -295,11 +307,16 @@ pub async fn delete_token(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    principal.require(Role::Admin, None, None)?;
+    let all = principal.can(Role::Admin, None, None);
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_administrator(&mut *tx, None, None).await?;
     let token = tx.token(&principal.organization, id).await?;
+    if all {
+        principal.still_administrator(&mut *tx, None, None).await?;
+    } else if token.owner.is_none() || token.owner != principal.person {
+        // Others do not learn that it exists.
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
     tx.delete_token(id).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),

@@ -16,6 +16,9 @@ pub trait Accounts: Send + Sync {
     /// Those of the person, and of their directory groups. Always in the same order.
     async fn grants(&self, person: Uuid, organization: &str) -> Result<Vec<GrantRecord>>;
 
+    /// Whether the person exists and may sign in. The tokens of others do not work.
+    async fn person_active(&self, person: Uuid) -> Result<bool>;
+
     async fn projects_of(&self, organization: &str) -> Result<Vec<String>>;
 
     async fn end_session(&self, hash: &[u8]) -> Result<()>;

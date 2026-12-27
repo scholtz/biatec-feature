@@ -34,6 +34,7 @@
   "access.tokenCreated": "टोकन बनाया गया",
   "access.tokens": "API टोकन",
   "access.tokensHint": "पाइपलाइन और स्क्रिप्ट के लिए।",
+  "access.ownTokensHint": "आपके टोकन तभी तक काम करते हैं जब तक आपके पास आपकी भूमिका है, और कभी आपकी अपनी भूमिका से अधिक अधिकारों के साथ नहीं।",
   "access.user": "यूज़र",
   "access.userCreated": "यूज़र बनाया गया। अब उसे कोई रोल दें।",
   "access.userDisabled": "यूज़र अक्षम किया गया",

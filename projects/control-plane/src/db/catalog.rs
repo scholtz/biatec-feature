@@ -95,6 +95,9 @@ pub struct TokenRecord {
     pub environment: Option<String>,
     pub organization: String,
     pub created_by: String,
+    /// Those who may not manage all tokens see only their own.
+    #[serde(skip)]
+    pub owner: Option<String>,
     pub created_at: Timestamp,
     pub expires_at: Option<Timestamp>,
 }
