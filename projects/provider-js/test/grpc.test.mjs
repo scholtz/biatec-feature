@@ -95,3 +95,17 @@ test('stopping ends the connection and nothing is reported after it', async () =
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(seen.failures, []);
 });
+
+test('a line break after the key is left out, and settings that cannot be used are a refusal', async () => {
+  const requests = [];
+  const server = await serve((call) => { requests.push(call.metadata.getMap()); call.write({ flagConfiguration: '{}' }); });
+  const { seen, stop } = watch(new GrpcSource({ address: server.address, key: 'k\n' }));
+  await until(() => seen.snapshots.length === 1);
+  stop();
+  assert.equal(requests[0].authorization, 'Bearer k');
+  const broken = watch(new GrpcSource({ address: server.address, key: 'k', project: 'a\nb' }));
+  server.stop();
+  assert.equal(broken.seen.failures.length, 1);
+  assert.equal(broken.seen.failures[0].refused, true);
+  assert.match(broken.seen.failures[0].message, /settings cannot be used/);
+});

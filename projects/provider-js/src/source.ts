@@ -50,6 +50,11 @@ const REFUSED = new Set<number>([
   grpc.status.UNAUTHENTICATED,
 ]);
 
+// The flags of a large project; the default of 4 MiB would let it fail for good.
+const MAX_MESSAGE = 128 * 1024 * 1024;
+// A stream that lasted this long was working: the next failure starts again with the short pause.
+const STABLE = 10_000;
+
 const definition = loader.loadSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'proto', 'sync.proto'), {
   keepCase: false,
   defaults: true,
@@ -80,13 +85,21 @@ export class GrpcSource implements FlagSource {
 
   watch(listener: SourceListener, signal: AbortSignal): void {
     const { options } = this;
-    const credentials = options.tls
-      ? grpc.credentials.createSsl(typeof options.tls === 'object' ? options.tls.rootCerts : undefined)
-      : grpc.credentials.createInsecure();
-    const client = new FlagSyncService(options.address, credentials, { 'grpc.keepalive_time_ms': 30_000 });
+    let client: grpc.Client;
     const metadata = new grpc.Metadata();
-    metadata.set('authorization', `Bearer ${options.key}`);
-    if (options.project) metadata.set('flagd-selector', `flagSetId=${options.project}`);
+    try {
+      const credentials = options.tls
+        ? grpc.credentials.createSsl(typeof options.tls === 'object' ? options.tls.rootCerts : undefined)
+        : grpc.credentials.createInsecure();
+      client = new FlagSyncService(options.address, credentials, { 'grpc.keepalive_time_ms': 30_000, 'grpc.max_receive_message_length': MAX_MESSAGE });
+      // A key from a file often ends with a line break, which a header cannot hold.
+      metadata.set('authorization', `Bearer ${options.key.trim()}`);
+      if (options.project) metadata.set('flagd-selector', `flagSetId=${options.project}`);
+    } catch (error) {
+      // The settings are wrong, and nothing will make them right. Not a matter of the network.
+      listener.failure({ refused: true, message: `the settings cannot be used: ${(error as Error).message}` });
+      return;
+    }
 
     let stream: grpc.ClientReadableStream<unknown> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -103,19 +116,20 @@ export class GrpcSource implements FlagSource {
     };
     const open = () => {
       if (signal.aborted) return;
-      const current = client.syncFlags({ providerId: '' }, metadata) as grpc.ClientReadableStream<unknown>;
+      const current = (client as unknown as { syncFlags(request: object, metadata: grpc.Metadata): grpc.ClientReadableStream<unknown> }).syncFlags({ providerId: '' }, metadata);
       stream = current;
+      const opened = Date.now();
       // An error is followed by the end of the stream: one failure, one retry.
       let over = false;
       const fail = (failure: Failure) => {
         if (over || signal.aborted) return;
         over = true;
+        if (Date.now() - opened >= STABLE) pause = options.backoff ?? 500;
         listener.failure(failure);
         retry();
       };
       current.on('data', (message: { flagConfiguration: string; syncContext?: unknown }) => {
         if (over) return;
-        pause = options.backoff ?? 500;
         const context = message.syncContext ? fromStruct(message.syncContext as ProtoStruct) : undefined;
         listener.snapshot({ flags: message.flagConfiguration, context });
       });

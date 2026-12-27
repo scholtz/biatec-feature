@@ -44,6 +44,7 @@ export interface Parts {
 
 const DEFAULT_CONNECT_TIMEOUT = 2000;
 const DEFAULT_REFRESH = 5 * 60_000;
+const FUTURE_TOLERANCE = 60_000;
 
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
 
@@ -88,6 +89,7 @@ export class BiatecFeatureProvider implements Provider {
   private copyRead?: Promise<void>;
   private current?: Snapshot;
   private refresher?: ReturnType<typeof setInterval>;
+  private connectTimer?: ReturnType<typeof setTimeout>;
   private lastSaved = '';
   private saving: Promise<unknown> = Promise.resolve();
 
@@ -107,21 +109,29 @@ export class BiatecFeatureProvider implements Provider {
   async initialize(): Promise<void> {
     if (this.abort) return this.first.promise;
     this.abort = new AbortController();
-    const timeout = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
+    this.connectTimer = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
     if (this.store) {
+      // Often enough for the age of a copy to mean something.
+      const { maxAge, refresh } = this.options.copy ?? {};
       this.refresher = setInterval(() => {
         if (this.phase === 'ready' && this.current) this.save(this.current, true);
-      }, this.options.copy?.refresh ?? DEFAULT_REFRESH);
+      }, refresh ?? Math.min(DEFAULT_REFRESH, (maxAge ?? Infinity) / 4));
       (this.refresher as { unref?: () => void }).unref?.();
     }
-    this.source.watch(
-      { snapshot: (snapshot) => this.received(snapshot), failure: (failure) => this.failed(failure) },
-      this.abort.signal,
-    );
+    try {
+      this.source.watch(
+        { snapshot: (snapshot) => this.received(snapshot), failure: (failure) => this.failed(failure) },
+        this.abort.signal,
+      );
+    } catch (error) {
+      // A source that cannot even start leaves nothing running.
+      await this.onClose();
+      throw error;
+    }
     try {
       await this.first.promise;
     } finally {
-      clearTimeout(timeout);
+      clearTimeout(this.connectTimer);
     }
   }
 
@@ -129,6 +139,9 @@ export class BiatecFeatureProvider implements Provider {
     this.abort?.abort();
     this.abort = undefined;
     clearInterval(this.refresher);
+    clearTimeout(this.connectTimer);
+    // Somebody who still waits for the start is told.
+    this.first.reject(new GeneralError('the provider was closed'));
     await this.saving;
     // A provider that is started again starts from nothing.
     this.core = new FlagdCore(undefined, this.logger);
@@ -189,7 +202,7 @@ export class BiatecFeatureProvider implements Provider {
       this.context = {};
       this.current = undefined;
       this.lastSaved = '';
-      void this.store?.clear();
+      this.clear();
       if (before === 'starting') this.first.reject(new GeneralError(`the edge refuses this key: ${failure.message}`));
       else if (before !== 'error') this.events.emit(ProviderEvents.Error, { message: failure.message });
     } else if (this.phase === 'starting') {
@@ -203,7 +216,7 @@ export class BiatecFeatureProvider implements Provider {
   /** The start has waited long enough. */
   private async giveUp(): Promise<void> {
     await this.useCopy();
-    if (this.phase !== 'starting') return;
+    if (this.phase !== 'starting' || !this.abort) return;
     this.phase = 'error';
     this.first.reject(new GeneralError(`the edge cannot be reached within ${this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT} ms${this.store ? ', and there is no usable copy of the flags' : ''}`));
   }
@@ -217,7 +230,7 @@ export class BiatecFeatureProvider implements Provider {
 
   private async startFromCopy(store: CopyStore): Promise<void> {
     const saved = await store.read();
-    if (this.phase !== 'starting') return;
+    if (this.phase !== 'starting' || !this.abort) return;
     if (!saved) {
       this.logger.warn('Biatec Feature: there is no copy of the flags to start from');
       return;
@@ -242,13 +255,21 @@ export class BiatecFeatureProvider implements Provider {
 
   private expired(saved: Saved): boolean {
     const { maxAge } = this.options.copy ?? {};
-    if (maxAge === undefined || this.now() - saved.savedAt <= maxAge) return false;
+    const age = this.now() - saved.savedAt;
+    // A time in the future is a clock that went wrong, or a file that somebody made.
+    if (maxAge === undefined || (age <= maxAge && age >= -FUTURE_TOLERANCE)) return false;
     this.logger.warn('Biatec Feature: the copy of the flags is too old to use');
     return true;
   }
 
   private fingerprint(snapshot: Snapshot): string {
     return JSON.stringify([snapshot.flags, snapshot.context ?? null]);
+  }
+
+  /** Deletes the copy after the writes that are on their way, so that none of them brings it back. */
+  private clear(): void {
+    const { store } = this;
+    if (store) this.saving = this.saving.then(() => store.clear());
   }
 
   private save(snapshot: Snapshot, always = false): void {

@@ -274,3 +274,50 @@ test('a provider that was closed starts again from nothing', async () => {
   await again;
   assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).value, 'hello');
 });
+
+test('closing during the start ends the start, and nothing happens after it', async () => {
+  const source = new FakeSource();
+  const store = new FakeStore({ flags: flags(), savedAt: 1 });
+  const provider = make(source, store);
+  const pending = provider.initialize();
+  await provider.onClose();
+  await assert.rejects(pending, /closed/);
+  // The time of the start passes: the closed provider does not start from the copy.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).reason, 'ERROR');
+  // And it can be started again.
+  const again = provider.initialize();
+  source.snapshot(flags());
+  await again;
+  assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).value, 'hello');
+  await provider.onClose();
+});
+
+test('a copy that is being written when the edge refuses does not come back', async () => {
+  const source = new FakeSource();
+  const store = new FakeStore();
+  store.slow = 40;
+  const { ready } = await start(make(source, store));
+  source.snapshot(flags());
+  await ready;
+  source.refused('revoked');
+  await until(() => store.cleared === 1);
+  assert.equal(store.saved, undefined);
+  assert.equal(store.writes.length, 1, 'the write finished first, and then the copy was deleted');
+});
+
+test('a copy from the future is too old, too', async () => {
+  const store = new FakeStore({ flags: flags(), savedAt: 10 * 24 * 3600_000 });
+  const provider = new BiatecFeatureProvider({ ...options, copy: { directory: 'unused', maxAge: 3600_000 } }, { source: new FakeSource(), store, now: () => 1000 });
+  const { client, ready } = await start(provider);
+  await ready;
+  assert.equal(client.providerStatus, ProviderStatus.ERROR);
+});
+
+test('a source that cannot start does not leave anything running', async () => {
+  const source = { watch() { throw new Error('no'); } };
+  const provider = make(source, new FakeStore());
+  await assert.rejects(provider.initialize(), /no/);
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).reason, 'ERROR');
+});

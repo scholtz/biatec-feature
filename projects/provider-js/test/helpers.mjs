@@ -28,6 +28,7 @@ export class FakeStore {
   async read() { return this.saved; }
   async write(snapshot) {
     if (this.failing) throw new Error(this.failing);
+    if (this.slow) await new Promise((resolve) => setTimeout(resolve, this.slow));
     this.writes.push(snapshot);
     this.saved = { ...snapshot, savedAt: 1 };
   }
