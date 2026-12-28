@@ -3,12 +3,14 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { request } from '../api';
 import { all, loadBilling, overview, status } from '../billing';
 import type { Invoice } from '../billing';
-import { attempt, isOperator, state } from '../state';
+import { attempt, can, isOperator, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import { Rich, day, language, number, t } from '../i18n';
 
+// What the server asks of the operator.
+const operator = computed(() => isOperator.value && can('admin'));
 const offered = computed(() => (overview.value.offered ? overview.value : null));
-const invoices = computed(() => (isOperator.value ? all.value : (offered.value?.invoices ?? [])));
+const invoices = computed(() => (operator.value ? all.value : (offered.value?.invoices ?? [])));
 const money = (cents: number) => number(cents / 100, { style: 'currency', currency: 'EUR' });
 const countryName = (code: string) => new Intl.DisplayNames(language.value, { type: 'region' }).of(code) ?? code;
 const tiers = computed(() => {
@@ -121,33 +123,33 @@ const tone = { creditNote: '', corrected: '', paid: 'on', overdue: 'bad', open: 
       <div><button class="primary" :disabled="busy">{{ t('common.save') }}</button></div>
     </form>
   </template>
-  <section v-if="offered || isOperator" class="panel pad stack">
-    <h2>{{ isOperator ? t('billing.allInvoices') : t('billing.invoices') }}</h2>
+  <section v-if="offered || operator" class="panel pad stack">
+    <h2>{{ operator ? t('billing.allInvoices') : t('billing.invoices') }}</h2>
     <p v-if="!invoices.length" class="muted">{{ t('billing.noInvoices') }}</p>
     <div v-else class="scroll">
       <table>
         <thead>
           <tr>
             <th>{{ t('billing.number') }}</th>
-            <th v-if="isOperator">{{ t('billing.customer') }}</th>
+            <th v-if="operator">{{ t('billing.customer') }}</th>
             <th>{{ t('billing.period') }}</th>
             <th>{{ t('billing.issued') }}</th>
             <th>{{ t('billing.due') }}</th>
             <th class="number">{{ t('billing.sum') }}</th>
             <th>{{ t('common.status') }}</th>
-            <th v-if="isOperator" />
+            <th v-if="operator" />
           </tr>
         </thead>
         <tbody>
           <tr v-for="i in invoices" :key="i.id">
             <td><RouterLink :to="`/billing/invoices/${i.id}`" class="mono">{{ i.number }}</RouterLink></td>
-            <td v-if="isOperator">{{ i.document.buyer.company }}<br /><span class="muted mono">{{ i.organization }}</span></td>
+            <td v-if="operator">{{ i.document.buyer.company }}<br /><span class="muted mono">{{ i.organization }}</span></td>
             <td class="mono">{{ i.period }}</td>
             <td>{{ day(i.issued_on) }}</td>
             <td>{{ day(i.due_on) }}</td>
             <td class="number">{{ money(i.amount_cents) }}</td>
             <td><span class="tag" :class="tone[status(i, invoices)]">{{ t(`billing.${status(i, invoices)}`) }}</span></td>
-            <td v-if="isOperator" class="actions">
+            <td v-if="operator" class="actions">
               <button v-if="['open', 'overdue'].includes(status(i, invoices))" class="quiet" :disabled="busy" @click="paid(i)">{{ t('billing.markPaid') }}</button>
               <button v-if="!['creditNote', 'corrected'].includes(status(i, invoices))" class="quiet" :disabled="busy" @click="correct(i)">{{ t('billing.credit') }}</button>
             </td>
@@ -158,7 +160,7 @@ const tone = { creditNote: '', corrected: '', paid: 'on', overdue: 'bad', open: 
   </section>
   <ModalDialog v-if="correcting" :title="`${t('billing.credit')}: ${correcting.number}`" @close="correcting = null">
     <form class="stack" @submit.prevent="credit">
-      <label class="field">{{ t('billing.reason') }}<textarea v-model="reason" rows="3" maxlength="500" required /></label>
+      <label class="field">{{ t('billing.reason') }}<!-- The server takes one line. --><input v-model="reason" maxlength="500" required /></label>
       <div><button class="primary" :disabled="busy">{{ t('billing.credit') }}</button></div>
     </form>
   </ModalDialog>

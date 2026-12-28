@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { all, loadBilling, overview } from '../billing';
 import { attempt } from '../state';
 import { t } from '../i18n';
 
 const props = defineProps<{ id: string }>();
 const invoice = computed(() => (overview.value.offered ? overview.value.invoices : all.value).find((i) => i.id === props.id));
-onMounted(() => attempt(loadBilling));
+const loaded = ref(false);
+onMounted(async () => (loaded.value = await attempt(loadBilling)));
 
 // The document is in Slovak and English for everybody, as it was issued. It is not a part of the GUI.
 const money = (cents: number) => (cents / 100).toLocaleString('sk-SK', { style: 'currency', currency: 'EUR' });
@@ -20,6 +21,7 @@ const print = () => window.print();
     <RouterLink to="/billing" class="button">{{ t('billing.back') }}</RouterLink>
     <button v-if="invoice" class="primary" @click="print">{{ t('billing.print') }}</button>
   </div>
+  <p v-if="loaded && !invoice" class="note" role="status">{{ t('notFound.title') }}</p>
   <article v-if="invoice" class="panel pad stack invoice" lang="sk" dir="ltr">
     <h1>{{ invoice.corrects ? `Dobropis / Credit note ${invoice.number}` : `Faktúra / Invoice ${invoice.number}` }}</h1>
     <p v-if="invoice.corrects">Opravuje faktúru / Corrects invoice {{ invoice.corrects }}<template v-if="invoice.document.reason">: {{ invoice.document.reason }}</template></p>

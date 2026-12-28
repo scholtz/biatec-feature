@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { ApiError, get } from './api';
-import { getNew, isOperator, permits, state } from './state';
+import { can, getNew, isOperator, permits, state } from './state';
 
 export interface Account {
   company: string;
@@ -71,6 +71,7 @@ export const overview = ref<Overview>({ offered: false });
 export const all = ref<Invoice[]>([]);
 
 let asked = 0;
+let shown = 0;
 /** Only administrators of an organization see any of this. */
 export async function loadBilling() {
   const turn = ++asked;
@@ -86,10 +87,11 @@ export async function loadBilling() {
           throw error;
         })
       : ({ offered: false } as Overview),
-    may && operator ? getNew<Invoice>('/all-invoices') : [],
+    operator && can('admin') ? getNew<Invoice>('/all-invoices') : [],
   ]);
   // A slower answer must not bring back the data of an earlier state.
-  if (turn !== asked) return;
+  if (turn < shown) return;
+  shown = turn;
   overview.value = own;
   all.value = others;
 }
