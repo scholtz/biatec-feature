@@ -660,5 +660,7 @@
   "roles.save": "Rolü kaydet",
   "roles.saved": "Rol kaydedildi",
   "roles.confirmDelete": "Bu rol silinsin mi? Yalnızca kimsede yoksa mümkündür.",
-  "roles.beyond": "Bu rolde sahip olmadığınız izinler var."
+  "roles.beyond": "Bu rolde sahip olmadığınız izinler var.",
+  "action.custom_role.save": "Rol tanımlandı",
+  "action.custom_role.delete": "Rol silindi"
 }
