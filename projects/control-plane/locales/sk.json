@@ -118,5 +118,10 @@
   "TooManySteps": "cielenie flagu '{flag}' potrebuje priveľa krokov",
   "UnknownEvaluator": "neznámy evaluátor '{name}'",
   "OneOperatorRequired": "pravidlo musí mať práve jeden operátor",
-  "UnknownOperator": "neznámy operátor '{operator}'"
+  "UnknownOperator": "neznámy operátor '{operator}'",
+  "BillingNotOffered": "fakturácia nie je na tejto inštalácii nastavená",
+  "TermsRequired": "na zadanie fakturačných údajov prijmite podmienky",
+  "BillingCountry": "fakturovať možno len zákazníkom v týchto krajinách: {countries}",
+  "InvalidBillingField": "'{field}' chýba, je príliš dlhé alebo neplatné",
+  "InvoiceClosed": "táto faktúra je už uhradená alebo opravená, alebo je to dobropis"
 }

@@ -58,6 +58,7 @@ impl Locks for Session {
         let number: i64 = match task {
             Task::Setup => 0x6269_6174_6563,
             Task::CreateOrganization => 0x6f72_6773,
+            Task::Invoicing => 0x696e_766f,
         };
         sqlx::query("select pg_advisory_xact_lock($1)").bind(number).execute(&mut *self.0).await?;
         Ok(())

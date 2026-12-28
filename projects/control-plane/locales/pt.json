@@ -118,5 +118,10 @@
   "TooManySteps": "a segmentação do flag '{flag}' precisa de etapas demais",
   "UnknownEvaluator": "avaliador '{name}' desconhecido",
   "OneOperatorRequired": "uma regra deve ter exatamente um operador",
-  "UnknownOperator": "operador '{operator}' desconhecido"
+  "UnknownOperator": "operador '{operator}' desconhecido",
+  "BillingNotOffered": "a faturação não está configurada nesta instalação",
+  "TermsRequired": "aceite os termos para introduzir os dados de faturação",
+  "BillingCountry": "só é possível faturar clientes destes países: {countries}",
+  "InvalidBillingField": "'{field}' está em falta, é demasiado longo ou não é válido",
+  "InvoiceClosed": "esta fatura já está paga ou corrigida, ou é uma nota de crédito"
 }

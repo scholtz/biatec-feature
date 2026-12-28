@@ -42,6 +42,8 @@ pub enum Task {
     Setup,
     /// Creating organizations, which count each other.
     CreateOrganization,
+    /// Issuing invoices, whose numbers have no gaps.
+    Invoicing,
 }
 
 /// Numbers that limits are compared with.

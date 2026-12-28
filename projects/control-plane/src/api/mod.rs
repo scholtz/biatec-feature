@@ -4,6 +4,7 @@
 //! disagree.
 
 mod access;
+mod billing;
 mod experiments;
 mod flags;
 mod installation;
@@ -192,6 +193,16 @@ routes! {
     delete "/edge-keys/{id}" installation::delete_edge_key, private, "Revoke an edge key";
     get "/usage" usage::usage, private,
         "What the organization has used: limits, API requests, evaluations, changes and messages of 30 days";
+    get "/billing" billing::overview, private,
+        "Prices, billing details, the month so far and the invoices of the organization";
+    put "/billing/account" billing::save, private,
+        "Enter or change the billing details of the organization", billing::NewAccount;
+    get "/all-invoices" billing::all, private,
+        "Invoices of all organizations, for the operator";
+    post "/all-invoices/{id}/paid" billing::paid, private,
+        "Mark an invoice as paid. For the operator";
+    post "/all-invoices/{id}/credit" billing::credit, private,
+        "Correct an invoice with a credit note. For the operator", billing::Correction;
     get "/audit" installation::audit_log, private,
         "Audit log, newest first. Filters: project, target, environment, before, limit";
 

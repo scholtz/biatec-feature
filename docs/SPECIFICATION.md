@@ -4,7 +4,7 @@ Version 1.0 (phase 1). Licence: MIT. Website: https://feature.biatec.io
 
 ## 1. Purpose
 
-Biatec Feature is a free, self-hosted feature management platform for enterprises. It provides feature flags, targeting, progressive rollout and A/B testing. There is one edition: no paid tier, no seat, project, environment or request limits, and no licence key.
+Biatec Feature is a feature management platform for enterprises, free to host yourself. It provides feature flags, targeting, progressive rollout and A/B testing. There is one edition: self-hosted it has no paid tier, no seat, project, environment or request limits, and no licence key. The hosted service is paid by API requests (4.15) and limits what an organization can create (4.9).
 
 Applications integrate through **OpenFeature** and unmodified community providers. We do not require a proprietary SDK, so moving to or away from Biatec Feature is a provider configuration change.
 
@@ -302,6 +302,16 @@ The control plane sends messages by e-mail, for now invitations: an administrato
 - Each message has a text for each of the 17 languages. An administrator of the organization (permission `organization_manage`) changes the subject and the text per language in the GUI, sees a preview, and restores the original. Placeholders in `{}` (`organization`, `inviter`, `role`, `days`, `link`) are filled in as plain text: values are escaped in the HTML part, nothing is evaluated, and `{link}` is required in an invitation.
 - The link points to `PUBLIC_URL` and carries the secret after `#`, so it is in no server log.
 - Every message ends with a line that the organization cannot change: who sent it, and that the text is the organization's. A new organization sends no mail in its first 24 hours. An organization sends at most 20 messages a day (the operator's own organization has no limit), counted in the audit log as `mail`.
+
+### 4.15 Billing
+
+The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.
+
+**Price.** Per calendar month in UTC and organization, from the sums of API requests (4.7). Graduated: the first 10,000 are free, then EUR 5 for a million up to 10 million, EUR 3 up to 50 million and EUR 1 above. Each tier is rounded down to a cent. An amount below EUR 1 is not invoiced. All of this is configuration. A month that is over is settled once, with an invoice or without, so that a later change of prices does not reach it.
+
+**Customers** are businesses. A person with the right to manage the organization enters the company, its address, country and numbers and accepts the terms; API tokens cannot. Only requests from that day on are billed.
+
+**Invoices** are issued once for each finished month, from the third day of the next one, also for up to six months that were missed. A lock makes replicas issue them one after the other, so that the numbers of a year have no gaps. An invoice keeps seller, buyer and prices as they were and never changes; only its payment is noted. A mistake is corrected with a credit note for the whole of it. Invoices are never deleted. When an organization is deleted, its account and request counts are kept under a name that no organization can have, so that the last month is still billed and a new organization with the same key starts anew.
 
 ## 5. Non-functional requirements
 

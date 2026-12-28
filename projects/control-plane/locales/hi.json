@@ -118,5 +118,10 @@
   "TooManySteps": "फ़्लैग '{flag}' की टारगेटिंग को बहुत अधिक चरणों की ज़रूरत है",
   "UnknownEvaluator": "अज्ञात इवैल्युएटर '{name}'",
   "OneOperatorRequired": "नियम में ठीक एक ऑपरेटर होना चाहिए",
-  "UnknownOperator": "अज्ञात ऑपरेटर '{operator}'"
+  "UnknownOperator": "अज्ञात ऑपरेटर '{operator}'",
+  "BillingNotOffered": "इस इंस्टॉलेशन पर बिलिंग सेट नहीं है",
+  "TermsRequired": "बिलिंग विवरण भरने के लिए शर्तें स्वीकार करें",
+  "BillingCountry": "बिल केवल इन देशों के ग्राहकों को दिया जा सकता है: {countries}",
+  "InvalidBillingField": "'{field}' नहीं भरा गया, बहुत लंबा है या मान्य नहीं है",
+  "InvoiceClosed": "यह बिल पहले ही चुकाया या सुधारा जा चुका है, या यह क्रेडिट नोट है"
 }

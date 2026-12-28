@@ -200,6 +200,8 @@ async fn lock_everything(tx: &mut dyn Transaction, organization: &str) -> Result
 }
 
 async fn erase(tx: &mut dyn Transaction, organization: &str) -> Result<()> {
+    // What it owes stays, under a name that no organization can have.
+    tx.set_aside_billing(organization, &format!("~{}", Uuid::new_v4().simple())).await?;
     tx.delete_organization(organization).await?;
     Ok(tx.announce().await?)
 }

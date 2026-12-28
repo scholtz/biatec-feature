@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use biatec_signing::Signer;
 
 use crate::api::scim;
+use crate::billing::{self, Prices, Seller, Vat};
 use crate::mail::{MailConfig, Provider};
 use crate::webhooks::Targets;
 
@@ -34,6 +35,8 @@ pub struct Config {
     pub providers: ProviderConfig,
     /// `MAIL_PROVIDER`: `smtp` or `sendgrid`. `None` sends no messages.
     pub mail: Option<MailConfig>,
+    /// `BILLING_IBAN` and the settings of `billing_from_env`. `None` bills nobody.
+    pub billing: Option<billing::Settings>,
 }
 
 /// The providers that people sign in with, besides the local accounts.
@@ -156,6 +159,78 @@ fn mail_from_env() -> Result<Option<MailConfig>> {
     };
     required("PUBLIC_URL")?;
     Ok(Some(MailConfig { provider, from: required("MAIL_FROM")?, name: var("MAIL_FROM_NAME") }))
+}
+
+fn number<T: FromStr>(name: &str, default: T) -> Result<T> {
+    match var(name) {
+        None => Ok(default),
+        Some(value) => value.parse().ok().with_context(|| format!("{name} is not a number")),
+    }
+}
+
+fn not_negative(name: &str, default: i64) -> Result<i64> {
+    let value = number(name, default)?;
+    if value < 0 {
+        bail!("{name} must not be negative");
+    }
+    Ok(value)
+}
+
+/// `BILLING_IBAN` turns billing on. It needs the seller, `BILLING_SELLER_NAME`, `_ADDRESS`
+/// and `_ID`, and the addresses of the terms and the privacy statement.
+fn billing_from_env() -> Result<Option<billing::Settings>> {
+    let Some(iban) = var("BILLING_IBAN") else { return Ok(None) };
+    for name in ["TERMS_URL", "PRIVACY_URL", "PUBLIC_URL"] {
+        required(name)?;
+    }
+    let optional = |name: &str| var(name).unwrap_or_default();
+    let vat = match var("BILLING_VAT").as_deref() {
+        None | Some("none") => Vat::None,
+        Some("7a") => Vat::Registered7a,
+        // A payer of VAT has to add it, which this program does not do.
+        Some(other) => bail!("BILLING_VAT must be none or 7a, not '{other}'"),
+    };
+    let vat_id = optional("BILLING_SELLER_VAT_ID");
+    if vat == Vat::Registered7a && vat_id.is_empty() {
+        bail!("BILLING_SELLER_VAT_ID is required with BILLING_VAT=7a");
+    }
+    let countries: Vec<String> = var("BILLING_COUNTRIES")
+        .unwrap_or_else(|| "SK".into())
+        .split(',')
+        .map(|country| country.trim().to_ascii_uppercase())
+        .collect();
+    if countries.iter().any(|c| c.len() != 2 || !c.bytes().all(|b| b.is_ascii_uppercase())) {
+        bail!("BILLING_COUNTRIES must be codes of two letters, such as SK,CZ");
+    }
+    if vat == Vat::None && countries.iter().any(|country| country != "SK") {
+        bail!("BILLING_COUNTRIES: a sale to another country needs BILLING_VAT=7a");
+    }
+    let prices = Prices::default();
+    let tiers = match var("BILLING_PRICES") {
+        None => prices.tiers,
+        Some(text) => Prices::parse_tiers(&text).context("BILLING_PRICES is invalid")?,
+    };
+    Ok(Some(billing::Settings {
+        seller: Seller {
+            name: required("BILLING_SELLER_NAME")?,
+            address: required("BILLING_SELLER_ADDRESS")?,
+            registration_id: required("BILLING_SELLER_ID")?,
+            tax_id: optional("BILLING_SELLER_TAX_ID"),
+            vat_id,
+            register: optional("BILLING_SELLER_REGISTER"),
+            iban,
+            swift: optional("BILLING_SWIFT"),
+        },
+        vat,
+        countries,
+        due_days: number("BILLING_DUE_DAYS", 14)?,
+        prices: Prices {
+            free: not_negative("BILLING_FREE_REQUESTS", prices.free)?,
+            tiers,
+            minimum_cents: not_negative("BILLING_MINIMUM_CENTS", prices.minimum_cents)?,
+        },
+        note: optional("BILLING_NOTE"),
+    }))
 }
 
 fn required(name: &str) -> Result<String> {
@@ -355,6 +430,7 @@ impl Config {
             },
             providers: ProviderConfig { ldap, oidc, github },
             mail: mail_from_env()?,
+            billing: billing_from_env()?,
         })
     }
 }

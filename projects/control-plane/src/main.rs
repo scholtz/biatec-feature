@@ -7,6 +7,7 @@ use biatec_control_plane::auth::{Providers, github::Github, ldap::Ldap, oidc::Oi
 use biatec_control_plane::db::{self, Database};
 use biatec_control_plane::{
     App, api,
+    billing::Issuer,
     config::{Config, ProviderConfig, signer_from_env},
     grpc::SyncApi,
     hub::Hub,
@@ -79,7 +80,12 @@ async fn main() -> Result<()> {
         clock,
         webhook_targets: config.webhook_targets,
         mailer: mail::build(config.mail).context("MAIL_PROVIDER")?,
+        billing: config.billing.map(Arc::new),
     };
+    if let Some(settings) = app.billing.clone() {
+        let issuer = Issuer { db: db.clone(), settings, clock: app.clock.clone() };
+        background.spawn(Arc::new(issuer).run());
+    }
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {
         let stop = stop.clone();

@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod billing;
 pub mod change;
 pub mod compile;
 pub mod config;
@@ -38,6 +39,8 @@ pub struct App {
     pub clock: Arc<dyn Clock>,
     pub webhook_targets: webhooks::Targets,
     pub mailer: Arc<dyn mail::Mailer>,
+    /// `None` when the service is free, as on a self-hosted installation.
+    pub billing: Option<Arc<billing::Settings>>,
 }
 
 /// `ring` builds without extra tools on all platforms. Its lack of

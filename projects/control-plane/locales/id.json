@@ -118,5 +118,10 @@
   "TooManySteps": "penargetan flag '{flag}' memerlukan terlalu banyak langkah",
   "UnknownEvaluator": "evaluator '{name}' tidak dikenal",
   "OneOperatorRequired": "aturan harus memiliki tepat satu operator",
-  "UnknownOperator": "operator '{operator}' tidak dikenal"
+  "UnknownOperator": "operator '{operator}' tidak dikenal",
+  "BillingNotOffered": "penagihan tidak disiapkan pada instalasi ini",
+  "TermsRequired": "setujui ketentuan untuk memasukkan data penagihan",
+  "BillingCountry": "hanya pelanggan di negara berikut yang dapat ditagih: {countries}",
+  "InvalidBillingField": "'{field}' kosong, terlalu panjang, atau tidak valid",
+  "InvoiceClosed": "faktur ini sudah dibayar atau dikoreksi, atau merupakan nota kredit"
 }

@@ -2,6 +2,7 @@
 
 mod access;
 mod accounts;
+mod billing;
 mod catalog;
 mod connection;
 mod errors;

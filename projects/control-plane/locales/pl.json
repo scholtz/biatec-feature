@@ -118,5 +118,10 @@
   "TooManySteps": "targetowanie flagi '{flag}' wymaga zbyt wielu kroków",
   "UnknownEvaluator": "nieznany ewaluator '{name}'",
   "OneOperatorRequired": "reguła musi mieć dokładnie jeden operator",
-  "UnknownOperator": "nieznany operator '{operator}'"
+  "UnknownOperator": "nieznany operator '{operator}'",
+  "BillingNotOffered": "rozliczenia nie są skonfigurowane w tej instalacji",
+  "TermsRequired": "zaakceptuj warunki, aby wprowadzić dane do faktury",
+  "BillingCountry": "rozliczać można tylko klientów z tych krajów: {countries}",
+  "InvalidBillingField": "brak pola '{field}', jest za długie lub nieprawidłowe",
+  "InvoiceClosed": "ta faktura jest już opłacona lub skorygowana albo jest fakturą korygującą"
 }
