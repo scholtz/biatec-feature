@@ -173,7 +173,8 @@ pub async fn create_binding(
     let (project, environment) = (body.project.as_deref(), body.environment.as_deref());
     principal.require_permission(Permission::MembersManage, project, environment)?;
     if body.role.is_some() == body.custom_role.is_some() {
-        return Err(Error::Invalid(Message::InvalidBody { detail: "role or custom_role".into() }));
+        let detail = "give exactly one of role and custom_role".into();
+        return Err(Error::Invalid(Message::InvalidBody { detail }));
     }
     // Nobody gives more than they have.
     if let Some(role) = body.role {
@@ -204,7 +205,8 @@ pub async fn create_binding(
             principal.require_to_give(permissions_of(found.permissions)?, project, environment)?;
             custom_role_key(custom)
         }
-        (None, role) => name(role.ok_or(Error::Invalid(Message::ItemNotFound))?)?,
+        (None, Some(role)) => name(role)?,
+        (None, None) => return Err(Error::Invalid(Message::ItemNotFound)),
     };
     let role = NewRole {
         organization: &principal.organization,

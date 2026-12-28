@@ -100,17 +100,20 @@ pub async fn save(
     let list = json!(wanted.iter().collect::<Vec<_>>());
     let mut tx = app.db.begin().await?;
     lock(&mut *tx, &principal.organization, None).await?;
-    // What is given in the role must still be held, too.
-    let needed =
-        Permissions::of(&[&body.permissions[..], &[Permission::OrganizationManage]].concat());
-    principal.still_permitted(&mut *tx, needed, None, None).await?;
     let known = tx.defined_roles(&principal.organization).await?;
     let before = known.iter().find(|role| role.name == name);
     let new = before.is_none();
-    // Nobody takes permissions from others that they could not give.
-    if let Some(old) = before {
-        principal.require_to_give(permissions_of(old.permissions.clone())?, None, None)?;
-    }
+    let old = match before {
+        Some(old) => permissions_of(old.permissions.clone())?,
+        None => Permissions::NONE,
+    };
+    // Nobody takes permissions from others that they could not give, and what is given in
+    // the role must still be held. Both are checked again with the lock.
+    principal.require_to_give(old, None, None)?;
+    let needed =
+        Permissions::of(&[&body.permissions[..], &[Permission::OrganizationManage]].concat());
+    principal.still_permitted(&mut *tx, needed, None, None).await?;
+    principal.still_permitted(&mut *tx, old, None, None).await?;
     if new && principal.organization != OPERATOR && known.len() >= MOST {
         return Err(limits::reached(MOST as i64));
     }
@@ -150,6 +153,10 @@ pub async fn delete(
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let before = tx.defined_roles(&principal.organization).await?;
     let before = before.into_iter().find(|role| role.name == name);
+    if let Some(role) = &before {
+        // As for changing it: nobody deletes what they could not give.
+        principal.require_to_give(permissions_of(role.permissions.clone())?, None, None)?;
+    }
     let holders = tx.count_custom_role_holders(&principal.organization, &name).await?;
     if holders > 0 {
         let count = holders.to_string().into();

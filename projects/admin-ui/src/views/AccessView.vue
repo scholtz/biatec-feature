@@ -35,7 +35,7 @@ async function load() {
   // Those who manage only a project do not see all accounts of the installation.
   const members = !isOperator.value || permits('members_manage');
   [users.value, bindings.value, invitations.value, defined.value] = await Promise.all([
-    members ? get<User[]>('/users') : Promise.resolve([]), get<Binding[]>('/role-bindings'), getNew<Invitation>('/invitations'), get<CustomRole[]>('/custom-roles'),
+    members ? get<User[]>('/users') : Promise.resolve([]), get<Binding[]>('/role-bindings'), getNew<Invitation>('/invitations'), get<CustomRole[]>('/custom-roles').catch(() => defined.value),
   ]);
 }
 onMounted(() => attempt(load));

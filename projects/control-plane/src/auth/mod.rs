@@ -292,9 +292,11 @@ impl Principal {
         let held: Vec<Grant> =
             held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?;
         // Each permission may come from another role, as when the caller was checked.
-        let holds = wanted.iter().all(|p| {
-            held.iter().any(|g| g.permissions.contains(p) && g.covers(project, environment))
-        });
+        // And at least a role here, also when nothing special is wanted.
+        let holds = held.iter().any(|g| g.covers(project, environment))
+            && wanted.iter().all(|p| {
+                held.iter().any(|g| g.permissions.contains(p) && g.covers(project, environment))
+            });
         let shown = Part::from(match wanted.smallest_role() {
             Role::Viewer => Message::RoleViewer,
             Role::Editor => Message::RoleEditor,
@@ -403,7 +405,8 @@ pub fn custom_role_key(name: &str) -> String {
 /// The permissions in a stored list. A name that this version does not know gives nothing: a
 /// newer one may have written it.
 pub fn permissions_of(list: serde_json::Value) -> Result<Permissions> {
-    let names: Vec<serde_json::Value> = serde_json::from_value(list)?;
+    // Something else than a list gives nothing, too.
+    let names: Vec<serde_json::Value> = serde_json::from_value(list).unwrap_or_default();
     let list: Vec<Permission> =
         names.into_iter().filter_map(|name| serde_json::from_value(name).ok()).collect();
     Ok(Permissions::of(&list))
