@@ -10,7 +10,7 @@ create table invoices (
     amount_cents bigint not null,
     corrects bigint not null,
     paid_on varchar(10) not null default '',
-    paid_by varchar(400) not null default '',
+    paid_by mediumtext not null default (''),
     document longtext not null check (json_valid(document)),
     -- One invoice for each month, and one credit note for each invoice.
     unique (account, period, corrects),

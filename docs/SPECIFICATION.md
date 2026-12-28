@@ -4,7 +4,7 @@ Version 1.0 (phase 1). Licence: MIT. Website: https://feature.biatec.io
 
 ## 1. Purpose
 
-Biatec Feature is a free, self-hosted feature management platform for enterprises. It provides feature flags, targeting, progressive rollout and A/B testing. There is one edition: no paid tier, no seat, project, environment or request limits, and no licence key.
+Biatec Feature is a feature management platform for enterprises, free to host yourself. It provides feature flags, targeting, progressive rollout and A/B testing. There is one edition: self-hosted it has no paid tier, no seat, project, environment or request limits, and no licence key. The hosted service is paid by API requests (4.15) and limits what an organization can create (4.9).
 
 Applications integrate through **OpenFeature** and unmodified community providers. We do not require a proprietary SDK, so moving to or away from Biatec Feature is a provider configuration change.
 

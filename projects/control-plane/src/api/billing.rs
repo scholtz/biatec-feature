@@ -150,7 +150,6 @@ pub async fn save(
         actor: &principal.name,
         action: "organization.billing",
         target: &account.company,
-        after: Some(json!(account)),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
