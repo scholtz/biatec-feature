@@ -321,6 +321,8 @@ test('a webhook with a test message', { timeout: 150_000 }, async () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await row.getByRole('cell', { name: 'All changes' }).waitFor();
     await row.getByRole('cell', { name: 'All projects' }).waitFor();
+    // All changes of the tests that run at the same time would come first. Only its own kind now.
+    await admin.call('PATCH', `/webhooks/${id}`, { events: ['webhook'], projects: [] });
     // The receiver does not want any more messages, and the server turns the webhook off.
     answer = 410;
     await row.getByRole('button', { name: 'Send test' }).click();
