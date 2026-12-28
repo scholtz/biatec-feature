@@ -2881,6 +2881,7 @@ async fn finished_months_are_invoiced_once_and_kept() {
     assert_eq!(invoice["period"], month.to_string());
     assert_eq!(invoice["number"].as_i64().unwrap() % 100_000, 1);
     assert_eq!(invoice["document"]["buyer"]["company"], "Acme s.r.o.");
+    assert_eq!(invoice["document"]["buyer"]["email"], "invoices@acme.example");
     let id = invoice["id"].as_str().unwrap().to_owned();
     // Without billing details there is no invoice.
     assert_eq!(test.ok(&bob, "GET", "/billing", none.clone()).await["invoices"], json!([]));

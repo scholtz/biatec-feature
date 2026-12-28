@@ -360,6 +360,8 @@ fn buyer(account: &AccountRecord) -> Value {
         "postal_code": account.postal_code, "country": account.country,
         "registration_id": account.registration_id, "tax_id": account.tax_id,
         "vat_id": account.vat_id,
+        // Where the invoice goes, also when the organization is gone.
+        "email": account.email,
     })
 }
 
