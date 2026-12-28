@@ -122,5 +122,6 @@
   "BillingNotOffered": "la facturación no está configurada en esta instalación",
   "TermsRequired": "acepte las condiciones para introducir los datos de facturación",
   "BillingCountry": "solo se puede facturar a clientes de estos países: {countries}",
-  "InvalidBillingField": "'{field}' falta, es demasiado largo o no es válido"
+  "InvalidBillingField": "'{field}' falta, es demasiado largo o no es válido",
+  "InvoiceClosed": "esta factura ya está pagada o corregida, o es una nota de crédito"
 }

@@ -10,7 +10,7 @@ use crate::db::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoic
 impl Billing for SqlServer {
     async fn account(&self, organization: &str) -> Result<Option<AccountRecord>> {
         let row = sql(
-            "select id, organization, company, street, city, postal_code, country, registration_id,
+            "select id, organization, former, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
              from billing_accounts where organization = @P1",
         );
@@ -19,7 +19,7 @@ impl Billing for SqlServer {
 
     async fn unbilled_accounts(&self, period: &str) -> Result<Vec<AccountRecord>> {
         let rows = sql(
-            "select id, organization, company, street, city, postal_code, country, registration_id,
+            "select id, organization, former, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
              from billing_accounts where billed_through < @P1
              order by organization",
@@ -85,7 +85,7 @@ impl BillingChanges for Session {
 
     async fn billing_account(&mut self, organization: &str) -> Result<Option<AccountRecord>> {
         let row = sql(
-            "select id, organization, company, street, city, postal_code, country, registration_id,
+            "select id, organization, former, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
              from billing_accounts where organization = @P1",
         );
@@ -147,7 +147,8 @@ impl BillingChanges for Session {
 
     async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()> {
         for query in [
-            "update billing_accounts set organization = @P1 where organization = @P2",
+            "update billing_accounts set former = organization, organization = @P1
+             where organization = @P2",
             "update api_requests set organization = @P1 where organization = @P2",
         ] {
             sql(query).bind(name).bind(organization).run(&mut self.db).await?;

@@ -7,7 +7,7 @@
 macro_rules! records {
     ($record:ident) => {
         $record! {
-            AccountRecord { id, organization, company, street, city, postal_code, country,
+            AccountRecord { id, organization, former, company, street, city, postal_code, country,
                 registration_id, tax_id, vat_id, email, accepted_on, accepted_by };
             ActiveConfig { flag, environment } json { config };
             ActiveFlag { key, flag_type, client_visible } json { variants, metadata };

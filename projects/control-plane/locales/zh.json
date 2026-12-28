@@ -122,5 +122,6 @@
   "BillingNotOffered": "此安装未设置计费",
   "TermsRequired": "请接受条款后再填写账单信息",
   "BillingCountry": "只能向以下国家/地区的客户开具账单:{countries}",
-  "InvalidBillingField": "'{field}' 缺失、过长或无效"
+  "InvalidBillingField": "'{field}' 缺失、过长或无效",
+  "InvoiceClosed": "该发票已支付或已更正,或者它是贷记单"
 }

@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::auth::OPERATOR;
 use crate::db::{AccountRecord, Database, NewInvoice, Task};
 use crate::error::Result;
+use crate::limits;
 
 pub const CURRENCY: &str = "EUR";
 
@@ -270,12 +271,24 @@ impl Issuer {
         result
     }
 
-    async fn issue(&self, account: &AccountRecord, period: Period, today: Date) -> Result<()> {
+    async fn issue(&self, listed: &AccountRecord, period: Period, today: Date) -> Result<()> {
         // The operator's own requests cost nothing, also with billing details.
-        if account.organization == OPERATOR {
+        if listed.organization == OPERATOR {
             return Ok(());
         }
-        let from = billed_from(account, period);
+        let mut tx = self.db.begin().await?;
+        // Changing the details and deleting the organization take the same lock, so the
+        // account and its requests stay as they are read now.
+        limits::lock(&mut *tx, &listed.organization, None).await?;
+        // One after the other, so that numbers have no gaps.
+        tx.lock_task(Task::Invoicing).await?;
+        let account = tx.billing_account(&listed.organization).await?;
+        // Just deleted: the next time finds it under its new name.
+        let Some(account) = account.filter(|account| account.id == listed.id) else {
+            tx.rollback().await?;
+            return Ok(());
+        };
+        let from = billed_from(&account, period);
         let to = day(period.end());
         let requests = match from < to {
             true => self.db.requests_between(&account.organization, &from, &to).await?,
@@ -283,9 +296,6 @@ impl Issuer {
         };
         let prices = &self.settings.prices;
         let amount = prices.cents(requests);
-        let mut tx = self.db.begin().await?;
-        // One after the other, so that numbers have no gaps.
-        tx.lock_task(Task::Invoicing).await?;
         // Another replica may have been first.
         if !tx.settle_month(account.id, &period.to_string()).await? {
             tx.rollback().await?;
@@ -294,23 +304,27 @@ impl Issuer {
         if amount <= 0 || amount < prices.minimum_cents {
             return tx.commit().await.map_err(Into::into);
         }
+        let key = match account.former.is_empty() {
+            true => &account.organization,
+            false => &account.former,
+        };
         let number = next_number(&mut *tx, today.year()).await?;
         let document = json!({
             "seller": self.settings.seller,
-            "buyer": buyer(account),
+            "buyer": buyer(&account),
             "period_start": day(period.first_day()),
             "period_end": day(period.end().previous_day().unwrap_or(Date::MAX)),
             "billed_from": from,
             "free_requests": prices.free,
             "lines": prices.lines(requests),
-            "notes": self.settings.notes(account),
+            "notes": self.settings.notes(&account),
         });
         let due = today.saturating_add(time::Duration::days(self.settings.due_days.into()));
         tx.insert_invoice(&NewInvoice {
             id: Uuid::new_v4(),
             number,
             account: account.id,
-            organization: &account.organization,
+            organization: key,
             period: &period.to_string(),
             issued_on: &day(today),
             due_on: &day(due),
@@ -321,7 +335,7 @@ impl Issuer {
         })
         .await?;
         tx.commit().await?;
-        info!(number, organization = account.organization, "invoice issued");
+        info!(number, organization = key, "invoice issued");
         Ok(())
     }
 }

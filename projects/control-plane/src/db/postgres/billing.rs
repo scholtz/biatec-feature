@@ -9,7 +9,7 @@ use crate::db::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoic
 impl Billing for Postgres {
     async fn account(&self, organization: &str) -> Result<Option<AccountRecord>> {
         let row = sqlx::query_as(
-            "select id, organization, company, street, city, postal_code, country, registration_id,
+            "select id, organization, former, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
              from billing_accounts where organization = $1",
         );
@@ -18,7 +18,7 @@ impl Billing for Postgres {
 
     async fn unbilled_accounts(&self, period: &str) -> Result<Vec<AccountRecord>> {
         let rows = sqlx::query_as(
-            "select id, organization, company, street, city, postal_code, country, registration_id,
+            "select id, organization, former, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
              from billing_accounts where billed_through < $1
              order by organization",
@@ -88,7 +88,7 @@ impl BillingChanges for Session {
 
     async fn billing_account(&mut self, organization: &str) -> Result<Option<AccountRecord>> {
         let row = sqlx::query_as(
-            "select id, organization, company, street, city, postal_code, country, registration_id,
+            "select id, organization, former, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
              from billing_accounts where organization = $1",
         );
@@ -159,7 +159,8 @@ impl BillingChanges for Session {
 
     async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()> {
         for query in [
-            "update billing_accounts set organization = $1 where organization = $2",
+            "update billing_accounts set former = organization, organization = $1
+             where organization = $2",
             "update api_requests set organization = $1 where organization = $2",
         ] {
             sqlx::query(query).bind(name).bind(organization).execute(&mut *self.0).await?;

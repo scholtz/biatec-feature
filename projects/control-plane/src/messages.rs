@@ -125,6 +125,7 @@ messages! {
     TermsRequired,
     BillingCountry { countries },
     InvalidBillingField { field },
+    InvoiceClosed,
     InvitationInvalid,
     LimitReached { limit },
     DailyLimitReached { limit },

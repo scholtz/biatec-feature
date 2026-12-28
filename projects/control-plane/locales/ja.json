@@ -122,5 +122,6 @@
   "BillingNotOffered": "このインストールでは課金が設定されていません",
   "TermsRequired": "請求情報を入力するには規約に同意してください",
   "BillingCountry": "請求できるのは次の国の顧客だけです: {countries}",
-  "InvalidBillingField": "'{field}' が未入力か、長すぎるか、無効です"
+  "InvalidBillingField": "'{field}' が未入力か、長すぎるか、無効です",
+  "InvoiceClosed": "この請求書は支払い済みか訂正済み、またはクレジットノートです"
 }

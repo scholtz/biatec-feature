@@ -2824,7 +2824,8 @@ async fn finished_months_are_invoiced_once_and_kept() {
     let edge = test.ok(&operator, "POST", "/edge-keys", edge).await["key"].clone();
     test.app.hub.refresh().await.unwrap();
     let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
-    let requests = ["acme.web", "bob.web"]
+    let carol = stranger(&test, &operator, "carol").await;
+    let requests = ["acme.web", "bob.web", "carol.web"]
         .map(|project| RequestCount { project: project.into(), count: 1_000_000 });
     let batch = ReportEventsRequest {
         batch_id: uuid::Uuid::new_v4().to_string(),
@@ -2851,6 +2852,13 @@ async fn finished_months_are_invoiced_once_and_kept() {
     test.ok(&acme, "PUT", "/billing/account", account("sk", true)).await;
     // A change keeps what was accepted.
     test.ok(&acme, "PUT", "/billing/account", account("SK", false)).await;
+    let mut wrong = account("SK", false);
+    wrong["email"] = "a@".into();
+    test.fails(&acme, "PUT", "/billing/account", wrong, "invalid").await;
+
+    // Deleted before its month is over: it is billed all the same.
+    test.ok(&carol, "PUT", "/billing/account", account("SK", true)).await;
+    test.ok(&carol, "DELETE", "/organization", json!({"organization": "carol"})).await;
 
     // The fifth of the next month.
     let month = billing::Period::of(billing::today(&SystemClock));
@@ -2890,10 +2898,12 @@ async fn finished_months_are_invoiced_once_and_kept() {
 
     test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
     let all = test.ok(&operator, "GET", "/all-invoices", none.clone()).await;
-    let amounts = all.as_array().unwrap().iter().filter_map(|i| i["amount_cents"].as_i64());
-    let mut amounts: Vec<_> = amounts.collect();
-    amounts.sort_unstable();
-    assert_eq!(amounts, [-495, 495]);
+    let rows = all.as_array().unwrap().iter();
+    let rows =
+        rows.filter_map(|i| Some((i["organization"].as_str()?, i["amount_cents"].as_i64()?)));
+    let mut rows: Vec<_> = rows.collect();
+    rows.sort_unstable();
+    assert_eq!(rows, [("acme", -495), ("acme", 495), ("carol", 495)]);
     // A new one with the same key starts anew.
     let again = stranger(&test, &operator, "acme2").await;
     test.ok(&again, "POST", "/organizations", json!({"key": "acme", "name": "Acme"})).await;

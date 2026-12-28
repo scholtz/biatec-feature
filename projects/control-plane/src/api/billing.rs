@@ -112,7 +112,7 @@ pub async fn save(
         return Err(Error::Invalid(Message::BillingCountry { countries: countries.into() }));
     }
     let email = field("email", &body.email, 3, 254)?;
-    if !email.contains('@') {
+    if crate::mail::valid_address(&email).is_err() {
         return Err(Error::Invalid(Message::InvalidBillingField { field: "email".into() }));
     }
     let organization = principal.organization.clone();
@@ -131,6 +131,7 @@ pub async fn save(
     let account = AccountRecord {
         id,
         organization,
+        former: String::new(),
         company: field("company", &body.company, 1, 200)?,
         street: field("street", &body.street, 1, 200)?,
         city: field("city", &body.city, 1, 100)?,
@@ -147,7 +148,7 @@ pub async fn save(
     let entry = AuditEntry {
         organization: Some(&principal.organization),
         actor: &principal.name,
-        action: "billing.save",
+        action: "organization.billing",
         target: &account.company,
         after: Some(json!(account)),
         ..Default::default()
@@ -177,16 +178,16 @@ pub async fn paid(
     let invoice = tx.invoice(id).await?.ok_or(Error::NotFound(Message::ItemNotFound))?;
     // Nothing is due for a credit note or a corrected invoice.
     if invoice.corrects != 0 || tx.has_credit(invoice.number).await? {
-        return Err(Error::Conflict(Message::AlreadyExists));
+        return Err(Error::Conflict(Message::InvoiceClosed));
     }
     let today = billing::day(billing::today(&*app.clock));
     if !tx.mark_paid(id, &today, &principal.name).await? {
-        return Err(Error::Conflict(Message::AlreadyExists));
+        return Err(Error::Conflict(Message::InvoiceClosed));
     }
     let entry = AuditEntry {
         organization: Some(OPERATOR),
         actor: &principal.name,
-        action: "invoice.paid",
+        action: "organization.invoice_paid",
         target: &invoice.number.to_string(),
         ..Default::default()
     };
@@ -219,7 +220,7 @@ pub async fn credit(
     let invoice = tx.invoice(id).await?.ok_or(Error::NotFound(Message::ItemNotFound))?;
     // A credit note is not corrected, and an invoice only once.
     if invoice.corrects != 0 || tx.has_credit(invoice.number).await? {
-        return Err(Error::Conflict(Message::AlreadyExists));
+        return Err(Error::Conflict(Message::InvoiceClosed));
     }
     let today = billing::today(&*app.clock);
     let number = billing::next_number(&mut *tx, today.year()).await?;
@@ -243,7 +244,7 @@ pub async fn credit(
     let entry = AuditEntry {
         organization: Some(OPERATOR),
         actor: &principal.name,
-        action: "invoice.credit",
+        action: "organization.invoice_credit",
         target: &invoice.number.to_string(),
         ..Default::default()
     };

@@ -122,5 +122,6 @@
   "BillingNotOffered": "die Abrechnung ist auf dieser Installation nicht eingerichtet",
   "TermsRequired": "akzeptieren Sie die Bedingungen, um Rechnungsdaten einzugeben",
   "BillingCountry": "abgerechnet werden kann nur mit Kunden in diesen Ländern: {countries}",
-  "InvalidBillingField": "'{field}' fehlt, ist zu lang oder ungültig"
+  "InvalidBillingField": "'{field}' fehlt, ist zu lang oder ungültig",
+  "InvoiceClosed": "diese Rechnung ist bereits bezahlt oder berichtigt, oder sie ist eine Gutschrift"
 }

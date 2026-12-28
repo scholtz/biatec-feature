@@ -15,6 +15,8 @@ create table billing_accounts (
     email varchar(254) not null,
     accepted_on varchar(10) not null,
     accepted_by varchar(400) not null,
+    -- The key of the organization, once it is deleted and `organization` is another name.
+    former varchar(100) not null default '',
     -- The last month that is settled, with an invoice or without. Empty before the first.
     billed_through varchar(7) not null default ''
 ) collate utf8mb4_0900_bin;

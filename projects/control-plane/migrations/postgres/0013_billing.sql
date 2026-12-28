@@ -15,6 +15,8 @@ create table billing_accounts (
     email text not null,
     accepted_on text not null,
     accepted_by text not null,
+    -- The key of the organization, once it is deleted and `organization` is another name.
+    former text not null default '',
     -- The last month that is settled, with an invoice or without. Empty before the first.
     billed_through text not null default ''
 );

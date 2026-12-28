@@ -63,6 +63,9 @@ pub trait BillingChanges: Send {
 pub struct AccountRecord {
     pub id: Uuid,
     pub organization: String,
+    /// The key of a deleted organization, whose account has another name now. Else empty.
+    #[serde(skip)]
+    pub former: String,
     pub company: String,
     pub street: String,
     pub city: String,

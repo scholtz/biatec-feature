@@ -15,6 +15,8 @@ create table billing_accounts (
     email nvarchar(508) collate Latin1_General_100_BIN2 not null,
     accepted_on nvarchar(10) collate Latin1_General_100_BIN2 not null,
     accepted_by nvarchar(800) collate Latin1_General_100_BIN2 not null,
+    -- The key of the organization, once it is deleted and `organization` is another name.
+    former nvarchar(100) collate Latin1_General_100_BIN2 not null default '',
     -- The last month that is settled, with an invoice or without. Empty before the first.
     billed_through nvarchar(7) collate Latin1_General_100_BIN2 not null default ''
 );
