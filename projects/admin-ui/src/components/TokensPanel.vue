@@ -22,7 +22,7 @@ const roles = ([
   { value: 'approver', label: () => t('role.approverHelp') },
   { value: 'admin', label: () => t('role.adminHelp') },
 ] as { value: Role; label: () => string }[]).filter((r) => !best || custom || ranks.indexOf(r.value) <= ranks.indexOf(best.role));
-const token = reactive({ name: '', permissions: [] as Permission[], expires_in_days: 90 as number | null, role: (custom ? 'admin' : (best?.role ?? 'viewer')) as Role, project: best?.project ?? null, environment: best?.environment ?? null });
+const token = reactive({ name: '', permissions: (custom ? [...best.permissions] : []) as Permission[], expires_in_days: 90 as number | null, role: (custom ? 'admin' : (best?.role ?? 'viewer')) as Role, project: best?.project ?? null, environment: best?.environment ?? null });
 
 /** Those of the chosen role that the person has. */
 const rolePermissions: Record<Role, Permission[]> = {

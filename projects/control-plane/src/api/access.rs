@@ -202,10 +202,15 @@ pub async fn create_binding(
             let defined = tx.defined_roles(&principal.organization).await?;
             let found = defined.into_iter().find(|role| &role.name == custom);
             let found = found.ok_or(Error::NotFound(Message::ItemNotFound))?;
-            principal.require_to_give(permissions_of(found.permissions)?, project, environment)?;
+            let given = permissions_of(found.permissions)?;
+            principal.require_to_give(given, project, environment)?;
+            principal.still_permitted(&mut *tx, given, project, environment).await?;
             custom_role_key(custom)
         }
-        (None, Some(role)) => name(role)?,
+        (None, Some(role)) => {
+            principal.still_permitted(&mut *tx, role.permissions(), project, environment).await?;
+            name(role)?
+        }
         (None, None) => return Err(Error::Invalid(Message::ItemNotFound)),
     };
     let role = NewRole {
@@ -258,6 +263,7 @@ pub async fn delete_binding(
     };
     principal.require_to_give(given, project, environment)?;
     principal.still_permitted(&mut *tx, Permission::MembersManage, project, environment).await?;
+    principal.still_permitted(&mut *tx, given, project, environment).await?;
     tx.delete_role(id).await?;
     if tx.count_administrators(&principal.organization).await? == 0 {
         return Err(Error::Conflict(Message::LastAdministrator));

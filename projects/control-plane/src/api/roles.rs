@@ -48,7 +48,8 @@ impl TryFrom<CustomRoleRecord> for CustomRole {
 
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Vec<CustomRole>>> {
     // Also those who manage only a project: they choose among the roles.
-    principal.require_somewhere(Permission::MembersManage)?;
+    let managing = principal.require_somewhere(Permission::MembersManage);
+    managing.or_else(|_| principal.require_somewhere(Permission::OrganizationManage))?;
     let roles = app.db.custom_roles(&principal.organization).await?;
     Ok(Json(roles.into_iter().map(CustomRole::try_from).collect::<Result<_>>()?))
 }
@@ -78,7 +79,7 @@ pub async fn save(
     Body(body): Body<RoleDefinition>,
 ) -> Result<StatusCode> {
     principal.require_permission(Permission::OrganizationManage, None, None)?;
-    if !valid(&name) {
+    if !valid(&name) || ["viewer", "editor", "approver", "admin"].contains(&name.as_str()) {
         return Err(Error::Invalid(Message::InvalidKey));
     }
     if body.permissions.is_empty() {
@@ -155,7 +156,9 @@ pub async fn delete(
     let before = before.into_iter().find(|role| role.name == name);
     if let Some(role) = &before {
         // As for changing it: nobody deletes what they could not give.
-        principal.require_to_give(permissions_of(role.permissions.clone())?, None, None)?;
+        let given = permissions_of(role.permissions.clone())?;
+        principal.require_to_give(given, None, None)?;
+        principal.still_permitted(&mut *tx, given, None, None).await?;
     }
     let holders = tx.count_custom_role_holders(&principal.organization, &name).await?;
     if holders > 0 {
