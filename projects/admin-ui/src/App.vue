@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Bot, Boxes, Braces, ChartColumnBig, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
+import { Bot, Boxes, Receipt, Braces, ChartColumnBig, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
 import { attempt, dismiss, isOperator, organization, permits, showOrganization, state, toasts } from './state';
 import { own } from './own-flags';
+import { all, loadBilling, overview, warning } from './billing';
 import PersonBadge from './components/PersonBadge.vue';
 import LanguageSelect from './components/LanguageSelect.vue';
 import SponsorLink from './components/SponsorLink.vue';
@@ -15,6 +16,10 @@ const route = useRoute();
 const router = useRouter();
 const open = ref(false);
 watch(() => route.fullPath, () => (open.value = false));
+// What cannot be loaded is tried again on the billing page, which says why.
+watch(() => state.me, () => void loadBilling().catch(() => {}), { immediate: true });
+const warnings = { stopped: 'billing.stopped', used: 'billing.warn100', nearly: 'billing.warn80', overdue: 'billing.overdueNote' } as const;
+const used = computed(() => (overview.value.offered ? (overview.value.free_used_percent ?? 0) : 0));
 
 const project = computed(() => route.params.project as string | undefined);
 const links = computed(() =>
@@ -80,6 +85,7 @@ async function logout() {
         <RouterLink v-if="permits('organization_manage', undefined, true)" to="/mail"><Mail />{{ t('mail.title') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/usage"><ChartColumnBig />{{ t('usage.page') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
+        <RouterLink v-if="overview.offered || all.length" to="/billing"><Receipt />{{ t('billing.title') }}</RouterLink>
         <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>
         <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>
         <div class="me">
@@ -92,6 +98,9 @@ async function logout() {
     </header>
     <main>
       <p v-if="own.announcement" class="note warn" role="status">{{ own.announcement }}</p>
+      <p v-if="warning && !route.path.startsWith('/billing')" class="note" :class="warning === 'nearly' ? 'warn' : 'bad'" role="status">
+        {{ t(warnings[warning], { percent: used }) }} <RouterLink to="/billing">{{ t('billing.enter') }}</RouterLink>
+      </p>
       <RouterView :key="route.path" />
     </main>
   </div>

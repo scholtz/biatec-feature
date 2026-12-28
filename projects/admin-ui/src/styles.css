@@ -116,3 +116,12 @@ td.actions { text-align: end; white-space: nowrap; }
 /* Code and keys are left to right in every language. */
 [dir='rtl'] :is(code, pre, .mono) { direction: ltr; unicode-bidi: isolate; }
 [dir='rtl'] :is(td, h1, h2).mono { text-align: end; }
+
+/* Invoices are printed: only the page itself, dark on white. */
+@media print {
+  :root { --ground: #fff; --surface: #fff; --ink: #000; --muted: #333; --line: #bbb; color-scheme: light; }
+  .rail, .toasts, .no-print, main > .note { display: none !important; }
+  .shell { display: block !important; }
+  main { padding: 0 !important; max-width: none !important; }
+  .panel { border: 0; }
+}
