@@ -261,20 +261,26 @@ impl Issuer {
                 if failed.contains(&account.id) {
                     continue;
                 }
-                if let Err(error) = self.issue(&account, period, today).await {
-                    warn!(%error, organization = account.organization, %period, "no invoice");
-                    failed.insert(account.id);
-                    result = Err(error);
+                match self.issue(&account, period, today).await {
+                    Ok(true) => {}
+                    // Its later months would settle this one too.
+                    Ok(false) => _ = failed.insert(account.id),
+                    Err(error) => {
+                        warn!(%error, organization = account.organization, %period, "no invoice");
+                        failed.insert(account.id);
+                        result = Err(error);
+                    }
                 }
             }
         }
         result
     }
 
-    async fn issue(&self, listed: &AccountRecord, period: Period, today: Date) -> Result<()> {
+    /// False when the month has to wait for the next time.
+    async fn issue(&self, listed: &AccountRecord, period: Period, today: Date) -> Result<bool> {
         // The operator's own requests cost nothing, also with billing details.
         if listed.organization == OPERATOR {
-            return Ok(());
+            return Ok(true);
         }
         let mut tx = self.db.begin().await?;
         // Changing the details and deleting the organization take the same lock, so the
@@ -286,7 +292,7 @@ impl Issuer {
         // Just deleted: the next time finds it under its new name.
         let Some(account) = account.filter(|account| account.id == listed.id) else {
             tx.rollback().await?;
-            return Ok(());
+            return Ok(false);
         };
         let from = billed_from(&account, period);
         let to = day(period.end());
@@ -299,10 +305,11 @@ impl Issuer {
         // Another replica may have been first.
         if !tx.settle_month(account.id, &period.to_string()).await? {
             tx.rollback().await?;
-            return Ok(());
+            return Ok(true);
         }
         if amount <= 0 || amount < prices.minimum_cents {
-            return tx.commit().await.map_err(Into::into);
+            tx.commit().await?;
+            return Ok(true);
         }
         let key = match account.former.is_empty() {
             true => &account.organization,
@@ -336,7 +343,7 @@ impl Issuer {
         .await?;
         tx.commit().await?;
         info!(number, organization = key, "invoice issued");
-        Ok(())
+        Ok(true)
     }
 }
 
