@@ -267,7 +267,7 @@ test('users, roles, tokens and edge keys', async () => {
   await secret('bfe');
 });
 
-test('a webhook with a test message', async () => {
+test('a webhook with a test message', { timeout: 150_000 }, async () => {
   const messages = [];
   let answer = 204;
   const receiver = createServer(async (request, response) => {
@@ -324,7 +324,8 @@ test('a webhook with a test message', async () => {
     // The receiver does not want any more messages, and the server turns the webhook off.
     answer = 410;
     await row.getByRole('button', { name: 'Send test' }).click();
-    await page.getByText('HTTP 410').waitFor({ timeout: 15_000 });
+    // The webhook gets every change of the tests that run at the same time first, one after another.
+    await page.getByText('HTTP 410').waitFor({ timeout: 60_000 });
     await until('the server to turn it off', async () => !(await row.getByRole('switch').isChecked()));
     await row.getByRole('switch').click();
     await until('the switch', () => row.getByRole('switch').isChecked());
