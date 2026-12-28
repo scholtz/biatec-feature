@@ -82,6 +82,7 @@ impl Flagd {
         convert: impl Fn(&Value) -> Option<T>,
     ) -> Result<Resolved<T>, Status> {
         let project = self.project(metadata, "")?;
+        self.events.request(&project.snapshot.project);
         let context = self.context(context);
         let now = self.clock.unix();
         let e = project.flags.evaluate(flag, &context, now).map_err(to_status)?;
@@ -277,9 +278,11 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
         let key = auth::bearer(request.metadata()).map(str::to_owned);
         let store = self.store.clone();
         let values = self.context_values.clone();
+        let events = self.events.clone();
         let start = (self.store.changes(), None);
         let stream = futures::stream::unfold(start, move |(mut rx, sent)| {
             let (store, name, values) = (store.clone(), name.clone(), values.clone());
+            let events = events.clone();
             let key = key.clone();
             async move {
                 loop {
@@ -289,6 +292,7 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
                     let project = store.project(&name)?;
                     let revision = Some(project.snapshot.revision);
                     if revision != sent {
+                        events.request(&name);
                         let response = sync::SyncFlagsResponse {
                             flag_configuration: project.definition.clone(),
                             sync_context: Some(to_struct(&values)),
@@ -308,6 +312,7 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
         request: Request<sync::FetchAllFlagsRequest>,
     ) -> Result<Response<sync::FetchAllFlagsResponse>, Status> {
         let project = self.project(request.metadata(), &request.get_ref().selector)?;
+        self.events.request(&project.snapshot.project);
         let flag_configuration = project.definition.clone();
         Ok(Response::new(sync::FetchAllFlagsResponse { flag_configuration }))
     }
@@ -381,6 +386,7 @@ evaluation_service! {
     ) -> Result<Response<v1::ResolveAllResponse>, Status> {
         use v1::any_flag::Value as Any;
         let project = self.project(request.metadata(), "")?;
+        self.events.request(&project.snapshot.project);
         let (context, now) = (self.context(request.into_inner().context), self.clock.unix());
         let any = |e: Evaluation| {
             let value = match e.value? {

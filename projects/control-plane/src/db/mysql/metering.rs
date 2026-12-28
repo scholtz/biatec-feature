@@ -15,6 +15,16 @@ impl Metering for MySql {
         Ok(rows.bind(organization).bind(days).fetch_all(&self.pool).await?)
     }
 
+    async fn requests(&self, organization: &str, days: i64) -> Result<Vec<DayCount>> {
+        let rows = sqlx::query_as(
+            "select cast(day as char) as day, cast(sum(count) as signed) as count
+             from api_requests
+             where organization = ? and day > current_date - interval ? day
+             group by api_requests.day order by api_requests.day",
+        );
+        Ok(rows.bind(organization).bind(days).fetch_all(&self.pool).await?)
+    }
+
     async fn entries(
         &self,
         organization: &str,

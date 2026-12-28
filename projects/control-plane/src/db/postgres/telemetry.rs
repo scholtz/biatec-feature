@@ -6,7 +6,8 @@ use uuid::Uuid;
 
 use super::{Postgres, Session};
 use crate::db::{
-    EdgeStatus, NewExposure, NewMetric, NewUsage, Report, Result, RunningExperiment, Telemetry,
+    EdgeStatus, NewExposure, NewMetric, NewRequests, NewUsage, Report, Result, RunningExperiment,
+    Telemetry,
 };
 
 /// One column of the rows that a statement gets as arrays.
@@ -170,6 +171,24 @@ impl Report for Session {
         .bind(column(usage, |u| u.variant.as_str()))
         .bind(column(usage, |u| u.count))
         .bind(environment)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn add_requests(&mut self, requests: &[NewRequests]) -> Result<()> {
+        sqlx::query(
+            "insert into api_requests as r (organization, project, day, count)
+             select i.organization, i.project, current_date, i.count
+             from unnest($1::text[], $2::text[], $3::bigint[])
+                  as i (organization, project, count)
+             order by 1, 2
+             on conflict (organization, project, day)
+             do update set count = r.count + excluded.count",
+        )
+        .bind(column(requests, |r| r.organization.as_str()))
+        .bind(column(requests, |r| r.project.as_str()))
+        .bind(column(requests, |r| r.count))
         .execute(&mut *self.0)
         .await?;
         Ok(())

@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 
 use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::clock::Clock;
-use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
+use biatec_proto::sync::{
+    EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, RequestCount,
+};
 use prost::Message;
 
 use crate::store::lock;
@@ -104,6 +106,8 @@ struct Buffer {
     metrics: Shares<u64, MetricEvent>,
     next_metric: u64,
     counts: HashMap<(String, String, String), u64>,
+    /// Requests by project.
+    requests: HashMap<String, u64>,
     /// Sent but not confirmed. Retried with the same id.
     pending: Option<ReportEventsRequest>,
 }
@@ -115,6 +119,7 @@ impl Default for Buffer {
             metrics: Shares::new(MAX_METRICS),
             next_metric: 0,
             counts: HashMap::new(),
+            requests: HashMap::new(),
             pending: None,
         }
     }
@@ -137,6 +142,15 @@ impl Events {
     pub fn count(&self, project: &str, flag: &str, variant: Option<&str>) {
         let key = (project.to_owned(), flag.to_owned(), variant.unwrap_or_default().to_owned());
         *lock(&self.buffer).counts.entry(key).or_default() += 1;
+    }
+
+    /// One API request that was answered, which is what the hosted service bills.
+    pub fn request(&self, project: &str) {
+        let mut buffer = lock(&self.buffer);
+        match buffer.requests.get_mut(project) {
+            Some(count) => *count += 1,
+            None => _ = buffer.requests.insert(project.to_owned(), 1),
+        }
     }
 
     pub fn exposure(&self, project: &str, experiment_id: &str, unit: String, variant: &str) {
@@ -184,7 +198,22 @@ impl Events {
                 evaluations.push(EvaluationCount { project, flag_key, variant, count });
                 bytes += evaluations.last().map_or(0, size);
             }
-            if exposures.is_empty() && metrics.is_empty() && evaluations.is_empty() {
+            let mut requests = Vec::new();
+            let mut bytes = 0;
+            let asked: Vec<_> = buffer.requests.keys().take(BATCH).cloned().collect();
+            for project in asked {
+                if bytes >= BATCH_BYTES {
+                    break;
+                }
+                let count = buffer.requests.remove(&project).unwrap_or_default();
+                requests.push(RequestCount { project, count });
+                bytes += requests.last().map_or(0, size);
+            }
+            if exposures.is_empty()
+                && metrics.is_empty()
+                && evaluations.is_empty()
+                && requests.is_empty()
+            {
                 return None;
             }
             buffer.pending = Some(ReportEventsRequest {
@@ -192,6 +221,7 @@ impl Events {
                 exposures,
                 metrics,
                 evaluations,
+                requests,
             });
         }
         buffer.pending.clone()
@@ -257,6 +287,20 @@ pub mod tests {
         let second = events.next_batch().unwrap();
         assert_ne!(second.batch_id, first.batch_id);
         assert_eq!(second.evaluations[0].variant, "off");
+    }
+
+    #[test]
+    fn requests_are_counted_by_project() {
+        let events = Events::default();
+        for project in ["a", "b", "a"] {
+            events.request(project);
+        }
+        let mut requests = events.next_batch().unwrap().requests;
+        requests.sort_by(|a, b| a.project.cmp(&b.project));
+        let counts: Vec<_> = requests.iter().map(|r| (r.project.as_str(), r.count)).collect();
+        assert_eq!(counts, [("a", 2), ("b", 1)]);
+        events.confirm();
+        assert!(events.next_batch().is_none());
     }
 
     #[test]

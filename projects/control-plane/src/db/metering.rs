@@ -10,6 +10,10 @@ pub trait Metering: Send + Sync {
     /// for the last `days` days. Days without any are missing.
     async fn evaluations(&self, organization: &str, days: i64) -> Result<Vec<DayCount>>;
 
+    /// API requests of the organization that the edges have answered, for the last `days`
+    /// days, also of projects that are gone. Days without any are missing.
+    async fn requests(&self, organization: &str, days: i64) -> Result<Vec<DayCount>>;
+
     /// Entries in the audit log of the organization, for the last `days` days. With `quota`
     /// only those that count for it, such as `mail`.
     async fn entries(

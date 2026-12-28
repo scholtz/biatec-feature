@@ -28,6 +28,8 @@ pub enum Outdated {
     EventBatches,
     Edges,
     Usage,
+    /// Sums of API requests.
+    Requests,
     Invitations,
     /// Messages to webhooks, also those that were never sent.
     Deliveries,
@@ -46,13 +48,14 @@ pub enum Outdated {
 }
 
 impl Outdated {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Sessions,
         Self::Flows,
         Self::SignInFailures,
         Self::EventBatches,
         Self::Edges,
         Self::Usage,
+        Self::Requests,
         Self::Invitations,
         Self::Deliveries,
         Self::EventCounts,
@@ -72,7 +75,9 @@ impl Outdated {
             Self::Deliveries => 7,
             Self::People => 30,
             Self::Metrics | Self::Exposures | Self::Schedules => 90,
-            Self::Usage => 400,
+            // As long as the daily numbers of a year can be looked at. What an invoice says, it
+            // keeps itself.
+            Self::Usage | Self::Requests => 400,
         }
     }
 }
