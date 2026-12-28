@@ -3,7 +3,9 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{MySql, Session, added};
-use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+use crate::db::{
+    Accounts, CustomRoleRecord, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder,
+};
 
 #[async_trait]
 impl Accounts for MySql {
@@ -39,6 +41,14 @@ impl Accounts for MySql {
              order by 1, 2, 3",
         );
         Ok(rows.bind(person).bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn custom_roles(&self, organization: &str) -> Result<Vec<CustomRoleRecord>> {
+        let rows = sqlx::query_as(
+            "select name, description, permissions, updated_by, updated_at from custom_roles
+             where organization = ? order by name",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
     }
 
     async fn person_active(&self, person: Uuid) -> Result<bool> {

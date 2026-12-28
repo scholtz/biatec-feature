@@ -646,5 +646,18 @@
   "assistants.rule1": "Agiscono con i permessi del token. Le modifiche negli ambienti protetti richiedono comunque l'approvazione di una persona.",
   "assistants.rule2": "Non possono mostrare o creare chiavi e token, gestire i membri, approvare una modifica né eliminare nulla. Un'eliminazione si può solo proporre.",
   "assistants.rule3": "Tutto ciò che fanno è nel registro di audit con il nome del token, e revocare il token ne chiude l'accesso.",
-  "assistants.copyFailed": "Impossibile copiare il testo. Selezionalo e copialo a mano."
+  "assistants.copyFailed": "Impossibile copiare il testo. Selezionalo e copialo a mano.",
+  "roles.title": "Ruoli della tua organizzazione",
+  "roles.hint": "Definisci ruoli a partire dai permessi e assegnali come quelli integrati. Chiunque abbia un ruolo in un progetto può leggerlo.",
+  "roles.new": "Nuovo ruolo",
+  "roles.edit": "Modifica ruolo",
+  "roles.name": "Nome",
+  "roles.nameHint": "Lettere minuscole, cifre e trattini, al massimo 18 caratteri. Non si può cambiare dopo.",
+  "roles.description": "Descrizione",
+  "roles.permissions": "Permessi",
+  "roles.permissionsHint": "Puoi dare solo i permessi che hai. Una modifica vale subito per tutti quelli che hanno il ruolo.",
+  "roles.empty": "Ancora nessun ruolo proprio.",
+  "roles.save": "Salva ruolo",
+  "roles.saved": "Ruolo salvato",
+  "roles.confirmDelete": "Eliminare questo ruolo? Si può solo se nessuno lo ha."
 }

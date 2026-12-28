@@ -646,5 +646,18 @@
   "assistants.rule1": "Belirtecin yetkileriyle hareket ederler. Korumalı ortamlardaki değişiklikler yine bir kişinin onayını gerektirir.",
   "assistants.rule2": "Anahtar ve belirteçleri gösteremez veya oluşturamaz, üyeleri yönetemez, değişikliği onaylayamaz, hiçbir şeyi silemez. Silme yalnızca önerilebilir.",
   "assistants.rule3": "Yaptıkları her şey denetim günlüğünde belirtecin adıyla görünür ve belirteci iptal etmek erişimlerini sonlandırır.",
-  "assistants.copyFailed": "Metin kopyalanamadı. Seçip elle kopyalayın."
+  "assistants.copyFailed": "Metin kopyalanamadı. Seçip elle kopyalayın.",
+  "roles.title": "Kuruluşunuzun rolleri",
+  "roles.hint": "Rolleri izinlerden tanımlayın ve yerleşik roller gibi verin. Bir projede rolü olan herkes onu okuyabilir.",
+  "roles.new": "Yeni rol",
+  "roles.edit": "Rolü değiştir",
+  "roles.name": "Ad",
+  "roles.nameHint": "Küçük harf, rakam ve tire, en çok 18 karakter. Sonradan değiştirilemez.",
+  "roles.description": "Açıklama",
+  "roles.permissions": "İzinler",
+  "roles.permissionsHint": "Yalnızca sahip olduğunuz izinleri verebilirsiniz. Değişiklik, role sahip herkese hemen uygulanır.",
+  "roles.empty": "Henüz kendi rolünüz yok.",
+  "roles.save": "Rolü kaydet",
+  "roles.saved": "Rol kaydedildi",
+  "roles.confirmDelete": "Bu rol silinsin mi? Yalnızca kimsede yoksa mümkündür."
 }

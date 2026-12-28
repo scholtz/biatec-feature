@@ -651,5 +651,18 @@
   "assistants.rule1": "Działają z uprawnieniami tokenu. Zmiany w chronionych środowiskach nadal wymagają zatwierdzenia przez człowieka.",
   "assistants.rule2": "Nie mogą pokazać ani utworzyć kluczy i tokenów, zarządzać członkami, zatwierdzić zmiany ani niczego usunąć. Usunięcie można tylko zaproponować.",
   "assistants.rule3": "Wszystko, co robią, jest w dzienniku audytu pod nazwą tokenu, a unieważnienie tokenu kończy ich dostęp.",
-  "assistants.copyFailed": "Nie udało się skopiować tekstu. Zaznacz go i skopiuj ręcznie."
+  "assistants.copyFailed": "Nie udało się skopiować tekstu. Zaznacz go i skopiuj ręcznie.",
+  "roles.title": "Role Twojej organizacji",
+  "roles.hint": "Zdefiniuj role z uprawnień i nadawaj je jak wbudowane. Każdy, kto ma rolę w projekcie, może go czytać.",
+  "roles.new": "Nowa rola",
+  "roles.edit": "Zmień rolę",
+  "roles.name": "Nazwa",
+  "roles.nameHint": "Małe litery, cyfry i myślniki, najwyżej 18 znaków. Później nie można jej zmienić.",
+  "roles.description": "Opis",
+  "roles.permissions": "Uprawnienia",
+  "roles.permissionsHint": "Możesz nadać tylko uprawnienia, które sam masz. Zmiana działa od razu u wszystkich, którzy mają rolę.",
+  "roles.empty": "Brak własnych ról.",
+  "roles.save": "Zapisz rolę",
+  "roles.saved": "Rolę zapisano",
+  "roles.confirmDelete": "Usunąć tę rolę? Można, tylko jeśli nikt jej nie ma."
 }

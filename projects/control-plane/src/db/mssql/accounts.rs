@@ -5,7 +5,8 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, added, sql};
 use crate::db::{
-    Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder, UnitOfWork,
+    Accounts, CustomRoleRecord, Error, GrantRecord, NewIdentity, Result, SessionHolder,
+    TokenHolder, UnitOfWork,
 };
 
 #[async_trait]
@@ -34,6 +35,12 @@ impl Accounts for SqlServer {
         let rows = sql("select role, project, environment from granted_roles
              where person = @P1 and organization = @P2 order by role, project, environment");
         rows.bind(person).bind(organization).all(&mut self.connection().await?).await
+    }
+
+    async fn custom_roles(&self, organization: &str) -> Result<Vec<CustomRoleRecord>> {
+        let rows = sql("select name, description, permissions, updated_by, updated_at
+             from custom_roles where organization = @P1 order by name");
+        rows.bind(organization).all(&mut self.connection().await?).await
     }
 
     async fn person_active(&self, person: Uuid) -> Result<bool> {

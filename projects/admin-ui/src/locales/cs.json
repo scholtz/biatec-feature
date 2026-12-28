@@ -651,5 +651,18 @@
   "assistants.rule1": "Jednají s oprávněními tokenu. Změny v chráněných prostředích stále potřebují schválení člověka.",
   "assistants.rule2": "Nemohou zobrazit ani vytvořit klíče a tokeny, spravovat členy, schválit změnu ani něco smazat. Smazání lze jen navrhnout.",
   "assistants.rule3": "Vše, co dělají, je v auditním logu pod jménem tokenu a zrušením tokenu jejich přístup končí.",
-  "assistants.copyFailed": "Text se nepodařilo zkopírovat. Označte ho a zkopírujte ručně."
+  "assistants.copyFailed": "Text se nepodařilo zkopírovat. Označte ho a zkopírujte ručně.",
+  "roles.title": "Role vaší organizace",
+  "roles.hint": "Definujte role z oprávnění a přidělujte je jako vestavěné. Číst projekt může každý, kdo v něm má nějakou roli.",
+  "roles.new": "Nová role",
+  "roles.edit": "Změnit roli",
+  "roles.name": "Název",
+  "roles.nameHint": "Malá písmena, číslice a pomlčky, nejvýše 18 znaků. Později ho nelze změnit.",
+  "roles.description": "Popis",
+  "roles.permissions": "Oprávnění",
+  "roles.permissionsHint": "Můžete dát jen oprávnění, která sami máte. Změna se hned projeví u všech, kdo roli mají.",
+  "roles.empty": "Zatím žádné vlastní role.",
+  "roles.save": "Uložit roli",
+  "roles.saved": "Role uložena",
+  "roles.confirmDelete": "Smazat tuto roli? Jde to, jen pokud ji nikdo nemá."
 }

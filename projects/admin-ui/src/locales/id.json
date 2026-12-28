@@ -641,5 +641,18 @@
   "assistants.rule1": "Mereka bertindak dengan izin token. Perubahan di lingkungan terlindungi tetap perlu persetujuan seseorang.",
   "assistants.rule2": "Mereka tidak dapat menampilkan atau membuat kunci dan token, mengelola anggota, menyetujui perubahan, atau menghapus apa pun. Penghapusan hanya bisa diusulkan.",
   "assistants.rule3": "Semua yang mereka lakukan ada di log audit dengan nama token, dan mencabut token mengakhiri akses mereka.",
-  "assistants.copyFailed": "Teks tidak dapat disalin. Pilih dan salin secara manual."
+  "assistants.copyFailed": "Teks tidak dapat disalin. Pilih dan salin secara manual.",
+  "roles.title": "Peran organisasi Anda",
+  "roles.hint": "Tentukan peran dari izin dan berikan seperti peran bawaan. Siapa pun yang punya peran di proyek dapat membacanya.",
+  "roles.new": "Peran baru",
+  "roles.edit": "Ubah peran",
+  "roles.name": "Nama",
+  "roles.nameHint": "Huruf kecil, angka, dan tanda hubung, maksimal 18 karakter. Tidak dapat diubah nanti.",
+  "roles.description": "Deskripsi",
+  "roles.permissions": "Izin",
+  "roles.permissionsHint": "Anda hanya dapat memberikan izin yang Anda miliki. Perubahan langsung berlaku untuk semua pemilik peran.",
+  "roles.empty": "Belum ada peran sendiri.",
+  "roles.save": "Simpan peran",
+  "roles.saved": "Peran disimpan",
+  "roles.confirmDelete": "Hapus peran ini? Hanya bisa jika tidak ada yang memilikinya."
 }

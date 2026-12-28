@@ -646,5 +646,18 @@
   "assistants.rule1": "Ils agissent avec les droits du jeton. Les modifications dans les environnements protégés exigent toujours l'approbation d'une personne.",
   "assistants.rule2": "Ils ne peuvent ni afficher ni créer de clés et de jetons, ni gérer les membres, ni approuver une modification, ni rien supprimer. Une suppression peut seulement être proposée.",
   "assistants.rule3": "Tout ce qu'ils font figure dans le journal d'audit sous le nom du jeton, et révoquer le jeton met fin à leur accès.",
-  "assistants.copyFailed": "Le texte n'a pas pu être copié. Sélectionnez-le et copiez-le à la main."
+  "assistants.copyFailed": "Le texte n'a pas pu être copié. Sélectionnez-le et copiez-le à la main.",
+  "roles.title": "Rôles de votre organisation",
+  "roles.hint": "Définissez des rôles à partir des permissions et attribuez-les comme les rôles intégrés. Toute personne ayant un rôle dans un projet peut le lire.",
+  "roles.new": "Nouveau rôle",
+  "roles.edit": "Modifier le rôle",
+  "roles.name": "Nom",
+  "roles.nameHint": "Minuscules, chiffres et tirets, 18 caractères au maximum. Il ne peut plus être changé ensuite.",
+  "roles.description": "Description",
+  "roles.permissions": "Permissions",
+  "roles.permissionsHint": "Vous ne pouvez donner que les permissions que vous avez. Un changement s'applique aussitôt à toutes les personnes qui ont le rôle.",
+  "roles.empty": "Pas encore de rôles personnalisés.",
+  "roles.save": "Enregistrer le rôle",
+  "roles.saved": "Rôle enregistré",
+  "roles.confirmDelete": "Supprimer ce rôle ? C'est possible seulement si personne ne l'a."
 }

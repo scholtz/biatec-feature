@@ -1277,6 +1277,115 @@ async fn bindings_of(test: &Test, admin: &User, role: &str) -> String {
     found.unwrap()["id"].as_str().unwrap().to_owned()
 }
 
+/// A person with the id, who has only the custom role.
+async fn with_custom_role(test: &Test, admin: &User, name: &str, role: &str) -> User {
+    let created =
+        test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;
+    let binding = json!({"user_id": created["id"], "custom_role": role});
+    test.ok(admin, "POST", "/role-bindings", binding).await;
+    test.login(name).await
+}
+
+#[tokio::test]
+async fn an_organization_defines_roles_from_permissions() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let none = json!({});
+    let audit = json!({"description": "Reads the log", "permissions": ["audit_read"]});
+    test.ok(&admin, "PUT", "/custom-roles/auditor", audit).await;
+    let both = json!({"permissions": ["audit_read", "tokens_manage"]});
+    test.ok(&admin, "PUT", "/custom-roles/billing", both).await;
+    for (name, body) in [
+        ("Auditor", json!({"permissions": ["audit_read"]})),
+        ("a:b", json!({"permissions": ["audit_read"]})),
+        ("empty", json!({"permissions": []})),
+        ("unknown", json!({"permissions": ["everything"]})),
+    ] {
+        let (status, answer) =
+            test.call(&admin, "PUT", &format!("/custom-roles/{name}"), body).await;
+        assert!(status.is_client_error(), "{name}: {answer}");
+    }
+    let listed = test.ok(&admin, "GET", "/custom-roles", none.clone()).await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    assert_eq!(listed[0]["name"], "auditor");
+    assert_eq!(listed[0]["permissions"], json!(["audit_read"]));
+
+    // Somebody with the role has its permissions and nothing else.
+    let dana = with_custom_role(&test, &admin, "dana", "auditor").await;
+    test.ok(&dana, "GET", "/audit", none.clone()).await;
+    test.ok(&dana, "GET", "/projects/shop/flags", none.clone()).await;
+    test.fails(&dana, "GET", "/webhooks", none.clone(), "forbidden").await;
+    let flag = json!({"key": "other", "type": "boolean"});
+    test.fails(&dana, "POST", "/projects/shop/flags", flag, "forbidden").await;
+    test.fails(
+        &dana,
+        "PUT",
+        "/custom-roles/auditor",
+        json!({"permissions": ["audit_read"]}),
+        "forbidden",
+    )
+    .await;
+
+    // The role is changed for the people who have it, at once.
+    test.ok(&admin, "PUT", "/custom-roles/auditor", json!({"permissions": ["flags_write"]})).await;
+    test.fails(&dana, "GET", "/audit", none.clone(), "forbidden").await;
+    let flag = json!({"key": "other", "type": "boolean"});
+    test.ok(&dana, "POST", "/projects/shop/flags", flag).await;
+
+    // Nobody gives more than they have, also with a role of the organization.
+    let manager = json!({"permissions": ["members_manage"]});
+    test.ok(&admin, "PUT", "/custom-roles/members", manager).await;
+    let erik = with_custom_role(&test, &admin, "erik", "members").await;
+    let target =
+        test.ok(&admin, "POST", "/users", json!({"username": "fay", "password": PASSWORD})).await;
+    let wish = json!({"user_id": target["id"], "custom_role": "billing"});
+    test.fails(&erik, "POST", "/role-bindings", wish, "forbidden").await;
+    let wish = json!({"user_id": target["id"], "role": "editor"});
+    test.fails(&erik, "POST", "/role-bindings", wish, "forbidden").await;
+    let missing = json!({"user_id": target["id"], "custom_role": "nothing"});
+    test.fails(&admin, "POST", "/role-bindings", missing, "not_found").await;
+    let both = json!({"user_id": target["id"], "custom_role": "billing", "role": "viewer"});
+    let (status, _) = test.call(&admin, "POST", "/role-bindings", both).await;
+    assert!(status.is_client_error());
+    // A role that is given cannot be deleted. Without people, it can.
+    test.fails(&admin, "DELETE", "/custom-roles/auditor", none.clone(), "conflict").await;
+    let all = test.ok(&admin, "GET", "/role-bindings", none.clone()).await;
+    let held: Vec<&Value> =
+        all.as_array().unwrap().iter().filter(|b| b["role"] == "c:auditor").collect();
+    assert_eq!(held.len(), 1);
+    let path = format!("/role-bindings/{}", held[0]["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &path, none.clone()).await;
+    test.ok(&admin, "DELETE", "/custom-roles/auditor", none.clone()).await;
+    test.fails(&admin, "DELETE", "/custom-roles/auditor", none.clone(), "not_found").await;
+}
+
+#[tokio::test]
+async fn an_organization_keeps_its_custom_roles_to_itself() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let none = json!({});
+    test.ok(&acme, "PUT", "/custom-roles/secret", json!({"permissions": ["audit_read"]})).await;
+    assert_eq!(test.ok(&bob, "GET", "/custom-roles", none.clone()).await, json!([]));
+    assert_eq!(test.ok(&operator, "GET", "/custom-roles", none.clone()).await, json!([]));
+    test.fails(&bob, "DELETE", "/custom-roles/secret", none, "not_found").await;
+    // The role of one organization is nothing in another one.
+    let created = test.ok(&bob, "GET", "/role-bindings", json!({})).await;
+    let person = created[0]["user_id"].clone();
+    let wish = json!({"user_id": person, "custom_role": "secret"});
+    test.fails(&bob, "POST", "/role-bindings", wish, "not_found").await;
+    // The limit is for each organization.
+    for n in 0..19 {
+        let body = json!({"permissions": ["audit_read"]});
+        test.ok(&acme, "PUT", &format!("/custom-roles/r{n}"), body).await;
+    }
+    let body = json!({"permissions": ["audit_read"]});
+    test.fails(&acme, "PUT", "/custom-roles/r19", body.clone(), "conflict").await;
+    // Another one that exists can still be changed.
+    test.ok(&acme, "PUT", "/custom-roles/r1", body.clone()).await;
+    test.ok(&bob, "PUT", "/custom-roles/r19", body).await;
+}
+
 #[tokio::test]
 async fn an_organization_changes_the_texts_of_its_messages() {
     let (test, operator) = Test::new().await;
@@ -1490,10 +1599,22 @@ async fn a_flag_and_its_environment_are_deleted_at_the_same_moment() {
         .await;
         let flag_path = format!("/projects/shop/flags/{flag}");
         let environment_path = format!("/environments/{environment}");
-        let (flag_result, environment_result) = tokio::join!(
-            test.call(&admin, "DELETE", &flag_path, none.clone()),
-            test.call(&admin, "DELETE", &environment_path, none.clone()),
-        );
+        // A deadlock answers 503 and changes nothing: the caller asks again, as documented.
+        let delete = |path: String| {
+            let (test, admin, none) = (&test, &admin, none.clone());
+            async move {
+                let mut answer = test.call(admin, "DELETE", &path, none.clone()).await;
+                for _ in 0..5 {
+                    if answer.0 != StatusCode::SERVICE_UNAVAILABLE {
+                        break;
+                    }
+                    answer = test.call(admin, "DELETE", &path, none.clone()).await;
+                }
+                answer
+            }
+        };
+        let (flag_result, environment_result) =
+            tokio::join!(delete(flag_path.clone()), delete(environment_path));
         assert_eq!(flag_result.0, StatusCode::NO_CONTENT, "round {round}: {}", flag_result.1);
         assert_eq!(
             environment_result.0,
@@ -1567,6 +1688,7 @@ fn body_of(method: &str, path: &str) -> Value {
     match (method, path) {
         ("post", "/environments") => json!({"key": "x", "name": "x"}),
         ("put", "/mail-templates/{kind}/{language}") => json!({"subject": "x", "body": "{link}"}),
+        ("put", "/custom-roles/{name}") => json!({"permissions": ["audit_read"]}),
         ("post", "/mail-templates/{kind}/{language}/preview") => {
             json!({"subject": "x", "body": "{link}"})
         }
@@ -1648,6 +1770,7 @@ async fn no_route_reaches_another_organization() {
                 ("{experiment}", "secret-experiment"),
                 ("{environment}", "development"),
                 ("{organization}", "acme"),
+                ("{name}", "secret-role"),
                 ("{id}", "00000000-0000-0000-0000-000000000000"),
             ] {
                 path = path.replace(name, value);
@@ -1663,7 +1786,9 @@ async fn no_route_reaches_another_organization() {
                 let (status, answer) =
                     test.call(user, &method, &format!("{path}{query}"), body).await;
                 assert_ne!(status, StatusCode::INTERNAL_SERVER_ERROR, "{request}: {answer}");
-                if route.path.contains('{') {
+                // Defining or deleting a role of one's own is allowed, and leaves the other organization as it is.
+                let own = route.path == "/custom-roles/{name}" && route.method != "get";
+                if route.path.contains('{') && !own {
                     let refused =
                         [StatusCode::NOT_FOUND, StatusCode::FORBIDDEN, StatusCode::CONFLICT];
                     assert!(refused.contains(&status), "{request}: {status} {answer}");

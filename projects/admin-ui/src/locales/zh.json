@@ -641,5 +641,18 @@
   "assistants.rule1": "它们以令牌的权限行事。受保护环境中的更改仍需有人批准。",
   "assistants.rule2": "它们不能显示或创建密钥和令牌，不能管理成员、批准更改或删除任何内容。删除只能提议。",
   "assistants.rule3": "它们所做的一切都以令牌名称记录在审计日志中，吊销令牌即终止其访问。",
-  "assistants.copyFailed": "无法复制文本。请选中后手动复制。"
+  "assistants.copyFailed": "无法复制文本。请选中后手动复制。",
+  "roles.title": "组织的角色",
+  "roles.hint": "用权限定义角色，并像内置角色一样分配。在项目中拥有任何角色的人都可以读取它。",
+  "roles.new": "新角色",
+  "roles.edit": "更改角色",
+  "roles.name": "名称",
+  "roles.nameHint": "小写字母、数字和连字符，最多 18 个字符。之后无法更改。",
+  "roles.description": "说明",
+  "roles.permissions": "权限",
+  "roles.permissionsHint": "只能授予你自己拥有的权限。更改会立即对所有拥有该角色的人生效。",
+  "roles.empty": "还没有自己的角色。",
+  "roles.save": "保存角色",
+  "roles.saved": "角色已保存",
+  "roles.confirmDelete": "删除此角色？只有没人拥有它时才可以。"
 }

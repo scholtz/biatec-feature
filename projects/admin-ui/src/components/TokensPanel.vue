@@ -14,13 +14,15 @@ const secret = ref('');
 const ranks: Role[] = ['viewer', 'editor', 'approver', 'admin'];
 /** The server refuses more than the person has: start with their best role and its scope. */
 const best = [...(state.me?.grants ?? [])].sort((a, b) => ranks.indexOf(b.role) - ranks.indexOf(a.role))[0];
+/** A role of the organization shows as the smallest role. Its permissions are chosen from the list, with the role that has all of them. */
+const custom = best?.role === 'viewer' && best.permissions.length > 0;
 const roles = ([
   { value: 'viewer', label: () => t('role.viewerHelp') },
   { value: 'editor', label: () => t('role.editorHelp') },
   { value: 'approver', label: () => t('role.approverHelp') },
   { value: 'admin', label: () => t('role.adminHelp') },
-] as { value: Role; label: () => string }[]).filter((r) => !best || ranks.indexOf(r.value) <= ranks.indexOf(best.role));
-const token = reactive({ name: '', permissions: [] as Permission[], expires_in_days: 90 as number | null, role: (best?.role ?? 'viewer') as Role, project: best?.project ?? null, environment: best?.environment ?? null });
+] as { value: Role; label: () => string }[]).filter((r) => !best || custom || ranks.indexOf(r.value) <= ranks.indexOf(best.role));
+const token = reactive({ name: '', permissions: [] as Permission[], expires_in_days: 90 as number | null, role: (custom ? 'admin' : (best?.role ?? 'viewer')) as Role, project: best?.project ?? null, environment: best?.environment ?? null });
 
 /** Those of the chosen role that the person has. */
 const rolePermissions: Record<Role, Permission[]> = {

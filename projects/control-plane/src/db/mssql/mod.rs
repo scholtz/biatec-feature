@@ -22,6 +22,7 @@ mod provisioning;
 mod publishing;
 mod quotas;
 mod requests;
+mod roles;
 mod row;
 mod schedules;
 mod snapshots;

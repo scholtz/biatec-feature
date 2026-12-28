@@ -651,5 +651,18 @@
   "assistants.rule1": "Konajú s oprávneniami tokenu. Zmeny v chránených prostrediach stále potrebujú schválenie človeka.",
   "assistants.rule2": "Nemôžu zobraziť ani vytvoriť kľúče a tokeny, spravovať členov, schváliť zmenu ani niečo zmazať. Zmazanie možno iba navrhnúť.",
   "assistants.rule3": "Všetko, čo robia, je v audit logu pod menom tokenu a zrušením tokenu ich prístup končí.",
-  "assistants.copyFailed": "Text sa nepodarilo skopírovať. Označte ho a skopírujte ručne."
+  "assistants.copyFailed": "Text sa nepodarilo skopírovať. Označte ho a skopírujte ručne.",
+  "roles.title": "Roly vašej organizácie",
+  "roles.hint": "Definujte roly z oprávnení a prideľujte ich ako vstavané. Čítať projekt môže každý, kto v ňom má nejakú rolu.",
+  "roles.new": "Nová rola",
+  "roles.edit": "Zmeniť rolu",
+  "roles.name": "Názov",
+  "roles.nameHint": "Malé písmená, číslice a pomlčky, najviac 18 znakov. Neskôr ho nemožno zmeniť.",
+  "roles.description": "Popis",
+  "roles.permissions": "Oprávnenia",
+  "roles.permissionsHint": "Môžete dať len oprávnenia, ktoré sami máte. Zmena sa hneď prejaví u všetkých, ktorí rolu majú.",
+  "roles.empty": "Zatiaľ žiadne vlastné roly.",
+  "roles.save": "Uložiť rolu",
+  "roles.saved": "Rola uložená",
+  "roles.confirmDelete": "Zmazať túto rolu? Ide to, len ak ju nikto nemá."
 }
