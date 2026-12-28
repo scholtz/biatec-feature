@@ -709,5 +709,6 @@
   "billing.enter": "청구 열기",
   "action.organization.billing": "청구 정보를 저장함",
   "action.organization.invoice_paid": "청구서를 납부됨으로 표시함",
-  "action.organization.invoice_credit": "대변 전표를 발행함"
+  "action.organization.invoice_credit": "대변 전표를 발행함",
+  "billing.confirmPaid": "청구서 {number}({amount})을(를) 납부됨으로 표시할까요? 되돌릴 수 없습니다."
 }

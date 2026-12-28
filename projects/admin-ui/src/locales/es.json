@@ -714,5 +714,6 @@
   "billing.enter": "Abrir facturación",
   "action.organization.billing": "Datos de facturación guardados",
   "action.organization.invoice_paid": "Factura marcada como pagada",
-  "action.organization.invoice_credit": "Factura rectificativa emitida"
+  "action.organization.invoice_credit": "Factura rectificativa emitida",
+  "billing.confirmPaid": "¿Marcar como pagada la factura {number} de {amount}? No se puede deshacer."
 }

@@ -709,5 +709,6 @@
   "billing.enter": "打开账单页面",
   "action.organization.billing": "已保存开票信息",
   "action.organization.invoice_paid": "账单已标记为已支付",
-  "action.organization.invoice_credit": "已开具贷项通知单"
+  "action.organization.invoice_credit": "已开具贷项通知单",
+  "billing.confirmPaid": "将账单 {number}（{amount}）标记为已支付？此操作无法撤销。"
 }

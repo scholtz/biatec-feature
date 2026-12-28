@@ -68,6 +68,13 @@ test('the billing page takes the details of a company', async () => {
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByText(/Terms accepted on/).waitFor();
+  // What was saved can be changed.
+  await page.reload();
+  await page.getByText(/Terms accepted on/).waitFor();
+  await page.getByLabel('Street and number').fill('Hlavna 3');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/billing/account'));
+  await page.getByRole('button', { name: 'Save' }).click();
+  assert.equal((await saved).status(), 204);
   await picture('billing');
   await page.goto(`${base}/projects/${key}.web/flags`);
   await page.getByRole('button', { name: 'Create the first flag' }).waitFor();

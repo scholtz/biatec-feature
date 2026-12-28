@@ -714,5 +714,6 @@
   "billing.enter": "Apri la fatturazione",
   "action.organization.billing": "Dati di fatturazione salvati",
   "action.organization.invoice_paid": "Fattura segnata come pagata",
-  "action.organization.invoice_credit": "Nota di credito emessa"
+  "action.organization.invoice_credit": "Nota di credito emessa",
+  "billing.confirmPaid": "Segnare come pagata la fattura {number} di {amount}? L’operazione non si può annullare."
 }

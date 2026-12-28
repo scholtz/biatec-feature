@@ -714,5 +714,6 @@
   "billing.enter": "Ouvrir la facturation",
   "action.organization.billing": "Coordonnées de facturation enregistrées",
   "action.organization.invoice_paid": "Facture marquée comme payée",
-  "action.organization.invoice_credit": "Avoir émis"
+  "action.organization.invoice_credit": "Avoir émis",
+  "billing.confirmPaid": "Marquer la facture {number} de {amount} comme payée ? Cette action est irréversible."
 }

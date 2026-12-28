@@ -719,5 +719,6 @@
   "billing.enter": "Otvoriť fakturáciu",
   "action.organization.billing": "Fakturačné údaje uložené",
   "action.organization.invoice_paid": "Faktúra označená ako zaplatená",
-  "action.organization.invoice_credit": "Vystavený dobropis"
+  "action.organization.invoice_credit": "Vystavený dobropis",
+  "billing.confirmPaid": "Označiť faktúru {number} na {amount} ako zaplatenú? Nedá sa to vrátiť späť."
 }

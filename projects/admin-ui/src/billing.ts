@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue';
-import { get } from './api';
+import { ApiError, get } from './api';
 import { getNew, isOperator, permits, state } from './state';
 
 export interface Account {
@@ -74,12 +74,17 @@ let asked = 0;
 /** Only administrators of an organization see any of this. */
 export async function loadBilling() {
   const turn = ++asked;
-  const may = !!state.me && permits('organization_manage', undefined, true);
+  // In the whole organization: the server refuses whoever manages one project only.
+  const may = !!state.me && permits('organization_manage');
   const operator = isOperator.value;
   const [own, others] = await Promise.all([
     // A server of the previous version, during an upgrade, does not know it.
     may && !operator
-      ? get<Overview>('/billing').catch((): Overview => ({ offered: false }))
+      ? get<Overview>('/billing').catch((error): Overview => {
+          // Any other problem is said, and what is shown stays.
+          if (error instanceof ApiError && error.status === 404) return { offered: false };
+          throw error;
+        })
       : ({ offered: false } as Overview),
     may && operator ? getNew<Invoice>('/all-invoices') : [],
   ]);

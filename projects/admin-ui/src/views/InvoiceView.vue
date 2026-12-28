@@ -65,7 +65,7 @@ const print = () => window.print();
             <td>{{ count(line.from) }} – {{ count(line.to) }}</td>
             <td class="number">{{ count(line.requests) }}</td>
             <td class="number">{{ money(line.cents_per_million) }}</td>
-            <td class="number">{{ money(invoice.corrects ? -line.amount_cents : line.amount_cents) }}</td>
+            <td class="number">{{ money(invoice.corrects ? 0 - line.amount_cents : line.amount_cents) }}</td>
           </tr>
         </tbody>
       </table>

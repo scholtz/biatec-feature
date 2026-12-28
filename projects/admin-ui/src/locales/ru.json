@@ -719,5 +719,6 @@
   "billing.enter": "Открыть оплату",
   "action.organization.billing": "Платёжные реквизиты сохранены",
   "action.organization.invoice_paid": "Счёт отмечен как оплаченный",
-  "action.organization.invoice_credit": "Выставлена кредит-нота"
+  "action.organization.invoice_credit": "Выставлена кредит-нота",
+  "billing.confirmPaid": "Отметить счёт {number} на сумму {amount} как оплаченный? Это действие нельзя отменить."
 }

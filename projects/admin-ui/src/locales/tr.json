@@ -714,5 +714,6 @@
   "billing.enter": "Faturalandırmayı aç",
   "action.organization.billing": "Fatura bilgileri kaydedildi",
   "action.organization.invoice_paid": "Fatura ödendi olarak işaretlendi",
-  "action.organization.invoice_credit": "İade faturası düzenlendi"
+  "action.organization.invoice_credit": "İade faturası düzenlendi",
+  "billing.confirmPaid": "{amount} tutarındaki {number} numaralı fatura ödendi olarak işaretlensin mi? Bu işlem geri alınamaz."
 }

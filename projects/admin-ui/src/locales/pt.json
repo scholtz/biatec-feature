@@ -714,5 +714,6 @@
   "billing.enter": "Abrir faturação",
   "action.organization.billing": "Dados de faturação guardados",
   "action.organization.invoice_paid": "Fatura marcada como paga",
-  "action.organization.invoice_credit": "Nota de crédito emitida"
+  "action.organization.invoice_credit": "Nota de crédito emitida",
+  "billing.confirmPaid": "Marcar a fatura {number} de {amount} como paga? Não é possível anular."
 }

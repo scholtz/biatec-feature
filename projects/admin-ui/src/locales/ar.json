@@ -734,5 +734,6 @@
   "billing.enter": "فتح الفوترة",
   "action.organization.billing": "حُفظت بيانات الفوترة",
   "action.organization.invoice_paid": "وُضعت على الفاتورة علامة مدفوعة",
-  "action.organization.invoice_credit": "صدر إشعار دائن"
+  "action.organization.invoice_credit": "صدر إشعار دائن",
+  "billing.confirmPaid": "هل تريد وضع علامة مدفوعة على الفاتورة {number} بمبلغ {amount}؟ لا يمكن التراجع عن ذلك."
 }

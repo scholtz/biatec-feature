@@ -714,5 +714,6 @@
   "billing.enter": "Open billing",
   "action.organization.billing": "Billing details saved",
   "action.organization.invoice_paid": "Invoice marked as paid",
-  "action.organization.invoice_credit": "Credit note issued"
+  "action.organization.invoice_credit": "Credit note issued",
+  "billing.confirmPaid": "Mark invoice {number} of {amount} as paid? This cannot be undone."
 }

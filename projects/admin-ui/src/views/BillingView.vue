@@ -38,8 +38,9 @@ const fields = [
 function fill() {
   const o = offered.value;
   if (!o) return;
-  const { accepted_on: _on, accepted_by: _by, ...known } = o.account ?? { accepted_on: '', accepted_by: '' };
-  Object.assign(form, { country: o.countries[0] ?? '' }, known, { accept_terms: false });
+  // Only what can be sent: the server refuses a request with anything else.
+  const known = fields.map((f) => [f.key, o.account?.[f.key] ?? '']);
+  Object.assign(form, Object.fromEntries(known), { country: o.account?.country ?? o.countries[0] ?? '', accept_terms: false });
 }
 // Not again when the same is loaded anew, so that nothing typed is lost.
 watch(() => JSON.stringify(offered.value?.account ?? null) + !!offered.value, fill, { immediate: true });
@@ -55,7 +56,11 @@ async function run(action: () => Promise<unknown>, message: string) {
   return done;
 }
 const save = () => run(() => request('PUT', '/billing/account', form), t('common.saved'));
-const paid = (invoice: Invoice) => run(() => request('POST', `/all-invoices/${invoice.id}/paid`), t('common.saved'));
+async function paid(invoice: Invoice) {
+  // There is no way back.
+  if (!confirm(t('billing.confirmPaid', { number: String(invoice.number), amount: money(invoice.amount_cents) }))) return;
+  await run(() => request('POST', `/all-invoices/${invoice.id}/paid`), t('common.saved'));
+}
 const correcting = ref<Invoice | null>(null);
 const reason = ref('');
 async function credit() {
@@ -77,7 +82,8 @@ const tone = { creditNote: '', corrected: '', paid: 'on', overdue: 'bad', open: 
     <section class="panel pad stack">
       <div class="spread"><h2>{{ t('billing.month') }}</h2><span class="muted mono">{{ offered.month.period }}</span></div>
       <div class="spread"><span>{{ t('billing.requests') }}</span><strong>{{ number(offered.month.requests) }}</strong></div>
-      <div class="spread"><span>{{ t('billing.amount') }}</span><strong>{{ money(offered.month.amount_cents) }}</strong></div>
+      <!-- Without billing details nothing is ever charged. -->
+      <div v-if="offered.account" class="spread"><span>{{ t('billing.amount') }}</span><strong>{{ money(offered.month.amount_cents) }}</strong></div>
       <template v-if="offered.free_used_percent !== null">
         <progress :value="Math.min(offered.free_used_percent, 100)" max="100" :class="{ full: offered.free_used_percent >= 80 }" :aria-label="t('billing.requests')" />
         <p class="hint">{{ t('billing.freeUsed', { used: offered.month.requests, free: offered.prices.free }) }}</p>
