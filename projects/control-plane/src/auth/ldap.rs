@@ -95,10 +95,11 @@ impl Bound {
 impl Connection for Bound {
     async fn find(&mut self, username: &str) -> Result<Option<Entry>> {
         let filter = self.config.user_filter.replace("{username}", &ldap_escape(username));
-        let attributes = ["sAMAccountName", "uid", "displayName", "cn"];
+        let attributes = ["sAMAccountName", "uid", "displayName", "cn", "objectGUID", "entryUUID"];
         let mut users = self.search(&filter, &attributes).await?.into_iter();
         let (Some(user), None) = (users.next(), users.next()) else { return Ok(None) };
         Ok(Some(Entry {
+            unique: unique(&user),
             name: first(&user, "sAMAccountName").or_else(|| first(&user, "uid")),
             display_name: first(&user, "displayName").or_else(|| first(&user, "cn")),
             id: user.dn,
@@ -135,7 +136,49 @@ impl Connection for Bound {
     }
 }
 
+/// Active Directory has the `objectGUID` as bytes, other directories the `entryUUID` as text.
+/// Bytes that happen to be text are still bytes: the id is always hex or the `entryUUID`.
+fn unique(entry: &SearchEntry) -> Option<String> {
+    let text = first(entry, "entryUUID").filter(|value| !value.is_empty());
+    text.or_else(|| {
+        let bytes =
+            entry.bin_attrs.iter().find(|(name, _)| name.eq_ignore_ascii_case("objectGUID"));
+        let bytes = bytes.and_then(|(_, values)| values.first().cloned());
+        let text = first(entry, "objectGUID").map(String::into_bytes);
+        let bytes = bytes.or(text).filter(|bytes| !bytes.is_empty())?;
+        Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    })
+}
+
 fn first(entry: &SearchEntry, attribute: &str) -> Option<String> {
     let found = entry.attrs.iter().find(|(name, _)| name.eq_ignore_ascii_case(attribute));
     found.and_then(|(_, values)| values.first().cloned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(attrs: &[(&str, &str)], bin_attrs: &[(&str, &[u8])]) -> SearchEntry {
+        SearchEntry {
+            dn: "CN=Alice".into(),
+            attrs: attrs.iter().map(|(k, v)| (k.to_string(), vec![v.to_string()])).collect(),
+            bin_attrs: bin_attrs.iter().map(|(k, v)| (k.to_string(), vec![v.to_vec()])).collect(),
+        }
+    }
+
+    #[test]
+    fn the_id_that_stays_is_found_in_either_kind_of_directory() {
+        let uuid = entry(&[("entryUUID", "0b2f-aa")], &[]);
+        assert_eq!(unique(&uuid).as_deref(), Some("0b2f-aa"));
+        let guid = entry(&[], &[("objectGUID", &[0xde, 0xad, 0x00, 0x01])]);
+        assert_eq!(unique(&guid).as_deref(), Some("dead0001"));
+        let named = entry(&[], &[("OBJECTGUID", &[1, 2])]);
+        assert_eq!(unique(&named).as_deref(), Some("0102"));
+        // Bytes that happen to be text are hex too, also with a NUL.
+        let text = entry(&[("objectGUID", "a\0b")], &[]);
+        assert_eq!(unique(&text).as_deref(), Some("610062"));
+        let none = entry(&[("entryUUID", "")], &[("objectGUID", &[])]);
+        assert_eq!(unique(&none), None);
+    }
 }

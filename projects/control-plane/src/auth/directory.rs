@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use super::{Guess, Identity, SignedIn, register};
@@ -37,15 +38,35 @@ pub trait Connection: Send {
 pub struct Entry {
     /// Where the directory has the entry.
     pub id: String,
+    /// A value that no other entry of the directory has, and that stays when the person is
+    /// renamed or moved: `objectGUID` or `entryUUID`. Without it, accounts follow the name.
+    pub unique: Option<String>,
     /// The short name for sign-ins.
     pub name: Option<String>,
     pub display_name: Option<String>,
 }
 
-pub(super) async fn login(directory: &dyn Directory, guess: &Guess<'_>) -> Result<SignedIn> {
+/// How many sign-ins may ask the directory at the same moment. A directory is shared with
+/// the whole company, and everybody who knows a name can start one.
+pub(super) const SIMULTANEOUS: usize = 8;
+
+/// A password that the directory does not answer in time counts as nothing, also when the
+/// caller leaves before the answer. The directory may count it as wrong, but counting it here
+/// would lock people out during an outage, and the limits of the directory itself still apply.
+pub(super) async fn login(
+    directory: &dyn Directory,
+    gate: &Semaphore,
+    guess: &Guess<'_>,
+) -> Result<SignedIn> {
     let end = Instant::now() + PATIENCE;
+    let busy = || Error::Unavailable("too many sign-ins at once".into());
+    let turn = answer(end, async { gate.acquire().await.map_err(|_| busy()) })
+        .await
+        .map_err(|_| busy())?;
     let mut connection = answer(end, directory.connect()).await?;
     let result = check(&mut *connection, end, guess).await;
+    // Others may ask the directory while this one stores what it learned.
+    drop(turn);
     // Only polite. It would wait for a directory that no longer reads.
     let _ = timeout(Duration::from_secs(1), connection.close()).await;
     let (account, identity) = result?;
@@ -83,10 +104,15 @@ async fn check(
     let right = answer(end, directory.accepts(&entry, guess.password)).await?;
     guess.settle(&account, right).await?;
 
+    // Accounts used to follow the name. The first sign-in with the stable id moves them.
+    let (external_id, former_id) = match &entry.unique {
+        Some(unique) => (format!("guid:{}", unique.to_lowercase()), Some(username.clone())),
+        None => (username.clone(), None),
+    };
     let identity = Identity {
-        former_id: None,
+        former_id,
         provider: "ldap",
-        external_id: username.clone(),
+        external_id,
         display_name: entry.display_name.clone().unwrap_or_else(|| username.clone()),
         username,
         groups: answer(end, directory.groups(&entry)).await?,
@@ -155,10 +181,13 @@ mod tests {
             Ok(match username {
                 "alice" | "alice@biatec.test" => Some(Entry {
                     id: "CN=Alice".into(),
+                    unique: Some("A-1".into()),
                     name: Some("Alice".into()),
                     display_name: Some("Alice A.".into()),
                 }),
-                "unnamed" => Some(Entry { id: "CN=X".into(), name: None, display_name: None }),
+                "unnamed" => {
+                    Some(Entry { id: "CN=X".into(), unique: None, name: None, display_name: None })
+                }
                 _ => None,
             })
         }
@@ -197,6 +226,7 @@ mod tests {
     struct Memory {
         failures: Mutex<BTreeMap<String, i64>>,
         saved: Mutex<Vec<Saved>>,
+        renamed: Mutex<Vec<(String, String)>>,
         disabled: bool,
     }
 
@@ -207,7 +237,8 @@ mod tests {
 
         async fn login(&self, directory: &Fake, username: &str, password: &str) -> Result<()> {
             let guess = Guess { accounts: self, username, password };
-            login(directory, &guess).await.map(|_| ())
+            let gate = Semaphore::new(SIMULTANEOUS * 4);
+            login(directory, &gate, &guess).await.map(|_| ())
         }
     }
 
@@ -222,8 +253,9 @@ mod tests {
             Ok(())
         }
 
-        async fn rename_identity(&self, _: &str, _: &str, _: &str) -> db::Result<()> {
-            unreachable!()
+        async fn rename_identity(&self, _: &str, from: &str, to: &str) -> db::Result<()> {
+            self.renamed.lock().unwrap().push((from.into(), to.into()));
+            Ok(())
         }
 
         async fn save_identity(&self, new: &NewIdentity<'_>) -> db::Result<(Uuid, bool)> {
@@ -276,15 +308,31 @@ mod tests {
         for name in ["alice", "alice@biatec.test", "unnamed"] {
             accounts.login(&directory, name, "right").await.unwrap();
         }
-        let saved = |name: &str, display_name: &str, group: &str| Saved {
-            external_id: name.into(),
+        let saved = |name: &str, external_id: &str, display_name: &str, group: &str| Saved {
+            external_id: external_id.into(),
             username: name.into(),
             display_name: display_name.into(),
             groups: vec![group.into()],
         };
-        let alice = saved("alice", "Alice A.", "group of cn=alice");
-        let unnamed = saved("unnamed", "unnamed", "group of cn=x");
+        let alice = saved("alice", "guid:a-1", "Alice A.", "group of cn=alice");
+        let unnamed = saved("unnamed", "unnamed", "unnamed", "group of cn=x");
         assert_eq!(*accounts.saved.lock().unwrap(), [alice.clone(), alice, unnamed]);
+        assert_eq!(accounts.failures(), []);
+        // Only the account with a stable id has something to move.
+        let moved = ("alice".to_owned(), "guid:a-1".to_owned());
+        assert_eq!(*accounts.renamed.lock().unwrap(), [moved.clone(), moved]);
+    }
+
+    /// The rest wait for a turn, or learn that the directory is busy.
+    #[tokio::test(start_paused = true)]
+    async fn only_so_many_sign_ins_ask_the_directory_together() {
+        let (gate, accounts) = (Semaphore::new(2), Memory::default());
+        let directory = Fake { silent: Some(Step::Find), ..Default::default() };
+        let guess = Guess { accounts: &accounts, username: "alice", password: "right" };
+        let answers = join_all((0..3).map(|_| login(&directory, &gate, &guess))).await;
+        // Two wait for the answer of the directory, and the third did not get a turn.
+        assert!(answers.iter().all(|a| matches!(a, Err(Error::Unavailable(_)))));
+        assert_eq!(gate.available_permits(), 2);
         assert_eq!(accounts.failures(), []);
     }
 
