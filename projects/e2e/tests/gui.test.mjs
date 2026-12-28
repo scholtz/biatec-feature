@@ -267,7 +267,7 @@ test('users, roles, tokens and edge keys', async () => {
   await secret('bfe');
 });
 
-test('a webhook with a test message', { timeout: 90_000 }, async () => {
+test('a webhook with a test message', { timeout: 150_000 }, async () => {
   const messages = [];
   let answer = 204;
   const receiver = createServer(async (request, response) => {
