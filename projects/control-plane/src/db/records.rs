@@ -28,6 +28,7 @@ macro_rules! records {
             CustomRoleRecord { name, description, updated_by, updated_at }
                 json { permissions };
             DayCount { day, count };
+            DayRequests { organization, day, count };
             EdgeCount { environment, online, behind };
             EdgeKeyRecord { id, environment, name, hint, created_by, created_at };
             EdgeRecord { environment, instance_id, version, seen_at, last_error,
@@ -85,6 +86,7 @@ macro_rules! records {
             SessionHolder { id, username, provider, organization };
             StoredConfig { version } json { config };
             StoredToken { name, project, environment, owner };
+            Stop { organization, until_at };
             StoredSnapshot { schema_version, checksum, content, published_at };
             Waiting { series } json { changes };
             Subscription { id } lists { events, projects };

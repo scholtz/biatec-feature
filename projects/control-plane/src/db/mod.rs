@@ -47,7 +47,9 @@ pub use access::{
 };
 pub use accounts::{Accounts, GrantRecord, NewIdentity, SessionHolder, TokenHolder};
 use async_trait::async_trait;
-pub use billing::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoice};
+pub use billing::{
+    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Stop,
+};
 pub use catalog::{
     AuditFilter, AuditRecord, Catalog, ChangeRequestRecord, EdgeKeyRecord, EdgeRecord,
     EnvironmentSummary, ExperimentSummary, FlagState, FlagSummary, InvitationRecord, MemberRecord,

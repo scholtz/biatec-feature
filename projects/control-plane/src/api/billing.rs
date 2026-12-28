@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tracing::warn;
 use uuid::Uuid;
 
 use super::Body;
@@ -43,8 +44,17 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
     for invoice in &mut invoices {
         invoice.paid_by.clear();
     }
+    let free = settings.prices.free;
+    let stops = app.db.stopped().await?;
+    let now = app.clock.unix();
+    let stopped = stops.iter().any(|s| s.organization == *organization && now < s.until_at);
     Ok(Json(json!({
         "offered": true,
+        // Evaluations are refused: the free requests are used up and there are no details.
+        "stopped": stopped,
+        // Without billing details: the part of the free requests that is used.
+        "free_used_percent": (free > 0 && account.is_none())
+            .then(|| requests.saturating_mul(100) / free),
         "currency": CURRENCY,
         "prices": settings.prices,
         "countries": settings.countries,
@@ -154,7 +164,19 @@ pub async fn save(
     };
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
+    // With billing details nothing is refused any more. What fails here, the next round does.
+    // The details are saved, whatever happens here.
+    if let Err(error) = lift(&app, &principal.organization).await {
+        warn!(%error, "the next round lets the evaluations through");
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn lift(app: &App, organization: &str) -> Result<()> {
+    if app.db.stopped().await?.iter().any(|stop| stop.organization == organization) {
+        billing::set_stopped(&*app.db, organization, None).await?;
+    }
+    Ok(())
 }
 
 /// The invoices of all organizations, for the operator.

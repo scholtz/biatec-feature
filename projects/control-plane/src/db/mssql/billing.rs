@@ -4,7 +4,9 @@ use uuid::Uuid;
 use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, sql};
-use crate::db::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoice, Result};
+use crate::db::{
+    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result, Stop,
+};
 
 #[async_trait]
 impl Billing for SqlServer {
@@ -32,6 +34,23 @@ impl Billing for SqlServer {
              where organization = @P1 and day >= @P2 and day < @P3");
         let sum = sum.bind(organization).bind(from).bind(to);
         sum.one(&mut self.connection().await?).await
+    }
+
+    async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>> {
+        let rows = sql("select r.organization, convert(nchar(10), r.day, 23) as day,
+                 cast(sum(r.count) as bigint) as count
+             from api_requests r
+             where r.day >= @P1
+                 and exists (select 1 from organizations o where o.[key] = r.organization)
+                 and not exists (select 1 from billing_accounts a
+                     where a.organization = r.organization)
+             group by r.organization, r.day order by r.organization, r.day");
+        rows.bind(from).all(&mut self.connection().await?).await
+    }
+
+    async fn stopped(&self) -> Result<Vec<Stop>> {
+        let rows = sql("select organization, until_at from billing_stops order by organization");
+        rows.all(&mut self.connection().await?).await
     }
 
     async fn invoices(&self, organization: &str) -> Result<Vec<InvoiceRecord>> {
@@ -137,6 +156,19 @@ impl BillingChanges for Session {
         let paid = sql("update invoices set paid_on = @P1, paid_by = @P2
              where id = @P3 and paid_on = ''");
         Ok(paid.bind(on).bind(Text(by)).bind(id).run(&mut self.db).await? == 1)
+    }
+
+    async fn set_stopped(&mut self, organization: &str, until: Option<i64>) -> Result<()> {
+        sql("delete from billing_stops where organization = @P1")
+            .bind(organization)
+            .run(&mut self.db)
+            .await?;
+        if let Some(until) = until {
+            let insert = sql("insert into billing_stops (organization, until_at)
+                 values (@P1, @P2)");
+            insert.bind(organization).bind(until).run(&mut self.db).await?;
+        }
+        Ok(())
     }
 
     async fn has_credit(&mut self, number: i64) -> Result<bool> {

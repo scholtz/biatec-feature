@@ -39,6 +39,15 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
+    async fn stopped_until(&mut self, project: &str) -> Result<i64> {
+        let until = sqlx::query_scalar(
+            "select s.until_at from billing_stops s
+             join projects p on p.organization = s.organization where p.`key` = ?",
+        );
+        let until = until.bind(project).fetch_optional(&mut *self.0).await?;
+        Ok(until.unwrap_or_default())
+    }
+
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
         let rows = sqlx::query_as(
             "select environment, id, `key`, flag, status from experiments

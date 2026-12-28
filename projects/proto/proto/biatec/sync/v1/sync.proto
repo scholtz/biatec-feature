@@ -71,6 +71,11 @@ message SnapshotContent {
   repeated Experiment experiments = 4;
   // Metrics are needed also if no experiment runs yet, for the time before it.
   bool collect_metrics = 5;
+  // Unix time in seconds until which the edge refuses evaluations, because the
+  // organization has used its free requests and has no billing details. The end
+  // of the month, so that it also ends for an edge that hears nothing. 0 when not
+  // refused. Only the hosted service sets it.
+  int64 over_free_until = 6;
 }
 
 message SdkKey {

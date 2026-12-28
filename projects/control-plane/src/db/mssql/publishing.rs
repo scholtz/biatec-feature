@@ -37,6 +37,12 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
+    async fn stopped_until(&mut self, project: &str) -> Result<i64> {
+        let until = sql("select isnull(max(s.until_at), 0) from billing_stops s
+             join projects p on p.organization = s.organization where p.[key] = @P1");
+        until.bind(project).one(&mut self.db).await
+    }
+
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
         let rows = sql("select environment, id, [key], flag, status from experiments
              where project = @P1 and status in ('running', 'draft') order by [key]");
