@@ -3,7 +3,9 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{MySql, Session};
-use crate::db::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoice, Result};
+use crate::db::{
+    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result,
+};
 
 #[async_trait]
 impl Billing for MySql {
@@ -32,6 +34,25 @@ impl Billing for MySql {
              where organization = ? and day >= ? and day < ?",
         );
         Ok(sum.bind(organization).bind(from).bind(to).fetch_one(&self.pool).await?)
+    }
+
+    async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>> {
+        let rows = sqlx::query_as(
+            "select r.organization, cast(r.day as char) as day, cast(sum(r.count) as signed) as count
+             from api_requests r
+             where r.day >= ?
+                 and exists (select 1 from organizations o where o.`key` = r.organization)
+                 and not exists (select 1 from billing_accounts a
+                     where a.organization = r.organization)
+             group by r.organization, r.day order by r.organization, r.day",
+        );
+        Ok(rows.bind(from).fetch_all(&self.pool).await?)
+    }
+
+    async fn stopped(&self) -> Result<Vec<String>> {
+        let rows =
+            sqlx::query_scalar("select organization from billing_stops order by organization");
+        Ok(rows.fetch_all(&self.pool).await?)
     }
 
     async fn invoices(&self, organization: &str) -> Result<Vec<InvoiceRecord>> {
@@ -147,6 +168,20 @@ impl BillingChanges for Session {
         );
         let paid = paid.bind(on).bind(by).bind(id).execute(&mut *self.0).await?;
         Ok(paid.rows_affected() == 1)
+    }
+
+    async fn set_stopped(&mut self, organization: &str, stopped: bool) -> Result<()> {
+        sqlx::query("delete from billing_stops where organization = ?")
+            .bind(organization)
+            .execute(&mut *self.0)
+            .await?;
+        if stopped {
+            sqlx::query("insert into billing_stops (organization) values (?)")
+                .bind(organization)
+                .execute(&mut *self.0)
+                .await?;
+        }
+        Ok(())
     }
 
     async fn has_credit(&mut self, number: i64) -> Result<bool> {

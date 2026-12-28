@@ -202,6 +202,18 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
     Ok(Caller { project, kind, key: key.to_owned(), refetch: false })
 }
 
+/// What an evaluation says when the free requests are used up. Providers keep what they have.
+pub const OVER_FREE: &str =
+    "the free requests of this month are used up: an administrator can enter billing details";
+
+#[allow(clippy::result_large_err)]
+fn paid_for(caller: &Caller) -> Result<(), Response> {
+    match caller.project.over_free {
+        true => Err(refused(StatusCode::TOO_MANY_REQUESTS, 3600, OVER_FREE)),
+        false => Ok(()),
+    }
+}
+
 #[allow(clippy::result_large_err)]
 fn within(limit: &RateLimit, caller: &Caller) -> Result<(), Response> {
     // The clock of tokio stands still in tests.
@@ -276,6 +288,7 @@ async fn bulk_caller(
     query: &HashMap<String, String>,
 ) -> Result<Caller, Response> {
     let mut caller = authenticate(app, headers)?;
+    paid_for(&caller)?;
     caller.refetch = is_refetch(&caller.project, query);
     if !caller.refetch {
         within(&app.limit, &caller)?;
@@ -347,7 +360,7 @@ async fn evaluate_one(
         Ok(caller) => caller,
         Err(response) => return response,
     };
-    if let Err(response) = within(&app.limit, &caller) {
+    if let Err(response) = within(&app.limit, &caller).and_then(|()| paid_for(&caller)) {
         return response;
     }
     let context = match context(&app, body) {
@@ -615,6 +628,8 @@ mod tests {
     use crate::store::tests::{FLAGS, snapshot};
     use axum::body::Body as HttpBody;
     use axum::http::Request;
+    use biatec_proto::sync::SnapshotContent;
+    use prost::Message;
     use tower::ServiceExt;
 
     fn app(limit: u32, context: Value) -> App {
@@ -784,6 +799,29 @@ mod tests {
         // Beyond the rate limit.
         assert_eq!(post(&app, ONE, "server-shop", "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(asked(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_project_over_the_free_requests_is_not_evaluated() {
+        let app = app(0, json!({}));
+        let mut over = snapshot("shop", 1, FLAGS);
+        let mut content = SnapshotContent::decode(over.content.as_slice()).unwrap();
+        content.over_free_requests = true;
+        over.content = content.encode_to_vec();
+        over.checksum = biatec_proto::sha256(&over.content).to_vec();
+        app.store.install(over, false).unwrap();
+        for path in [ONE, ALL] {
+            let (status, headers, body) = post(&app, path, "server-shop", "{}").await;
+            assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(headers["retry-after"], "3600");
+            assert_eq!(body["errorDetails"], OVER_FREE);
+        }
+        // Collected events are not billed, and are taken.
+        assert_eq!(post(&app, "/v1/events", "server-shop", "{}").await.0, StatusCode::ACCEPTED);
+        assert!(app.events.next_batch().is_none());
+        // It is lifted with the next revision.
+        app.store.install(snapshot("shop", 2, FLAGS), false).unwrap();
+        assert_eq!(post(&app, ALL, "server-shop", "{}").await.0, StatusCode::OK);
     }
 
     #[tokio::test(start_paused = true)]

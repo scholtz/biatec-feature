@@ -34,6 +34,8 @@ pub struct Source {
     pub experiments: Vec<RunningExperiment>,
     /// Experiments that still wait for their start need the metrics as well.
     pub collect_metrics: bool,
+    /// See `SnapshotContent::over_free_requests`.
+    pub over_free_requests: bool,
     pub sdk_keys: Vec<biatec_proto::sync::SdkKey>,
     /// Memory for the rules after every reference was replaced by a copy.
     pub max_expanded: usize,
@@ -109,6 +111,7 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
         sdk_keys: source.sdk_keys.clone(),
         experiments,
         collect_metrics: source.collect_metrics,
+        over_free_requests: source.over_free_requests,
     };
     Ok((content, size))
 }
@@ -584,6 +587,7 @@ mod tests {
                 flag: "f".into(),
             }],
             collect_metrics: false,
+            over_free_requests: false,
             sdk_keys: vec![],
         }
     }

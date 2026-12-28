@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::http::BULK_STEPS;
+use crate::http::OVER_FREE;
 use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::auth;
 use biatec_proto::clock::Clock;
@@ -74,6 +75,15 @@ impl Flagd {
         })
     }
 
+    /// As `project`, for what evaluates or hands out flags.
+    fn paid_project(&self, metadata: &MetadataMap, legacy: &str) -> Result<Arc<Project>, Status> {
+        let project = self.project(metadata, legacy)?;
+        match project.over_free {
+            true => Err(Status::resource_exhausted(OVER_FREE)),
+            false => Ok(project),
+        }
+    }
+
     fn resolve<T>(
         &self,
         metadata: &MetadataMap,
@@ -81,7 +91,7 @@ impl Flagd {
         context: Option<Struct>,
         convert: impl Fn(&Value) -> Option<T>,
     ) -> Result<Resolved<T>, Status> {
-        let project = self.project(metadata, "")?;
+        let project = self.paid_project(metadata, "")?;
         self.events.request(&project.snapshot.project);
         let context = self.context(context);
         let now = self.clock.unix();
@@ -273,7 +283,7 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
         &self,
         request: Request<sync::SyncFlagsRequest>,
     ) -> Result<Response<Self::SyncFlagsStream>, Status> {
-        let project = self.project(request.metadata(), &request.get_ref().selector)?;
+        let project = self.paid_project(request.metadata(), &request.get_ref().selector)?;
         let name = project.snapshot.project.clone();
         let key = auth::bearer(request.metadata()).map(str::to_owned);
         let store = self.store.clone();
@@ -290,6 +300,10 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
                         return Some((Err(key_revoked()), (rx, sent)));
                     }
                     let project = store.project(&name)?;
+                    if project.over_free {
+                        let refused = Status::resource_exhausted(OVER_FREE);
+                        return Some((Err(refused), (rx, sent)));
+                    }
                     let revision = Some(project.snapshot.revision);
                     if revision != sent {
                         events.request(&name);
@@ -311,7 +325,7 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
         &self,
         request: Request<sync::FetchAllFlagsRequest>,
     ) -> Result<Response<sync::FetchAllFlagsResponse>, Status> {
-        let project = self.project(request.metadata(), &request.get_ref().selector)?;
+        let project = self.paid_project(request.metadata(), &request.get_ref().selector)?;
         self.events.request(&project.snapshot.project);
         let flag_configuration = project.definition.clone();
         Ok(Response::new(sync::FetchAllFlagsResponse { flag_configuration }))
@@ -385,7 +399,7 @@ evaluation_service! {
         request: Request<v1::ResolveAllRequest>,
     ) -> Result<Response<v1::ResolveAllResponse>, Status> {
         use v1::any_flag::Value as Any;
-        let project = self.project(request.metadata(), "")?;
+        let project = self.paid_project(request.metadata(), "")?;
         self.events.request(&project.snapshot.project);
         let (context, now) = (self.context(request.into_inner().context), self.clock.unix());
         let any = |e: Evaluation| {

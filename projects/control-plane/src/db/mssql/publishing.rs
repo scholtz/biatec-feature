@@ -37,6 +37,13 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
+    async fn is_stopped(&mut self, project: &str) -> Result<bool> {
+        let found = sql("select cast(count(*) as bigint) from billing_stops s
+             join projects p on p.organization = s.organization where p.[key] = @P1");
+        let found: i64 = found.bind(project).one(&mut self.db).await?;
+        Ok(found > 0)
+    }
+
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
         let rows = sql("select environment, id, [key], flag, status from experiments
              where project = @P1 and status in ('running', 'draft') order by [key]");

@@ -311,6 +311,8 @@ The hosted service is paid as you go; self-hosting is free. Billing is off unles
 
 **Customers** are businesses. A person with the right to manage the organization enters the company, its address, country and numbers and accepts the terms; API tokens cannot. Only requests from that day on are billed.
 
+**Without billing details** an organization has the free requests of a month. The GUI warns at 80% and 100% of them. Three days after they are used up, the control plane marks the organization in the snapshots of its projects, and edges answer evaluations with 429, or `RESOURCE_EXHAUSTED` in flagd. Providers keep the values that they have, and in-process providers go on with their copy. Billing details lift it at once, and so does the next month.
+
 **Invoices** are issued once for each finished month, from the third day of the next one, also for up to six months that were missed. A lock makes replicas issue them one after the other, so that the numbers of a year have no gaps. An invoice keeps seller, buyer and prices as they were and never changes; only its payment is noted. A mistake is corrected with a credit note for the whole of it. Invoices are never deleted. When an organization is deleted, its account and request counts are kept under a name that no organization can have, so that the last month is still billed and a new organization with the same key starts anew.
 
 ## 5. Non-functional requirements

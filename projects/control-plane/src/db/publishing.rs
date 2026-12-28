@@ -19,6 +19,8 @@ pub trait Publishing: Send {
         environment: Option<&str>,
     ) -> Result<Vec<ActiveConfig>>;
     async fn segment_rules(&mut self, project: &str) -> Result<BTreeMap<String, Matcher>>;
+    /// Whether the organization of the project is stopped for its free requests.
+    async fn is_stopped(&mut self, project: &str) -> Result<bool>;
     /// By key.
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>>;
     /// By hash. None when the organization is blocked.

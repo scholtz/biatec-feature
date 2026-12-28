@@ -99,6 +99,7 @@ async fn load_from(
     let segments = tx.segment_rules(project).await?;
     let experiments = tx.experiments_in(project).await?;
     let keys = tx.active_keys(project).await?;
+    let over_free = tx.is_stopped(project).await?;
     let environments = tx.environments_of(project, environment).await?;
 
     let (mut out, mut expanded) = (Vec::new(), 0);
@@ -117,6 +118,7 @@ async fn load_from(
             });
         }
         let source = Source {
+            over_free_requests: over_free,
             max_expanded,
             project: project.to_owned(),
             flags: compiled,

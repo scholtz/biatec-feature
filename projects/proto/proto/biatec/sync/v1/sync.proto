@@ -71,6 +71,9 @@ message SnapshotContent {
   repeated Experiment experiments = 4;
   // Metrics are needed also if no experiment runs yet, for the time before it.
   bool collect_metrics = 5;
+  // The organization has used its free requests and has no billing details: the
+  // edge refuses evaluations. Only the hosted service sets it.
+  bool over_free_requests = 6;
 }
 
 message SdkKey {

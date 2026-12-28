@@ -43,8 +43,15 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
     for invoice in &mut invoices {
         invoice.paid_by.clear();
     }
+    let free = settings.prices.free;
+    let stopped = app.db.stopped().await?.contains(organization);
     Ok(Json(json!({
         "offered": true,
+        // Evaluations are refused: the free requests are used up and there are no details.
+        "stopped": stopped,
+        // Without billing details: the part of the free requests that is used.
+        "free_used_percent": (free > 0 && account.is_none())
+            .then(|| requests.saturating_mul(100) / free),
         "currency": CURRENCY,
         "prices": settings.prices,
         "countries": settings.countries,
@@ -154,6 +161,11 @@ pub async fn save(
     };
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
+    // With billing details nothing is refused any more. What fails here, the next round does.
+    let organization = &principal.organization;
+    if app.db.stopped().await?.contains(organization) {
+        billing::set_stopped(&*app.db, organization, false).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

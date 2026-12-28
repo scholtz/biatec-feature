@@ -39,6 +39,15 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
+    async fn is_stopped(&mut self, project: &str) -> Result<bool> {
+        let found = sqlx::query_scalar(
+            "select count(*) from billing_stops s
+             join projects p on p.organization = s.organization where p.`key` = ?",
+        );
+        let found: i64 = found.bind(project).fetch_one(&mut *self.0).await?;
+        Ok(found > 0)
+    }
+
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
         let rows = sqlx::query_as(
             "select environment, id, `key`, flag, status from experiments

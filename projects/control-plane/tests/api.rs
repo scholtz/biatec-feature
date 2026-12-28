@@ -2787,19 +2787,63 @@ async fn api_requests_are_counted_for_their_organization() {
     assert_eq!(test.direct.number(sum).await, 7);
 }
 
-struct At(i64);
+/// Above the free requests without billing details, evaluations stop after three days.
+#[tokio::test]
+async fn organizations_over_the_free_requests_are_stopped() {
+    let (mut test, operator) = Test::new().await;
+    let settings = Arc::new(billed());
+    test.app.billing = Some(settings.clone());
+    test.router = api::router(test.app.clone());
+    let acme = stranger(&test, &operator, "acme").await;
+    let edge = json!({"environment": "development", "name": "edge"});
+    let edge = test.ok(&operator, "POST", "/edge-keys", edge).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let batch = ReportEventsRequest {
+        batch_id: uuid::Uuid::new_v4().to_string(),
+        requests: vec![RequestCount { project: "acme.web".into(), count: 10_001 }],
+        ..Default::default()
+    };
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", edge.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
 
-impl biatec_proto::clock::Clock for At {
-    fn unix_ms(&self) -> i64 {
-        self.0
+    let in_days = |days: i64| billing::Enforcer {
+        db: test.app.db.clone(),
+        settings: Some(settings.clone()),
+        clock: Arc::new(At(SystemClock.unix_ms() + days * 86_400_000)),
+    };
+    let stops = "select count(*) from billing_stops";
+    // A warning first.
+    in_days(2).enforce().await.unwrap();
+    assert_eq!(test.direct.number(stops).await, 0);
+    let seen = test.ok(&acme, "GET", "/billing", json!({})).await;
+    assert_eq!((&seen["stopped"], &seen["free_used_percent"]), (&json!(false), &json!(100)));
+    let revisions = "select count(*) from snapshots where project = 'acme.web'";
+    let before = test.direct.number(revisions).await;
+    // The month may end in between: then nothing is stopped, and there is nothing to see.
+    let later = billing::today(&*in_days(3).clock);
+    if billing::Period::of(later) != billing::Period::of(billing::today(&SystemClock)) {
+        return;
     }
+    in_days(3).enforce().await.unwrap();
+    in_days(3).enforce().await.unwrap();
+    assert_eq!(test.direct.number(stops).await, 1);
+    assert!(test.direct.number(revisions).await > before);
+    assert_eq!(test.ok(&acme, "GET", "/billing", json!({})).await["stopped"], true);
+    // Billing details lift it at once.
+    let account = json!({"company": "Acme s.r.o.", "street": "Hlavna 1", "city": "Kosice",
+        "postal_code": "040 01", "country": "SK", "registration_id": "87654321",
+        "email": "invoices@acme.example", "accept_terms": true});
+    test.ok(&acme, "PUT", "/billing/account", account).await;
+    assert_eq!(test.direct.number(stops).await, 0);
+    in_days(3).enforce().await.unwrap();
+    assert_eq!(test.direct.number(stops).await, 0);
 }
 
-/// Invoices are issued once a month is over, and stay when the organization is deleted.
-#[tokio::test]
-async fn finished_months_are_invoiced_once_and_kept() {
-    let (mut test, operator) = Test::new().await;
-    let settings = Arc::new(billing::Settings {
+fn billed() -> billing::Settings {
+    billing::Settings {
         seller: billing::Seller {
             name: "Seller".into(),
             address: "Street 1, Bratislava".into(),
@@ -2815,7 +2859,22 @@ async fn finished_months_are_invoiced_once_and_kept() {
         due_days: 14,
         prices: billing::Prices::default(),
         note: String::new(),
-    });
+    }
+}
+
+struct At(i64);
+
+impl biatec_proto::clock::Clock for At {
+    fn unix_ms(&self) -> i64 {
+        self.0
+    }
+}
+
+/// Invoices are issued once a month is over, and stay when the organization is deleted.
+#[tokio::test]
+async fn finished_months_are_invoiced_once_and_kept() {
+    let (mut test, operator) = Test::new().await;
+    let settings = Arc::new(billed());
     test.app.billing = Some(settings.clone());
     test.router = api::router(test.app.clone());
     let acme = stranger(&test, &operator, "acme").await;

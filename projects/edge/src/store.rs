@@ -38,6 +38,8 @@ pub struct Project {
     pub snapshot: Arc<Snapshot>,
     pub definition: String,
     collect_metrics: bool,
+    /// Evaluations are refused: see `SnapshotContent::over_free_requests`.
+    pub over_free: bool,
     pub flags: FlagSet,
     pub client_visible: HashSet<String>,
     /// When this edge started to use it.
@@ -96,6 +98,7 @@ impl Project {
             client_visible: content.client_visible_flags.into_iter().collect(),
             definition: content.flag_configuration,
             collect_metrics: content.collect_metrics,
+            over_free: content.over_free_requests,
             snapshot: Arc::new(snapshot),
             flags,
             experiments,
@@ -467,6 +470,7 @@ pub mod tests {
             ],
             experiments: vec![],
             collect_metrics: false,
+            over_free_requests: false,
         }
         .encode_to_vec();
         Snapshot {

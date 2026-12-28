@@ -2,7 +2,7 @@
 //! invoices of finished months. Off unless the operator configures it, so a self-hosted
 //! installation has none of it. The operator's own organization never pays.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +14,8 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::auth::OPERATOR;
-use crate::db::{AccountRecord, Database, NewInvoice, Task};
+use crate::change;
+use crate::db::{AccountRecord, Database, DayRequests, NewInvoice, Task};
 use crate::error::Result;
 use crate::limits;
 
@@ -223,6 +224,88 @@ pub fn billed_from(account: &AccountRecord, period: Period) -> String {
     day(period.first_day()).max(account.accepted_on.clone())
 }
 
+/// Days after the free requests are used up until evaluations are refused.
+const GRACE_DAYS: i64 = 3;
+const ENFORCE: Duration = Duration::from_secs(600);
+
+/// The day on which each of these organizations passed the free requests.
+pub fn passed(usage: &[DayRequests], free: i64) -> Vec<(&str, &str)> {
+    let mut passed: Vec<(&str, &str)> = Vec::new();
+    let (mut organization, mut sum) = ("", 0_i64);
+    for row in usage {
+        if row.organization != organization {
+            (organization, sum) = (&row.organization, 0);
+        }
+        let before = sum;
+        sum = sum.saturating_add(row.count);
+        if before <= free && sum > free {
+            passed.push((organization, &row.day));
+        }
+    }
+    passed
+}
+
+/// Refuses the evaluations of organizations that are over the free requests without billing
+/// details, after the grace, and lets them through again.
+pub struct Enforcer {
+    pub db: Arc<dyn Database>,
+    /// Without billing nobody is stopped, also who was before it was switched off.
+    pub settings: Option<Arc<Settings>>,
+    pub clock: Arc<dyn Clock>,
+}
+
+impl Enforcer {
+    /// Safe to run on every replica. Never returns.
+    pub async fn run(self: Arc<Self>) {
+        loop {
+            if let Err(error) = self.enforce().await {
+                warn!(%error, "free requests are not checked");
+            }
+            tokio::time::sleep(ENFORCE).await;
+        }
+    }
+
+    pub async fn enforce(&self) -> Result<()> {
+        let mut over = BTreeSet::new();
+        if let Some(settings) = &self.settings {
+            let today = today(&*self.clock);
+            let from = day(Period::of(today).first_day());
+            let usage = self.db.unaccounted_requests(&from).await?;
+            let latest = day(today.saturating_sub(time::Duration::days(GRACE_DAYS)));
+            for (organization, on) in passed(&usage, settings.prices.free) {
+                if organization != OPERATOR && *on <= *latest {
+                    over.insert(organization.to_owned());
+                }
+            }
+        }
+        let stopped: BTreeSet<String> = self.db.stopped().await?.into_iter().collect();
+        for organization in over.difference(&stopped) {
+            set_stopped(&*self.db, organization, true).await?;
+            info!(organization, "evaluations are refused: the free requests are used up");
+        }
+        for organization in stopped.difference(&over) {
+            set_stopped(&*self.db, organization, false).await?;
+            info!(organization, "evaluations are answered again");
+        }
+        Ok(())
+    }
+}
+
+/// Notes it and publishes the projects of the organization anew, so that the edges hear it.
+pub async fn set_stopped(db: &dyn Database, organization: &str, stopped: bool) -> Result<()> {
+    let projects = db.projects(organization).await?;
+    let mut tx = db.begin().await?;
+    // In the order of `limits::lock`.
+    tx.claim_projects_of(organization).await?;
+    limits::lock(&mut *tx, organization, None).await?;
+    tx.set_stopped(organization, stopped).await?;
+    for project in projects {
+        change::republish(&mut *tx, &project.project.key).await?;
+    }
+    tx.announce().await?;
+    Ok(tx.commit().await?)
+}
+
 /// Issues the invoices of finished months.
 pub struct Issuer {
     pub db: Arc<dyn Database>,
@@ -405,6 +488,24 @@ mod tests {
         for wrong in ["", ":1,:2", "10:1", "10:1,5:2,:3", "x:1,:1", "10:-1,:1", "0:1,:1", "10"] {
             assert_eq!(Prices::parse_tiers(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn the_free_requests_are_passed_on_one_day() {
+        let row = |organization: &str, day: &str, count| DayRequests {
+            organization: organization.into(),
+            day: day.into(),
+            count,
+        };
+        let usage = [
+            row("a", "2027-01-01", 6),
+            row("a", "2027-01-02", 4),
+            row("a", "2027-01-03", 1),
+            row("a", "2027-01-04", 9),
+            row("b", "2027-01-02", 10),
+            row("c", "2027-01-05", 11),
+        ];
+        assert_eq!(passed(&usage, 10), [("a", "2027-01-03"), ("c", "2027-01-05")]);
     }
 
     #[test]

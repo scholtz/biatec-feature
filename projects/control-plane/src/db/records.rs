@@ -28,6 +28,7 @@ macro_rules! records {
             CustomRoleRecord { name, description, updated_by, updated_at }
                 json { permissions };
             DayCount { day, count };
+            DayRequests { organization, day, count };
             EdgeCount { environment, online, behind };
             EdgeKeyRecord { id, environment, name, hint, created_by, created_at };
             EdgeRecord { environment, instance_id, version, seen_at, last_error,
