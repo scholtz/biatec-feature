@@ -118,5 +118,9 @@
   "TooManySteps": "il targeting del flag '{flag}' richiede troppi passaggi",
   "UnknownEvaluator": "evaluator '{name}' sconosciuto",
   "OneOperatorRequired": "una regola deve avere esattamente un operatore",
-  "UnknownOperator": "operatore '{operator}' sconosciuto"
+  "UnknownOperator": "operatore '{operator}' sconosciuto",
+  "BillingNotOffered": "la fatturazione non è configurata in questa installazione",
+  "TermsRequired": "accetta le condizioni per inserire i dati di fatturazione",
+  "BillingCountry": "si possono fatturare solo clienti di questi paesi: {countries}",
+  "InvalidBillingField": "'{field}' manca, è troppo lungo o non è valido"
 }

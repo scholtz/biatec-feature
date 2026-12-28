@@ -118,5 +118,9 @@
   "TooManySteps": "标志 '{flag}' 的定向规则需要的步骤过多",
   "UnknownEvaluator": "未知的求值器 '{name}'",
   "OneOperatorRequired": "一条规则必须有且仅有一个运算符",
-  "UnknownOperator": "未知的运算符 '{operator}'"
+  "UnknownOperator": "未知的运算符 '{operator}'",
+  "BillingNotOffered": "此安装未设置计费",
+  "TermsRequired": "请接受条款后再填写账单信息",
+  "BillingCountry": "只能向以下国家/地区的客户开具账单:{countries}",
+  "InvalidBillingField": "'{field}' 缺失、过长或无效"
 }

@@ -7,6 +7,8 @@
 macro_rules! records {
     ($record:ident) => {
         $record! {
+            AccountRecord { id, organization, company, street, city, postal_code, country,
+                registration_id, tax_id, vat_id, email, accepted_on, accepted_by };
             ActiveConfig { flag, environment } json { config };
             ActiveFlag { key, flag_type, client_visible } json { variants, metadata };
             ActiveKey { environment, hash, kind };
@@ -48,6 +50,9 @@ macro_rules! records {
             GrantRecord { role, project, environment };
             InvitationRecord { id, organization, role, project, created_by,
                 created_at, expires_at };
+            InvoiceRecord { id, number, account, organization, period, issued_on, due_on,
+                requests, amount_cents, corrects, paid_on, paid_by }
+                json { document };
             KeyRecord { environment, name };
             LastSnapshot { revision, checksum, size };
             MemberRecord { id, provider, username, display_name, disabled };

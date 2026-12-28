@@ -1,0 +1,108 @@
+use async_trait::async_trait;
+use serde::Serialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::Result;
+
+/// Billing details and invoices. Days are texts such as `2027-01-31`, months such as
+/// `2027-01`.
+#[async_trait]
+pub trait Billing: Send + Sync {
+    async fn account(&self, organization: &str) -> Result<Option<AccountRecord>>;
+
+    /// Those without an invoice of the month, also of organizations that are deleted.
+    async fn unbilled_accounts(&self, period: &str) -> Result<Vec<AccountRecord>>;
+
+    /// API requests of the organization from the first day on, before the last one.
+    async fn requests_between(&self, organization: &str, from: &str, to: &str) -> Result<i64>;
+
+    /// Of the account of the organization, the newest first. Not those of an earlier one
+    /// with the same key.
+    async fn invoices(&self, organization: &str) -> Result<Vec<InvoiceRecord>>;
+
+    /// Of all organizations, the newest first.
+    async fn all_invoices(&self) -> Result<Vec<InvoiceRecord>>;
+}
+
+/// Changes of billing, in a transaction. Invoices never change and are never deleted, only
+/// marked as paid.
+#[async_trait]
+pub trait BillingChanges: Send {
+    /// Adds the account of the organization, or changes it. The id and who accepted the
+    /// terms when stay.
+    async fn save_account(&mut self, account: &AccountRecord) -> Result<()>;
+
+    /// Whether the month of the account has its invoice.
+    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool>;
+
+    /// The greatest number from `from` on, below `to`.
+    async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>>;
+
+    async fn insert_invoice(&mut self, invoice: &NewInvoice<'_>) -> Result<()>;
+
+    async fn invoice(&mut self, id: Uuid) -> Result<Option<InvoiceRecord>>;
+
+    /// False when there is none that is not paid.
+    async fn mark_paid(&mut self, id: Uuid, on: &str, by: &str) -> Result<bool>;
+
+    /// Whether a credit note corrects the invoice with this number.
+    async fn has_credit(&mut self, number: i64) -> Result<bool>;
+
+    /// Before the organization is deleted: its account and request counts go to another
+    /// name, so that they are billed and a new organization with the same key starts anew.
+    async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()>;
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AccountRecord {
+    pub id: Uuid,
+    pub organization: String,
+    pub company: String,
+    pub street: String,
+    pub city: String,
+    pub postal_code: String,
+    pub country: String,
+    pub registration_id: String,
+    pub tax_id: String,
+    pub vat_id: String,
+    pub email: String,
+    /// The day the terms were accepted. Requests from then on are billed.
+    pub accepted_on: String,
+    pub accepted_by: String,
+}
+
+pub struct NewInvoice<'a> {
+    pub id: Uuid,
+    pub number: i64,
+    pub account: Uuid,
+    pub organization: &'a str,
+    pub period: &'a str,
+    pub issued_on: &'a str,
+    pub due_on: &'a str,
+    pub requests: i64,
+    pub amount_cents: i64,
+    /// The number of the invoice that a credit note corrects, or 0.
+    pub corrects: i64,
+    pub document: &'a Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InvoiceRecord {
+    pub id: Uuid,
+    pub number: i64,
+    pub account: Uuid,
+    pub organization: String,
+    pub period: String,
+    pub issued_on: String,
+    pub due_on: String,
+    pub requests: i64,
+    /// Negative on a credit note.
+    pub amount_cents: i64,
+    pub corrects: i64,
+    /// Empty while it is not paid.
+    pub paid_on: String,
+    pub paid_by: String,
+    /// Seller, buyer, lines and notes, as they were when it was issued.
+    pub document: Value,
+}

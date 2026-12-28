@@ -168,6 +168,28 @@ Invitations can be sent by e-mail. Set `MAIL_PROVIDER` to `smtp` or `sendgrid` (
 
 Keep the URL or the key in the secret, in the Helm chart in `existingSecret`. Texts of the messages are changed by administrators of each organization, in the GUI under "E-mail messages".
 
+### Billing
+
+Only for who runs the hosted service. A self-hosted installation is free and needs none of this: without `BILLING_IBAN` nobody is billed and the API offers no billing. Your own organization, `default`, never pays. See [section 4.15 of the specification](SPECIFICATION.md#415-billing).
+
+| Setting | Meaning |
+|---------|---------|
+| `BILLING_IBAN`, `BILLING_SWIFT` | Account that customers pay to. The IBAN turns billing on. |
+| `BILLING_SELLER_NAME`, `BILLING_SELLER_ADDRESS`, `BILLING_SELLER_ID` | Name, address and company number (IČO) on the invoices. Required. |
+| `BILLING_SELLER_TAX_ID`, `BILLING_SELLER_REGISTER` | Tax number (DIČ) and the register that the company is in. |
+| `BILLING_VAT`, `BILLING_SELLER_VAT_ID` | `none` (default): not registered for VAT. `7a`: registered under §7a, with its number. A payer of VAT is not supported, as no VAT is added. |
+| `BILLING_COUNTRIES` | Where customers can be, for example `SK,CZ`. Default `SK`. Other countries need `7a`. |
+| `BILLING_FREE_REQUESTS`, `BILLING_PRICES` | Free requests of a month (10000) and the graduated prices: the last request of each tier and the cents for a million (`10000000:500,50000000:300,:100`). |
+| `BILLING_MINIMUM_CENTS` | A smaller amount is not invoiced (100). |
+| `BILLING_DUE_DAYS`, `BILLING_NOTE` | Days to pay (14), and a text on every invoice. |
+| `TERMS_URL`, `PRIVACY_URL`, `PUBLIC_URL` | Required with billing. |
+
+In the Helm chart set them in `controlPlane.extraEnv`.
+
+**Before the first invoice**, have an accountant confirm the content of the invoices, the numbering (year and five digits, also the variable symbol), the VAT status and the countries. Tax rules differ and change; nothing here is advice.
+
+Invoices are issued from the third day of the next month (UTC). The operator sees all of them in `GET /api/v1/all-invoices`, marks payments with `POST /api/v1/all-invoices/{id}/paid` and corrects a wrong one with a credit note, `POST /api/v1/all-invoices/{id}/credit`; a corrected month is not invoiced again. Payments are not read from the bank. Keep backups of the database for as long as the law requires you to keep invoices.
+
 ### Webhooks
 
 The administrators of an organization create webhooks, see [section 4.11 of the specification](SPECIFICATION.md#411-webhooks). The control plane needs a way out to the receivers: DNS, and HTTPS to the internet.

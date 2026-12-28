@@ -1,0 +1,150 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::row::Json;
+use super::statement::Text;
+use super::{Session, SqlServer, sql};
+use crate::db::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoice, Result};
+
+#[async_trait]
+impl Billing for SqlServer {
+    async fn account(&self, organization: &str) -> Result<Option<AccountRecord>> {
+        let row = sql(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts where organization = @P1",
+        );
+        row.bind(organization).optional(&mut self.connection().await?).await
+    }
+
+    async fn unbilled_accounts(&self, period: &str) -> Result<Vec<AccountRecord>> {
+        let rows = sql(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts a where not exists (select 1 from invoices i
+                 where i.account = a.id and i.period = @P1 and i.corrects = 0)
+             order by a.organization",
+        );
+        rows.bind(period).all(&mut self.connection().await?).await
+    }
+
+    async fn requests_between(&self, organization: &str, from: &str, to: &str) -> Result<i64> {
+        let sum = sql("select cast(isnull(sum(count), 0) as bigint) from api_requests
+             where organization = @P1 and day >= @P2 and day < @P3");
+        let sum = sum.bind(organization).bind(from).bind(to);
+        sum.one(&mut self.connection().await?).await
+    }
+
+    async fn invoices(&self, organization: &str) -> Result<Vec<InvoiceRecord>> {
+        let rows =
+            sql("select id, number, account, organization, period, issued_on, due_on, requests,
+                 amount_cents, corrects, paid_on, paid_by, document
+             from invoices where account in
+                 (select id from billing_accounts where organization = @P1)
+             order by number desc");
+        rows.bind(organization).all(&mut self.connection().await?).await
+    }
+
+    async fn all_invoices(&self) -> Result<Vec<InvoiceRecord>> {
+        let rows =
+            sql("select id, number, account, organization, period, issued_on, due_on, requests,
+                 amount_cents, corrects, paid_on, paid_by, document
+             from invoices order by number desc");
+        rows.all(&mut self.connection().await?).await
+    }
+}
+
+#[async_trait]
+impl BillingChanges for Session {
+    async fn save_account(&mut self, account: &AccountRecord) -> Result<()> {
+        // Two saves at the same moment: the lock of the key makes the second one an update.
+        sql("merge billing_accounts with (holdlock) as t
+             using (select @P2 as organization) as s on t.organization = s.organization
+             when matched then update set company = @P3, street = @P4, city = @P5,
+                 postal_code = @P6, country = @P7, registration_id = @P8, tax_id = @P9,
+                 vat_id = @P10, email = @P11
+             when not matched then insert (id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by)
+                 values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8, @P9, @P10, @P11, @P12, @P13);")
+        .bind(account.id)
+        .bind(account.organization.as_str())
+        .bind(Text(&account.company))
+        .bind(Text(&account.street))
+        .bind(Text(&account.city))
+        .bind(Text(&account.postal_code))
+        .bind(account.country.as_str())
+        .bind(Text(&account.registration_id))
+        .bind(Text(&account.tax_id))
+        .bind(Text(&account.vat_id))
+        .bind(Text(&account.email))
+        .bind(account.accepted_on.as_str())
+        .bind(Text(&account.accepted_by))
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool> {
+        let found = sql("select cast(count(*) as bigint) from invoices
+             where account = @P1 and period = @P2 and corrects = 0");
+        let found: i64 = found.bind(account).bind(period).one(&mut self.db).await?;
+        Ok(found > 0)
+    }
+
+    async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {
+        let last = sql("select isnull(max(number), 0) from invoices
+             where number >= @P1 and number < @P2");
+        let last: i64 = last.bind(from).bind(to).one(&mut self.db).await?;
+        Ok((last > 0).then_some(last))
+    }
+
+    async fn insert_invoice(&mut self, invoice: &NewInvoice<'_>) -> Result<()> {
+        sql("insert into invoices (id, number, account, organization, period, issued_on,
+                 due_on, requests, amount_cents, corrects, document)
+             values (@P1, @P2, @P3, @P4, @P5, @P6, @P7, @P8, @P9, @P10, @P11)")
+        .bind(invoice.id)
+        .bind(invoice.number)
+        .bind(invoice.account)
+        .bind(invoice.organization)
+        .bind(invoice.period)
+        .bind(invoice.issued_on)
+        .bind(invoice.due_on)
+        .bind(invoice.requests)
+        .bind(invoice.amount_cents)
+        .bind(invoice.corrects)
+        .bind(Json(invoice.document))
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn invoice(&mut self, id: Uuid) -> Result<Option<InvoiceRecord>> {
+        let row =
+            sql("select id, number, account, organization, period, issued_on, due_on, requests,
+                 amount_cents, corrects, paid_on, paid_by, document
+             from invoices with (updlock) where id = @P1");
+        row.bind(id).optional(&mut self.db).await
+    }
+
+    async fn mark_paid(&mut self, id: Uuid, on: &str, by: &str) -> Result<bool> {
+        let paid = sql("update invoices set paid_on = @P1, paid_by = @P2
+             where id = @P3 and paid_on = ''");
+        Ok(paid.bind(on).bind(Text(by)).bind(id).run(&mut self.db).await? == 1)
+    }
+
+    async fn has_credit(&mut self, number: i64) -> Result<bool> {
+        let found = sql("select cast(count(*) as bigint) from invoices where corrects = @P1");
+        let found: i64 = found.bind(number).one(&mut self.db).await?;
+        Ok(found > 0)
+    }
+
+    async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()> {
+        for query in [
+            "update billing_accounts set organization = @P1 where organization = @P2",
+            "update api_requests set organization = @P1 where organization = @P2",
+        ] {
+            sql(query).bind(name).bind(organization).run(&mut self.db).await?;
+        }
+        Ok(())
+    }
+}

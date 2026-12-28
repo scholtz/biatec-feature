@@ -1,0 +1,159 @@
+use async_trait::async_trait;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use super::{MySql, Session};
+use crate::db::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoice, Result};
+
+#[async_trait]
+impl Billing for MySql {
+    async fn account(&self, organization: &str) -> Result<Option<AccountRecord>> {
+        let row = sqlx::query_as(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts where organization = ?",
+        );
+        Ok(row.bind(organization).fetch_optional(&self.pool).await?)
+    }
+
+    async fn unbilled_accounts(&self, period: &str) -> Result<Vec<AccountRecord>> {
+        let rows = sqlx::query_as(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts a where not exists (select 1 from invoices i
+                 where i.account = a.id and i.period = ? and i.corrects = 0)
+             order by a.organization",
+        );
+        Ok(rows.bind(period).fetch_all(&self.pool).await?)
+    }
+
+    async fn requests_between(&self, organization: &str, from: &str, to: &str) -> Result<i64> {
+        let sum = sqlx::query_scalar(
+            "select cast(coalesce(sum(count), 0) as signed) from api_requests
+             where organization = ? and day >= ? and day < ?",
+        );
+        Ok(sum.bind(organization).bind(from).bind(to).fetch_one(&self.pool).await?)
+    }
+
+    async fn invoices(&self, organization: &str) -> Result<Vec<InvoiceRecord>> {
+        let rows = sqlx::query_as(
+            "select id, number, account, organization, period, issued_on, due_on, requests,
+                 amount_cents, corrects, paid_on, paid_by, document
+             from invoices where account in
+                 (select id from billing_accounts where organization = ?)
+             order by number desc",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn all_invoices(&self) -> Result<Vec<InvoiceRecord>> {
+        let rows = sqlx::query_as(
+            "select id, number, account, organization, period, issued_on, due_on, requests,
+                 amount_cents, corrects, paid_on, paid_by, document
+             from invoices order by number desc",
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+}
+
+#[async_trait]
+impl BillingChanges for Session {
+    async fn save_account(&mut self, account: &AccountRecord) -> Result<()> {
+        sqlx::query(
+            "insert into billing_accounts (id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             as new on duplicate key update company = new.company, street = new.street,
+                 city = new.city, postal_code = new.postal_code, country = new.country,
+                 registration_id = new.registration_id, tax_id = new.tax_id,
+                 vat_id = new.vat_id, email = new.email",
+        )
+        .bind(account.id)
+        .bind(&account.organization)
+        .bind(&account.company)
+        .bind(&account.street)
+        .bind(&account.city)
+        .bind(&account.postal_code)
+        .bind(&account.country)
+        .bind(&account.registration_id)
+        .bind(&account.tax_id)
+        .bind(&account.vat_id)
+        .bind(&account.email)
+        .bind(&account.accepted_on)
+        .bind(&account.accepted_by)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool> {
+        let found = sqlx::query_scalar(
+            "select count(*) from invoices
+             where account = ? and period = ? and corrects = 0",
+        );
+        let found: i64 = found.bind(account).bind(period).fetch_one(&mut *self.0).await?;
+        Ok(found > 0)
+    }
+
+    async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {
+        let last =
+            sqlx::query_scalar("select max(number) from invoices where number >= ? and number < ?");
+        Ok(last.bind(from).bind(to).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn insert_invoice(&mut self, invoice: &NewInvoice<'_>) -> Result<()> {
+        sqlx::query(
+            "insert into invoices (id, number, account, organization, period, issued_on,
+                 due_on, requests, amount_cents, corrects, document)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(invoice.id)
+        .bind(invoice.number)
+        .bind(invoice.account)
+        .bind(invoice.organization)
+        .bind(invoice.period)
+        .bind(invoice.issued_on)
+        .bind(invoice.due_on)
+        .bind(invoice.requests)
+        .bind(invoice.amount_cents)
+        .bind(invoice.corrects)
+        .bind(Json(invoice.document))
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn invoice(&mut self, id: Uuid) -> Result<Option<InvoiceRecord>> {
+        let row = sqlx::query_as(
+            "select id, number, account, organization, period, issued_on, due_on, requests,
+                 amount_cents, corrects, paid_on, paid_by, document
+             from invoices where id = ?",
+        );
+        Ok(row.bind(id).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn mark_paid(&mut self, id: Uuid, on: &str, by: &str) -> Result<bool> {
+        let paid = sqlx::query(
+            "update invoices set paid_on = ?, paid_by = ?
+             where id = ? and paid_on = ''",
+        );
+        let paid = paid.bind(on).bind(by).bind(id).execute(&mut *self.0).await?;
+        Ok(paid.rows_affected() == 1)
+    }
+
+    async fn has_credit(&mut self, number: i64) -> Result<bool> {
+        let found = sqlx::query_scalar("select count(*) from invoices where corrects = ?");
+        let found: i64 = found.bind(number).fetch_one(&mut *self.0).await?;
+        Ok(found > 0)
+    }
+
+    async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()> {
+        for query in [
+            "update billing_accounts set organization = ? where organization = ?",
+            "update api_requests set organization = ? where organization = ?",
+        ] {
+            sqlx::query(query).bind(name).bind(organization).execute(&mut *self.0).await?;
+        }
+        Ok(())
+    }
+}

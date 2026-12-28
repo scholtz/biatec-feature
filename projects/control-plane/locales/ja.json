@@ -118,5 +118,9 @@
   "TooManySteps": "フラグ '{flag}' のターゲティングに必要なステップが多すぎます",
   "UnknownEvaluator": "不明なエバリュエーター'{name}'です",
   "OneOperatorRequired": "ルールの演算子は1つだけにしてください",
-  "UnknownOperator": "不明な演算子'{operator}'です"
+  "UnknownOperator": "不明な演算子'{operator}'です",
+  "BillingNotOffered": "このインストールでは課金が設定されていません",
+  "TermsRequired": "請求情報を入力するには規約に同意してください",
+  "BillingCountry": "請求できるのは次の国の顧客だけです: {countries}",
+  "InvalidBillingField": "'{field}' が未入力か、長すぎるか、無効です"
 }

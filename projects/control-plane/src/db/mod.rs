@@ -9,6 +9,7 @@
 
 mod access;
 mod accounts;
+mod billing;
 mod catalog;
 mod driver;
 mod error;
@@ -46,6 +47,7 @@ pub use access::{
 };
 pub use accounts::{Accounts, GrantRecord, NewIdentity, SessionHolder, TokenHolder};
 use async_trait::async_trait;
+pub use billing::{AccountRecord, Billing, BillingChanges, InvoiceRecord, NewInvoice};
 pub use catalog::{
     AuditFilter, AuditRecord, Catalog, ChangeRequestRecord, EdgeKeyRecord, EdgeRecord,
     EnvironmentSummary, ExperimentSummary, FlagState, FlagSummary, InvitationRecord, MemberRecord,
@@ -98,6 +100,7 @@ pub use webhooks::{
 #[async_trait]
 pub trait Database:
     Accounts
+    + Billing
     + Catalog
     + Housekeeping
     + MailTemplates
@@ -129,6 +132,7 @@ pub trait Transaction:
     UnitOfWork
     + Access
     + AuditLog
+    + BillingChanges
     + ChangeRequests
     + Environments
     + Experiments

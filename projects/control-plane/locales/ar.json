@@ -118,5 +118,9 @@
   "TooManySteps": "يحتاج استهداف العلامة '{flag}' إلى خطوات كثيرة جدًا",
   "UnknownEvaluator": "المقيّم '{name}' غير معروف",
   "OneOperatorRequired": "يجب أن تحتوي القاعدة على معامل واحد بالضبط",
-  "UnknownOperator": "المعامل '{operator}' غير معروف"
+  "UnknownOperator": "المعامل '{operator}' غير معروف",
+  "BillingNotOffered": "الفوترة غير مُعدّة في هذا التثبيت",
+  "TermsRequired": "اقبل الشروط لإدخال بيانات الفوترة",
+  "BillingCountry": "لا يمكن إصدار الفواتير إلا للعملاء في هذه البلدان: {countries}",
+  "InvalidBillingField": "الحقل '{field}' مفقود أو طويل جدًا أو غير صالح"
 }

@@ -118,5 +118,9 @@
   "TooManySteps": "the targeting of flag '{flag}' needs too many steps",
   "UnknownEvaluator": "unknown evaluator '{name}'",
   "OneOperatorRequired": "a rule must have exactly one operator",
-  "UnknownOperator": "unknown operator '{operator}'"
+  "UnknownOperator": "unknown operator '{operator}'",
+  "BillingNotOffered": "billing is not set up on this installation",
+  "TermsRequired": "accept the terms to enter billing details",
+  "BillingCountry": "only customers in these countries can be billed: {countries}",
+  "InvalidBillingField": "'{field}' is missing, too long or not valid"
 }

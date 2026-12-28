@@ -118,5 +118,9 @@
   "TooManySteps": "das Targeting des Flags '{flag}' braucht zu viele Schritte",
   "UnknownEvaluator": "unbekannter Evaluator '{name}'",
   "OneOperatorRequired": "eine Regel muss genau einen Operator haben",
-  "UnknownOperator": "unbekannter Operator '{operator}'"
+  "UnknownOperator": "unbekannter Operator '{operator}'",
+  "BillingNotOffered": "die Abrechnung ist auf dieser Installation nicht eingerichtet",
+  "TermsRequired": "akzeptieren Sie die Bedingungen, um Rechnungsdaten einzugeben",
+  "BillingCountry": "abgerechnet werden kann nur mit Kunden in diesen Ländern: {countries}",
+  "InvalidBillingField": "'{field}' fehlt, ist zu lang oder ungültig"
 }

@@ -10,6 +10,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use biatec_control_plane::auth::{Flow, Identity, Provider};
+use biatec_control_plane::billing;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
@@ -65,6 +66,7 @@ fn configuration(id_claim: IdClaim) -> Config {
         self_environment: "production".into(),
         signer: None,
         webhook_targets: Default::default(),
+        billing: None,
         mail: None,
         auth: AuthConfig {
             cookie_secure: true,
@@ -100,6 +102,7 @@ impl Test {
             turns: Default::default(),
             clock: Arc::new(SystemClock),
             webhook_targets: config.webhook_targets,
+            billing: None,
         };
         let test = Self { direct, mail, router: api::router(app.clone()), app, _own: own };
         let admin = test.login("admin").await;
@@ -1782,6 +1785,7 @@ fn body_of(method: &str, path: &str) -> Value {
         ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
         ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
         ("patch", "/all-organizations/{organization}") => json!({"blocked": true}),
+        ("post", "/all-invoices/{id}/credit") => json!({"reason": "r"}),
         ("post", "/auth/organization") | ("delete", "/organization") => {
             json!({"organization": "acme"})
         }
@@ -2778,8 +2782,118 @@ async fn api_requests_are_counted_for_their_organization() {
     assert_eq!(test.direct.number(rows).await, 1);
 
     test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
-    let sum = "select sum(count) from api_requests where organization = 'acme'";
+    // Under a name that no organization can have.
+    let sum = "select sum(count) from api_requests where organization like '~%'";
     assert_eq!(test.direct.number(sum).await, 7);
+}
+
+struct At(i64);
+
+impl biatec_proto::clock::Clock for At {
+    fn unix_ms(&self) -> i64 {
+        self.0
+    }
+}
+
+/// Invoices are issued once a month is over, and stay when the organization is deleted.
+#[tokio::test]
+async fn finished_months_are_invoiced_once_and_kept() {
+    let (mut test, operator) = Test::new().await;
+    let settings = Arc::new(billing::Settings {
+        seller: billing::Seller {
+            name: "Seller".into(),
+            address: "Street 1, Bratislava".into(),
+            registration_id: "12345678".into(),
+            tax_id: "1".into(),
+            vat_id: String::new(),
+            register: "register".into(),
+            iban: "SK00".into(),
+            swift: "X".into(),
+        },
+        vat: billing::Vat::None,
+        countries: vec!["SK".into()],
+        due_days: 14,
+        prices: billing::Prices::default(),
+        note: String::new(),
+    });
+    test.app.billing = Some(settings.clone());
+    test.router = api::router(test.app.clone());
+    let acme = stranger(&test, &operator, "acme").await;
+    let bob = stranger(&test, &operator, "bob").await;
+    let edge = json!({"environment": "development", "name": "edge"});
+    let edge = test.ok(&operator, "POST", "/edge-keys", edge).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let requests = ["acme.web", "bob.web"]
+        .map(|project| RequestCount { project: project.into(), count: 1_000_000 });
+    let batch = ReportEventsRequest {
+        batch_id: uuid::Uuid::new_v4().to_string(),
+        requests: requests.into(),
+        ..Default::default()
+    };
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", edge.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
+
+    let none = json!({});
+    assert_eq!(test.ok(&operator, "GET", "/billing", none.clone()).await["offered"], false);
+    let before = test.ok(&acme, "GET", "/billing", none.clone()).await;
+    assert_eq!(before["account"], Value::Null);
+    assert_eq!(before["month"]["amount_cents"], 495);
+    let account = |country: &str, accept: bool| {
+        json!({"company": "Acme s.r.o.", "street": "Hlavna 1", "city": "Kosice",
+            "postal_code": "040 01", "country": country, "registration_id": "87654321",
+            "email": "invoices@acme.example", "accept_terms": accept})
+    };
+    test.fails(&acme, "PUT", "/billing/account", account("SK", false), "invalid").await;
+    test.fails(&acme, "PUT", "/billing/account", account("DE", true), "invalid").await;
+    test.ok(&acme, "PUT", "/billing/account", account("sk", true)).await;
+    // A change keeps what was accepted.
+    test.ok(&acme, "PUT", "/billing/account", account("SK", false)).await;
+
+    // The fifth of the next month.
+    let month = billing::Period::of(billing::today(&SystemClock));
+    let later = month.end().midnight().assume_utc().unix_timestamp() + 4 * 86_400;
+    let issuer =
+        billing::Issuer { db: test.app.db.clone(), settings, clock: Arc::new(At(later * 1000)) };
+    issuer.issue_due().await.unwrap();
+    issuer.issue_due().await.unwrap();
+    let invoices = test.ok(&acme, "GET", "/billing", none.clone()).await["invoices"].clone();
+    let invoices = invoices.as_array().unwrap();
+    assert_eq!(invoices.len(), 1);
+    let invoice = &invoices[0];
+    assert_eq!(invoice["amount_cents"], 495);
+    assert_eq!(invoice["requests"], 1_000_000);
+    assert_eq!(invoice["period"], month.to_string());
+    assert_eq!(invoice["number"].as_i64().unwrap() % 100_000, 1);
+    assert_eq!(invoice["document"]["buyer"]["company"], "Acme s.r.o.");
+    let id = invoice["id"].as_str().unwrap().to_owned();
+    // Without billing details there is no invoice.
+    assert_eq!(test.ok(&bob, "GET", "/billing", none.clone()).await["invoices"], json!([]));
+
+    test.fails(&acme, "GET", "/all-invoices", none.clone(), "forbidden").await;
+    let paid = format!("/all-invoices/{id}/paid");
+    test.fails(&acme, "POST", &paid, none.clone(), "forbidden").await;
+    test.ok(&operator, "POST", &paid, none.clone()).await;
+    test.fails(&operator, "POST", &paid, none.clone(), "conflict").await;
+    let credit = format!("/all-invoices/{id}/credit");
+    let reason = json!({"reason": "counted twice"});
+    test.ok(&operator, "POST", &credit, reason.clone()).await;
+    test.fails(&operator, "POST", &credit, reason, "conflict").await;
+
+    test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
+    let all = test.ok(&operator, "GET", "/all-invoices", none.clone()).await;
+    let amounts = all.as_array().unwrap().iter().filter_map(|i| i["amount_cents"].as_i64());
+    let mut amounts: Vec<_> = amounts.collect();
+    amounts.sort_unstable();
+    assert_eq!(amounts, [-495, 495]);
+    // A new one with the same key starts anew.
+    let again = stranger(&test, &operator, "acme2").await;
+    test.ok(&again, "POST", "/organizations", json!({"key": "acme", "name": "Acme"})).await;
+    let fresh = test.ok(&again, "GET", "/billing", none).await;
+    assert_eq!(fresh["invoices"], json!([]));
+    assert_eq!((&fresh["account"], &fresh["month"]["requests"]), (&Value::Null, &json!(0)));
 }
 
 /// The free service stores a limited number of events for each project.
