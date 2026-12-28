@@ -82,6 +82,10 @@ There is no tool that moves an installation from one engine to another.
 | Entra ID, Keycloak and others | `oidc.issuer`, `oidc.clientId`; redirect address `https://<host>/api/v1/auth/oidc/callback` | `OIDC_CLIENT_SECRET` |
 | GitHub | `github.clientId` of an OAuth app; callback address `https://<host>/api/v1/auth/github/callback` | `GITHUB_CLIENT_SECRET` |
 
+**Directory accounts** follow the `objectGUID` (Active Directory) or `entryUUID` of the entry, so a rename does not make a second account. Accounts from before this change are moved to it at their next sign-in, found by the short name. Until then, whoever later gets the short name of somebody who has not signed in since the upgrade would take over that account, with its roles: after the upgrade, ask everybody to sign in once, or remove roles of people who have left. At most 8 sign-ins ask the directory at the same moment.
+
+**Roles of the organization** (*Access*, permission `organization_manage`) are stored in the table of roles as `c:` and the name. A version before this change cannot read them: during a rollback, people who have one cannot sign in until the version is current again (it fails closed), so remove the assignments first if you go back.
+
 Members of `controlPlane.adminGroup` are administrators. Assign other groups under *Access*. For Entra ID, the name is what the token contains: usually an object ID, or a role when `oidc.groupsClaim` is `roles`. Groups are read at sign-in, so a removed member keeps access until the session ends. Disable the user under *Access* to end it at once.
 
 ### Terraform and OpenTofu

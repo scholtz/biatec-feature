@@ -655,5 +655,7 @@
   "roles.save": "Simpan peran",
   "roles.saved": "Peran disimpan",
   "roles.confirmDelete": "Hapus peran ini? Hanya bisa jika tidak ada yang memilikinya.",
-  "roles.beyond": "Peran ini memiliki izin yang tidak Anda miliki."
+  "roles.beyond": "Peran ini memiliki izin yang tidak Anda miliki.",
+  "action.custom_role.save": "Peran ditentukan",
+  "action.custom_role.delete": "Peran dihapus"
 }

@@ -660,5 +660,7 @@
   "roles.save": "Guardar rol",
   "roles.saved": "Rol guardado",
   "roles.confirmDelete": "¿Eliminar este rol? Solo es posible si nadie lo tiene.",
-  "roles.beyond": "Este rol tiene permisos que usted no tiene."
+  "roles.beyond": "Este rol tiene permisos que usted no tiene.",
+  "action.custom_role.save": "Rol definido",
+  "action.custom_role.delete": "Rol eliminado"
 }

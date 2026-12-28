@@ -660,5 +660,7 @@
   "roles.save": "Enregistrer le rôle",
   "roles.saved": "Rôle enregistré",
   "roles.confirmDelete": "Supprimer ce rôle ? C'est possible seulement si personne ne l'a.",
-  "roles.beyond": "Ce rôle a des permissions que vous n'avez pas."
+  "roles.beyond": "Ce rôle a des permissions que vous n'avez pas.",
+  "action.custom_role.save": "Rôle défini",
+  "action.custom_role.delete": "Rôle supprimé"
 }
