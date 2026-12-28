@@ -664,5 +664,6 @@
   "roles.empty": "Zatím žádné vlastní role.",
   "roles.save": "Uložit roli",
   "roles.saved": "Role uložena",
-  "roles.confirmDelete": "Smazat tuto roli? Jde to, jen pokud ji nikdo nemá."
+  "roles.confirmDelete": "Smazat tuto roli? Jde to, jen pokud ji nikdo nemá.",
+  "roles.beyond": "Tato role má oprávnění, která nemáte."
 }

@@ -659,5 +659,6 @@
   "roles.empty": "Henüz kendi rolünüz yok.",
   "roles.save": "Rolü kaydet",
   "roles.saved": "Rol kaydedildi",
-  "roles.confirmDelete": "Bu rol silinsin mi? Yalnızca kimsede yoksa mümkündür."
+  "roles.confirmDelete": "Bu rol silinsin mi? Yalnızca kimsede yoksa mümkündür.",
+  "roles.beyond": "Bu rolde sahip olmadığınız izinler var."
 }

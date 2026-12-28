@@ -654,5 +654,6 @@
   "roles.empty": "아직 자체 역할이 없습니다.",
   "roles.save": "역할 저장",
   "roles.saved": "역할을 저장했습니다",
-  "roles.confirmDelete": "이 역할을 삭제할까요? 아무도 갖고 있지 않을 때만 가능합니다."
+  "roles.confirmDelete": "이 역할을 삭제할까요? 아무도 갖고 있지 않을 때만 가능합니다.",
+  "roles.beyond": "이 역할에는 본인이 가지지 않은 권한이 있습니다."
 }

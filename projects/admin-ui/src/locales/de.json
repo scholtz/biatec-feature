@@ -659,5 +659,6 @@
   "roles.empty": "Noch keine eigenen Rollen.",
   "roles.save": "Rolle speichern",
   "roles.saved": "Rolle gespeichert",
-  "roles.confirmDelete": "Diese Rolle löschen? Das geht nur, wenn sie niemand hat."
+  "roles.confirmDelete": "Diese Rolle löschen? Das geht nur, wenn sie niemand hat.",
+  "roles.beyond": "Diese Rolle hat Berechtigungen, die Sie nicht haben."
 }

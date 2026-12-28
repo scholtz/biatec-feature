@@ -664,5 +664,6 @@
   "roles.empty": "Zatiaľ žiadne vlastné roly.",
   "roles.save": "Uložiť rolu",
   "roles.saved": "Rola uložená",
-  "roles.confirmDelete": "Zmazať túto rolu? Ide to, len ak ju nikto nemá."
+  "roles.confirmDelete": "Zmazať túto rolu? Ide to, len ak ju nikto nemá.",
+  "roles.beyond": "Táto rola má oprávnenia, ktoré nemáte."
 }

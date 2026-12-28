@@ -1332,6 +1332,21 @@ async fn an_organization_defines_roles_from_permissions() {
     let flag = json!({"key": "other", "type": "boolean"});
     test.ok(&dana, "POST", "/projects/shop/flags", flag).await;
 
+    // Permissions from several roles count together, also when a role is saved.
+    test.ok(&admin, "PUT", "/custom-roles/boss", json!({"permissions": ["organization_manage"]}))
+        .await;
+    let gil = with_custom_role(&test, &admin, "gil", "boss").await;
+    let people = test.ok(&admin, "GET", "/users", none.clone()).await;
+    let gil_id =
+        people.as_array().unwrap().iter().find(|u| u["username"] == "gil").unwrap()["id"].clone();
+    test.ok(&admin, "POST", "/role-bindings", json!({"user_id": gil_id, "role": "editor"})).await;
+    test.ok(
+        &gil,
+        "PUT",
+        "/custom-roles/mixed",
+        json!({"permissions": ["flags_write", "organization_manage"]}),
+    )
+    .await;
     // Nobody gives more than they have, also with a role of the organization.
     let manager = json!({"permissions": ["members_manage"]});
     test.ok(&admin, "PUT", "/custom-roles/members", manager).await;

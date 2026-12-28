@@ -14,6 +14,8 @@ const editing = ref('');
 const form = reactive({ name: '', description: '', permissions: [] as Permission[] });
 /** The server refuses more than the person has, so only those are offered. */
 const mine = computed(() => permissions.filter((p) => permits(p)));
+/** A role that has permissions beyond the person's own cannot be changed by them. */
+const beyond = (role: CustomRole) => role.permissions.some((p) => !permits(p));
 
 async function load() {
   roles.value = await get<CustomRole[]>('/custom-roles');
@@ -44,7 +46,7 @@ async function remove(role: CustomRole) {
     <div class="scroll"><table>
       <thead><tr><th>{{ t('roles.name') }}</th><th>{{ t('roles.permissions') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="r in roles" :key="r.name"><td>{{ r.name }}<div class="hint">{{ r.description }}</div></td><td>{{ r.permissions.map((p) => t(`permission.${p}`)).join(', ') }}</td><td class="actions"><button class="quiet" @click="open(r)">{{ t('roles.edit') }}</button> <button class="quiet" @click="remove(r)">{{ t('common.remove') }}</button></td></tr>
+        <tr v-for="r in roles" :key="r.name"><td>{{ r.name }}<div class="hint">{{ r.description }}</div></td><td>{{ r.permissions.map((p) => t(`permission.${p}`)).join(', ') }}</td><td class="actions"><button class="quiet" :disabled="beyond(r)" :title="beyond(r) ? t('roles.beyond') : ''" @click="open(r)">{{ t('roles.edit') }}</button> <button class="quiet" @click="remove(r)">{{ t('common.remove') }}</button></td></tr>
         <tr v-if="!roles.length"><td colspan="3" class="muted">{{ t('roles.empty') }}</td></tr>
       </tbody>
     </table></div>

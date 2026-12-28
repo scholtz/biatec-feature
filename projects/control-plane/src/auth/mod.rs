@@ -291,8 +291,10 @@ impl Principal {
         };
         let held: Vec<Grant> =
             held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?;
-        let holds =
-            held.iter().any(|g| g.permissions.includes(wanted) && g.covers(project, environment));
+        // Each permission may come from another role, as when the caller was checked.
+        let holds = wanted.iter().all(|p| {
+            held.iter().any(|g| g.permissions.contains(p) && g.covers(project, environment))
+        });
         let shown = Part::from(match wanted.smallest_role() {
             Role::Viewer => Message::RoleViewer,
             Role::Editor => Message::RoleEditor,

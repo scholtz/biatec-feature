@@ -664,5 +664,6 @@
   "roles.empty": "Brak własnych ról.",
   "roles.save": "Zapisz rolę",
   "roles.saved": "Rolę zapisano",
-  "roles.confirmDelete": "Usunąć tę rolę? Można, tylko jeśli nikt jej nie ma."
+  "roles.confirmDelete": "Usunąć tę rolę? Można, tylko jeśli nikt jej nie ma.",
+  "roles.beyond": "Ta rola ma uprawnienia, których nie masz."
 }

@@ -78,7 +78,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
       <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">{{ t('access.group') }}</span> {{ b.group_name ?? b.username }}</td><td>{{ roleName(b.role) }}</td><td>{{ where(b) }}</td><td class="actions"><button class="quiet" @click="remove(`/role-bindings/${b.id}`, t('access.confirmRemoveRole'))">{{ t('common.remove') }}</button></td></tr></tbody>
     </table></div>
   </section>
-  <CustomRolesPanel v-if="permits('organization_manage', undefined, true)" @changed="defined = $event" />
+  <CustomRolesPanel v-if="permits('organization_manage')" @changed="defined = $event" />
   <section class="panel">
     <div class="pad spread"><div><h2>{{ t('access.users') }}</h2><p class="hint">{{ isOperator ? t('access.usersHint') : t('access.membersHint') }}</p></div><button v-if="isOperator" @click="dialog = 'user'">{{ t('access.newUser') }}</button></div>
     <div class="scroll"><table>

@@ -100,7 +100,8 @@ pub async fn save(
         Permissions::of(&[&body.permissions[..], &[Permission::OrganizationManage]].concat());
     principal.still_permitted(&mut *tx, needed, None, None).await?;
     let known = tx.defined_roles(&principal.organization).await?;
-    let new = known.iter().all(|role| role.name != name);
+    let before = known.iter().find(|role| role.name == name);
+    let new = before.is_none();
     if new && principal.organization != OPERATOR && known.len() >= MOST {
         return Err(limits::reached(MOST as i64));
     }
@@ -117,6 +118,9 @@ pub async fn save(
         actor: &principal.name,
         action: "custom_role.save",
         target: &name,
+        before: before.map(
+            |role| json!({ "description": role.description, "permissions": role.permissions }),
+        ),
         after: Some(json!({ "description": body.description.trim(), "permissions": list })),
         ..Default::default()
     };
@@ -135,6 +139,8 @@ pub async fn delete(
     // Nobody gets the role while it is deleted.
     lock(&mut *tx, &principal.organization, None).await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    let before = tx.defined_roles(&principal.organization).await?;
+    let before = before.into_iter().find(|role| role.name == name);
     let holders = tx.count_custom_role_holders(&principal.organization, &name).await?;
     if holders > 0 {
         let count = holders.to_string().into();
@@ -148,6 +154,9 @@ pub async fn delete(
         actor: &principal.name,
         action: "custom_role.delete",
         target: &name,
+        before: before.map(
+            |role| json!({ "description": role.description, "permissions": role.permissions }),
+        ),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;

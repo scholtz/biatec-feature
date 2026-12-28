@@ -654,5 +654,6 @@
   "roles.empty": "还没有自己的角色。",
   "roles.save": "保存角色",
   "roles.saved": "角色已保存",
-  "roles.confirmDelete": "删除此角色？只有没人拥有它时才可以。"
+  "roles.confirmDelete": "删除此角色？只有没人拥有它时才可以。",
+  "roles.beyond": "此角色包含你没有的权限。"
 }

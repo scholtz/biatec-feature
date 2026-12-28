@@ -659,5 +659,6 @@
   "roles.empty": "Ancora nessun ruolo proprio.",
   "roles.save": "Salva ruolo",
   "roles.saved": "Ruolo salvato",
-  "roles.confirmDelete": "Eliminare questo ruolo? Si può solo se nessuno lo ha."
+  "roles.confirmDelete": "Eliminare questo ruolo? Si può solo se nessuno lo ha.",
+  "roles.beyond": "Questo ruolo ha permessi che non hai."
 }
