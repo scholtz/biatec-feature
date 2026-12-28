@@ -71,7 +71,8 @@ impl Outdated {
         match self {
             Self::Sessions | Self::Flows | Self::Invitations | Self::EventCounts => 0,
             Self::SignInFailures | Self::Edges | Self::Erasures => 1,
-            Self::EventBatches => 2,
+            // An edge that was cut off sends its last batch again, and it must not be billed twice.
+            Self::EventBatches => 14,
             Self::Deliveries => 7,
             Self::People => 30,
             Self::Metrics | Self::Exposures | Self::Schedules => 90,

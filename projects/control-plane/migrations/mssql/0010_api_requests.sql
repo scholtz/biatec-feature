@@ -7,4 +7,6 @@ create table api_requests (
     count bigint not null,
     primary key (organization, project, day)
 );
+-- A large report must not lock the whole table.
+alter table api_requests set (lock_escalation = disable);
 create index api_requests_by_day on api_requests (day);

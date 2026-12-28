@@ -127,15 +127,18 @@ impl Upstream {
 
     pub async fn flush(&self) {
         while let Some(batch) = self.events.next_batch() {
-            match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
-                Ok(Ok(())) => self.events.confirm(),
-                // The upstream will never accept this batch.
-                Ok(Err(Error::Refused(reason))) => {
-                    warn!(reason, "event batch rejected");
-                    self.events.dropped.fetch_add(1, Ordering::Relaxed);
-                    self.events.confirm();
-                }
-                _ => return,
+            let more =
+                match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
+                    Ok(Ok(())) => self.events.confirm(),
+                    // The upstream will never accept this batch.
+                    Ok(Err(Error::Refused(reason))) => {
+                        warn!(reason, "event batch rejected");
+                        self.events.reject()
+                    }
+                    _ => return,
+                };
+            if !more {
+                return;
             }
         }
     }
