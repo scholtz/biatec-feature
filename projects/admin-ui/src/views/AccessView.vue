@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
-import type { Binding, Invitation, Role, User } from '../api';
+import type { Binding, CustomRole, Invitation, Role, User } from '../api';
 import { attempt, getNew, isOperator, notify, permits, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import TokensPanel from '../components/TokensPanel.vue';
+import CustomRolesPanel from '../components/CustomRolesPanel.vue';
 import { language as current, languages, t, time } from '../i18n';
 
 const users = ref<User[]>([]);
@@ -21,8 +22,11 @@ const roles = computed((): { value: Role; label: string }[] => [
   { value: 'approver', label: t('role.approverHelp') },
   { value: 'admin', label: t('role.adminHelp') },
 ]);
+/** Those that the organization has defined. */
+const defined = ref<CustomRole[]>([]);
+const roleName = (role: string) => (role.startsWith('c:') ? role.slice(2) : t(`role.${role as Role}`));
 const user = reactive({ username: '', display_name: '', password: '' });
-const scope = { role: 'editor' as Role, project: null as string | null, environment: null as string | null };
+const scope = { role: 'editor' as Role | `c:${string}`, project: null as string | null, environment: null as string | null };
 const binding = reactive({ kind: isOperator.value ? 'group' : 'user', group_name: '', user_id: '', ...scope });
 const invitation = reactive({ role: 'editor' as Role, project: null as string | null, email: '', language: '' });
 const mail = computed(() => !!state.methods?.mail);
@@ -30,8 +34,8 @@ const mail = computed(() => !!state.methods?.mail);
 async function load() {
   // Those who manage only a project do not see all accounts of the installation.
   const members = !isOperator.value || permits('members_manage');
-  [users.value, bindings.value, invitations.value] = await Promise.all([
-    members ? get<User[]>('/users') : Promise.resolve([]), get<Binding[]>('/role-bindings'), getNew<Invitation>('/invitations'),
+  [users.value, bindings.value, invitations.value, defined.value] = await Promise.all([
+    members ? get<User[]>('/users') : Promise.resolve([]), get<Binding[]>('/role-bindings'), getNew<Invitation>('/invitations'), get<CustomRole[]>('/custom-roles').catch(() => defined.value),
   ]);
 }
 onMounted(() => attempt(load));
@@ -42,8 +46,10 @@ async function run(action: () => Promise<unknown>, message: string) {
 }
 const createUser = () => run(() => request('POST', '/users', user), t('access.userCreated'));
 function createBinding() {
-  const { kind, group_name, user_id, ...rest } = binding;
-  return run(() => request('POST', '/role-bindings', { ...rest, ...(kind === 'group' ? { group_name } : { user_id }) }), t('access.roleAssigned'));
+  const { kind, group_name, user_id, role, ...rest } = binding;
+  // A role of the organization has the prefix.
+  const given = role.startsWith('c:') ? { custom_role: role.slice(2) } : { role };
+  return run(() => request('POST', '/role-bindings', { ...rest, ...given, ...(kind === 'group' ? { group_name } : { user_id }) }), t('access.roleAssigned'));
 }
 const createInvitation = () =>
   run(async () => {
@@ -69,9 +75,10 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <div class="pad spread"><div><h2>{{ t('access.roles') }}</h2><p v-if="isOperator" class="hint">{{ t('access.rolesHint') }}</p></div><button class="primary" @click="dialog = 'binding'">{{ t('access.assign') }}</button></div>
     <div class="scroll"><table>
       <thead><tr><th>{{ t('common.who') }}</th><th>{{ t('common.role') }}</th><th>{{ t('common.where') }}</th><th /></tr></thead>
-      <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">{{ t('access.group') }}</span> {{ b.group_name ?? b.username }}</td><td>{{ t(`role.${b.role}`) }}</td><td>{{ where(b) }}</td><td class="actions"><button class="quiet" @click="remove(`/role-bindings/${b.id}`, t('access.confirmRemoveRole'))">{{ t('common.remove') }}</button></td></tr></tbody>
+      <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">{{ t('access.group') }}</span> {{ b.group_name ?? b.username }}</td><td>{{ roleName(b.role) }}</td><td>{{ where(b) }}</td><td class="actions"><button class="quiet" @click="remove(`/role-bindings/${b.id}`, t('access.confirmRemoveRole'))">{{ t('common.remove') }}</button></td></tr></tbody>
     </table></div>
   </section>
+  <CustomRolesPanel v-if="permits('organization_manage')" @changed="defined = $event" />
   <section class="panel">
     <div class="pad spread"><div><h2>{{ t('access.users') }}</h2><p class="hint">{{ isOperator ? t('access.usersHint') : t('access.membersHint') }}</p></div><button v-if="isOperator" @click="dialog = 'user'">{{ t('access.newUser') }}</button></div>
     <div class="scroll"><table>
@@ -104,7 +111,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
       <div v-if="isOperator" class="row"><label class="check"><input v-model="binding.kind" type="radio" value="group" /> {{ t('access.directoryGroup') }}</label><label class="check"><input v-model="binding.kind" type="radio" value="user" /> {{ t('access.user') }}</label></div>
       <label v-if="binding.kind === 'group'" class="field">{{ t('access.groupName') }}<input v-model="binding.group_name" required /><small>{{ t('access.groupHint') }}</small></label>
       <label v-else class="field">{{ t('access.user') }}<select v-model="binding.user_id" required><option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }} ({{ u.provider }})</option></select></label>
-      <label class="field">{{ t('common.role') }}<select v-model="binding.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option></select></label>
+      <label class="field">{{ t('common.role') }}<select v-model="binding.role"><option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option><option v-for="r in defined" :key="r.name" :value="`c:${r.name}`">{{ r.name }}</option></select></label>
       <div class="grid-2">
         <label class="field">{{ t('common.project') }}<select v-model="binding.project"><option :value="null">{{ t('common.allProjects') }}</option><option v-for="p in state.projects" :key="p.key" :value="p.key">{{ p.name }}</option></select></label>
         <label class="field">{{ t('common.environment') }}<select v-model="binding.environment"><option :value="null">{{ t('common.allEnvironments') }}</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>

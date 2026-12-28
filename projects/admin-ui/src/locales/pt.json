@@ -646,5 +646,19 @@
   "assistants.rule1": "Agem com as permissões do token. Alterações em ambientes protegidos continuam a precisar da aprovação de uma pessoa.",
   "assistants.rule2": "Não podem mostrar nem criar chaves e tokens, gerir membros, aprovar uma alteração nem apagar nada. Uma eliminação só pode ser proposta.",
   "assistants.rule3": "Tudo o que fazem fica no registo de auditoria com o nome do token, e revogar o token termina o acesso.",
-  "assistants.copyFailed": "Não foi possível copiar o texto. Selecione-o e copie à mão."
+  "assistants.copyFailed": "Não foi possível copiar o texto. Selecione-o e copie à mão.",
+  "roles.title": "Papéis da sua organização",
+  "roles.hint": "Defina papéis a partir de permissões e atribua-os como os integrados. Quem tem um papel num projeto pode lê-lo.",
+  "roles.new": "Novo papel",
+  "roles.edit": "Alterar papel",
+  "roles.name": "Nome",
+  "roles.nameHint": "Minúsculas, dígitos e hífens, até 18 caracteres. Não pode ser alterado depois.",
+  "roles.description": "Descrição",
+  "roles.permissions": "Permissões",
+  "roles.permissionsHint": "Só pode dar as permissões que tem. Uma alteração aplica-se de imediato a todos que têm o papel.",
+  "roles.empty": "Ainda não há papéis próprios.",
+  "roles.save": "Guardar papel",
+  "roles.saved": "Papel guardado",
+  "roles.confirmDelete": "Eliminar este papel? Só é possível se ninguém o tiver.",
+  "roles.beyond": "Este papel tem permissões que você não tem."
 }

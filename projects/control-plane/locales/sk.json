@@ -27,6 +27,7 @@
   "CannotDisableYourself": "nemôžete zablokovať sami seba",
   "UserOrGroupRequired": "vyžaduje sa buď používateľ, alebo skupina",
   "LastAdministrator": "toto je posledný administrátor",
+  "RoleInUse": "túto rolu stále majú {count} ľudia alebo skupiny; najprv im ju odoberte",
   "OperatorRequired": "to môže urobiť len prevádzkovateľ tejto inštalácie",
   "PersonRequired": "to môže urobiť len prihlásený človek, nie token",
   "SignUpClosed": "táto inštalácia neprijíma nové organizácie",

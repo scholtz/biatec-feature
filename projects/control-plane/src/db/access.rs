@@ -2,11 +2,11 @@ use async_trait::async_trait;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::{GrantRecord, Result, Timestamp};
+use super::{GrantRecord, Result, RoleDefinitions, Timestamp};
 
 /// Roles, API tokens and invitations.
 #[async_trait]
-pub trait Access: Send {
+pub trait Access: RoleDefinitions + Send {
     /// `principal` is a person or a token, see `auth::Principal`. An administrator of only
     /// `project` or only `environment` counts too when these are given. Nobody is one in a
     /// blocked organization.

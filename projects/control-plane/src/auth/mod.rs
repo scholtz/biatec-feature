@@ -31,7 +31,7 @@ use self::directory::Directory;
 pub use self::permissions::{Permission, Permissions};
 use crate::App;
 use crate::change::{AuditEntry, audit};
-use crate::db::{Access, Accounts, GrantRecord, NewIdentity, NewSession};
+use crate::db::{Access, Accounts, CustomRoleRecord, GrantRecord, NewIdentity, NewSession};
 use crate::error::{Error, Result};
 use crate::limits::Turn;
 use crate::messages::{Message, Part};
@@ -137,8 +137,10 @@ impl Principal {
         if project.is_some_and(|p| !self.owns(p)) {
             return false;
         }
-        let wanted = role.permissions();
-        self.grants.iter().any(|g| g.permissions.includes(wanted) && g.covers(project, environment))
+        // Each permission may come from another role, and some role has to be here.
+        let here = || self.grants.iter().filter(|g| g.covers(project, environment));
+        here().next().is_some()
+            && role.permissions().iter().all(|p| here().any(|g| g.permissions.contains(p)))
     }
 
     /// Like `can`, for a permission. A token that was made with fewer permissions than its role
@@ -285,9 +287,18 @@ impl Principal {
         let person = self.person.as_deref().and_then(|p| p.strip_prefix("user:"));
         let person = person.and_then(|p| p.parse::<Uuid>().ok()).ok_or(Error::Unauthorized)?;
         let held = tx.active_grants(person, &self.organization).await?;
-        let held: Vec<Grant> = held.into_iter().map(Grant::try_from).collect::<Result<_>>()?;
-        let holds =
-            held.iter().any(|g| g.permissions.includes(wanted) && g.covers(project, environment));
+        let custom = match uses_custom(&held) {
+            true => tx.defined_roles(&self.organization).await?,
+            false => vec![],
+        };
+        let held: Vec<Grant> =
+            held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?;
+        // Each permission may come from another role, as when the caller was checked.
+        // And at least a role here, also when nothing special is wanted.
+        let holds = held.iter().any(|g| g.covers(project, environment))
+            && wanted.iter().all(|p| {
+                held.iter().any(|g| g.permissions.contains(p) && g.covers(project, environment))
+            });
         let shown = Part::from(match wanted.smallest_role() {
             Role::Viewer => Message::RoleViewer,
             Role::Editor => Message::RoleEditor,
@@ -388,6 +399,47 @@ async fn authenticate(parts: &Parts, app: &App) -> Result<Principal> {
     Ok(principal)
 }
 
+/// The role of an assignment that a custom role gives.
+pub fn custom_role_key(name: &str) -> String {
+    format!("c:{name}")
+}
+
+/// The permissions in a stored list. A name that this version does not know gives nothing: a
+/// newer one may have written it.
+pub fn permissions_of(list: serde_json::Value) -> Result<Permissions> {
+    // Something else than a list gives nothing, too.
+    let names: Vec<serde_json::Value> = serde_json::from_value(list).unwrap_or_default();
+    let list: Vec<Permission> =
+        names.into_iter().filter_map(|name| serde_json::from_value(name).ok()).collect();
+    Ok(Permissions::of(&list))
+}
+
+/// Whether the definitions are needed: most organizations have none, and ask nothing for them.
+fn uses_custom(held: &[GrantRecord]) -> bool {
+    held.iter().any(|g| g.role.starts_with("c:"))
+}
+
+impl Grant {
+    /// A role of the program, or one that the organization has defined. Those have no more
+    /// than their permissions, and the smallest role stands for them where roles are compared.
+    pub fn resolve(record: GrantRecord, custom: &[CustomRoleRecord]) -> Result<Self> {
+        let Some(name) = record.role.strip_prefix("c:") else {
+            return Self::try_from(record);
+        };
+        let defined = custom.iter().find(|role| role.name == name);
+        let permissions = match defined {
+            Some(role) => permissions_of(role.permissions.clone())?,
+            None => Permissions::of(&[]),
+        };
+        Ok(Self {
+            role: Role::Viewer,
+            permissions,
+            project: record.project,
+            environment: record.environment,
+        })
+    }
+}
+
 impl TryFrom<GrantRecord> for Grant {
     type Error = Error;
 
@@ -426,11 +478,8 @@ async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
     let mut own: Grant = token.grant.try_into()?;
     if let Some(list) = token.permissions {
         // A name that this version does not know gives nothing: a newer one may have written it.
-        let names: Vec<serde_json::Value> = serde_json::from_value(list)?;
-        let list: Vec<Permission> =
-            names.into_iter().filter_map(|name| serde_json::from_value(name).ok()).collect();
         // The role that is stored has no more, for versions that do not know the list.
-        own.permissions = Permissions::of(&list);
+        own.permissions = permissions_of(list)?;
     }
     let grants = match token.owner.as_deref() {
         // Of a version that did not store the person.
@@ -442,7 +491,12 @@ async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
                 return Err(Error::Unauthorized);
             }
             let held = accounts.grants(person, &token.organization).await?;
-            let held: Vec<Grant> = held.into_iter().map(Grant::try_from).collect::<Result<_>>()?;
+            let custom = match uses_custom(&held) {
+                true => accounts.custom_roles(&token.organization).await?,
+                false => vec![],
+            };
+            let held: Vec<Grant> =
+                held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?;
             let limited = limited_to(&own, &held);
             if limited.is_empty() {
                 return Err(Error::Unauthorized);
@@ -470,12 +524,16 @@ async fn from_session(
     // Without any membership there are no grants either.
     let organization = person.organization.unwrap_or_else(|| OPERATOR.into());
     let grants = accounts.grants(person.id, &organization).await?;
+    let custom = match uses_custom(&grants) {
+        true => accounts.custom_roles(&organization).await?,
+        false => vec![],
+    };
     let id = format!("user:{}", person.id);
     Ok(Principal {
         person: Some(id.clone()),
         id,
         name: format!("{} ({})", person.username, person.provider),
-        grants: grants.into_iter().map(Grant::try_from).collect::<Result<_>>()?,
+        grants: grants.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?,
         projects: accounts.projects_of(&organization).await?,
         turn: None,
         organization,

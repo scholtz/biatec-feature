@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::{Body, created};
 use crate::App;
 use crate::auth::{
-    LONGEST_NAME, OPERATOR, Permission, Permissions, Principal, Role, hash_password, hint, secret,
+    LONGEST_NAME, OPERATOR, Permission, Permissions, Principal, Role, custom_role_key,
+    hash_password, hint, permissions_of, secret,
 };
 use crate::change::{AuditEntry, audit, name};
 use crate::db::{
@@ -154,7 +155,10 @@ pub struct NewBinding {
     user_id: Option<Uuid>,
     /// Name of a directory group, for Active Directory the `sAMAccountName`.
     group_name: Option<String>,
-    role: Role,
+    /// A role of the program. Either this or `custom_role`.
+    role: Option<Role>,
+    /// The name of a role that the organization has defined, see `/custom-roles`.
+    custom_role: Option<String>,
     /// Omit for all projects.
     project: Option<String>,
     /// Omit for all environments.
@@ -168,8 +172,14 @@ pub async fn create_binding(
 ) -> Result<Response> {
     let (project, environment) = (body.project.as_deref(), body.environment.as_deref());
     principal.require_permission(Permission::MembersManage, project, environment)?;
+    if body.role.is_some() == body.custom_role.is_some() {
+        let detail = "give exactly one of role and custom_role".into();
+        return Err(Error::Invalid(Message::InvalidBody { detail }));
+    }
     // Nobody gives more than they have.
-    principal.require_to_give(body.role.permissions(), project, environment)?;
+    if let Some(role) = body.role {
+        principal.require_to_give(role.permissions(), project, environment)?;
+    }
     let group = body.group_name.map(|g| g.trim().to_lowercase()).filter(|g| !g.is_empty());
     if body.user_id.is_some() == group.is_some() {
         return Err(Error::Invalid(Message::UserOrGroupRequired));
@@ -187,11 +197,27 @@ pub async fn create_binding(
             return Err(Error::NotFound(Message::ItemNotFound));
         }
     }
+    let given = match (&body.custom_role, body.role) {
+        (Some(custom), _) => {
+            let defined = tx.defined_roles(&principal.organization).await?;
+            let found = defined.into_iter().find(|role| &role.name == custom);
+            let found = found.ok_or(Error::NotFound(Message::ItemNotFound))?;
+            let given = permissions_of(found.permissions)?;
+            principal.require_to_give(given, project, environment)?;
+            principal.still_permitted(&mut *tx, given, project, environment).await?;
+            custom_role_key(custom)
+        }
+        (None, Some(role)) => {
+            principal.still_permitted(&mut *tx, role.permissions(), project, environment).await?;
+            name(role)?
+        }
+        (None, None) => unreachable!("one of them is given, see above"),
+    };
     let role = NewRole {
         organization: &principal.organization,
         user_id: body.user_id,
         group_name: group.as_deref(),
-        role: &name(body.role)?,
+        role: &given,
         project: body.project.as_deref(),
         environment: body.environment.as_deref(),
     };
@@ -227,9 +253,17 @@ pub async fn delete_binding(
     if !principal.permits(Permission::MembersManage, project, environment) {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
-    let given: Role = serde_json::from_value(before.role.clone().into())?;
-    principal.require_to_give(given.permissions(), project, environment)?;
+    let given = match before.role.strip_prefix("c:") {
+        Some(custom) => {
+            let defined = tx.defined_roles(&principal.organization).await?;
+            let found = defined.into_iter().find(|role| role.name == custom);
+            found.map_or(Ok(Permissions::NONE), |role| permissions_of(role.permissions))?
+        }
+        None => serde_json::from_value::<Role>(before.role.clone().into())?.permissions(),
+    };
+    principal.require_to_give(given, project, environment)?;
     principal.still_permitted(&mut *tx, Permission::MembersManage, project, environment).await?;
+    principal.still_permitted(&mut *tx, given, project, environment).await?;
     tx.delete_role(id).await?;
     if tx.count_administrators(&principal.organization).await? == 0 {
         return Err(Error::Conflict(Message::LastAdministrator));

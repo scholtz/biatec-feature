@@ -27,6 +27,7 @@
   "CannotDisableYourself": "Sie können sich nicht selbst deaktivieren",
   "UserOrGroupRequired": "entweder ein Benutzer oder eine Gruppe ist erforderlich",
   "LastAdministrator": "das ist der letzte Administrator",
+  "RoleInUse": "diese Rolle haben noch {count} Personen oder Gruppen; nehmen Sie sie ihnen zuerst weg",
   "OperatorRequired": "das kann nur der Betreiber dieser Installation",
   "PersonRequired": "das kann nur eine angemeldete Person, kein Token",
   "SignUpClosed": "diese Installation nimmt keine neuen Organisationen auf",

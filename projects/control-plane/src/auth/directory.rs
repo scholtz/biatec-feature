@@ -281,6 +281,10 @@ mod tests {
             unreachable!()
         }
 
+        async fn custom_roles(&self, _: &str) -> db::Result<Vec<db::CustomRoleRecord>> {
+            unreachable!()
+        }
+
         async fn person_active(&self, _: Uuid) -> db::Result<bool> {
             unreachable!()
         }

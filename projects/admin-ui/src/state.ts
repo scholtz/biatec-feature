@@ -1,5 +1,5 @@
 import { computed, reactive, readonly, ref } from 'vue';
-import { ApiError, actIn, applyChange, get, request } from './api';
+import { ApiError, actIn, applyChange, get, permissions, request } from './api';
 import type { Change, Environment, Methods, Organization, Permission, Principal, Project, Role } from './api';
 import { t } from './i18n';
 
@@ -71,16 +71,20 @@ export function keepInvitation(invitation: string) {
   }
 }
 
-const ranks: Role[] = ['viewer', 'editor', 'approver', 'admin'];
+
+/** What a role of the program has. A role of the organization shows as a viewer, so grants are compared by these. */
+const needs: Record<Role, Permission[]> = {
+  viewer: [],
+  editor: ['flags_write'],
+  approver: ['flags_write', 'changes_approve'],
+  admin: permissions,
+};
 
 /** Hides actions that the server would refuse. The server decides. */
 export function can(role: Role, project?: string, environment?: string) {
-  return !!state.me?.grants.some(
-    (g) =>
-      ranks.indexOf(g.role) >= ranks.indexOf(role) &&
-      (g.project === null || g.project === project) &&
-      (g.environment === null || g.environment === environment),
-  );
+  // Each permission may come from another role, and some role has to be here.
+  const here = () => (state.me?.grants ?? []).filter((g) => (g.project === null || g.project === project) && (g.environment === null || g.environment === environment));
+  return here().length > 0 && needs[role].every((p) => here().some((g) => g.permissions.includes(p)));
 }
 
 /** Whether the person has the permission in some project or, without `somewhere`, in all of them. */

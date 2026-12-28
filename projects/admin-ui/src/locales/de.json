@@ -646,5 +646,19 @@
   "assistants.rule1": "Sie handeln mit den Rechten des Tokens. Änderungen in geschützten Umgebungen brauchen weiterhin die Freigabe einer Person.",
   "assistants.rule2": "Sie können keine Schlüssel oder Tokens anzeigen oder erstellen, keine Mitglieder verwalten, keine Änderung freigeben und nichts löschen. Ein Löschen kann nur vorgeschlagen werden.",
   "assistants.rule3": "Alles, was sie tun, steht im Audit-Log unter dem Namen des Tokens; mit dem Widerruf des Tokens endet ihr Zugriff.",
-  "assistants.copyFailed": "Der Text konnte nicht kopiert werden. Markieren und kopieren Sie ihn von Hand."
+  "assistants.copyFailed": "Der Text konnte nicht kopiert werden. Markieren und kopieren Sie ihn von Hand.",
+  "roles.title": "Rollen Ihrer Organisation",
+  "roles.hint": "Definieren Sie Rollen aus Berechtigungen und vergeben Sie sie wie die eingebauten. Lesen kann ein Projekt jeder, der darin eine Rolle hat.",
+  "roles.new": "Neue Rolle",
+  "roles.edit": "Rolle ändern",
+  "roles.name": "Name",
+  "roles.nameHint": "Kleinbuchstaben, Ziffern und Bindestriche, höchstens 18 Zeichen. Später nicht änderbar.",
+  "roles.description": "Beschreibung",
+  "roles.permissions": "Berechtigungen",
+  "roles.permissionsHint": "Sie können nur Berechtigungen vergeben, die Sie selbst haben. Eine Änderung gilt sofort für alle, die die Rolle haben.",
+  "roles.empty": "Noch keine eigenen Rollen.",
+  "roles.save": "Rolle speichern",
+  "roles.saved": "Rolle gespeichert",
+  "roles.confirmDelete": "Diese Rolle löschen? Das geht nur, wenn sie niemand hat.",
+  "roles.beyond": "Diese Rolle hat Berechtigungen, die Sie nicht haben."
 }

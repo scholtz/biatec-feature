@@ -12,6 +12,7 @@ const ALL: &[&str] = &[
     include_str!("../../../migrations/mssql/0006_scheduled_changes.sql"),
     include_str!("../../../migrations/mssql/0007_token_permissions.sql"),
     include_str!("../../../migrations/mssql/0008_mail_templates.sql"),
+    include_str!("../../../migrations/mssql/0009_custom_roles.sql"),
 ];
 
 pub async fn run(mut db: Connection) -> Result<()> {

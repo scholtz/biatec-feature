@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::Postgres;
-use crate::db::{Accounts, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder};
+use crate::db::{
+    Accounts, CustomRoleRecord, Error, GrantRecord, NewIdentity, Result, SessionHolder, TokenHolder,
+};
 
 #[async_trait]
 impl Accounts for Postgres {
@@ -38,6 +40,14 @@ impl Accounts for Postgres {
              order by 1, 2, 3",
         );
         Ok(rows.bind(person).bind(organization).fetch_all(&self.pool).await?)
+    }
+
+    async fn custom_roles(&self, organization: &str) -> Result<Vec<CustomRoleRecord>> {
+        let rows = sqlx::query_as(
+            "select name, description, permissions, updated_by, updated_at from custom_roles
+             where organization = $1 order by name",
+        );
+        Ok(rows.bind(organization).fetch_all(&self.pool).await?)
     }
 
     async fn person_active(&self, person: Uuid) -> Result<bool> {

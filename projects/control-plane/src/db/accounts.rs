@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use super::Result;
+use super::{CustomRoleRecord, Result};
 
 /// Who calls, and what they may do. Expired sessions and tokens, disabled people and
 /// blocked organizations do not exist here.
@@ -15,6 +15,8 @@ pub trait Accounts: Send + Sync {
 
     /// Those of the person, and of their directory groups. Always in the same order.
     async fn grants(&self, person: Uuid, organization: &str) -> Result<Vec<GrantRecord>>;
+    /// The roles that the organization has defined.
+    async fn custom_roles(&self, organization: &str) -> Result<Vec<CustomRoleRecord>>;
 
     /// Whether the person exists and may sign in. The tokens of others do not work.
     async fn person_active(&self, person: Uuid) -> Result<bool>;

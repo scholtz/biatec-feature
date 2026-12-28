@@ -9,10 +9,10 @@ use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
     Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, GroupKey, GroupToProvision,
-    KnownIdentity, NewDelivery, NewEdgeKey, NewEnvironment, NewExposure, NewIdentity, NewMetric,
-    NewProject, NewRequest, NewRole, NewSchedule, NewSdkKey, NewSession, NewSnapshot, NewToken,
-    NewUsage, NewUser, NewWebhook, Outdated, Published, Task, Terms, Timestamp, Transaction,
-    UserKey, UserToProvision, WebhookSettings,
+    KnownIdentity, NewCustomRole, NewDelivery, NewEdgeKey, NewEnvironment, NewExposure,
+    NewIdentity, NewMetric, NewProject, NewRequest, NewRole, NewSchedule, NewSdkKey, NewSession,
+    NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated, Published, Task, Terms,
+    Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
 };
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};
@@ -573,6 +573,56 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
     let (revoked, deleted) = tokio::join!(revoke, delete);
     revoked.unwrap();
     deleted.unwrap();
+}
+
+#[tokio::test]
+async fn roles_of_an_organization_are_replaced_counted_and_deleted_with_it() {
+    let (db, _own) = prepared().await;
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "eva", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "", false, person).await.unwrap();
+    let role = |description, permissions| NewCustomRole {
+        organization: "acme",
+        name: "billing",
+        description,
+        permissions,
+        updated_by: "eva",
+    };
+    let first = json!(["audit_read"]);
+    tx.save_custom_role(&role("one", &first)).await.unwrap();
+    // The same name replaces what was there.
+    let second = json!(["audit_read", "tokens_manage"]);
+    tx.save_custom_role(&role("two", &second)).await.unwrap();
+    let found = tx.defined_roles("acme").await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].description.as_str(), &found[0].permissions), ("two", &second));
+    // Nobody else sees it.
+    assert!(tx.defined_roles(OPERATOR).await.unwrap().is_empty());
+    assert_eq!(db.custom_roles("acme").await.unwrap().len(), 0, "not committed");
+    // Whoever has it is counted, by name only.
+    assert_eq!(tx.count_custom_role_holders("acme", "billing").await.unwrap(), 0);
+    let held = NewRole {
+        organization: "acme",
+        user_id: Some(person),
+        group_name: None,
+        role: "c:billing",
+        project: None,
+        environment: None,
+    };
+    tx.insert_role(&held).await.unwrap();
+    assert_eq!(tx.count_custom_role_holders("acme", "billing").await.unwrap(), 1);
+    assert_eq!(tx.count_custom_role_holders("acme", "billing2").await.unwrap(), 0);
+    tx.commit().await.unwrap();
+    assert_eq!(db.custom_roles("acme").await.unwrap().len(), 1);
+    // A role of the program is not a custom one, and a missing one is not deleted.
+    let mut tx = db.begin().await.unwrap();
+    assert!(!tx.delete_custom_role("acme", "missing").await.unwrap());
+    tx.lock_organization("acme").await.unwrap();
+    tx.delete_organization("acme").await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.custom_roles("acme").await.unwrap().is_empty());
 }
 
 /// It is not among the projects that whoever deletes the organization has claimed.

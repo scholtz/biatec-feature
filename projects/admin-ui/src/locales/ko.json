@@ -641,5 +641,19 @@
   "assistants.rule1": "토큰의 권한으로 동작합니다. 보호된 환경의 변경에는 여전히 사람의 승인이 필요합니다.",
   "assistants.rule2": "키와 토큰을 보거나 만들 수 없고, 멤버를 관리하거나 변경을 승인하거나 무엇이든 삭제할 수 없습니다. 삭제는 제안만 가능합니다.",
   "assistants.rule3": "그들이 한 모든 일은 토큰 이름으로 감사 로그에 남으며, 토큰을 폐기하면 접근이 끝납니다.",
-  "assistants.copyFailed": "텍스트를 복사하지 못했습니다. 선택해서 직접 복사하세요."
+  "assistants.copyFailed": "텍스트를 복사하지 못했습니다. 선택해서 직접 복사하세요.",
+  "roles.title": "조직의 역할",
+  "roles.hint": "권한으로 역할을 정의하고 기본 제공 역할처럼 부여하세요. 프로젝트에서 역할이 있는 사람은 누구나 읽을 수 있습니다.",
+  "roles.new": "새 역할",
+  "roles.edit": "역할 변경",
+  "roles.name": "이름",
+  "roles.nameHint": "소문자, 숫자, 하이픈, 최대 18자. 나중에 바꿀 수 없습니다.",
+  "roles.description": "설명",
+  "roles.permissions": "권한",
+  "roles.permissionsHint": "본인이 가진 권한만 줄 수 있습니다. 변경은 그 역할을 가진 모두에게 즉시 적용됩니다.",
+  "roles.empty": "아직 자체 역할이 없습니다.",
+  "roles.save": "역할 저장",
+  "roles.saved": "역할을 저장했습니다",
+  "roles.confirmDelete": "이 역할을 삭제할까요? 아무도 갖고 있지 않을 때만 가능합니다.",
+  "roles.beyond": "이 역할에는 본인이 가지지 않은 권한이 있습니다."
 }

@@ -225,12 +225,22 @@ export interface User {
   provisioned?: boolean;
 }
 
+/** A role that the organization has defined. Its assignments have the role `c:` and the name. */
+export interface CustomRole {
+  name: string;
+  description: string;
+  permissions: Permission[];
+  updated_by: string;
+  updated_at: string;
+}
+
 export interface Binding {
   id: string;
   user_id: string | null;
   username: string | null;
   group_name: string | null;
-  role: Role;
+  /** A built-in role, or `c:` and the name of a defined one. */
+  role: Role | `c:${string}`;
   project: string | null;
   environment: string | null;
 }

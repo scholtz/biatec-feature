@@ -114,6 +114,7 @@ messages! {
     CannotDisableYourself,
     UserOrGroupRequired,
     LastAdministrator,
+    RoleInUse { count },
     // Organizations
     OperatorRequired,
     PersonRequired,

@@ -20,7 +20,7 @@ use crate::db::{
 };
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
-use crate::messages::Message;
+use crate::messages::{Message, Part};
 use crate::model::valid_key;
 use crate::setup::erase_soon;
 
@@ -284,6 +284,13 @@ pub async fn invite(
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, project).await?;
     principal.still_permitted(&mut *tx, Permission::MembersManage, project, None).await?;
+    // The invitation is used while its author is an administrator here, so a role of the
+    // organization that only manages members could write ones that never work.
+    let creator = principal.person.as_deref().unwrap_or(&principal.id);
+    if !tx.is_administrator(creator, &principal.organization, project, None).await? {
+        let role = Part::from(Message::RoleAdmin);
+        return Err(Error::Forbidden(Message::RoleRequired { role }));
+    }
     let id = Uuid::new_v4();
     let row = InvitationToInsert {
         id,
@@ -293,7 +300,7 @@ pub async fn invite(
         project: body.project.as_deref(),
         created_by: &principal.name,
         // A token has no more rights than its owner, who counts when it is used.
-        creator: principal.person.as_deref().unwrap_or(&principal.id),
+        creator,
     };
     tx.insert_invitation(&row).await?;
     limits::in_organization(&mut *tx, &principal.organization, Limit::Invitations).await?;

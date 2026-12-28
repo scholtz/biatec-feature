@@ -11,6 +11,7 @@ mod mail;
 mod mcp;
 mod organizations;
 mod projects;
+mod roles;
 mod schedules;
 pub mod scim;
 mod sign_in;
@@ -271,6 +272,13 @@ routes! {
     post "/role-bindings" access::create_binding, private,
         "Give a role to a user or directory group", access::NewBinding;
     delete "/role-bindings/{id}" access::delete_binding, private, "Remove a role binding";
+    get "/custom-roles" roles::list, private,
+        "The roles that the organization has defined from permissions";
+    put "/custom-roles/{name}" roles::save, private,
+        "Define a role, or change one. Nobody gives or defines more than they hold",
+        roles::RoleDefinition;
+    delete "/custom-roles/{name}" roles::delete, private,
+        "Delete a role that nobody has";
     get "/tokens" access::tokens, private, "List API tokens";
     post "/tokens" access::create_token, private,
         "Create an API token. The secret is returned once", access::NewToken;

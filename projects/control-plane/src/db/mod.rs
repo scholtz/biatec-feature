@@ -32,6 +32,7 @@ mod publishing;
 mod quotas;
 mod records;
 mod requests;
+mod roles;
 mod schedules;
 mod snapshots;
 mod telemetry;
@@ -80,6 +81,7 @@ pub use publishing::{
 };
 pub use quotas::{AuditLog, Locks, Quotas, Task};
 pub use requests::{ChangeRequests, NewRequest, OpenRequest};
+pub use roles::{CustomRoleRecord, NewCustomRole, RoleDefinitions};
 pub use schedules::{DueSchedule, NewSchedule, ScheduleRecord, Schedules, Waiting};
 pub use snapshots::{Changes, Published, Snapshots, StoredSnapshot};
 pub use telemetry::{
