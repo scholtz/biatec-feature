@@ -168,11 +168,19 @@ fn number<T: FromStr>(name: &str, default: T) -> Result<T> {
     }
 }
 
+fn not_negative(name: &str, default: i64) -> Result<i64> {
+    let value = number(name, default)?;
+    if value < 0 {
+        bail!("{name} must not be negative");
+    }
+    Ok(value)
+}
+
 /// `BILLING_IBAN` turns billing on. It needs the seller, `BILLING_SELLER_NAME`, `_ADDRESS`
 /// and `_ID`, and the addresses of the terms and the privacy statement.
 fn billing_from_env() -> Result<Option<billing::Settings>> {
     let Some(iban) = var("BILLING_IBAN") else { return Ok(None) };
-    for name in ["TERMS_URL", "PRIVACY_URL"] {
+    for name in ["TERMS_URL", "PRIVACY_URL", "PUBLIC_URL"] {
         required(name)?;
     }
     let optional = |name: &str| var(name).unwrap_or_default();
@@ -217,9 +225,9 @@ fn billing_from_env() -> Result<Option<billing::Settings>> {
         countries,
         due_days: number("BILLING_DUE_DAYS", 14)?,
         prices: Prices {
-            free: number("BILLING_FREE_REQUESTS", prices.free)?,
+            free: not_negative("BILLING_FREE_REQUESTS", prices.free)?,
             tiers,
-            minimum_cents: number("BILLING_MINIMUM_CENTS", prices.minimum_cents)?,
+            minimum_cents: not_negative("BILLING_MINIMUM_CENTS", prices.minimum_cents)?,
         },
         note: optional("BILLING_NOTE"),
     }))

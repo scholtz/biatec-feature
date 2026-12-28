@@ -21,9 +21,8 @@ impl Billing for SqlServer {
         let rows = sql(
             "select id, organization, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
-             from billing_accounts a where not exists (select 1 from invoices i
-                 where i.account = a.id and i.period = @P1 and i.corrects = 0)
-             order by a.organization",
+             from billing_accounts where billed_through < @P1
+             order by organization",
         );
         rows.bind(period).all(&mut self.connection().await?).await
     }
@@ -84,11 +83,19 @@ impl BillingChanges for Session {
         Ok(())
     }
 
-    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool> {
-        let found = sql("select cast(count(*) as bigint) from invoices
-             where account = @P1 and period = @P2 and corrects = 0");
-        let found: i64 = found.bind(account).bind(period).one(&mut self.db).await?;
-        Ok(found > 0)
+    async fn billing_account(&mut self, organization: &str) -> Result<Option<AccountRecord>> {
+        let row = sql(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts where organization = @P1",
+        );
+        row.bind(organization).optional(&mut self.db).await
+    }
+
+    async fn settle_month(&mut self, account: Uuid, period: &str) -> Result<bool> {
+        let settled = sql("update billing_accounts set billed_through = @P1
+             where id = @P2 and billed_through < @P1");
+        Ok(settled.bind(period).bind(account).run(&mut self.db).await? == 1)
     }
 
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {

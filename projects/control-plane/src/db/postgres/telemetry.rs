@@ -179,7 +179,7 @@ impl Report for Session {
     async fn add_requests(&mut self, requests: &[NewRequests]) -> Result<()> {
         sqlx::query(
             "insert into api_requests as r (organization, project, day, count)
-             select i.organization, i.project, current_date, i.count
+             select i.organization, i.project, (now() at time zone 'utc')::date, i.count
              from unnest($1::text[], $2::text[], $3::bigint[])
                   as i (organization, project, count)
              order by 1, 2

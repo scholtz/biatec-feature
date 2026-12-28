@@ -2,6 +2,7 @@
 //! invoices of finished months. Off unless the operator configures it, so a self-hosted
 //! installation has none of it. The operator's own organization never pays.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +19,8 @@ use crate::error::Result;
 
 pub const CURRENCY: &str = "EUR";
 
-/// A month can be billed from this day of the next one on, so that late reports arrive.
+/// A month is billed from this day of the next one on. A request counts on the day its report
+/// arrives, so nothing is added to the month any more.
 const ISSUE_DAY: u8 = 3;
 /// Finished months that are still billed when the service was not running.
 const MONTHS_BACK: usize = 6;
@@ -249,12 +251,23 @@ impl Issuer {
                 periods.push(period);
             }
         }
+        // One account must not keep the others waiting. Its later months wait for the one
+        // that failed, as settling one settles those before it.
+        let mut failed = HashSet::new();
+        let mut result = Ok(());
         for period in periods.into_iter().rev() {
             for account in self.db.unbilled_accounts(&period.to_string()).await? {
-                self.issue(&account, period, today).await?;
+                if failed.contains(&account.id) {
+                    continue;
+                }
+                if let Err(error) = self.issue(&account, period, today).await {
+                    warn!(%error, organization = account.organization, %period, "no invoice");
+                    failed.insert(account.id);
+                    result = Err(error);
+                }
             }
         }
-        Ok(())
+        result
     }
 
     async fn issue(&self, account: &AccountRecord, period: Period, today: Date) -> Result<()> {
@@ -264,21 +277,22 @@ impl Issuer {
         }
         let from = billed_from(account, period);
         let to = day(period.end());
-        if from >= to {
-            return Ok(());
-        }
-        let requests = self.db.requests_between(&account.organization, &from, &to).await?;
+        let requests = match from < to {
+            true => self.db.requests_between(&account.organization, &from, &to).await?,
+            false => 0,
+        };
         let prices = &self.settings.prices;
         let amount = prices.cents(requests);
-        if amount <= 0 || amount < prices.minimum_cents {
-            return Ok(());
-        }
         let mut tx = self.db.begin().await?;
         // One after the other, so that numbers have no gaps.
         tx.lock_task(Task::Invoicing).await?;
-        if tx.has_invoice(account.id, &period.to_string()).await? {
+        // Another replica may have been first.
+        if !tx.settle_month(account.id, &period.to_string()).await? {
             tx.rollback().await?;
             return Ok(());
+        }
+        if amount <= 0 || amount < prices.minimum_cents {
+            return tx.commit().await.map_err(Into::into);
         }
         let number = next_number(&mut *tx, today.year()).await?;
         let document = json!({

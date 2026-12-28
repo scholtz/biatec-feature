@@ -20,9 +20,8 @@ impl Billing for Postgres {
         let rows = sqlx::query_as(
             "select id, organization, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
-             from billing_accounts a where not exists (select 1 from invoices i
-                 where i.account = a.id and i.period = $1 and i.corrects = 0)
-             order by a.organization",
+             from billing_accounts where billed_through < $1
+             order by organization",
         );
         Ok(rows.bind(period).fetch_all(&self.pool).await?)
     }
@@ -87,13 +86,22 @@ impl BillingChanges for Session {
         Ok(())
     }
 
-    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool> {
-        let found = sqlx::query_scalar(
-            "select count(*) from invoices
-             where account = $1 and period = $2 and corrects = 0",
+    async fn billing_account(&mut self, organization: &str) -> Result<Option<AccountRecord>> {
+        let row = sqlx::query_as(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts where organization = $1",
         );
-        let found: i64 = found.bind(account).bind(period).fetch_one(&mut *self.0).await?;
-        Ok(found > 0)
+        Ok(row.bind(organization).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn settle_month(&mut self, account: Uuid, period: &str) -> Result<bool> {
+        let settled = sqlx::query(
+            "update billing_accounts set billed_through = $1
+             where id = $2 and billed_through < $1",
+        );
+        let settled = settled.bind(period).bind(account).execute(&mut *self.0).await?;
+        Ok(settled.rows_affected() == 1)
     }
 
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {

@@ -16,6 +16,7 @@ use crate::billing::{self, CURRENCY, Period, Settings};
 use crate::change::{AuditEntry, audit};
 use crate::db::{AccountRecord, NewInvoice, Task};
 use crate::error::{Error, Result};
+use crate::limits;
 use crate::messages::Message;
 
 /// Billing of the organization that the caller works in. The operator's one never pays.
@@ -37,6 +38,11 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
     };
     let to = billing::day(period.end());
     let requests = app.db.requests_between(organization, &from, &to).await?;
+    let mut invoices = app.db.invoices(organization).await?;
+    // Who of the operator noted a payment is not for customers.
+    for invoice in &mut invoices {
+        invoice.paid_by.clear();
+    }
     Ok(Json(json!({
         "offered": true,
         "currency": CURRENCY,
@@ -50,7 +56,7 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
             "requests": requests,
             "amount_cents": settings.prices.cents(requests),
         },
-        "invoices": app.db.invoices(organization).await?,
+        "invoices": invoices,
     })))
 }
 
@@ -110,8 +116,11 @@ pub async fn save(
         return Err(Error::Invalid(Message::InvalidBillingField { field: "email".into() }));
     }
     let organization = principal.organization.clone();
-    let known = app.db.account(&organization).await?;
-    let (id, accepted_on, accepted_by) = match known {
+    let mut tx = app.db.begin().await?;
+    // Deleting the organization takes the same lock, so none of its details come back.
+    limits::lock(&mut *tx, &organization, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    let (id, accepted_on, accepted_by) = match tx.billing_account(&organization).await? {
         Some(known) => (known.id, known.accepted_on, known.accepted_by),
         None if body.accept_terms => {
             let today = billing::day(billing::today(&*app.clock));
@@ -134,8 +143,6 @@ pub async fn save(
         accepted_on,
         accepted_by,
     };
-    let mut tx = app.db.begin().await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     tx.save_account(&account).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
@@ -164,8 +171,14 @@ pub async fn paid(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
+    // Not while it is corrected.
+    tx.lock_task(Task::Invoicing).await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let invoice = tx.invoice(id).await?.ok_or(Error::NotFound(Message::ItemNotFound))?;
+    // Nothing is due for a credit note or a corrected invoice.
+    if invoice.corrects != 0 || tx.has_credit(invoice.number).await? {
+        return Err(Error::Conflict(Message::AlreadyExists));
+    }
     let today = billing::day(billing::today(&*app.clock));
     if !tx.mark_paid(id, &today, &principal.name).await? {
         return Err(Error::Conflict(Message::AlreadyExists));

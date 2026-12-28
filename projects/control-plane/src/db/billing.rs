@@ -11,7 +11,7 @@ use super::Result;
 pub trait Billing: Send + Sync {
     async fn account(&self, organization: &str) -> Result<Option<AccountRecord>>;
 
-    /// Those without an invoice of the month, also of organizations that are deleted.
+    /// Those whose month is not settled, also of organizations that are deleted.
     async fn unbilled_accounts(&self, period: &str) -> Result<Vec<AccountRecord>>;
 
     /// API requests of the organization from the first day on, before the last one.
@@ -33,8 +33,13 @@ pub trait BillingChanges: Send {
     /// terms when stay.
     async fn save_account(&mut self, account: &AccountRecord) -> Result<()>;
 
-    /// Whether the month of the account has its invoice.
-    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool>;
+    /// As `Billing::account`, in this transaction.
+    async fn billing_account(&mut self, organization: &str) -> Result<Option<AccountRecord>>;
+
+    /// Notes that the month of the account is settled, with an invoice or without, and all
+    /// before it. False when it is settled already. A settled month is never billed again,
+    /// also when the prices change.
+    async fn settle_month(&mut self, account: Uuid, period: &str) -> Result<bool>;
 
     /// The greatest number from `from` on, below `to`.
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>>;

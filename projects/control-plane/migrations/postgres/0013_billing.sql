@@ -14,7 +14,9 @@ create table billing_accounts (
     vat_id text not null,
     email text not null,
     accepted_on text not null,
-    accepted_by text not null
+    accepted_by text not null,
+    -- The last month that is settled, with an invoice or without. Empty before the first.
+    billed_through text not null default ''
 );
 create table invoices (
     id uuid primary key,

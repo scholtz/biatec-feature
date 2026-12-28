@@ -307,7 +307,7 @@ The control plane sends messages by e-mail, for now invitations: an administrato
 
 The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.
 
-**Price.** Per calendar month in UTC and organization, from the sums of API requests (4.7). Graduated: the first 10,000 are free, then EUR 5 for a million up to 10 million, EUR 3 up to 50 million and EUR 1 above. Each tier is rounded down to a cent. An amount below EUR 1 is not invoiced. All of this is configuration.
+**Price.** Per calendar month in UTC and organization, from the sums of API requests (4.7). Graduated: the first 10,000 are free, then EUR 5 for a million up to 10 million, EUR 3 up to 50 million and EUR 1 above. Each tier is rounded down to a cent. An amount below EUR 1 is not invoiced. All of this is configuration. A month that is over is settled once, with an invoice or without, so that a later change of prices does not reach it.
 
 **Customers** are businesses. A person with the right to manage the organization enters the company, its address, country and numbers and accepts the terms; API tokens cannot. Only requests from that day on are billed.
 

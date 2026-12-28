@@ -2859,6 +2859,11 @@ async fn finished_months_are_invoiced_once_and_kept() {
         billing::Issuer { db: test.app.db.clone(), settings, clock: Arc::new(At(later * 1000)) };
     issuer.issue_due().await.unwrap();
     issuer.issue_due().await.unwrap();
+    // A settled month stays settled, also when everything becomes cheaper to invoice.
+    let prices = billing::Prices { free: 0, ..Default::default() };
+    let cheaper = Arc::new(billing::Settings { prices, ..(*issuer.settings).clone() });
+    let changed = billing::Issuer { settings: cheaper, ..issuer };
+    changed.issue_due().await.unwrap();
     let invoices = test.ok(&acme, "GET", "/billing", none.clone()).await["invoices"].clone();
     let invoices = invoices.as_array().unwrap();
     assert_eq!(invoices.len(), 1);
@@ -2880,6 +2885,7 @@ async fn finished_months_are_invoiced_once_and_kept() {
     let credit = format!("/all-invoices/{id}/credit");
     let reason = json!({"reason": "counted twice"});
     test.ok(&operator, "POST", &credit, reason.clone()).await;
+    test.fails(&operator, "POST", &paid, none.clone(), "conflict").await;
     test.fails(&operator, "POST", &credit, reason, "conflict").await;
 
     test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;

@@ -20,9 +20,8 @@ impl Billing for MySql {
         let rows = sqlx::query_as(
             "select id, organization, company, street, city, postal_code, country, registration_id,
                  tax_id, vat_id, email, accepted_on, accepted_by
-             from billing_accounts a where not exists (select 1 from invoices i
-                 where i.account = a.id and i.period = ? and i.corrects = 0)
-             order by a.organization",
+             from billing_accounts where billed_through < ?
+             order by organization",
         );
         Ok(rows.bind(period).fetch_all(&self.pool).await?)
     }
@@ -86,13 +85,22 @@ impl BillingChanges for Session {
         Ok(())
     }
 
-    async fn has_invoice(&mut self, account: Uuid, period: &str) -> Result<bool> {
-        let found = sqlx::query_scalar(
-            "select count(*) from invoices
-             where account = ? and period = ? and corrects = 0",
+    async fn billing_account(&mut self, organization: &str) -> Result<Option<AccountRecord>> {
+        let row = sqlx::query_as(
+            "select id, organization, company, street, city, postal_code, country, registration_id,
+                 tax_id, vat_id, email, accepted_on, accepted_by
+             from billing_accounts where organization = ?",
         );
-        let found: i64 = found.bind(account).bind(period).fetch_one(&mut *self.0).await?;
-        Ok(found > 0)
+        Ok(row.bind(organization).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn settle_month(&mut self, account: Uuid, period: &str) -> Result<bool> {
+        let settled = sqlx::query(
+            "update billing_accounts set billed_through = ?
+             where id = ? and billed_through < ?",
+        );
+        let settled = settled.bind(period).bind(account).bind(period).execute(&mut *self.0).await?;
+        Ok(settled.rows_affected() == 1)
     }
 
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {

@@ -184,7 +184,7 @@ Only for who runs the hosted service. A self-hosted installation is free and nee
 | `BILLING_DUE_DAYS`, `BILLING_NOTE` | Days to pay (14), and a text on every invoice. |
 | `TERMS_URL`, `PRIVACY_URL`, `PUBLIC_URL` | Required with billing. |
 
-In the Helm chart set them in `controlPlane.extraEnv`.
+In the Helm chart set the `BILLING_` settings in `controlPlane.extraEnv`, the terms and the privacy statement in `signUp.termsUrl` and `signUp.privacyUrl`; `PUBLIC_URL` follows `ingress.host`.
 
 **Before the first invoice**, have an accountant confirm the content of the invoices, the numbering (year and five digits, also the variable symbol), the VAT status and the countries. Tax rules differ and change; nothing here is advice.
 
