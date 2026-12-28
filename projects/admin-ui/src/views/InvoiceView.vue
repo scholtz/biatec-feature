@@ -29,7 +29,7 @@ const print = () => window.print();
         <p><strong>{{ invoice.document.seller.name }}</strong></p>
         <p>{{ invoice.document.seller.address }}</p>
         <p>IČO: {{ invoice.document.seller.registration_id }}</p>
-        <p>DIČ: {{ invoice.document.seller.tax_id }}</p>
+        <p v-if="invoice.document.seller.tax_id">DIČ: {{ invoice.document.seller.tax_id }}</p>
         <p v-if="invoice.document.seller.vat_id">IČ DPH: {{ invoice.document.seller.vat_id }}</p>
         <p>{{ invoice.document.seller.register }}</p>
       </div>
