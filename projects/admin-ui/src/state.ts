@@ -82,12 +82,9 @@ const needs: Record<Role, Permission[]> = {
 
 /** Hides actions that the server would refuse. The server decides. */
 export function can(role: Role, project?: string, environment?: string) {
-  return !!state.me?.grants.some(
-    (g) =>
-      needs[role].every((p) => g.permissions.includes(p)) &&
-      (g.project === null || g.project === project) &&
-      (g.environment === null || g.environment === environment),
-  );
+  // Each permission may come from another role, and some role has to be here.
+  const here = () => (state.me?.grants ?? []).filter((g) => (g.project === null || g.project === project) && (g.environment === null || g.environment === environment));
+  return here().length > 0 && needs[role].every((p) => here().some((g) => g.permissions.includes(p)));
 }
 
 /** Whether the person has the permission in some project or, without `somewhere`, in all of them. */
