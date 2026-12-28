@@ -202,7 +202,7 @@ fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Response> {
     Ok(Caller { project, kind, key: key.to_owned(), refetch: false })
 }
 
-/// What an evaluation says when the free requests are used up. Providers keep what they have.
+/// What an evaluation says when the free requests are used up.
 pub const OVER_FREE: &str =
     "the free requests of this month are used up: an administrator can enter billing details";
 
