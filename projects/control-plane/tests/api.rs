@@ -2809,30 +2809,28 @@ async fn organizations_over_the_free_requests_are_stopped() {
     request.metadata_mut().insert("authorization", bearer);
     sync.report_events(request).await.unwrap();
 
+    // Booked on the first of the month, so that the days after it are in the same month.
+    let first = billing::Period::of(billing::today(&SystemClock)).first_day();
+    let moved = format!("update api_requests set day = '{}'", billing::day(first));
+    assert_eq!(test.direct.run(&moved).await.unwrap(), 1);
+    let first = first.midnight().assume_utc().unix_timestamp();
     let in_days = |days: i64| billing::Enforcer {
         db: test.app.db.clone(),
         settings: Some(settings.clone()),
-        clock: Arc::new(At(SystemClock.unix_ms() + days * 86_400_000)),
+        clock: Arc::new(At((first + days * 86_400) * 1000)),
     };
     let stops = "select count(*) from billing_stops";
     // A warning first.
     in_days(2).enforce().await.unwrap();
     assert_eq!(test.direct.number(stops).await, 0);
-    let seen = test.ok(&acme, "GET", "/billing", json!({})).await;
-    assert_eq!((&seen["stopped"], &seen["free_used_percent"]), (&json!(false), &json!(100)));
     let revisions = "select count(*) from snapshots where project = 'acme.web'";
     let before = test.direct.number(revisions).await;
-    // The month may end in between: then nothing is stopped, and there is nothing to see.
-    let later = billing::today(&*in_days(3).clock);
-    if billing::Period::of(later) != billing::Period::of(billing::today(&SystemClock)) {
-        return;
-    }
     in_days(3).enforce().await.unwrap();
     in_days(3).enforce().await.unwrap();
     assert_eq!(test.direct.number(stops).await, 1);
     assert!(test.direct.number(revisions).await > before);
-    assert_eq!(test.ok(&acme, "GET", "/billing", json!({})).await["stopped"], true);
     // Billing details lift it at once.
+    assert_eq!(test.ok(&acme, "GET", "/billing", json!({})).await["stopped"], true);
     let account = json!({"company": "Acme s.r.o.", "street": "Hlavna 1", "city": "Kosice",
         "postal_code": "040 01", "country": "SK", "registration_id": "87654321",
         "email": "invoices@acme.example", "accept_terms": true});

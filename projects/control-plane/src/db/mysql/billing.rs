@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{MySql, Session};
 use crate::db::{
-    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result,
+    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result, Stop,
 };
 
 #[async_trait]
@@ -49,9 +49,10 @@ impl Billing for MySql {
         Ok(rows.bind(from).fetch_all(&self.pool).await?)
     }
 
-    async fn stopped(&self) -> Result<Vec<String>> {
-        let rows =
-            sqlx::query_scalar("select organization from billing_stops order by organization");
+    async fn stopped(&self) -> Result<Vec<Stop>> {
+        let rows = sqlx::query_as(
+            "select organization, until_at from billing_stops order by organization",
+        );
         Ok(rows.fetch_all(&self.pool).await?)
     }
 
@@ -170,14 +171,15 @@ impl BillingChanges for Session {
         Ok(paid.rows_affected() == 1)
     }
 
-    async fn set_stopped(&mut self, organization: &str, stopped: bool) -> Result<()> {
+    async fn set_stopped(&mut self, organization: &str, until: Option<i64>) -> Result<()> {
         sqlx::query("delete from billing_stops where organization = ?")
             .bind(organization)
             .execute(&mut *self.0)
             .await?;
-        if stopped {
-            sqlx::query("insert into billing_stops (organization) values (?)")
+        if let Some(until) = until {
+            sqlx::query("insert into billing_stops (organization, until_at) values (?, ?)")
                 .bind(organization)
+                .bind(until)
                 .execute(&mut *self.0)
                 .await?;
         }

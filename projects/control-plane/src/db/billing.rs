@@ -21,8 +21,8 @@ pub trait Billing: Send + Sync {
     /// organizations that exist and have no billing details.
     async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>>;
 
-    /// Organizations whose evaluations are refused.
-    async fn stopped(&self) -> Result<Vec<String>>;
+    /// Organizations whose evaluations are refused, and until when.
+    async fn stopped(&self) -> Result<Vec<Stop>>;
 
     /// Of the account of the organization, the newest first. Not those of an earlier one
     /// with the same key.
@@ -58,9 +58,9 @@ pub trait BillingChanges: Send {
     /// False when there is none that is not paid.
     async fn mark_paid(&mut self, id: Uuid, on: &str, by: &str) -> Result<bool>;
 
-    /// Refuses the evaluations of the organization, or lets them through again. The caller
-    /// publishes its projects anew.
-    async fn set_stopped(&mut self, organization: &str, stopped: bool) -> Result<()>;
+    /// Refuses the evaluations of the organization until this time, or lets them through
+    /// again without one. The caller publishes its projects anew.
+    async fn set_stopped(&mut self, organization: &str, until: Option<i64>) -> Result<()>;
 
     /// Whether a credit note corrects the invoice with this number.
     async fn has_credit(&mut self, number: i64) -> Result<bool>;
@@ -68,6 +68,13 @@ pub trait BillingChanges: Send {
     /// Before the organization is deleted: its account and request counts go to another
     /// name, so that they are billed and a new organization with the same key starts anew.
     async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()>;
+}
+
+#[derive(Debug, Clone)]
+pub struct Stop {
+    pub organization: String,
+    /// Unix time in seconds.
+    pub until_at: i64,
 }
 
 #[derive(Debug, Clone)]

@@ -5,7 +5,7 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, sql};
 use crate::db::{
-    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result,
+    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result, Stop,
 };
 
 #[async_trait]
@@ -48,8 +48,8 @@ impl Billing for SqlServer {
         rows.bind(from).all(&mut self.connection().await?).await
     }
 
-    async fn stopped(&self) -> Result<Vec<String>> {
-        let rows = sql("select organization from billing_stops order by organization");
+    async fn stopped(&self) -> Result<Vec<Stop>> {
+        let rows = sql("select organization, until_at from billing_stops order by organization");
         rows.all(&mut self.connection().await?).await
     }
 
@@ -158,14 +158,15 @@ impl BillingChanges for Session {
         Ok(paid.bind(on).bind(Text(by)).bind(id).run(&mut self.db).await? == 1)
     }
 
-    async fn set_stopped(&mut self, organization: &str, stopped: bool) -> Result<()> {
+    async fn set_stopped(&mut self, organization: &str, until: Option<i64>) -> Result<()> {
         sql("delete from billing_stops where organization = @P1")
             .bind(organization)
             .run(&mut self.db)
             .await?;
-        if stopped {
-            let insert = sql("insert into billing_stops (organization) values (@P1)");
-            insert.bind(organization).run(&mut self.db).await?;
+        if let Some(until) = until {
+            let insert = sql("insert into billing_stops (organization, until_at)
+                 values (@P1, @P2)");
+            insert.bind(organization).bind(until).run(&mut self.db).await?;
         }
         Ok(())
     }

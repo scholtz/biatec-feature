@@ -2,7 +2,7 @@
 //! invoices of finished months. Off unless the operator configures it, so a self-hosted
 //! installation has none of it. The operator's own organization never pays.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -266,41 +266,60 @@ impl Enforcer {
     }
 
     pub async fn enforce(&self) -> Result<()> {
-        let mut over = BTreeSet::new();
+        let mut over = BTreeMap::new();
         if let Some(settings) = &self.settings {
             let today = today(&*self.clock);
-            let from = day(Period::of(today).first_day());
+            let period = Period::of(today);
+            let from = day(period.first_day());
             let usage = self.db.unaccounted_requests(&from).await?;
             let latest = day(today.saturating_sub(time::Duration::days(GRACE_DAYS)));
+            let until = period.end().midnight().assume_utc().unix_timestamp();
             for (organization, on) in passed(&usage, settings.prices.free) {
                 if organization != OPERATOR && *on <= *latest {
-                    over.insert(organization.to_owned());
+                    over.insert(organization.to_owned(), until);
                 }
             }
         }
-        let stopped: BTreeSet<String> = self.db.stopped().await?.into_iter().collect();
-        for organization in over.difference(&stopped) {
-            set_stopped(&*self.db, organization, true).await?;
-            info!(organization, "evaluations are refused: the free requests are used up");
+        let stops = self.db.stopped().await?;
+        let stopped: BTreeMap<String, i64> =
+            stops.into_iter().map(|stop| (stop.organization, stop.until_at)).collect();
+        // What has to change. One that fails does not keep the others waiting.
+        let stop = over.iter().filter(|(name, until)| stopped.get(*name) != Some(*until));
+        let lift = stopped.keys().filter(|name| !over.contains_key(*name));
+        let changes =
+            lift.map(|name| (name, None)).chain(stop.map(|(name, until)| (name, Some(*until))));
+        let mut result = Ok(());
+        for (organization, until) in changes {
+            match set_stopped(&*self.db, organization, until).await {
+                Ok(()) if until.is_some() => {
+                    info!(organization, "evaluations are refused: the free requests are used up");
+                }
+                Ok(()) => info!(organization, "evaluations are answered again"),
+                Err(error) => {
+                    warn!(%error, organization, "its evaluations stay as they are");
+                    result = Err(error);
+                }
+            }
         }
-        for organization in stopped.difference(&over) {
-            set_stopped(&*self.db, organization, false).await?;
-            info!(organization, "evaluations are answered again");
-        }
-        Ok(())
+        result
     }
 }
 
 /// Notes it and publishes the projects of the organization anew, so that the edges hear it.
-pub async fn set_stopped(db: &dyn Database, organization: &str, stopped: bool) -> Result<()> {
-    let projects = db.projects(organization).await?;
+/// Without `until` the evaluations are answered again. An organization with billing details
+/// is never stopped.
+pub async fn set_stopped(db: &dyn Database, organization: &str, until: Option<i64>) -> Result<()> {
     let mut tx = db.begin().await?;
-    // In the order of `limits::lock`.
-    tx.claim_projects_of(organization).await?;
-    limits::lock(&mut *tx, organization, None).await?;
-    tx.set_stopped(organization, stopped).await?;
-    for project in projects {
-        change::republish(&mut *tx, &project.project.key).await?;
+    // In the order of `limits::lock`. No project is added meanwhile.
+    let projects = tx.lock_projects_of(organization).await?;
+    tx.lock_organization(organization).await?;
+    // The details may have been entered just now.
+    if until.is_some() && tx.billing_account(organization).await?.is_some() {
+        return Ok(tx.rollback().await?);
+    }
+    tx.set_stopped(organization, until).await?;
+    for project in &projects {
+        change::republish(&mut *tx, project).await?;
     }
     tx.announce().await?;
     Ok(tx.commit().await?)

@@ -86,6 +86,7 @@ macro_rules! records {
             SessionHolder { id, username, provider, organization };
             StoredConfig { version } json { config };
             StoredToken { name, project, environment, owner };
+            Stop { organization, until_at };
             StoredSnapshot { schema_version, checksum, content, published_at };
             Waiting { series } json { changes };
             Subscription { id } lists { events, projects };

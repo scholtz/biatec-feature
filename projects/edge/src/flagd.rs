@@ -78,7 +78,7 @@ impl Flagd {
     /// As `project`, for what evaluates or hands out flags.
     fn paid_project(&self, metadata: &MetadataMap, legacy: &str) -> Result<Arc<Project>, Status> {
         let project = self.project(metadata, legacy)?;
-        match project.over_free {
+        match self.clock.unix() < project.over_free_until {
             true => Err(Status::resource_exhausted(OVER_FREE)),
             false => Ok(project),
         }
@@ -289,10 +289,11 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
         let store = self.store.clone();
         let values = self.context_values.clone();
         let events = self.events.clone();
+        let clock = self.clock.clone();
         let start = (self.store.changes(), None);
         let stream = futures::stream::unfold(start, move |(mut rx, sent)| {
             let (store, name, values) = (store.clone(), name.clone(), values.clone());
-            let events = events.clone();
+            let (events, clock) = (events.clone(), clock.clone());
             let key = key.clone();
             async move {
                 loop {
@@ -300,7 +301,7 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
                         return Some((Err(key_revoked()), (rx, sent)));
                     }
                     let project = store.project(&name)?;
-                    if project.over_free {
+                    if clock.unix() < project.over_free_until {
                         let refused = Status::resource_exhausted(OVER_FREE);
                         return Some((Err(refused), (rx, sent)));
                     }

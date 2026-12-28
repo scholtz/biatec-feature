@@ -207,9 +207,10 @@ pub const OVER_FREE: &str =
     "the free requests of this month are used up: an administrator can enter billing details";
 
 #[allow(clippy::result_large_err)]
-fn paid_for(caller: &Caller) -> Result<(), Response> {
-    match caller.project.over_free {
-        true => Err(refused(StatusCode::TOO_MANY_REQUESTS, 3600, OVER_FREE)),
+fn paid_for(app: &App, caller: &Caller) -> Result<(), Response> {
+    // Soon again: billing details lift it at once.
+    match app.clock.unix() < caller.project.over_free_until {
+        true => Err(refused(StatusCode::TOO_MANY_REQUESTS, 60, OVER_FREE)),
         false => Ok(()),
     }
 }
@@ -288,14 +289,17 @@ async fn bulk_caller(
     query: &HashMap<String, String>,
 ) -> Result<Caller, Response> {
     let mut caller = authenticate(app, headers)?;
-    paid_for(&caller)?;
     caller.refetch = is_refetch(&caller.project, query);
     if !caller.refetch {
         within(&app.limit, &caller)?;
+        paid_for(app, &caller)?;
         return Ok(caller);
     }
     within(&app.refetches, &caller)?;
-    caught_up(app, caller, query).await
+    // In the revision that the client asks for, which may lift the stop or set it.
+    let caller = caught_up(app, caller, query).await?;
+    paid_for(app, &caller)?;
+    Ok(caller)
 }
 
 #[derive(Deserialize)]
@@ -360,7 +364,7 @@ async fn evaluate_one(
         Ok(caller) => caller,
         Err(response) => return response,
     };
-    if let Err(response) = within(&app.limit, &caller).and_then(|()| paid_for(&caller)) {
+    if let Err(response) = within(&app.limit, &caller).and_then(|()| paid_for(&app, &caller)) {
         return response;
     }
     let context = match context(&app, body) {
@@ -806,19 +810,22 @@ mod tests {
         let app = app(0, json!({}));
         let mut over = snapshot("shop", 1, FLAGS);
         let mut content = SnapshotContent::decode(over.content.as_slice()).unwrap();
-        content.over_free_requests = true;
+        content.over_free_until = 100;
         over.content = content.encode_to_vec();
         over.checksum = biatec_proto::sha256(&over.content).to_vec();
         app.store.install(over, false).unwrap();
         for path in [ONE, ALL] {
             let (status, headers, body) = post(&app, path, "server-shop", "{}").await;
             assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-            assert_eq!(headers["retry-after"], "3600");
+            assert_eq!(headers["retry-after"], "60");
             assert_eq!(body["errorDetails"], OVER_FREE);
         }
         // Collected events are not billed, and are taken.
         assert_eq!(post(&app, "/v1/events", "server-shop", "{}").await.0, StatusCode::ACCEPTED);
         assert!(app.events.next_batch().is_none());
+        // It ends by itself, also for an edge that hears nothing.
+        let later = App { clock: Arc::new(Stopped(100_000.into())), ..app.clone() };
+        assert_eq!(post(&later, ALL, "server-shop", "{}").await.0, StatusCode::OK);
         // It is lifted with the next revision.
         app.store.install(snapshot("shop", 2, FLAGS), false).unwrap();
         assert_eq!(post(&app, ALL, "server-shop", "{}").await.0, StatusCode::OK);

@@ -39,12 +39,13 @@ impl Publishing for Session {
         Ok(rows.into_iter().map(|(key, rule)| (key, rule.0)).collect())
     }
 
-    async fn is_stopped(&mut self, project: &str) -> Result<bool> {
-        let found = sqlx::query_scalar(
-            "select exists (select 1 from billing_stops s
-                 join projects p on p.organization = s.organization where p.key = $1)",
+    async fn stopped_until(&mut self, project: &str) -> Result<i64> {
+        let until = sqlx::query_scalar(
+            "select s.until_at from billing_stops s
+             join projects p on p.organization = s.organization where p.key = $1",
         );
-        Ok(found.bind(project).fetch_one(&mut *self.0).await?)
+        let until = until.bind(project).fetch_optional(&mut *self.0).await?;
+        Ok(until.unwrap_or_default())
     }
 
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
