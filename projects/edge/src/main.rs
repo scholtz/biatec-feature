@@ -134,7 +134,7 @@ async fn main() -> Result<()> {
         // Streams stay open for as long as clients like, so do not wait forever.
         () = async { stopped_ref(&mut stopping).await; tokio::time::sleep(Duration::from_secs(8)).await } => {}
     }
-    if tokio::time::timeout(Duration::from_secs(10), upstream.drain()).await.is_err() {
+    if !matches!(tokio::time::timeout(Duration::from_secs(10), upstream.drain()).await, Ok(true)) {
         warn!("not all events were sent");
     }
     info!("stopped");

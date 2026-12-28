@@ -137,9 +137,10 @@ impl Upstream {
         self.send(false).await;
     }
 
-    /// Sends everything, before the edge stops.
-    pub async fn drain(&self) {
+    /// Sends everything, before the edge stops. Returns whether that worked.
+    pub async fn drain(&self) -> bool {
         self.send(true).await;
+        self.events.next_batch().is_none()
     }
 
     async fn send(&self, everything: bool) {
@@ -409,7 +410,7 @@ pub mod tests {
         edge.events.request("a");
         answer(Ok(()));
         answer(Ok(()));
-        edge.drain().await;
+        assert!(edge.drain().await);
         let sent = script.events.lock().unwrap();
         assert_eq!(sent.len(), 3);
         assert!(sent[0] == sent[1] && sent[1].batch_id != sent[2].batch_id);
