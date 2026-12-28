@@ -2821,12 +2821,12 @@ async fn organizations_over_the_free_requests_are_stopped() {
     };
     let stops = "select count(*) from billing_stops";
     // A warning first.
-    in_days(2).enforce().await.unwrap();
+    in_days(3).enforce().await.unwrap();
     assert_eq!(test.direct.number(stops).await, 0);
     let revisions = "select count(*) from snapshots where project = 'acme.web'";
     let before = test.direct.number(revisions).await;
-    in_days(3).enforce().await.unwrap();
-    in_days(3).enforce().await.unwrap();
+    in_days(4).enforce().await.unwrap();
+    in_days(4).enforce().await.unwrap();
     assert_eq!(test.direct.number(stops).await, 1);
     assert!(test.direct.number(revisions).await > before);
     // Billing details lift it at once.
@@ -2836,7 +2836,7 @@ async fn organizations_over_the_free_requests_are_stopped() {
         "email": "invoices@acme.example", "accept_terms": true});
     test.ok(&acme, "PUT", "/billing/account", account).await;
     assert_eq!(test.direct.number(stops).await, 0);
-    in_days(3).enforce().await.unwrap();
+    in_days(4).enforce().await.unwrap();
     assert_eq!(test.direct.number(stops).await, 0);
 }
 

@@ -46,7 +46,8 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
     }
     let free = settings.prices.free;
     let stops = app.db.stopped().await?;
-    let stopped = stops.iter().any(|stop| stop.organization == *organization);
+    let now = app.clock.unix();
+    let stopped = stops.iter().any(|s| s.organization == *organization && now < s.until_at);
     Ok(Json(json!({
         "offered": true,
         // Evaluations are refused: the free requests are used up and there are no details.

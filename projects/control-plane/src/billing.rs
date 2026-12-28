@@ -275,7 +275,7 @@ impl Enforcer {
             let latest = day(today.saturating_sub(time::Duration::days(GRACE_DAYS)));
             let until = period.end().midnight().assume_utc().unix_timestamp();
             for (organization, on) in passed(&usage, settings.prices.free) {
-                if organization != OPERATOR && *on <= *latest {
+                if organization != OPERATOR && *on < *latest {
                     over.insert(organization.to_owned(), until);
                 }
             }
@@ -291,10 +291,11 @@ impl Enforcer {
         let mut result = Ok(());
         for (organization, until) in changes {
             match set_stopped(&*self.db, organization, until).await {
-                Ok(()) if until.is_some() => {
+                Ok(false) => {}
+                Ok(true) if until.is_some() => {
                     info!(organization, "evaluations are refused: the free requests are used up");
                 }
-                Ok(()) => info!(organization, "evaluations are answered again"),
+                Ok(true) => info!(organization, "evaluations are answered again"),
                 Err(error) => {
                     warn!(%error, organization, "its evaluations stay as they are");
                     result = Err(error);
@@ -307,22 +308,40 @@ impl Enforcer {
 
 /// Notes it and publishes the projects of the organization anew, so that the edges hear it.
 /// Without `until` the evaluations are answered again. An organization with billing details
-/// is never stopped.
-pub async fn set_stopped(db: &dyn Database, organization: &str, until: Option<i64>) -> Result<()> {
-    let mut tx = db.begin().await?;
-    // In the order of `limits::lock`. No project is added meanwhile.
-    let projects = tx.lock_projects_of(organization).await?;
-    tx.lock_organization(organization).await?;
-    // The details may have been entered just now.
-    if until.is_some() && tx.billing_account(organization).await?.is_some() {
-        return Ok(tx.rollback().await?);
+/// is never stopped. Says whether anything changed.
+pub async fn set_stopped(
+    db: &dyn Database,
+    organization: &str,
+    until: Option<i64>,
+) -> Result<bool> {
+    // Projects are locked before their organization, see `limits::lock`, so one can be added
+    // between the two. Then this begins again.
+    for _ in 0..3 {
+        let mut tx = db.begin().await?;
+        let projects = tx.lock_projects_of(organization).await?;
+        tx.lock_organization(organization).await?;
+        // No project is added from here on.
+        let listed = db.projects(organization).await?;
+        if listed.iter().any(|project| !projects.contains(&project.project.key)) {
+            tx.rollback().await?;
+            continue;
+        }
+        // The details may have been entered just now.
+        if until.is_some() && tx.billing_account(organization).await?.is_some() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        tx.set_stopped(organization, until).await?;
+        for project in &projects {
+            change::republish(&mut *tx, project).await?;
+        }
+        tx.announce().await?;
+        tx.commit().await?;
+        return Ok(true);
     }
-    tx.set_stopped(organization, until).await?;
-    for project in &projects {
-        change::republish(&mut *tx, project).await?;
-    }
-    tx.announce().await?;
-    Ok(tx.commit().await?)
+    Err(crate::error::Error::Internal(format!(
+        "projects of {organization} are being added all the time"
+    )))
 }
 
 /// Issues the invoices of finished months.
