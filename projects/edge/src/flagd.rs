@@ -136,9 +136,11 @@ impl Flagd {
         };
         let key = auth::bearer(metadata).map(str::to_owned);
         let store = self.store.clone();
+        let clock = self.clock.clone();
         let start = (changes, versions(&store, scope.as_deref()), true);
         let stream = futures::stream::unfold(start, move |(mut rx, known, first)| {
             let (store, scope, key) = (store.clone(), scope.clone(), key.clone());
+            let clock = clock.clone();
             async move {
                 if first {
                     let event = ("provider_ready".to_owned(), Struct::default());
@@ -149,7 +151,8 @@ impl Flagd {
                     if revoked(&store, key.as_deref()) {
                         return Some((Err(key_revoked()), (rx, known, false)));
                     }
-                    let current = versions(&store, scope.as_deref());
+                    let mut current = versions(&store, scope.as_deref());
+                    hold_back(&store, clock.unix(), &known, &mut current);
                     let changed = changed_keys(&known, &current);
                     if changed.is_empty() {
                         continue;
@@ -192,6 +195,18 @@ fn versions(store: &Store, scope: Option<&str>) -> Versions {
             (p.snapshot.project.clone(), (p.snapshot.revision, keys))
         })
         .collect()
+}
+
+/// Keeps what a stream already knows about projects whose evaluations are
+/// refused. A provider drops its cached values when it hears of a change, and
+/// could not ask for new ones. It hears of it after the refusal has ended.
+fn hold_back(store: &Store, now: i64, known: &Versions, current: &mut Versions) {
+    for project in store.projects().iter().filter(|p| now < p.over_free_until) {
+        let name = &project.snapshot.project;
+        if let (Some(before), Some(after)) = (known.get(name), current.get_mut(name)) {
+            after.clone_from(before);
+        }
+    }
 }
 
 /// All flags of projects with another revision, including removed flags.
@@ -470,7 +485,9 @@ mod tests {
     use super::*;
     use crate::events::tests::Stopped;
     use crate::store::tests::snapshot;
-    use futures::StreamExt;
+    use biatec_proto::sync::SnapshotContent;
+    use futures::{FutureExt, StreamExt};
+    use prost::Message;
     use sync::flag_sync_service_server::FlagSyncService;
     use tonic::Code;
 
@@ -637,6 +654,28 @@ mod tests {
         assert_eq!(event.r#type, "configuration_change");
         let changed = to_map(event.data.unwrap());
         assert!(changed["flags"].get("new").is_some() && changed["flags"].get("bool").is_some());
+    }
+
+    #[tokio::test]
+    async fn streams_keep_cached_values_while_a_project_is_stopped() {
+        use v2::service_server::Service;
+        let flagd = flagd(&["shop"], false);
+        let mut events =
+            flagd.event_stream(Request::new(Default::default())).await.unwrap().into_inner();
+        assert_eq!(events.next().await.unwrap().unwrap().r#type, "provider_ready");
+
+        let mut over = snapshot("shop", 2, FLAGS);
+        let mut content = SnapshotContent::decode(over.content.as_slice()).unwrap();
+        content.over_free_until = 100;
+        over.content = content.encode_to_vec();
+        over.checksum = biatec_proto::sha256(&over.content).to_vec();
+        flagd.store.install(over, false).unwrap();
+        assert!(events.next().now_or_never().is_none());
+
+        // What changed in the meantime is heard after the stop.
+        flagd.store.install(snapshot("shop", 3, FLAGS), false).unwrap();
+        let event = events.next().now_or_never().unwrap().unwrap().unwrap();
+        assert_eq!(event.r#type, "configuration_change");
     }
 
     #[tokio::test]
