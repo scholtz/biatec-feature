@@ -575,7 +575,6 @@ async fn an_environment_can_be_deleted_while_somebody_revokes_something_in_it() 
     deleted.unwrap();
 }
 
-/// It is not among the projects that whoever deletes the organization has claimed.
 #[tokio::test]
 async fn roles_of_an_organization_are_replaced_counted_and_deleted_with_it() {
     let (db, _own) = prepared().await;
@@ -626,6 +625,7 @@ async fn roles_of_an_organization_are_replaced_counted_and_deleted_with_it() {
     assert!(db.custom_roles("acme").await.unwrap().is_empty());
 }
 
+/// It is not among the projects that whoever deletes the organization has claimed.
 #[tokio::test]
 async fn an_organization_can_be_deleted_with_a_project_that_is_new() {
     let (db, _own) = prepared().await;

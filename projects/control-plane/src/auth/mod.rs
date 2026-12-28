@@ -137,8 +137,10 @@ impl Principal {
         if project.is_some_and(|p| !self.owns(p)) {
             return false;
         }
-        let wanted = role.permissions();
-        self.grants.iter().any(|g| g.permissions.includes(wanted) && g.covers(project, environment))
+        // Each permission may come from another role, and some role has to be here.
+        let here = || self.grants.iter().filter(|g| g.covers(project, environment));
+        here().next().is_some()
+            && role.permissions().iter().all(|p| here().any(|g| g.permissions.contains(p)))
     }
 
     /// Like `can`, for a permission. A token that was made with fewer permissions than its role

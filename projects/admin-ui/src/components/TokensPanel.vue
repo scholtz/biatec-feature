@@ -77,7 +77,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
         <label class="field">{{ t('common.environment') }}<select v-model="token.environment"><option :value="null">{{ t('common.allEnvironments') }}</option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
       </div>
       <label class="field">{{ t('access.days') }}<input v-model.number="token.expires_in_days" type="number" min="1" max="3650" /><small>{{ t('access.daysHint') }}</small></label>
-      <div class="row"><button class="primary">{{ t('access.createToken') }}</button></div>
+      <div class="row"><button class="primary" :disabled="custom && !token.permissions.length">{{ t('access.createToken') }}</button></div>
     </form>
   </ModalDialog>
   <SecretDialog v-if="secret" :title="t('access.apiToken')" :secret="secret" @close="secret = ''" />

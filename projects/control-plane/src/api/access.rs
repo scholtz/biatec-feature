@@ -211,7 +211,7 @@ pub async fn create_binding(
             principal.still_permitted(&mut *tx, role.permissions(), project, environment).await?;
             name(role)?
         }
-        (None, None) => return Err(Error::Invalid(Message::ItemNotFound)),
+        (None, None) => unreachable!("one of them is given, see above"),
     };
     let role = NewRole {
         organization: &principal.organization,

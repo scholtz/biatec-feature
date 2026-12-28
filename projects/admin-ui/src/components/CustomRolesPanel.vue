@@ -50,7 +50,7 @@ async function remove(role: CustomRole) {
     <div class="scroll"><table>
       <thead><tr><th>{{ t('roles.name') }}</th><th>{{ t('roles.permissions') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="r in roles" :key="r.name"><td>{{ r.name }}<div class="hint">{{ r.description }}</div></td><td>{{ r.permissions.map((p) => t(`permission.${p}`)).join(', ') }}</td><td class="actions"><button class="quiet" :disabled="beyond(r)" :title="beyond(r) ? t('roles.beyond') : ''" @click="open(r)">{{ t('roles.edit') }}</button> <button class="quiet" @click="remove(r)">{{ t('common.remove') }}</button></td></tr>
+        <tr v-for="r in roles" :key="r.name"><td>{{ r.name }}<div class="hint">{{ r.description }}</div></td><td>{{ r.permissions.map((p) => t(`permission.${p}`)).join(', ') }}</td><td class="actions"><button class="quiet" :disabled="beyond(r)" :title="beyond(r) ? t('roles.beyond') : ''" @click="open(r)">{{ t('roles.edit') }}</button> <button class="quiet" :disabled="beyond(r)" :title="beyond(r) ? t('roles.beyond') : ''" @click="remove(r)">{{ t('common.remove') }}</button></td></tr>
         <tr v-if="!roles.length"><td colspan="3" class="muted">{{ t('roles.empty') }}</td></tr>
       </tbody>
     </table></div>
