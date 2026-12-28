@@ -368,6 +368,7 @@ async fn evaluate_one(
         Err(_) => None,
     };
     app.charge(&caller, 2 * MAX_STEPS - left);
+    app.events.request(&project.snapshot.project);
     match result {
         Ok(evaluation) => {
             let name = &project.snapshot.project;
@@ -434,6 +435,7 @@ async fn evaluate_all(
         }
     }
     app.charge(&caller, resumed - left);
+    app.events.request(&project.snapshot.project);
     let mut body = json!({
         "flags": flags,
         "metadata": { "flagSetId": project.snapshot.project, "revision": project.snapshot.revision },
@@ -759,6 +761,29 @@ mod tests {
         assert_eq!(open("client-other").await.status(), StatusCode::OK);
         held.pop();
         assert_eq!(open("server-shop").await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn answered_evaluations_are_requests_and_nothing_else() {
+        let app = app(1, json!({}));
+        app.store.install(snapshot("shop", 1, FLAGS), false).unwrap();
+        let asked = || {
+            let batch = app.events.next_batch();
+            app.events.confirm();
+            batch.map_or(0, |b| b.requests.iter().map(|r| r.count).sum::<u64>())
+        };
+        // Refused: an unknown key, a context that is none, and collected events count nothing.
+        post(&app, ALL, "wrong", "{}").await;
+        post(&app, ONE, "client-shop", r#"{"context":{"targetingKey":1}}"#).await;
+        post(&app, "/v1/events", "client-shop", "{}").await;
+        assert_eq!(asked(), 0);
+        // One for each request, also for all flags at once and for an unknown flag.
+        post(&app, ONE, "server-shop", "{}").await;
+        post(&app, ALL, "server-shop", "{}").await;
+        assert_eq!(asked(), 2);
+        // Beyond the rate limit.
+        assert_eq!(post(&app, ONE, "server-shop", "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(asked(), 0);
     }
 
     #[tokio::test(start_paused = true)]

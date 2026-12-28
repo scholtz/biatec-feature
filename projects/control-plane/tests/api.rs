@@ -28,7 +28,7 @@ use biatec_proto::clock::{Clock, SystemClock};
 use biatec_proto::sha256;
 use biatec_proto::sync::sync_service_server::SyncService;
 use biatec_proto::sync::{
-    EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, SnapshotContent,
+    EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, RequestCount, SnapshotContent,
 };
 use biatec_signing::{Statement, TrustedKeys};
 use prost::Message;
@@ -2740,6 +2740,46 @@ async fn edges_name_foreign_projects_only_to_the_operator() {
     assert!(own[0]["expected"]["shop"].is_number() && own[0]["online"] == true, "{own}");
     assert!(!own.to_string().contains("acme"), "{own}");
     assert_eq!(test.ok(&acme, "GET", "/edges", json!({})).await, json!([]));
+}
+
+/// The sums of API requests are what the hosted service bills, so they stay when what they
+/// are about is deleted.
+#[tokio::test]
+async fn api_requests_are_counted_for_their_organization() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let report = async |batch: ReportEventsRequest| {
+        let mut request = tonic::Request::new(batch);
+        let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
+        request.metadata_mut().insert("authorization", bearer);
+        sync.report_events(request).await.unwrap();
+    };
+    let batch = |count| ReportEventsRequest {
+        batch_id: uuid::Uuid::new_v4().to_string(),
+        requests: ["acme.web", "gone.web"]
+            .map(|project| RequestCount { project: project.into(), count })
+            .into(),
+        ..Default::default()
+    };
+    let first = batch(3);
+    report(first.clone()).await;
+    report(first).await;
+    report(batch(4)).await;
+
+    let usage = test.ok(&acme, "GET", "/usage", json!({})).await;
+    assert_eq!(usage["requests"].as_array().unwrap().len(), 1);
+    assert_eq!(usage["requests"][0]["count"], 7);
+    // Nothing for a project that does not exist.
+    let rows = "select count(*) from api_requests";
+    assert_eq!(test.direct.number(rows).await, 1);
+
+    test.ok(&acme, "DELETE", "/organization", json!({"organization": "acme"})).await;
+    let sum = "select sum(count) from api_requests where organization = 'acme'";
+    assert_eq!(test.direct.number(sum).await, 7);
 }
 
 /// The free service stores a limited number of events for each project.

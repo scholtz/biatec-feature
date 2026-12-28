@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use super::{MySql, Session, added};
 use crate::db::{
-    EdgeStatus, NewExposure, NewMetric, NewUsage, Report, Result, RunningExperiment, Telemetry,
+    EdgeStatus, NewExposure, NewMetric, NewRequests, NewUsage, Report, Result, RunningExperiment,
+    Telemetry,
 };
 
 /// Rows that a statement reads with `json_table`. A column of it ignores the case when it is
@@ -203,6 +204,27 @@ impl Report for Session {
         )
         .bind(environment)
         .bind(usage)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn add_requests(&mut self, requests: &[NewRequests]) -> Result<()> {
+        let requests = table(
+            requests,
+            |r| json!({ "organization": r.organization, "project": r.project, "count": r.count }),
+        );
+        sqlx::query(
+            "insert into api_requests (organization, project, day, count)
+             select * from (
+                 select i.organization, i.project, cast(@today as date) as day, i.count
+                 from json_table(?, '$[*]' columns (
+                     organization varchar(100) path '$.organization',
+                     project varchar(201) path '$.project', count bigint path '$.count')) i
+                 order by i.organization, i.project) new
+             on duplicate key update count = api_requests.count + new.count",
+        )
+        .bind(requests)
         .execute(&mut *self.0)
         .await?;
         Ok(())

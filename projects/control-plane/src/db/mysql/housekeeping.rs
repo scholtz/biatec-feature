@@ -52,6 +52,9 @@ impl Housekeeping for MySql {
             }
             Outdated::Edges => "delete from edges where seen_at < now(6) - interval ? day",
             Outdated::Usage => "delete from `usage` where day < current_date - interval ? day",
+            Outdated::Requests => {
+                "delete from api_requests where day < current_date - interval ? day"
+            }
             Outdated::Invitations => {
                 "delete from invitations where expires_at < now(6) - interval ? day"
             }

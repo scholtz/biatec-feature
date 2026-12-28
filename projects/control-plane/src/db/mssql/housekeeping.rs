@@ -134,6 +134,10 @@ impl Housekeeping for SqlServer {
                 "delete top (2000) from usage
                  where day < dateadd(day, -@P1, cast(sysutcdatetime() as date))"
             }
+            Outdated::Requests => {
+                "delete top (2000) from api_requests
+                 where day < dateadd(day, -@P1, cast(sysutcdatetime() as date))"
+            }
             Outdated::Invitations => {
                 "delete top (2000) from invitations
                  where expires_at < dateadd(day, -@P1, sysutcdatetime())"

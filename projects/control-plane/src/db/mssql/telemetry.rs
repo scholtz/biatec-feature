@@ -10,8 +10,8 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, added, sql};
 use crate::db::{
-    EdgeStatus, Error, NewExposure, NewMetric, NewUsage, Report, Result, RunningExperiment,
-    Telemetry, UnitOfWork,
+    EdgeStatus, Error, NewExposure, NewMetric, NewRequests, NewUsage, Report, Result,
+    RunningExperiment, Telemetry, UnitOfWork,
 };
 
 /// Rows that a statement reads with `openjson`.
@@ -223,6 +223,31 @@ impl Report for Session {
                         "variant": bytes(&u.variant), "count": u.count })
             });
             sql(query).bind(environment).bind(usage).bind(&self.today).run(&mut self.db).await?;
+        }
+        Ok(())
+    }
+
+    async fn add_requests(&mut self, requests: &[NewRequests]) -> Result<()> {
+        for query in [
+            "update r set count = r.count + n.count
+             from openjson(@P1) with (organization nvarchar(100) '$.organization',
+                 project nvarchar(201) '$.project', count bigint '$.count') n
+             inner loop join api_requests r
+                 on r.organization = n.organization collate Latin1_General_100_BIN2
+                 and r.project = n.project collate Latin1_General_100_BIN2 and r.day = @P2",
+            "insert into api_requests (organization, project, day, count)
+             select organization, project, @P2, count
+             from openjson(@P1) with (organization nvarchar(100) '$.organization',
+                 project nvarchar(201) '$.project', count bigint '$.count') n
+             where not exists (select 1 from api_requests
+                 where organization = n.organization collate Latin1_General_100_BIN2
+                     and project = n.project collate Latin1_General_100_BIN2 and day = @P2)",
+        ] {
+            let requests = table(
+                requests,
+                |r| json!({ "organization": r.organization, "project": r.project, "count": r.count }),
+            );
+            sql(query).bind(requests).bind(&self.today).run(&mut self.db).await?;
         }
         Ok(())
     }

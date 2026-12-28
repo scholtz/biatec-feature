@@ -33,6 +33,8 @@ pub struct Usage {
     unlimited: bool,
     limits: Vec<Item>,
     projects: Vec<Project>,
+    /// API requests that the edges have answered, by day.
+    requests: Vec<DayCount>,
     /// Evaluations that the edges have reported, by day.
     evaluations: Vec<DayCount>,
     /// Entries in the audit log, which are the changes, by day.
@@ -74,6 +76,7 @@ pub async fn usage(State(app): State<App>, principal: Principal) -> Result<Json<
         unlimited: organization == OPERATOR,
         limits,
         projects,
+        requests: app.db.requests(organization, DAYS).await?,
         evaluations: app.db.evaluations(organization, DAYS).await?,
         changes,
         mails,

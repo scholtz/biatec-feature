@@ -191,7 +191,7 @@ routes! {
         "Create an edge key. The secret is returned once", installation::NewEdgeKey;
     delete "/edge-keys/{id}" installation::delete_edge_key, private, "Revoke an edge key";
     get "/usage" usage::usage, private,
-        "What the organization has used: limits, evaluations, changes and messages of 30 days";
+        "What the organization has used: limits, API requests, evaluations, changes and messages of 30 days";
     get "/audit" installation::audit_log, private,
         "Audit log, newest first. Filters: project, target, environment, before, limit";
 

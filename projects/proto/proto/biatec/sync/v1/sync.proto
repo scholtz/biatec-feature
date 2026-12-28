@@ -110,6 +110,14 @@ message ReportEventsRequest {
   repeated Exposure exposures = 2;
   repeated MetricEvent metrics = 3;
   repeated EvaluationCount evaluations = 4;
+  // API requests that the edges have answered, which are what the hosted
+  // service bills.
+  repeated RequestCount requests = 5;
+}
+
+message RequestCount {
+  string project = 1;
+  uint64 count = 2;
 }
 
 message Exposure {

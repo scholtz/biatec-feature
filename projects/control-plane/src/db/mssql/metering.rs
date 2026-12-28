@@ -17,6 +17,16 @@ impl Metering for SqlServer {
         rows.bind(organization).bind(days).all(&mut self.connection().await?).await
     }
 
+    async fn requests(&self, organization: &str, days: i64) -> Result<Vec<DayCount>> {
+        let rows = sql("select convert(nchar(10), day, 23) as day,
+                 cast(sum(count) as bigint) as count
+             from api_requests
+             where organization = @P1
+                 and day > dateadd(day, -@P2, cast(sysutcdatetime() as date))
+             group by day order by day");
+        rows.bind(organization).bind(days).all(&mut self.connection().await?).await
+    }
+
     async fn entries(
         &self,
         organization: &str,

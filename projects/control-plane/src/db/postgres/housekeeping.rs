@@ -23,6 +23,7 @@ impl Housekeeping for Postgres {
                 "delete from edges where seen_at < now() - make_interval(days => $1)"
             }
             Outdated::Usage => "delete from usage where day < current_date - $1",
+            Outdated::Requests => "delete from api_requests where day < current_date - $1",
             Outdated::Invitations => {
                 "delete from invitations where expires_at < now() - make_interval(days => $1)"
             }

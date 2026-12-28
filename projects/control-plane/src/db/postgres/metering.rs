@@ -15,6 +15,15 @@ impl Metering for Postgres {
         Ok(rows.bind(organization).bind(days as i32).fetch_all(&self.pool).await?)
     }
 
+    async fn requests(&self, organization: &str, days: i64) -> Result<Vec<DayCount>> {
+        let rows = sqlx::query_as(
+            "select day::text as day, sum(count)::bigint as count from api_requests
+             where organization = $1 and day > current_date - $2::int
+             group by day order by day",
+        );
+        Ok(rows.bind(organization).bind(days as i32).fetch_all(&self.pool).await?)
+    }
+
     async fn entries(
         &self,
         organization: &str,

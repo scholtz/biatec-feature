@@ -204,6 +204,8 @@ The bulk `ETag` is derived from the evaluated response, so it changes when flags
 
 **Usage and exposure.** The edge counts single evaluations. It cannot see evaluations of in-process providers, which report exposure through the hook (the usage of flags stays unknown), and it does not count bulk requests, because those evaluate every flag whether the application uses it or not.
 
+**API requests.** The edges also count the requests that they answer, by project. The hosted service bills them. One request is one OFREP evaluation of one flag or of all flags (also when the answer is "not modified"), one flagd resolve call or `ResolveAll`, one fetch of all flags, and each flag configuration sent on a flagd sync stream. Collected events, change event streams, metadata, the management API and refused requests do not count. The counts travel with the event reports, so a repeated report counts once, if it comes again within 14 days. A request is counted on the day (UTC) on which its report arrives. The control plane keeps one sum per organization, project and day for 400 days, also when the project or the organization is deleted, and shows an administrator the last 30 days in `GET /api/v1/usage`. An edge that stops before it could report loses its counts, and requests of a project that is deleted before their report arrives are not counted; both are in favour of the customer.
+
 The flagd protocol does not define authentication. The listener is off by default. When enabled, restrict it with a NetworkPolicy or require a server key in metadata. A selector (`flagSetId=<project>`) picks the project.
 
 ### 4.8 Dogfooding

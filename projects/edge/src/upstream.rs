@@ -13,6 +13,7 @@ use biatec_proto::sync::{ReportStatusRequest, WatchRequest};
 use biatec_proto::watch::{HEARTBEAT, signature_hash};
 use futures::StreamExt;
 use futures::stream::BoxStream;
+use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 use tracing::{info, warn};
 
@@ -20,12 +21,17 @@ use crate::events::Events;
 use crate::source::{self, Error, Peers, Source};
 use crate::store::Store;
 
+/// Reports that one `flush` sends at most.
+const MAX_BATCHES: usize = 20;
+
 pub struct Upstream {
     source: Arc<dyn Source>,
     pub connected: AtomicBool,
     instance_id: String,
     store: Arc<Store>,
     events: Arc<Events>,
+    /// Only one at a time sends events: who confirms must have sent the pending batch.
+    sending: Mutex<()>,
 }
 
 impl Upstream {
@@ -35,7 +41,8 @@ impl Upstream {
         store: Arc<Store>,
         events: Arc<Events>,
     ) -> Self {
-        Self { source, connected: AtomicBool::new(false), instance_id, store, events }
+        let (connected, sending) = (AtomicBool::new(false), Mutex::default());
+        Self { source, connected, instance_id, store, events, sending }
     }
 
     fn revisions(&self) -> HashMap<String, u64> {
@@ -125,17 +132,35 @@ impl Upstream {
         }
     }
 
+    /// Sends what is due: the oldest batch, and more as long as there is a backlog.
     pub async fn flush(&self) {
-        while let Some(batch) = self.events.next_batch() {
-            match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
-                Ok(Ok(())) => self.events.confirm(),
-                // The upstream will never accept this batch.
-                Ok(Err(Error::Refused(reason))) => {
-                    warn!(reason, "event batch rejected");
-                    self.events.dropped.fetch_add(1, Ordering::Relaxed);
-                    self.events.confirm();
-                }
-                _ => return,
+        self.send(false).await;
+    }
+
+    /// Sends everything, before the edge stops. Returns whether that worked.
+    pub async fn drain(&self) -> bool {
+        self.send(true).await;
+        self.events.next_batch().is_none()
+    }
+
+    async fn send(&self, everything: bool) {
+        let _sending = self.sending.lock().await;
+        // Not for ever, also with a backlog: the status has to go out too.
+        let most = if everything { usize::MAX } else { MAX_BATCHES };
+        for _ in 0..most {
+            let Some(batch) = self.events.next_batch() else { return };
+            let more =
+                match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
+                    Ok(Ok(())) => self.events.confirm(),
+                    // The upstream will never accept this batch.
+                    Ok(Err(Error::Refused(reason))) => {
+                        warn!(reason, "event batch rejected");
+                        self.events.reject()
+                    }
+                    _ => return,
+                };
+            if !more && !everything {
+                return;
             }
         }
     }
@@ -372,6 +397,24 @@ pub mod tests {
         edge.flush().await;
         assert!(edge.events.next_batch().is_none());
         assert_eq!(edge.events.dropped.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stopping_edge_sends_more_than_the_pending_batch() {
+        let script = Arc::new(Script::default());
+        let edge = upstream(script.clone());
+        let answer = |answer| script.answers.lock().unwrap().push_back(answer);
+        edge.events.request("a");
+        answer(failed());
+        edge.flush().await;
+        edge.events.request("a");
+        answer(Ok(()));
+        answer(Ok(()));
+        assert!(edge.drain().await);
+        let sent = script.events.lock().unwrap();
+        assert_eq!(sent.len(), 3);
+        assert!(sent[0] == sent[1] && sent[1].batch_id != sent[2].batch_id);
+        assert!(edge.events.next_batch().is_none());
     }
 
     struct Neighbours(Vec<Arc<Script>>);

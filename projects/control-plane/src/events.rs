@@ -3,11 +3,15 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
+use biatec_proto::sync::{
+    EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, RequestCount,
+};
 use uuid::Uuid;
 
 use crate::auth::OPERATOR;
-use crate::db::{self, NewExposure, NewMetric, NewUsage, Report, RunningExperiment, Telemetry};
+use crate::db::{
+    self, NewExposure, NewMetric, NewRequests, NewUsage, Report, RunningExperiment, Telemetry,
+};
 use crate::limits::EVENTS_PER_DAY;
 
 /// Evaluations that one batch can add to a variant. No real edge has so many, and a faulty
@@ -35,7 +39,7 @@ pub async fn store(
     if !report.is_new(batch).await? {
         return Ok(());
     }
-    let ReportEventsRequest { exposures, metrics, evaluations, .. } = request;
+    let ReportEventsRequest { exposures, metrics, evaluations, requests, .. } = request;
     let experiments: BTreeSet<Uuid> =
         exposures.iter().filter_map(|e| e.experiment_id.parse().ok()).collect();
     let experiments: Vec<Uuid> = experiments.into_iter().collect();
@@ -46,6 +50,7 @@ pub async fn store(
     counted.extend(metrics.iter().map(|m| m.project.as_str()));
     let mut mentioned = counted.clone();
     mentioned.extend(evaluations.iter().map(|e| e.project.as_str()));
+    mentioned.extend(requests.iter().map(|r| r.project.as_str()));
 
     // The deletion of a project takes its row first, and then those below.
     let mentioned: Vec<&str> = mentioned.into_iter().collect();
@@ -74,7 +79,28 @@ pub async fn store(
     if !usage.is_empty() {
         report.add_usage(environment, &usage).await?;
     }
+    let requests = requests_to_store(requests, &owners);
+    if !requests.is_empty() {
+        report.add_requests(&requests).await?;
+    }
     report.commit().await
+}
+
+/// One for each project that exists, in order.
+fn requests_to_store(
+    requests: Vec<RequestCount>,
+    owners: &BTreeMap<String, String>,
+) -> Vec<NewRequests> {
+    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
+    for r in requests {
+        let count = counts.entry(r.project).or_default();
+        *count = count.saturating_add_unsigned(r.count).min(MAX_COUNT);
+    }
+    let requests = counts.into_iter().filter_map(|(project, count)| {
+        let organization = owners.get(&project)?.clone();
+        Some(NewRequests { organization, project, count })
+    });
+    requests.collect()
 }
 
 /// How many more events the projects with a limit may store today.
@@ -207,6 +233,7 @@ mod tests {
         exposures: Vec<NewExposure>,
         metrics: Vec<NewMetric>,
         usage: Vec<NewUsage>,
+        requests: Vec<NewRequests>,
     }
 
     /// The projects `shop` of the operator and `acme.web` of an organization with limits.
@@ -317,6 +344,11 @@ mod tests {
             self.state.usage.extend_from_slice(usage);
             Ok(())
         }
+
+        async fn add_requests(&mut self, requests: &[NewRequests]) -> Result<()> {
+            self.state.requests.extend_from_slice(requests);
+            Ok(())
+        }
     }
 
     fn exposure(unit: &str, variant: &str, timestamp_ms: i64) -> Exposure {
@@ -346,6 +378,20 @@ mod tests {
         let evaluations = vec![evaluation("shop", u64::MAX), evaluation("shop", 1)];
         let request = ReportEventsRequest { evaluations, ..Default::default() };
         assert_eq!(memory.send(2, request).await.usage[1].count, MAX_COUNT);
+    }
+
+    #[tokio::test]
+    async fn requests_count_for_the_organization_of_their_project() {
+        let asked = |project: &str, count| RequestCount { project: project.into(), count };
+        let requests =
+            vec![asked("shop", 1), asked("gone", 7), asked("acme.web", 2), asked("shop", 4)];
+        let request = ReportEventsRequest { requests, ..Default::default() };
+        let memory = Memory::default();
+        memory.send(1, request.clone()).await;
+        let stored = memory.send(1, request).await.requests;
+        let rows: Vec<_> =
+            stored.iter().map(|r| (&*r.organization, &*r.project, r.count)).collect();
+        assert_eq!(rows, [("acme", "acme.web", 2), (OPERATOR, "shop", 5)]);
     }
 
     #[tokio::test]

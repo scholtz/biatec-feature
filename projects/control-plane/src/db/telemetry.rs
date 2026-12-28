@@ -51,6 +51,11 @@ pub trait Report: UnitOfWork {
 
     /// Added to the counts of today. `usage` has to be in order.
     async fn add_usage(&mut self, environment: &str, usage: &[NewUsage]) -> Result<()>;
+
+    /// Added to the requests of today. `requests` has to be in order of the projects, and
+    /// `keep_projects` was called for them before. The sums stay when the project or the
+    /// organization is deleted.
+    async fn add_requests(&mut self, requests: &[NewRequests]) -> Result<()>;
 }
 
 #[derive(Debug, Clone)]
@@ -99,5 +104,13 @@ pub struct NewUsage {
     pub project: String,
     pub flag: String,
     pub variant: String,
+    pub count: i64,
+}
+
+/// API requests of one project, which are what the hosted service bills.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewRequests {
+    pub organization: String,
+    pub project: String,
     pub count: i64,
 }

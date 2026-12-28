@@ -3,14 +3,16 @@
 //! Buffers are bounded: when the control plane is unreachable for long, data
 //! is dropped and counted. Flag evaluation is never affected.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use biatec_proto::MAX_MESSAGE_BYTES;
 use biatec_proto::clock::Clock;
-use biatec_proto::sync::{EvaluationCount, Exposure, MetricEvent, ReportEventsRequest};
+use biatec_proto::sync::{
+    EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, RequestCount,
+};
 use prost::Message;
 
 use crate::store::lock;
@@ -19,9 +21,12 @@ const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
 /// Of each kind in one report.
 const BATCH: usize = 8_000;
+/// Much fewer for requests: every project with traffic is one of them, and the control
+/// plane looks up and locks each project of a report, one after the other.
+const BATCH_PROJECTS: usize = 200;
 /// Of each kind as well, so that a report with long names stays below the limit
 /// of a message: the upstream refuses a larger one, with the data of everybody.
-const BATCH_BYTES: usize = MAX_MESSAGE_BYTES / 4;
+const BATCH_BYTES: usize = MAX_MESSAGE_BYTES / 5;
 
 /// Entries of all projects. When it is full, the project with the most entries
 /// loses one for each new entry of another project, so nobody can push out the
@@ -104,8 +109,15 @@ struct Buffer {
     metrics: Shares<u64, MetricEvent>,
     next_metric: u64,
     counts: HashMap<(String, String, String), u64>,
+    /// Requests by project.
+    requests: HashMap<String, u64>,
+    /// Those taken from `requests` that no batch has had yet. All of them go before newer
+    /// ones, so that no project waits for ever while others are busy.
+    asked: VecDeque<(String, u64)>,
     /// Sent but not confirmed. Retried with the same id.
     pending: Option<ReportEventsRequest>,
+    /// Whether the pending batch could not take all that was waiting.
+    more: bool,
 }
 
 impl Default for Buffer {
@@ -115,7 +127,10 @@ impl Default for Buffer {
             metrics: Shares::new(MAX_METRICS),
             next_metric: 0,
             counts: HashMap::new(),
+            requests: HashMap::new(),
+            asked: VecDeque::new(),
             pending: None,
+            more: false,
         }
     }
 }
@@ -137,6 +152,15 @@ impl Events {
     pub fn count(&self, project: &str, flag: &str, variant: Option<&str>) {
         let key = (project.to_owned(), flag.to_owned(), variant.unwrap_or_default().to_owned());
         *lock(&self.buffer).counts.entry(key).or_default() += 1;
+    }
+
+    /// One API request that was answered, which is what the hosted service bills.
+    pub fn request(&self, project: &str) {
+        let mut buffer = lock(&self.buffer);
+        match buffer.requests.get_mut(project) {
+            Some(count) => *count += 1,
+            None => _ = buffer.requests.insert(project.to_owned(), 1),
+        }
     }
 
     pub fn exposure(&self, project: &str, experiment_id: &str, unit: String, variant: &str) {
@@ -184,21 +208,63 @@ impl Events {
                 evaluations.push(EvaluationCount { project, flag_key, variant, count });
                 bytes += evaluations.last().map_or(0, size);
             }
-            if exposures.is_empty() && metrics.is_empty() && evaluations.is_empty() {
+            if buffer.asked.is_empty() {
+                let asked = buffer.requests.drain().collect();
+                buffer.asked = asked;
+            }
+            let due = buffer.asked.len().min(BATCH_PROJECTS);
+            let requests: Vec<_> = buffer
+                .asked
+                .drain(..due)
+                .map(|(project, count)| RequestCount { project, count })
+                .collect();
+            if exposures.is_empty()
+                && metrics.is_empty()
+                && evaluations.is_empty()
+                && requests.is_empty()
+            {
                 return None;
             }
+            buffer.more = !buffer.exposures.projects.is_empty()
+                || !buffer.metrics.projects.is_empty()
+                || !buffer.counts.is_empty()
+                || !buffer.asked.is_empty();
             buffer.pending = Some(ReportEventsRequest {
                 batch_id: uuid::Uuid::new_v4().to_string(),
                 exposures,
                 metrics,
                 evaluations,
+                requests,
             });
         }
         buffer.pending.clone()
     }
 
-    pub fn confirm(&self) {
-        lock(&self.buffer).pending = None;
+    /// The pending batch has arrived. Returns whether another one is due at once, because
+    /// not all fitted into it. What came in since then can wait for the next time: with
+    /// traffic there is always something.
+    pub fn confirm(&self) -> bool {
+        let mut buffer = lock(&self.buffer);
+        buffer.pending = None;
+        buffer.more
+    }
+
+    /// The upstream will never accept the pending batch. Its requests are billed, and
+    /// cannot be why it was refused, so they go into another one, unless it has nothing
+    /// else. Returns as `confirm` does.
+    pub fn reject(&self) -> bool {
+        self.dropped.fetch_add(1, Ordering::Relaxed);
+        let mut buffer = lock(&self.buffer);
+        let Some(batch) = buffer.pending.take() else { return false };
+        let others = !batch.exposures.is_empty()
+            || !batch.metrics.is_empty()
+            || !batch.evaluations.is_empty();
+        if others {
+            for request in batch.requests {
+                *buffer.requests.entry(request.project).or_default() += request.count;
+            }
+        }
+        buffer.more
     }
 }
 
@@ -260,6 +326,60 @@ pub mod tests {
     }
 
     #[test]
+    fn requests_are_counted_by_project() {
+        let events = Events::default();
+        for project in ["a", "b", "a"] {
+            events.request(project);
+        }
+        let mut requests = events.next_batch().unwrap().requests;
+        requests.sort_by(|a, b| a.project.cmp(&b.project));
+        let counts: Vec<_> = requests.iter().map(|r| (r.project.as_str(), r.count)).collect();
+        assert_eq!(counts, [("a", 2), ("b", 1)]);
+        events.confirm();
+        assert!(events.next_batch().is_none());
+    }
+
+    #[test]
+    fn what_comes_in_while_a_batch_is_sent_waits() {
+        let events = Events::default();
+        events.request("a");
+        events.next_batch().unwrap();
+        events.request("a");
+        assert!(!events.confirm());
+        events.next_batch().unwrap();
+        events.confirm();
+        for i in 0..=BATCH_PROJECTS {
+            events.request(&i.to_string());
+        }
+        let first = events.next_batch().unwrap();
+        // All that waits goes before what comes in now, also of the same projects.
+        for i in 0..=BATCH_PROJECTS {
+            events.request(&i.to_string());
+        }
+        assert!(events.confirm());
+        let second = events.next_batch().unwrap();
+        assert_eq!(second.requests.len(), 1);
+        assert!(!first.requests.contains(&second.requests[0]));
+        assert!(!events.confirm());
+    }
+
+    #[test]
+    fn a_refused_batch_keeps_its_requests_once() {
+        let events = Events::default();
+        events.request("a");
+        events.metric("a", "m".into(), "u".into(), 1.0);
+        let first = events.next_batch().unwrap();
+        events.reject();
+        let second = events.next_batch().unwrap();
+        assert_ne!(second.batch_id, first.batch_id);
+        assert_eq!((second.metrics.len(), second.requests[0].count), (0, 1));
+        // With nothing else in it, the requests may be why: no batch is sent for ever.
+        events.reject();
+        assert!(events.next_batch().is_none());
+        assert_eq!(events.dropped.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
     fn buffer_is_bounded() {
         let events = Events::default();
         for i in 0..MAX_METRICS + 5 {
@@ -277,16 +397,18 @@ pub mod tests {
             events.count(&long(0), &long(i), Some(&long(1)));
             events.metric(&long(0), long(1), long(i), 1.0);
             events.exposure(&long(0), &long(0), long(i), &long(1));
+            events.request(&long(i));
         }
-        let (mut counts, mut metrics, mut exposures) = (0, 0, 0);
+        let (mut counts, mut metrics, mut exposures, mut requests) = (0, 0, 0, 0);
         while let Some(batch) = events.next_batch() {
             assert!(batch.encoded_len() < MAX_MESSAGE_BYTES);
             counts += batch.evaluations.len();
             metrics += batch.metrics.len();
             exposures += batch.exposures.len();
+            requests += batch.requests.len();
             events.confirm();
         }
-        assert_eq!((counts, metrics, exposures), (BATCH, BATCH, BATCH));
+        assert_eq!((counts, metrics, exposures, requests), (BATCH, BATCH, BATCH, BATCH));
     }
 
     #[test]
