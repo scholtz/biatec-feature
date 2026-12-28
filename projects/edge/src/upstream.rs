@@ -21,6 +21,9 @@ use crate::events::Events;
 use crate::source::{self, Error, Peers, Source};
 use crate::store::Store;
 
+/// Reports that one `flush` sends at most.
+const MAX_BATCHES: usize = 20;
+
 pub struct Upstream {
     source: Arc<dyn Source>,
     pub connected: AtomicBool,
@@ -141,7 +144,10 @@ impl Upstream {
 
     async fn send(&self, everything: bool) {
         let _sending = self.sending.lock().await;
-        while let Some(batch) = self.events.next_batch() {
+        // Not for ever, also with a backlog: the status has to go out too.
+        let most = if everything { usize::MAX } else { MAX_BATCHES };
+        for _ in 0..most {
+            let Some(batch) = self.events.next_batch() else { return };
             let more =
                 match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
                     Ok(Ok(())) => self.events.confirm(),

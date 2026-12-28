@@ -3,7 +3,7 @@
 //! Buffers are bounded: when the control plane is unreachable for long, data
 //! is dropped and counted. Flag evaluation is never affected.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,9 +21,9 @@ const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
 /// Of each kind in one report.
 const BATCH: usize = 8_000;
-/// Fewer for requests: every project with traffic is one of them, and the control plane
-/// looks up each project of a report.
-const BATCH_PROJECTS: usize = 1_000;
+/// Much fewer for requests: every project with traffic is one of them, and the control
+/// plane looks up and locks each project of a report, one after the other.
+const BATCH_PROJECTS: usize = 200;
 /// Of each kind as well, so that a report with long names stays below the limit
 /// of a message: the upstream refuses a larger one, with the data of everybody.
 const BATCH_BYTES: usize = MAX_MESSAGE_BYTES / 5;
@@ -111,6 +111,9 @@ struct Buffer {
     counts: HashMap<(String, String, String), u64>,
     /// Requests by project.
     requests: HashMap<String, u64>,
+    /// Those taken from `requests` that no batch has had yet. All of them go before newer
+    /// ones, so that no project waits for ever while others are busy.
+    asked: VecDeque<(String, u64)>,
     /// Sent but not confirmed. Retried with the same id.
     pending: Option<ReportEventsRequest>,
     /// Whether the pending batch could not take all that was waiting.
@@ -125,6 +128,7 @@ impl Default for Buffer {
             next_metric: 0,
             counts: HashMap::new(),
             requests: HashMap::new(),
+            asked: VecDeque::new(),
             pending: None,
             more: false,
         }
@@ -204,17 +208,16 @@ impl Events {
                 evaluations.push(EvaluationCount { project, flag_key, variant, count });
                 bytes += evaluations.last().map_or(0, size);
             }
-            let mut requests = Vec::new();
-            let mut bytes = 0;
-            let asked: Vec<_> = buffer.requests.keys().take(BATCH_PROJECTS).cloned().collect();
-            for project in asked {
-                if bytes >= BATCH_BYTES {
-                    break;
-                }
-                let count = buffer.requests.remove(&project).unwrap_or_default();
-                requests.push(RequestCount { project, count });
-                bytes += requests.last().map_or(0, size);
+            if buffer.asked.is_empty() {
+                let asked = buffer.requests.drain().collect();
+                buffer.asked = asked;
             }
+            let due = buffer.asked.len().min(BATCH_PROJECTS);
+            let requests: Vec<_> = buffer
+                .asked
+                .drain(..due)
+                .map(|(project, count)| RequestCount { project, count })
+                .collect();
             if exposures.is_empty()
                 && metrics.is_empty()
                 && evaluations.is_empty()
@@ -225,7 +228,7 @@ impl Events {
             buffer.more = !buffer.exposures.projects.is_empty()
                 || !buffer.metrics.projects.is_empty()
                 || !buffer.counts.is_empty()
-                || !buffer.requests.is_empty();
+                || !buffer.asked.is_empty();
             buffer.pending = Some(ReportEventsRequest {
                 batch_id: uuid::Uuid::new_v4().to_string(),
                 exposures,
@@ -343,11 +346,21 @@ pub mod tests {
         events.next_batch().unwrap();
         events.request("a");
         assert!(!events.confirm());
-        for i in 0..=BATCH {
+        events.next_batch().unwrap();
+        events.confirm();
+        for i in 0..=BATCH_PROJECTS {
             events.request(&i.to_string());
         }
-        events.next_batch().unwrap();
+        let first = events.next_batch().unwrap();
+        // All that waits goes before what comes in now, also of the same projects.
+        for i in 0..=BATCH_PROJECTS {
+            events.request(&i.to_string());
+        }
         assert!(events.confirm());
+        let second = events.next_batch().unwrap();
+        assert_eq!(second.requests.len(), 1);
+        assert!(!first.requests.contains(&second.requests[0]));
+        assert!(!events.confirm());
     }
 
     #[test]
