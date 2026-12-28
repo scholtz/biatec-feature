@@ -285,7 +285,10 @@ impl Principal {
         let person = self.person.as_deref().and_then(|p| p.strip_prefix("user:"));
         let person = person.and_then(|p| p.parse::<Uuid>().ok()).ok_or(Error::Unauthorized)?;
         let held = tx.active_grants(person, &self.organization).await?;
-        let custom = tx.defined_roles(&self.organization).await?;
+        let custom = match uses_custom(&held) {
+            true => tx.defined_roles(&self.organization).await?,
+            false => vec![],
+        };
         let held: Vec<Grant> =
             held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?;
         let holds =
@@ -404,6 +407,11 @@ pub fn permissions_of(list: serde_json::Value) -> Result<Permissions> {
     Ok(Permissions::of(&list))
 }
 
+/// Whether the definitions are needed: most organizations have none, and ask nothing for them.
+fn uses_custom(held: &[GrantRecord]) -> bool {
+    held.iter().any(|g| g.role.starts_with("c:"))
+}
+
 impl Grant {
     /// A role of the program, or one that the organization has defined. Those have no more
     /// than their permissions, and the smallest role stands for them where roles are compared.
@@ -476,7 +484,10 @@ async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
                 return Err(Error::Unauthorized);
             }
             let held = accounts.grants(person, &token.organization).await?;
-            let custom = accounts.custom_roles(&token.organization).await?;
+            let custom = match uses_custom(&held) {
+                true => accounts.custom_roles(&token.organization).await?,
+                false => vec![],
+            };
             let held: Vec<Grant> =
                 held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?;
             let limited = limited_to(&own, &held);
@@ -506,7 +517,10 @@ async fn from_session(
     // Without any membership there are no grants either.
     let organization = person.organization.unwrap_or_else(|| OPERATOR.into());
     let grants = accounts.grants(person.id, &organization).await?;
-    let custom = accounts.custom_roles(&organization).await?;
+    let custom = match uses_custom(&grants) {
+        true => accounts.custom_roles(&organization).await?,
+        false => vec![],
+    };
     let id = format!("user:{}", person.id);
     Ok(Principal {
         person: Some(id.clone()),

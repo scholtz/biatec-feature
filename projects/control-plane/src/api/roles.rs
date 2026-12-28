@@ -81,8 +81,13 @@ pub async fn save(
     if !valid(&name) {
         return Err(Error::Invalid(Message::InvalidKey));
     }
-    if body.permissions.is_empty() || body.description.chars().count() > 300 {
-        return Err(Error::Invalid(Message::ValueNotStorable));
+    if body.permissions.is_empty() {
+        let detail = "a role needs at least one permission".into();
+        return Err(Error::Invalid(Message::InvalidBody { detail }));
+    }
+    if body.description.chars().count() > 300 {
+        let detail = "the description has up to 300 characters".into();
+        return Err(Error::Invalid(Message::InvalidBody { detail }));
     }
     let wanted = Permissions::of(&body.permissions);
     // What people with the role may do, nobody who changes it may lack.
@@ -90,7 +95,10 @@ pub async fn save(
     let list = json!(wanted.iter().collect::<Vec<_>>());
     let mut tx = app.db.begin().await?;
     lock(&mut *tx, &principal.organization, None).await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    // What is given in the role must still be held, too.
+    let needed =
+        Permissions::of(&[&body.permissions[..], &[Permission::OrganizationManage]].concat());
+    principal.still_permitted(&mut *tx, needed, None, None).await?;
     let known = tx.defined_roles(&principal.organization).await?;
     let new = known.iter().all(|role| role.name != name);
     if new && principal.organization != OPERATOR && known.len() >= MOST {

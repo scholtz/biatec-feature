@@ -1752,6 +1752,8 @@ async fn no_route_reaches_another_organization() {
     let evil_token = json!({"name": "ci", "role": "admin"});
     let evil_token = test.ok(&evil, "POST", "/tokens", evil_token).await;
     let evil_token = User(evil_token["token"].as_str().unwrap().into());
+    let kept = json!({"permissions": ["audit_read"]});
+    test.ok(&acme, "PUT", "/custom-roles/secret-role", kept).await;
     let before = test.everything("acme").await;
 
     for route in api::ROUTES.iter().filter(|r| r.path != "/auth/logout") {
@@ -1805,6 +1807,10 @@ async fn no_route_reaches_another_organization() {
         }
     }
     assert_eq!(test.direct.number("select count(*) from environments").await, 3);
+    // The role of the other organization is still there, with its permissions.
+    let roles = test.ok(&acme, "GET", "/custom-roles", json!({})).await;
+    assert_eq!(roles[0]["name"], "secret-role", "{roles}");
+    assert_eq!(roles[0]["permissions"], json!(["audit_read"]));
 }
 
 #[tokio::test]
