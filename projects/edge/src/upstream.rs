@@ -13,6 +13,7 @@ use biatec_proto::sync::{ReportStatusRequest, WatchRequest};
 use biatec_proto::watch::{HEARTBEAT, signature_hash};
 use futures::StreamExt;
 use futures::stream::BoxStream;
+use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 use tracing::{info, warn};
 
@@ -26,6 +27,8 @@ pub struct Upstream {
     instance_id: String,
     store: Arc<Store>,
     events: Arc<Events>,
+    /// Only one at a time sends events: who confirms must have sent the pending batch.
+    sending: Mutex<()>,
 }
 
 impl Upstream {
@@ -35,7 +38,8 @@ impl Upstream {
         store: Arc<Store>,
         events: Arc<Events>,
     ) -> Self {
-        Self { source, connected: AtomicBool::new(false), instance_id, store, events }
+        let (connected, sending) = (AtomicBool::new(false), Mutex::default());
+        Self { source, connected, instance_id, store, events, sending }
     }
 
     fn revisions(&self) -> HashMap<String, u64> {
@@ -125,7 +129,18 @@ impl Upstream {
         }
     }
 
+    /// Sends what is due: the oldest batch, and more as long as there is a backlog.
     pub async fn flush(&self) {
+        self.send(false).await;
+    }
+
+    /// Sends everything, before the edge stops.
+    pub async fn drain(&self) {
+        self.send(true).await;
+    }
+
+    async fn send(&self, everything: bool) {
+        let _sending = self.sending.lock().await;
         while let Some(batch) = self.events.next_batch() {
             let more =
                 match timeout(Duration::from_secs(10), self.source.report_events(batch)).await {
@@ -137,7 +152,7 @@ impl Upstream {
                     }
                     _ => return,
                 };
-            if !more {
+            if !more && !everything {
                 return;
             }
         }
@@ -375,6 +390,24 @@ pub mod tests {
         edge.flush().await;
         assert!(edge.events.next_batch().is_none());
         assert_eq!(edge.events.dropped.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stopping_edge_sends_more_than_the_pending_batch() {
+        let script = Arc::new(Script::default());
+        let edge = upstream(script.clone());
+        let answer = |answer| script.answers.lock().unwrap().push_back(answer);
+        edge.events.request("a");
+        answer(failed());
+        edge.flush().await;
+        edge.events.request("a");
+        answer(Ok(()));
+        answer(Ok(()));
+        edge.drain().await;
+        let sent = script.events.lock().unwrap();
+        assert_eq!(sent.len(), 3);
+        assert!(sent[0] == sent[1] && sent[1].batch_id != sent[2].batch_id);
+        assert!(edge.events.next_batch().is_none());
     }
 
     struct Neighbours(Vec<Arc<Script>>);

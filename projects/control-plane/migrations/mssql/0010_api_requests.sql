@@ -10,3 +10,5 @@ create table api_requests (
 -- A large report must not lock the whole table.
 alter table api_requests set (lock_escalation = disable);
 create index api_requests_by_day on api_requests (day);
+-- Batch ids are kept longer now that they protect bills, so the cleanup needs to find old ones.
+create index event_batches_by_time on event_batches (at);

@@ -29,7 +29,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tonic::codec::CompressionEncoding;
 use tonic::transport::Server;
-use tracing::info;
+use tracing::{info, warn};
 
 use cache::Files;
 use config::Config;
@@ -134,7 +134,9 @@ async fn main() -> Result<()> {
         // Streams stay open for as long as clients like, so do not wait forever.
         () = async { stopped_ref(&mut stopping).await; tokio::time::sleep(Duration::from_secs(8)).await } => {}
     }
-    upstream.flush().await;
+    if tokio::time::timeout(Duration::from_secs(10), upstream.drain()).await.is_err() {
+        warn!("not all events were sent");
+    }
     info!("stopped");
     Ok(())
 }

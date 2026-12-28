@@ -21,6 +21,9 @@ const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
 /// Of each kind in one report.
 const BATCH: usize = 8_000;
+/// Fewer for requests: every project with traffic is one of them, and the control plane
+/// looks up each project of a report.
+const BATCH_PROJECTS: usize = 1_000;
 /// Of each kind as well, so that a report with long names stays below the limit
 /// of a message: the upstream refuses a larger one, with the data of everybody.
 const BATCH_BYTES: usize = MAX_MESSAGE_BYTES / 5;
@@ -203,7 +206,7 @@ impl Events {
             }
             let mut requests = Vec::new();
             let mut bytes = 0;
-            let asked: Vec<_> = buffer.requests.keys().take(BATCH).cloned().collect();
+            let asked: Vec<_> = buffer.requests.keys().take(BATCH_PROJECTS).cloned().collect();
             for project in asked {
                 if bytes >= BATCH_BYTES {
                     break;
