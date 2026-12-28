@@ -321,12 +321,14 @@ test('a webhook with a test message', { timeout: 150_000 }, async () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await row.getByRole('cell', { name: 'All changes' }).waitFor();
     await row.getByRole('cell', { name: 'All projects' }).waitFor();
-    // All changes of the tests that run at the same time would come first. Only its own kind now.
-    await admin.call('PATCH', `/webhooks/${id}`, { events: ['webhook'], projects: [] });
+    // The form showed all changes, and the changes of the tests that run at the same time would
+    // queue up before the next test message. Now only messages about webhooks come, and the
+    // page is not used to save the webhook again.
+    await admin.call('PATCH', `/webhooks/${id}`, { events: ['webhook'] });
     // The receiver does not want any more messages, and the server turns the webhook off.
     answer = 410;
     await row.getByRole('button', { name: 'Send test' }).click();
-    // The webhook gets every change of the tests that run at the same time first, one after another.
+    // Some changes of other tests may still be in front of it.
     await page.getByText('HTTP 410').waitFor({ timeout: 60_000 });
     await until('the server to turn it off', async () => !(await row.getByRole('switch').isChecked()));
     await row.getByRole('switch').click();
