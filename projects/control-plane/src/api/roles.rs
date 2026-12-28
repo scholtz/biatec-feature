@@ -90,6 +90,11 @@ pub async fn save(
         return Err(Error::Invalid(Message::InvalidBody { detail }));
     }
     let wanted = Permissions::of(&body.permissions);
+    // Approving goes with proposing: that is how the built-in approver works.
+    if wanted.contains(Permission::ChangesApprove) && !wanted.contains(Permission::FlagsWrite) {
+        let detail = "changes_approve needs flags_write".into();
+        return Err(Error::Invalid(Message::InvalidBody { detail }));
+    }
     // What people with the role may do, nobody who changes it may lack.
     principal.require_to_give(wanted, None, None)?;
     let list = json!(wanted.iter().collect::<Vec<_>>());
@@ -102,6 +107,10 @@ pub async fn save(
     let known = tx.defined_roles(&principal.organization).await?;
     let before = known.iter().find(|role| role.name == name);
     let new = before.is_none();
+    // Nobody takes permissions from others that they could not give.
+    if let Some(old) = before {
+        principal.require_to_give(permissions_of(old.permissions.clone())?, None, None)?;
+    }
     if new && principal.organization != OPERATOR && known.len() >= MOST {
         return Err(limits::reached(MOST as i64));
     }

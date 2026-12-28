@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { get, permissions, request } from '../api';
 import type { CustomRole, Permission } from '../api';
 import { attempt, permits } from '../state';
@@ -14,6 +14,10 @@ const editing = ref('');
 const form = reactive({ name: '', description: '', permissions: [] as Permission[] });
 /** The server refuses more than the person has, so only those are offered. */
 const mine = computed(() => permissions.filter((p) => permits(p)));
+// Approving goes with proposing, as for the built-in approver.
+watch(() => [...form.permissions], (list) => {
+  if (list.includes('changes_approve') && !list.includes('flags_write') && mine.value.includes('flags_write')) form.permissions.push('flags_write');
+});
 /** A role that has permissions beyond the person's own cannot be changed by them. */
 const beyond = (role: CustomRole) => role.permissions.some((p) => !permits(p));
 

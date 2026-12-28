@@ -5,7 +5,8 @@ create table custom_roles (
     organization nvarchar(100) collate Latin1_General_100_BIN2 not null
         references organizations on delete cascade,
     name nvarchar(18) collate Latin1_General_100_BIN2 not null,
-    description nvarchar(300) collate Latin1_General_100_BIN2 not null default '',
+    -- 300 characters, which can take two units each.
+    description nvarchar(600) collate Latin1_General_100_BIN2 not null default '',
     -- A JSON list of permissions. A name that a version does not know gives nothing.
     permissions nvarchar(max) collate Latin1_General_100_BIN2 not null
         check (isjson(permissions) = 1),

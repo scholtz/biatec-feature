@@ -1286,6 +1286,13 @@ async fn with_custom_role(test: &Test, admin: &User, name: &str, role: &str) -> 
     test.login(name).await
 }
 
+/// Somebody whose only role is one that manages members.
+async fn erik_for_invitations(test: &Test, admin: &User) -> User {
+    let role = json!({"permissions": ["members_manage"]});
+    test.ok(admin, "PUT", "/custom-roles/inviter", role).await;
+    with_custom_role(test, admin, "inviter-user", "inviter").await
+}
+
 #[tokio::test]
 async fn an_organization_defines_roles_from_permissions() {
     let (test, admin) = Test::new().await;
@@ -1345,6 +1352,34 @@ async fn an_organization_defines_roles_from_permissions() {
         "PUT",
         "/custom-roles/mixed",
         json!({"permissions": ["flags_write", "organization_manage"]}),
+    )
+    .await;
+    // Approving goes with proposing, and nobody cuts what they could not give.
+    let alone = json!({"permissions": ["changes_approve"]});
+    test.fails(&admin, "PUT", "/custom-roles/reviewer", alone, "invalid").await;
+    test.ok(
+        &admin,
+        "PUT",
+        "/custom-roles/wide",
+        json!({"permissions": ["flags_write", "audit_read", "tokens_manage"]}),
+    )
+    .await;
+    test.fails(
+        &gil,
+        "PUT",
+        "/custom-roles/wide",
+        json!({"permissions": ["flags_write"]}),
+        "forbidden",
+    )
+    .await;
+    // A role that only manages members cannot write invitations that would never work.
+    let invite = json!({"role": "viewer"});
+    test.fails(
+        &erik_for_invitations(&test, &admin).await,
+        "POST",
+        "/invitations",
+        invite,
+        "forbidden",
     )
     .await;
     // Nobody gives more than they have, also with a role of the organization.
