@@ -106,11 +106,16 @@ func (m *flagEnvironmentModel) set(config configJSON) {
 func (r *flagEnvironments) read(ctx context.Context, m flagEnvironmentModel) (versionedConfig, flagRecord, error) {
 	record, err := readFlag(ctx, r.client, m.Project.ValueString(), m.Flag.ValueString())
 	if err != nil {
+		if api.IsNotFound(err) {
+			if beyond := hidden(ctx, r.client, inProject(m.Project.ValueString())); beyond != nil {
+				err = beyond
+			}
+		}
 		return versionedConfig{}, record, err
 	}
 	found, ok := record.Environments[m.Environment.ValueString()]
 	if !ok {
-		if err := hidden(ctx, r.client, m.Project.ValueString(), m.Environment.ValueString()); err != nil {
+		if err := hidden(ctx, r.client, inEnvironment(m.Project.ValueString(), m.Environment.ValueString())); err != nil {
 			return found, record, err
 		}
 		return found, record, &api.Error{Status: 404, Message: "Environment not found"}

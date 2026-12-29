@@ -84,6 +84,10 @@ func (r *projects) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		return
 	}
 	if project == nil {
+		if err := hidden(ctx, r.client, inProject(id.ValueString())); err != nil {
+			refused(&resp.Diagnostics, "Project "+id.ValueString(), err)
+			return
+		}
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -115,7 +119,8 @@ func (r *projects) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.Call(ctx, "DELETE", api.Path("projects", id.ValueString()), nil, nil); err != nil && !api.IsNotFound(err) {
+	err := r.client.Call(ctx, "DELETE", api.Path("projects", id.ValueString()), nil, nil)
+	if err := deleted(ctx, r.client, err, inProject(id.ValueString())); err != nil {
 		refused(&resp.Diagnostics, "Project "+id.ValueString(), err)
 	}
 }
