@@ -394,8 +394,8 @@ async fn send_invitation(
         ("days", templates::INVITATION_DAYS),
         ("link", link.as_str()),
     ];
-    let message = templates::render(&text, &values);
-    let message = templates::with_footer(message, language, invited.organization, invited.inviter);
+    let restricted = super::mail::restricted(organization);
+    let message = templates::compose(&INVITATION, language, &text, &values, restricted);
     let mail = crate::mail::Mail {
         to: invited.address.to_owned(),
         subject: message.subject,

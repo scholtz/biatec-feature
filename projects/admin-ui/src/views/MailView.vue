@@ -4,8 +4,8 @@ import { get, request } from '../api';
 import { attempt } from '../state';
 import { languages, t, language as current } from '../i18n';
 
-interface Template { kind: string; language: string; subject: string; body: string; custom: boolean }
-interface Templates { enabled: boolean; placeholders: Record<string, string[]>; templates: Template[] }
+interface Template { kind: string; language: string; subject: string; body: string; custom: boolean; ignored: boolean }
+interface Templates { enabled: boolean; placeholders: Record<string, string[]>; templates: Template[]; restricted: boolean; max_body: number }
 interface Preview { subject: string; text: string; html: string }
 
 const data = ref<Templates>();
@@ -65,10 +65,12 @@ const show = () => attempt(async () => { preview.value = await request<Preview>(
       </label>
       <span v-if="selected?.custom" class="badge">{{ t('mail.custom') }}</span>
     </div>
+    <p v-if="selected?.ignored" class="note warn" role="status">{{ t('mail.ignored') }}</p>
     <form class="stack" @submit.prevent="save">
       <label class="field">{{ t('mail.subject') }}<input v-model="form.subject" required maxlength="200" /></label>
       <label class="field">{{ t('mail.body') }}<textarea v-model="form.body" rows="12" required></textarea></label>
       <p class="hint">{{ t('mail.placeholders') }} <code v-for="p in data.placeholders[kind]" :key="p">{{ '{' + p + '}' }} </code></p>
+      <p v-if="data.restricted" class="hint">{{ t('mail.restricted', { max: data.max_body }) }}</p>
       <div class="row">
         <button class="primary" :disabled="!dirty">{{ t('mail.save') }}</button>
         <button type="button" @click="show">{{ t('mail.preview') }}</button>
