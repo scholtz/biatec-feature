@@ -35,7 +35,7 @@ pub struct Config {
     pub providers: ProviderConfig,
     /// `MAIL_PROVIDER`: `smtp` or `sendgrid`. `None` sends no messages.
     pub mail: Option<MailConfig>,
-    /// `BILLING_IBAN` and the settings of `billing_from_env`. `None` bills nobody.
+    /// `BILLING_IBAN` and the settings of `billing`. `None` bills nobody.
     pub billing: Option<billing::Settings>,
 }
 
@@ -137,54 +137,92 @@ pub struct GithubConfig {
     pub api_url: String,
 }
 
-fn var(name: &str) -> Option<String> {
-    std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+/// Where the settings come from: the environment of the process, or what a test gives.
+struct Vars<'a>(&'a dyn Fn(&str) -> Option<String>);
+
+fn process(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+impl Vars<'_> {
+    fn var(&self, name: &str) -> Option<String> {
+        (self.0)(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    }
+
+    fn number<T: FromStr>(&self, name: &str, default: T) -> Result<T> {
+        match self.var(name) {
+            None => Ok(default),
+            Some(value) => value.parse().ok().with_context(|| format!("{name} is not a number")),
+        }
+    }
+
+    fn not_negative(&self, name: &str, default: i64) -> Result<i64> {
+        let value = self.number(name, default)?;
+        if value < 0 {
+            bail!("{name} must not be negative");
+        }
+        Ok(value)
+    }
+
+    fn required(&self, name: &str) -> Result<String> {
+        self.var(name).with_context(|| format!("{name} is required"))
+    }
+
+    fn flag(&self, name: &str, default: bool) -> Result<bool> {
+        match self.var(name).as_deref() {
+            None => Ok(default),
+            Some("true") => Ok(true),
+            Some("false") => Ok(false),
+            Some(other) => bail!("{name} must be true or false, not '{other}'"),
+        }
+    }
+
+    fn address(&self, name: &str, default: &str) -> Result<SocketAddr> {
+        self.var(name)
+            .as_deref()
+            .unwrap_or(default)
+            .parse()
+            .with_context(|| format!("{name} is invalid"))
+    }
 }
 
 pub fn signer_from_env() -> Result<Option<Signer>> {
-    var("SIGNING_KEY").map(|key| key.parse()).transpose().context("SIGNING_KEY")
+    signer(&Vars(&process))
+}
+
+fn signer(env: &Vars) -> Result<Option<Signer>> {
+    env.var("SIGNING_KEY").map(|key| key.parse()).transpose().context("SIGNING_KEY")
 }
 
 /// `MAIL_PROVIDER=smtp` needs `SMTP_URL`, `sendgrid` needs `SENDGRID_API_KEY`. Both need
 /// `MAIL_FROM` and `PUBLIC_URL`, for the links in the messages.
-fn mail_from_env() -> Result<Option<MailConfig>> {
-    let provider = match var("MAIL_PROVIDER").as_deref() {
+fn mail(env: &Vars) -> Result<Option<MailConfig>> {
+    let provider = match env.var("MAIL_PROVIDER").as_deref() {
         None | Some("none") => return Ok(None),
-        Some("smtp") => Provider::Smtp { url: required("SMTP_URL")? },
+        Some("smtp") => Provider::Smtp { url: env.required("SMTP_URL")? },
         Some("sendgrid") => Provider::SendGrid {
-            key: required("SENDGRID_API_KEY")?,
-            url: var("SENDGRID_URL").unwrap_or_else(|| "https://api.sendgrid.com".into()),
+            key: env.required("SENDGRID_API_KEY")?,
+            url: env.var("SENDGRID_URL").unwrap_or_else(|| "https://api.sendgrid.com".into()),
         },
         Some(other) => bail!("MAIL_PROVIDER must be smtp, sendgrid or none, not '{other}'"),
     };
-    required("PUBLIC_URL")?;
-    Ok(Some(MailConfig { provider, from: required("MAIL_FROM")?, name: var("MAIL_FROM_NAME") }))
-}
-
-fn number<T: FromStr>(name: &str, default: T) -> Result<T> {
-    match var(name) {
-        None => Ok(default),
-        Some(value) => value.parse().ok().with_context(|| format!("{name} is not a number")),
-    }
-}
-
-fn not_negative(name: &str, default: i64) -> Result<i64> {
-    let value = number(name, default)?;
-    if value < 0 {
-        bail!("{name} must not be negative");
-    }
-    Ok(value)
+    env.required("PUBLIC_URL")?;
+    Ok(Some(MailConfig {
+        provider,
+        from: env.required("MAIL_FROM")?,
+        name: env.var("MAIL_FROM_NAME"),
+    }))
 }
 
 /// `BILLING_IBAN` turns billing on. It needs the seller, `BILLING_SELLER_NAME`, `_ADDRESS`
 /// and `_ID`, and the addresses of the terms and the privacy statement.
-fn billing_from_env() -> Result<Option<billing::Settings>> {
-    let Some(iban) = var("BILLING_IBAN") else { return Ok(None) };
+fn billing(env: &Vars) -> Result<Option<billing::Settings>> {
+    let Some(iban) = env.var("BILLING_IBAN") else { return Ok(None) };
     for name in ["TERMS_URL", "PRIVACY_URL", "PUBLIC_URL"] {
-        required(name)?;
+        env.required(name)?;
     }
-    let optional = |name: &str| var(name).unwrap_or_default();
-    let vat = match var("BILLING_VAT").as_deref() {
+    let optional = |name: &str| env.var(name).unwrap_or_default();
+    let vat = match env.var("BILLING_VAT").as_deref() {
         None | Some("none") => Vat::None,
         Some("7a") => Vat::Registered7a,
         // A payer of VAT has to add it, which this program does not do.
@@ -194,7 +232,8 @@ fn billing_from_env() -> Result<Option<billing::Settings>> {
     if vat == Vat::Registered7a && vat_id.is_empty() {
         bail!("BILLING_SELLER_VAT_ID is required with BILLING_VAT=7a");
     }
-    let countries: Vec<String> = var("BILLING_COUNTRIES")
+    let countries: Vec<String> = env
+        .var("BILLING_COUNTRIES")
         .unwrap_or_else(|| "SK".into())
         .split(',')
         .map(|country| country.trim().to_ascii_uppercase())
@@ -206,15 +245,15 @@ fn billing_from_env() -> Result<Option<billing::Settings>> {
         bail!("BILLING_COUNTRIES: a sale to another country needs BILLING_VAT=7a");
     }
     let prices = Prices::default();
-    let tiers = match var("BILLING_PRICES") {
+    let tiers = match env.var("BILLING_PRICES") {
         None => prices.tiers,
         Some(text) => Prices::parse_tiers(&text).context("BILLING_PRICES is invalid")?,
     };
     Ok(Some(billing::Settings {
         seller: Seller {
-            name: required("BILLING_SELLER_NAME")?,
-            address: required("BILLING_SELLER_ADDRESS")?,
-            registration_id: required("BILLING_SELLER_ID")?,
+            name: env.required("BILLING_SELLER_NAME")?,
+            address: env.required("BILLING_SELLER_ADDRESS")?,
+            registration_id: env.required("BILLING_SELLER_ID")?,
             tax_id: optional("BILLING_SELLER_TAX_ID"),
             vat_id,
             register: optional("BILLING_SELLER_REGISTER"),
@@ -223,31 +262,14 @@ fn billing_from_env() -> Result<Option<billing::Settings>> {
         },
         vat,
         countries,
-        due_days: number("BILLING_DUE_DAYS", 14)?,
+        due_days: env.number("BILLING_DUE_DAYS", 14)?,
         prices: Prices {
-            free: not_negative("BILLING_FREE_REQUESTS", prices.free)?,
+            free: env.not_negative("BILLING_FREE_REQUESTS", prices.free)?,
             tiers,
-            minimum_cents: not_negative("BILLING_MINIMUM_CENTS", prices.minimum_cents)?,
+            minimum_cents: env.not_negative("BILLING_MINIMUM_CENTS", prices.minimum_cents)?,
         },
         note: optional("BILLING_NOTE"),
     }))
-}
-
-fn required(name: &str) -> Result<String> {
-    var(name).with_context(|| format!("{name} is required"))
-}
-
-fn flag(name: &str, default: bool) -> Result<bool> {
-    match var(name).as_deref() {
-        None => Ok(default),
-        Some("true") => Ok(true),
-        Some("false") => Ok(false),
-        Some(other) => bail!("{name} must be true or false, not '{other}'"),
-    }
-}
-
-fn address(name: &str, default: &str) -> Result<SocketAddr> {
-    var(name).as_deref().unwrap_or(default).parse().with_context(|| format!("{name} is invalid"))
 }
 
 /// The claim of OpenID Connect that identifies a person.
@@ -348,47 +370,58 @@ const AD_GROUP_FILTER: &str = "(&(objectClass=group)(member:1.2.840.113556.1.4.1
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let ldap = match var("LDAP_URL") {
+        Self::read(&Vars(&process))
+    }
+
+    fn read(env: &Vars) -> Result<Self> {
+        let ldap = match env.var("LDAP_URL") {
             None => None,
             Some(url) => Some(LdapConfig {
                 url,
-                starttls: flag("LDAP_STARTTLS", false)?,
-                ca: var("LDAP_CA_FILE")
-                    .map(|path| std::fs::read(&path).with_context(|| path))
+                starttls: env.flag("LDAP_STARTTLS", false)?,
+                ca: env
+                    .var("LDAP_CA_FILE")
+                    .map(|path| {
+                        std::fs::read(&path).with_context(|| format!("LDAP_CA_FILE {path}"))
+                    })
                     .transpose()?,
-                bind_dn: required("LDAP_BIND_DN")?,
-                bind_password: required("LDAP_BIND_PASSWORD")?,
-                base_dn: required("LDAP_BASE_DN")?,
-                user_filter: var("LDAP_USER_FILTER").unwrap_or_else(|| AD_USER_FILTER.into()),
-                group_filter: var("LDAP_GROUP_FILTER").unwrap_or_else(|| AD_GROUP_FILTER.into()),
-                group_attribute: var("LDAP_GROUP_ATTRIBUTE")
+                bind_dn: env.required("LDAP_BIND_DN")?,
+                bind_password: env.required("LDAP_BIND_PASSWORD")?,
+                base_dn: env.required("LDAP_BASE_DN")?,
+                user_filter: env.var("LDAP_USER_FILTER").unwrap_or_else(|| AD_USER_FILTER.into()),
+                group_filter: env
+                    .var("LDAP_GROUP_FILTER")
+                    .unwrap_or_else(|| AD_GROUP_FILTER.into()),
+                group_attribute: env
+                    .var("LDAP_GROUP_ATTRIBUTE")
                     .unwrap_or_else(|| "sAMAccountName".into()),
             }),
         };
-        let oidc = match var("OIDC_ISSUER") {
+        let oidc = match env.var("OIDC_ISSUER") {
             None => None,
             Some(issuer) => Some(OidcConfig {
                 issuer,
-                client_id: required("OIDC_CLIENT_ID")?,
-                client_secret: required("OIDC_CLIENT_SECRET")?,
-                public_url: required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
-                groups_claim: var("OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
-                id_claim: var("OIDC_ID_CLAIM")
+                client_id: env.required("OIDC_CLIENT_ID")?,
+                client_secret: env.required("OIDC_CLIENT_SECRET")?,
+                public_url: env.required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
+                groups_claim: env.var("OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
+                id_claim: env
+                    .var("OIDC_ID_CLAIM")
                     .map(|name| name.parse().context("OIDC_ID_CLAIM"))
                     .transpose()?
                     .unwrap_or_default(),
-                scopes: var("OIDC_SCOPES").unwrap_or_else(|| "openid profile email".into()),
+                scopes: env.var("OIDC_SCOPES").unwrap_or_else(|| "openid profile email".into()),
             }),
         };
         let address_of = |name: &str, default: &str| {
-            var(name).unwrap_or_else(|| default.into()).trim_end_matches('/').to_owned()
+            env.var(name).unwrap_or_else(|| default.into()).trim_end_matches('/').to_owned()
         };
-        let github = match var("GITHUB_CLIENT_ID") {
+        let github = match env.var("GITHUB_CLIENT_ID") {
             None => None,
             Some(client_id) => Some(GithubConfig {
                 client_id,
-                client_secret: required("GITHUB_CLIENT_SECRET")?,
-                public_url: required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
+                client_secret: env.required("GITHUB_CLIENT_SECRET")?,
+                public_url: env.required("PUBLIC_URL")?.trim_end_matches('/').to_owned(),
                 url: address_of("GITHUB_URL", "https://github.com"),
                 api_url: address_of("GITHUB_API_URL", "https://api.github.com"),
             }),
@@ -398,39 +431,38 @@ impl Config {
             id_claim: oidc.id_claim.clone(),
         });
         Ok(Self {
-            database_url: required("DATABASE_URL")?,
-            http_addr: address("HTTP_ADDR", "0.0.0.0:8080")?,
-            grpc_addr: address("GRPC_ADDR", "0.0.0.0:9090")?,
-            internal_addr: address("INTERNAL_ADDR", "0.0.0.0:9100")?,
-            bootstrap_password: var("BOOTSTRAP_ADMIN_PASSWORD"),
-            admin_group: var("ADMIN_GROUP"),
-            self_environment: var("SELF_ENVIRONMENT").unwrap_or_else(|| "production".into()),
-            signer: signer_from_env()?,
-            webhook_targets: Targets { private: flag("WEBHOOK_PRIVATE_NETWORK", false)? },
+            database_url: env.required("DATABASE_URL")?,
+            http_addr: env.address("HTTP_ADDR", "0.0.0.0:8080")?,
+            grpc_addr: env.address("GRPC_ADDR", "0.0.0.0:9090")?,
+            internal_addr: env.address("INTERNAL_ADDR", "0.0.0.0:9100")?,
+            bootstrap_password: env.var("BOOTSTRAP_ADMIN_PASSWORD"),
+            admin_group: env.var("ADMIN_GROUP"),
+            self_environment: env.var("SELF_ENVIRONMENT").unwrap_or_else(|| "production".into()),
+            signer: signer(env)?,
+            webhook_targets: Targets { private: env.flag("WEBHOOK_PRIVATE_NETWORK", false)? },
             auth: AuthConfig {
-                cookie_secure: flag("COOKIE_SECURE", true)?,
-                sign_up: flag("SIGN_UP", false)?,
-                max_organizations: match var("MAX_ORGANIZATIONS") {
+                cookie_secure: env.flag("COOKIE_SECURE", true)?,
+                sign_up: env.flag("SIGN_UP", false)?,
+                max_organizations: match env.var("MAX_ORGANIZATIONS") {
                     None => 200,
                     Some(number) => number.parse().context("MAX_ORGANIZATIONS is not a number")?,
                 },
                 links: Links {
-                    edge_url: var("PUBLIC_EDGE_URL"),
-                    terms_url: var("TERMS_URL"),
-                    privacy_url: var("PRIVACY_URL"),
+                    edge_url: env.var("PUBLIC_EDGE_URL"),
+                    terms_url: env.var("TERMS_URL"),
+                    privacy_url: env.var("PRIVACY_URL"),
                 },
-                public_url: var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
+                public_url: env.var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
                 mail_wait: std::time::Duration::from_secs(
-                    3600 * var("MAIL_NEW_ORGANIZATION_HOURS")
-                        .map(|hours| hours.parse().context("MAIL_NEW_ORGANIZATION_HOURS"))
-                        .transpose()?
-                        .unwrap_or(24),
+                    env.number("MAIL_NEW_ORGANIZATION_HOURS", 24_u64)?
+                        .checked_mul(3600)
+                        .context("MAIL_NEW_ORGANIZATION_HOURS is too large")?,
                 ),
                 scim,
             },
             providers: ProviderConfig { ldap, oidc, github },
-            mail: mail_from_env()?,
-            billing: billing_from_env()?,
+            mail: mail(env)?,
+            billing: billing(env)?,
         })
     }
 }
@@ -455,5 +487,174 @@ mod tests {
         {
             assert!(name.parse::<IdClaim>().is_err(), "{name}");
         }
+    }
+
+    /// The settings that these variables give, or why there are none.
+    fn read(variables: &[(&str, &str)]) -> Result<Config, String> {
+        let lookup = |name: &str| {
+            // Later ones win, so that a test can change one of a set.
+            variables.iter().rev().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
+        };
+        Config::read(&Vars(&lookup)).map_err(|error| format!("{error:#}"))
+    }
+
+    fn refused(variables: &[(&str, &str)], why: &str) {
+        let error = read(variables).err().unwrap_or_else(|| panic!("{why}: accepted"));
+        assert!(error.contains(why), "{error}");
+    }
+
+    const DATABASE: (&str, &str) = ("DATABASE_URL", "db://localhost/flags");
+    const PUBLIC: (&str, &str) = ("PUBLIC_URL", "https://flags.example.com/");
+
+    #[test]
+    fn without_settings_nothing_optional_is_on() {
+        refused(&[], "DATABASE_URL is required");
+        refused(&[("DATABASE_URL", "  ")], "DATABASE_URL is required");
+        let config = read(&[DATABASE]).unwrap();
+        assert_eq!(config.http_addr.port(), 8080);
+        assert_eq!((config.grpc_addr.port(), config.internal_addr.port()), (9090, 9100));
+        assert_eq!(config.self_environment, "production");
+        assert!(config.auth.cookie_secure && !config.auth.sign_up);
+        assert_eq!(config.auth.max_organizations, 200);
+        assert_eq!(config.auth.mail_wait.as_secs(), 24 * 3600);
+        assert!(config.auth.scim.is_none() && config.signer.is_none());
+        assert!(config.mail.is_none() && config.billing.is_none());
+        assert!(!config.webhook_targets.private);
+        let providers = config.providers;
+        assert!(providers.ldap.is_none() && providers.oidc.is_none() && providers.github.is_none());
+    }
+
+    #[test]
+    fn values_that_make_no_sense_are_refused() {
+        for (name, value) in [
+            ("HTTP_ADDR", "8080"),
+            ("COOKIE_SECURE", "yes"),
+            ("SIGN_UP", "1"),
+            ("WEBHOOK_PRIVATE_NETWORK", "on"),
+            ("MAX_ORGANIZATIONS", "many"),
+            ("MAIL_NEW_ORGANIZATION_HOURS", "-1"),
+            ("MAIL_NEW_ORGANIZATION_HOURS", "10000000000000000"),
+            ("SIGNING_KEY", "short"),
+            ("MAIL_PROVIDER", "pigeon"),
+        ] {
+            refused(&[DATABASE, (name, value)], name);
+        }
+    }
+
+    #[test]
+    fn sign_in_providers_need_all_their_settings() {
+        let ldap = [
+            DATABASE,
+            ("LDAP_URL", "ldaps://directory"),
+            ("LDAP_BIND_DN", "cn=search"),
+            ("LDAP_BIND_PASSWORD", "secret"),
+            ("LDAP_BASE_DN", "dc=example"),
+        ];
+        let found = read(&ldap).unwrap().providers.ldap.unwrap();
+        assert!(!found.starttls && found.ca.is_none());
+        assert_eq!(
+            (found.user_filter.as_str(), found.group_filter.as_str()),
+            (AD_USER_FILTER, AD_GROUP_FILTER)
+        );
+        for name in ["LDAP_BIND_DN", "LDAP_BIND_PASSWORD", "LDAP_BASE_DN", "LDAP_STARTTLS"] {
+            let value = if name == "LDAP_STARTTLS" { "maybe" } else { "" };
+            refused(&[&ldap[..], &[(name, value)]].concat(), name);
+        }
+        refused(&[&ldap[..], &[("LDAP_CA_FILE", "no/such/file")]].concat(), "no/such/file");
+
+        let oidc = [
+            DATABASE,
+            PUBLIC,
+            ("OIDC_ISSUER", "https://id.example.com"),
+            ("OIDC_CLIENT_ID", "id"),
+            ("OIDC_CLIENT_SECRET", "secret"),
+        ];
+        let config = read(&oidc).unwrap();
+        let found = config.providers.oidc.unwrap();
+        assert_eq!(found.public_url, "https://flags.example.com");
+        assert_eq!((found.groups_claim.as_str(), found.id_claim.name()), ("groups", "sub"));
+        let scim = config.auth.scim.unwrap();
+        assert_eq!(scim.url, format!("https://flags.example.com{}", scim::PATH));
+        refused(&[&oidc[..], &[("OIDC_ID_CLAIM", "email")]].concat(), "OIDC_ID_CLAIM");
+        for name in ["PUBLIC_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"] {
+            refused(&[&oidc[..], &[(name, "")]].concat(), name);
+        }
+
+        let github = [DATABASE, PUBLIC, ("GITHUB_CLIENT_ID", "id"), ("GITHUB_CLIENT_SECRET", "s")];
+        let found = read(&github).unwrap().providers.github.unwrap();
+        assert_eq!(
+            (found.url.as_str(), found.api_url.as_str()),
+            ("https://github.com", "https://api.github.com")
+        );
+        refused(&[&github[..], &[("GITHUB_CLIENT_SECRET", "")]].concat(), "GITHUB_CLIENT_SECRET");
+    }
+
+    #[test]
+    fn mail_needs_a_sender_and_the_address_of_the_gui() {
+        let smtp = [
+            DATABASE,
+            PUBLIC,
+            ("MAIL_PROVIDER", "smtp"),
+            ("SMTP_URL", "smtp://mail"),
+            ("MAIL_FROM", "flags@example.com"),
+        ];
+        assert!(matches!(read(&smtp).unwrap().mail.unwrap().provider, Provider::Smtp { .. }));
+        for name in ["SMTP_URL", "MAIL_FROM", "PUBLIC_URL"] {
+            refused(&[&smtp[..], &[(name, "")]].concat(), name);
+        }
+        let sendgrid = [&smtp[..], &[("MAIL_PROVIDER", "sendgrid")]].concat();
+        refused(&sendgrid, "SENDGRID_API_KEY");
+        let sendgrid = [&sendgrid[..], &[("SENDGRID_API_KEY", "k")]].concat();
+        match read(&sendgrid).unwrap().mail.unwrap().provider {
+            Provider::SendGrid { url, .. } => assert_eq!(url, "https://api.sendgrid.com"),
+            Provider::Smtp { .. } => panic!("not SendGrid"),
+        }
+        assert!(read(&[DATABASE, ("MAIL_PROVIDER", "none")]).unwrap().mail.is_none());
+    }
+
+    #[test]
+    fn billing_needs_a_seller_and_sells_only_where_it_may() {
+        let billing = [
+            DATABASE,
+            PUBLIC,
+            ("TERMS_URL", "https://example.com/terms"),
+            ("PRIVACY_URL", "https://example.com/privacy"),
+            ("BILLING_IBAN", "SK0000000000000000000000"),
+            ("BILLING_SELLER_NAME", "Company"),
+            ("BILLING_SELLER_ADDRESS", "Street 1"),
+            ("BILLING_SELLER_ID", "12345678"),
+        ];
+        let with = |more: &[(&'static str, &'static str)]| [&billing[..], more].concat();
+        let found = read(&billing).unwrap().billing.unwrap();
+        assert_eq!((found.countries.clone(), found.due_days), (vec!["SK".to_owned()], 14));
+        assert_eq!(found.prices.tiers, Prices::default().tiers);
+        for name in [
+            "TERMS_URL",
+            "PRIVACY_URL",
+            "PUBLIC_URL",
+            "BILLING_SELLER_NAME",
+            "BILLING_SELLER_ADDRESS",
+            "BILLING_SELLER_ID",
+        ] {
+            refused(&with(&[(name, "")]), name);
+        }
+        refused(&with(&[("BILLING_VAT", "23")]), "BILLING_VAT");
+        refused(&with(&[("BILLING_VAT", "7a")]), "BILLING_SELLER_VAT_ID");
+        refused(&with(&[("BILLING_COUNTRIES", "Slovakia")]), "two letters");
+        refused(&with(&[("BILLING_COUNTRIES", "SK,CZ")]), "another country");
+        refused(&with(&[("BILLING_PRICES", "10:1")]), "BILLING_PRICES");
+        refused(&with(&[("BILLING_FREE_REQUESTS", "-1")]), "must not be negative");
+        refused(&with(&[("BILLING_MINIMUM_CENTS", "x")]), "not a number");
+        let abroad = with(&[
+            ("BILLING_VAT", "7a"),
+            ("BILLING_SELLER_VAT_ID", "SK1"),
+            ("BILLING_COUNTRIES", "sk, cz"),
+            ("BILLING_FREE_REQUESTS", "5"),
+        ]);
+        let found = read(&abroad).unwrap().billing.unwrap();
+        assert_eq!(
+            (found.countries, found.prices.free),
+            (vec!["SK".to_owned(), "CZ".to_owned()], 5)
+        );
     }
 }

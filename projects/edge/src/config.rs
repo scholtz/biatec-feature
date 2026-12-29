@@ -49,47 +49,73 @@ pub struct Config {
     pub context_values: Map<String, Value>,
 }
 
-fn var(name: &str) -> Option<String> {
-    std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+/// Where the settings come from: the environment of the process, or what a test gives.
+struct Vars<'a>(&'a dyn Fn(&str) -> Option<String>);
+
+fn process(name: &str) -> Option<String> {
+    std::env::var(name).ok()
 }
 
-fn parsed<T: FromStr>(name: &str, default: &str) -> Result<T>
-where
-    T::Err: std::error::Error + Send + Sync + 'static,
-{
-    var(name).as_deref().unwrap_or(default).parse().with_context(|| format!("{name} is invalid"))
+impl Vars<'_> {
+    fn var(&self, name: &str) -> Option<String> {
+        (self.0)(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    }
+
+    fn parsed<T: FromStr>(&self, name: &str, default: &str) -> Result<T>
+    where
+        T::Err: std::error::Error + Send + Sync + 'static,
+    {
+        self.var(name)
+            .as_deref()
+            .unwrap_or(default)
+            .parse()
+            .with_context(|| format!("{name} is invalid"))
+    }
 }
 
 impl Config {
     pub fn from_env() -> Result<Self> {
+        Self::read(&Vars(&process))
+    }
+
+    fn read(env: &Vars) -> Result<Self> {
         let (trusted_keys, environment) =
-            trust(parsed("TRUSTED_KEYS", "")?, var("EDGE_ENVIRONMENT"))?;
+            trust(env.parsed("TRUSTED_KEYS", "")?, env.var("EDGE_ENVIRONMENT"))?;
         Ok(Self {
-            upstream_url: var("UPSTREAM_URL").context("UPSTREAM_URL is required")?,
-            upstream_ca: var("UPSTREAM_CA_FILE")
-                .map(|path| std::fs::read_to_string(&path).with_context(|| path))
+            upstream_url: env.var("UPSTREAM_URL").context("UPSTREAM_URL is required")?,
+            upstream_ca: env
+                .var("UPSTREAM_CA_FILE")
+                .map(|path| {
+                    std::fs::read_to_string(&path)
+                        .with_context(|| format!("UPSTREAM_CA_FILE {path}"))
+                })
                 .transpose()?,
-            edge_key: var("EDGE_KEY").context("EDGE_KEY is required")?,
+            edge_key: env.var("EDGE_KEY").context("EDGE_KEY is required")?,
             trusted_keys,
             environment,
-            instance_id: var("INSTANCE_ID")
-                .or_else(|| var("HOSTNAME"))
+            instance_id: env
+                .var("INSTANCE_ID")
+                .or_else(|| env.var("HOSTNAME"))
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-            data_dir: var("DATA_DIR").map(PathBuf::from),
-            peers: var("PEERS"),
-            http_addr: parsed("HTTP_ADDR", "0.0.0.0:8080")?,
-            internal_addr: parsed("INTERNAL_ADDR", "0.0.0.0:9100")?,
-            sync_addr: parsed("SYNC_ADDR", "0.0.0.0:9090")?,
-            flagd_addr: var("FLAGD_ADDR").map(|a| a.parse()).transpose()?,
-            flagd_require_key: parsed("FLAGD_REQUIRE_KEY", "false")?,
-            cors_origins: var("CORS_ORIGINS")
+            data_dir: env.var("DATA_DIR").map(PathBuf::from),
+            peers: env.var("PEERS"),
+            http_addr: env.parsed("HTTP_ADDR", "0.0.0.0:8080")?,
+            internal_addr: env.parsed("INTERNAL_ADDR", "0.0.0.0:9100")?,
+            sync_addr: env.parsed("SYNC_ADDR", "0.0.0.0:9090")?,
+            flagd_addr: env
+                .var("FLAGD_ADDR")
+                .map(|a| a.parse().context("FLAGD_ADDR is invalid"))
+                .transpose()?,
+            flagd_require_key: env.parsed("FLAGD_REQUIRE_KEY", "false")?,
+            cors_origins: env
+                .var("CORS_ORIGINS")
                 .unwrap_or_else(|| "*".into())
                 .split(',')
                 .map(|o| o.trim().to_owned())
                 .collect(),
-            rate_limit: parsed("RATE_LIMIT_PER_SECOND", "0")?,
-            streams: parsed("STREAMS_PER_PROJECT", "0")?,
-            context_values: context_values(var("CONTEXT_VALUES").as_deref().unwrap_or("{}"))?,
+            rate_limit: env.parsed("RATE_LIMIT_PER_SECOND", "0")?,
+            streams: env.parsed("STREAMS_PER_PROJECT", "0")?,
+            context_values: context_values(env.var("CONTEXT_VALUES").as_deref().unwrap_or("{}"))?,
         })
     }
 }
@@ -129,6 +155,47 @@ mod tests {
         assert_eq!(context_values(r#"{"region":"eu"}"#).unwrap()["region"], "eu");
         for text in ["null", "[1]", r#"{"targetingKey":"u"}"#] {
             assert!(context_values(text).is_err(), "{text}");
+        }
+    }
+
+    fn read(variables: &[(&str, &str)]) -> Result<Config, String> {
+        let lookup = |name: &str| {
+            variables.iter().rev().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
+        };
+        Config::read(&Vars(&lookup)).map_err(|error| format!("{error:#}"))
+    }
+
+    const NEEDED: [(&str, &str); 2] = [("UPSTREAM_URL", "http://control"), ("EDGE_KEY", "k")];
+
+    #[test]
+    fn an_edge_needs_an_upstream_and_a_key() {
+        assert!(read(&NEEDED[1..]).err().unwrap().contains("UPSTREAM_URL"));
+        assert!(read(&NEEDED[..1]).err().unwrap().contains("EDGE_KEY"));
+        let config = read(&NEEDED).unwrap();
+        assert_eq!((config.http_addr.port(), config.sync_addr.port()), (8080, 9090));
+        assert_eq!((config.rate_limit, config.streams), (0, 0));
+        assert_eq!(config.cors_origins, ["*"]);
+        assert!(config.flagd_addr.is_none() && !config.flagd_require_key);
+        assert!(config.trusted_keys.is_empty() && config.data_dir.is_none());
+        assert!(!config.instance_id.is_empty());
+        let named = [&NEEDED[..], &[("HOSTNAME", "pod-1")]].concat();
+        assert_eq!(read(&named).unwrap().instance_id, "pod-1");
+    }
+
+    #[test]
+    fn values_that_make_no_sense_are_refused() {
+        for (name, value) in [
+            ("HTTP_ADDR", "x"),
+            ("FLAGD_ADDR", "x"),
+            ("FLAGD_REQUIRE_KEY", "yes"),
+            ("RATE_LIMIT_PER_SECOND", "-1"),
+            ("STREAMS_PER_PROJECT", "x"),
+            ("CONTEXT_VALUES", "[]"),
+            ("TRUSTED_KEYS", "x"),
+            ("UPSTREAM_CA_FILE", "no/such/file"),
+        ] {
+            let error = read(&[&NEEDED[..], &[(name, value)]].concat()).err().unwrap_or_default();
+            assert!(error.contains(name), "{name}: {error}");
         }
     }
 }
