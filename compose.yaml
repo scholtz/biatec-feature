@@ -32,6 +32,13 @@ x-control-plane: &control-plane
     SIGN_UP: ${SIGN_UP:-false}
     SIGNING_KEY: ${SIGNING_KEY:-}
     WEBHOOK_PRIVATE_NETWORK: "true"
+    TERMS_URL: ${TERMS_URL:-}
+    PRIVACY_URL: ${PRIVACY_URL:-}
+    # An IBAN switches billing on, as in the hosted service.
+    BILLING_IBAN: ${BILLING_IBAN:-}
+    BILLING_SELLER_NAME: ${BILLING_SELLER_NAME:-}
+    BILLING_SELLER_ADDRESS: ${BILLING_SELLER_ADDRESS:-}
+    BILLING_SELLER_ID: ${BILLING_SELLER_ID:-}
   volumes: ["./projects/e2e/.tmp:/certificates:ro"]
   depends_on: { database: { condition: service_healthy } }
   restart: unless-stopped

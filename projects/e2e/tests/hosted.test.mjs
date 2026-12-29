@@ -56,6 +56,30 @@ test('a new person creates an organization and a project', async () => {
   await page.getByRole('button', { name: 'Create the first flag' }).waitFor();
 });
 
+test('the billing page takes the details of a company', async () => {
+  await page.getByRole('link', { name: 'Billing' }).click();
+  await page.getByText('Free API requests each month: 10,000').waitFor();
+  await page.getByLabel('Company name').fill('Acme s.r.o.');
+  await page.getByLabel('Street and number').fill('Hlavna 2');
+  await page.getByLabel('City').fill('Kosice');
+  await page.getByLabel('Postal code').fill('040 01');
+  await page.getByLabel('Company registration number').fill('87654321');
+  await page.getByLabel('E-mail for invoices').fill('invoices@acme.example');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText(/Terms accepted on/).waitFor();
+  // What was saved can be changed.
+  await page.reload();
+  await page.getByText(/Terms accepted on/).waitFor();
+  await page.getByLabel('Street and number').fill('Hlavna 3');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/billing/account'));
+  await page.getByRole('button', { name: 'Save' }).click();
+  assert.equal((await saved).status(), 204);
+  await picture('billing');
+  await page.goto(`${base}/projects/${key}.web/flags`);
+  await page.getByRole('button', { name: 'Create the first flag' }).waitFor();
+});
+
 test('an SDK key works at the shared edges', async () => {
   await page.getByRole('button', { name: 'Create the first flag' }).click();
   await page.getByRole('textbox', { name: 'Key' }).fill('banner');

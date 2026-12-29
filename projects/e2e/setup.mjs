@@ -37,6 +37,12 @@ const env = {
   SIGN_UP: 'true',
   SIGNING_KEY: randomBytes(32).toString('base64'),
   EDGE_ENVIRONMENT: 'development',
+  TERMS_URL: 'https://example.com/terms',
+  PRIVACY_URL: 'https://example.com/privacy',
+  BILLING_IBAN: 'SK3112000000198742637541',
+  BILLING_SELLER_NAME: 'Example Seller s.r.o.',
+  BILLING_SELLER_ADDRESS: 'Hlavna 1, 040 01 Kosice',
+  BILLING_SELLER_ID: '12345678',
 };
 const save = () => writeFileSync(state, JSON.stringify({ env }));
 save();
