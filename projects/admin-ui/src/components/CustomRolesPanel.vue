@@ -48,6 +48,13 @@ async function save() {
   if (saved && own === opening) dialog.value = false;
   await attempt(load);
   saving.value = false;
+  if (!saved && own === opening && dialog.value && editing.value) showNewer(name);
+}
+/** After a refusal because somebody else was quicker: what is there now, to change that. */
+function showNewer(name: string) {
+  const now = roles.value.find((r) => r.name === name);
+  if (!now) dialog.value = false;
+  else if (now.description !== opened?.description || String(now.permissions) !== String(opened?.permissions)) open(now);
 }
 async function remove(role: CustomRole) {
   if (!confirm(t('roles.confirmDelete'))) return;
