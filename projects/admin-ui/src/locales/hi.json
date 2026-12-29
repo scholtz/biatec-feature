@@ -663,6 +663,7 @@
   "roles.saved": "भूमिका सहेजी गई",
   "roles.confirmDelete": "इस भूमिका को हटाएँ? यह तभी होगा जब किसी के पास यह न हो।",
   "roles.beyond": "इस भूमिका में ऐसी अनुमतियाँ हैं जो आपके पास नहीं हैं।",
+  "roles.exists": "इस नाम की भूमिका पहले से है।",
   "action.custom_role.save": "भूमिका परिभाषित",
   "action.custom_role.delete": "भूमिका हटाई गई",
   "billing.title": "बिलिंग",

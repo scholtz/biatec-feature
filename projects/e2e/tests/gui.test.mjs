@@ -267,6 +267,68 @@ test('users, roles, tokens and edge keys', async () => {
   await secret('bfe');
 });
 
+test('a role of the organization: defined, given, changed and deleted', { timeout: 90_000 }, async () => {
+  const role = unique('team');
+  const other = unique('o');
+  const member = { username: unique('member'), password: 'a-long-test-password' };
+  const admin = await Session.login('admin', adminPassword);
+  await admin.call('POST', '/users', member);
+  await page.goto(`${base}/access`);
+  await page.getByRole('button', { name: 'New role' }).click();
+  const form = page.getByRole('dialog', { name: 'New role' });
+  await form.getByRole('textbox').first().fill(role);
+  assert.ok(await page.getByRole('button', { name: 'Save role' }).isDisabled(), 'a role needs a permission');
+  await page.getByLabel('Change flags').check();
+  await page.getByRole('button', { name: 'Save role' }).click();
+  await page.getByText('Role saved').waitFor();
+  await page.getByRole('cell', { name: role }).waitFor();
+
+  // The name of an existing role does not replace it, also one that the page has not loaded.
+  await admin.call('PUT', `/custom-roles/${other}`, { permissions: ['audit_read'] });
+  await page.getByRole('button', { name: 'New role' }).click();
+  await form.getByRole('textbox').first().fill(other);
+  await page.getByLabel('Change flags').check();
+  await page.getByRole('button', { name: 'Save role' }).click();
+  await page.getByText('A role with this name exists already').waitFor();
+  await form.getByRole('button', { name: 'Close' }).click();
+  const kept = (await admin.call('GET', '/custom-roles')).find((r) => r.name === other);
+  assert.deepEqual(kept.permissions, ['audit_read']);
+  await admin.call('DELETE', `/custom-roles/${other}`);
+
+  await page.getByRole('button', { name: 'Assign role' }).first().click();
+  await page.getByRole('radio', { name: 'User' }).check();
+  await page.getByRole('combobox', { name: 'User', exact: true }).selectOption({ label: `${member.username} (local)` });
+  await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption(`c:${role}`);
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(project);
+  await page.getByRole('button', { name: 'Assign role' }).last().click();
+  const assigned = page.getByRole('row').filter({ hasText: member.username }).filter({ hasText: role });
+  await assigned.waitFor();
+
+  const theirs = await signIn(member.username, member.password);
+  await theirs.getByRole('button', { name: 'New flag' }).waitFor();
+
+  // A change applies to everybody who has the role.
+  const defined = page.getByRole('row').filter({ hasText: role }).filter({ has: page.getByRole('button', { name: 'Change role' }) });
+  await defined.getByRole('button', { name: 'Change role' }).click();
+  await page.getByLabel('Read the audit log').check();
+  await page.getByLabel('Change flags').uncheck();
+  await page.getByRole('button', { name: 'Save role' }).click();
+  await defined.getByText('Read the audit log').waitFor();
+  await theirs.reload();
+  await theirs.getByRole('heading', { name: 'Flags', exact: true }).waitFor();
+  assert.equal(await theirs.getByRole('button', { name: 'New flag' }).count(), 0);
+  const me = await (await theirs.request.get(`${base}/api/v1/auth/me`)).json();
+  assert.deepEqual(me.grants.map((g) => g.permissions), [['audit_read']]);
+  await theirs.context().close();
+
+  await defined.getByRole('button', { name: 'Remove' }).click();
+  await page.getByText(/this role is still given/i).first().waitFor();
+  await assigned.getByRole('button', { name: 'Remove' }).click();
+  await assigned.waitFor({ state: 'detached' });
+  await defined.getByRole('button', { name: 'Remove' }).click();
+  await defined.waitFor({ state: 'detached' });
+});
+
 test('a webhook with a test message', { timeout: 150_000 }, async () => {
   const messages = [];
   let answer = 204;

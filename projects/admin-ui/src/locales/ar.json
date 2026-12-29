@@ -683,6 +683,7 @@
   "roles.saved": "حُفظ الدور",
   "roles.confirmDelete": "هل تريد حذف هذا الدور؟ يعمل ذلك فقط إذا لم يكن لأحد.",
   "roles.beyond": "لهذا الدور صلاحيات لا تملكها.",
+  "roles.exists": "يوجد دور بهذا الاسم.",
   "action.custom_role.save": "عُرّف دور",
   "action.custom_role.delete": "حُذف دور",
   "billing.title": "الفوترة",
