@@ -276,11 +276,18 @@ test('a role of the organization: defined, given, changed and deleted', async ()
   await page.getByRole('button', { name: 'New role' }).click();
   const form = page.getByRole('dialog', { name: 'New role' });
   await form.getByRole('textbox').first().fill(role);
-  await form.getByRole('textbox').last().fill('Changes flags');
   assert.ok(await page.getByRole('button', { name: 'Save role' }).isDisabled(), 'a role needs a permission');
   await page.getByLabel('Change flags').check();
   await page.getByRole('button', { name: 'Save role' }).click();
   await page.getByText('Role saved').waitFor();
+
+  // The name of an existing role does not replace it.
+  await page.getByRole('button', { name: 'New role' }).click();
+  await form.getByRole('textbox').first().fill(role);
+  await page.getByLabel('Read the audit log').check();
+  await page.getByRole('button', { name: 'Save role' }).click();
+  await page.getByText('A role with this name exists already').waitFor();
+  await form.getByRole('button', { name: 'Close' }).click();
 
   await page.getByRole('button', { name: 'Assign role' }).first().click();
   await page.getByRole('radio', { name: 'User' }).check();
@@ -295,7 +302,7 @@ test('a role of the organization: defined, given, changed and deleted', async ()
   await theirs.getByRole('button', { name: 'New flag' }).waitFor();
 
   // A change applies to everybody who has the role.
-  const defined = page.getByRole('row').filter({ hasText: 'Changes flags' });
+  const defined = page.getByRole('row').filter({ hasText: role }).filter({ has: page.getByRole('button', { name: 'Change role' }) });
   await defined.getByRole('button', { name: 'Change role' }).click();
   await page.getByLabel('Read the audit log').check();
   await page.getByLabel('Change flags').uncheck();
@@ -303,7 +310,9 @@ test('a role of the organization: defined, given, changed and deleted', async ()
   await defined.getByText('Read the audit log').waitFor();
   await theirs.reload();
   await theirs.getByRole('heading', { name: 'Flags', exact: true }).waitFor();
-  await until('no right to create flags', async () => (await theirs.getByRole('button', { name: 'New flag' }).count()) === 0);
+  assert.equal(await theirs.getByRole('button', { name: 'New flag' }).count(), 0);
+  const me = await (await theirs.request.get(`${base}/api/v1/auth/me`)).json();
+  assert.deepEqual(me.grants.map((g) => g.permissions), [['audit_read']]);
   await theirs.context().close();
 
   await defined.getByRole('button', { name: 'Remove' }).click();

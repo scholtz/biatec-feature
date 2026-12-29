@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { get, permissions, request } from '../api';
 import type { CustomRole, Permission } from '../api';
-import { attempt, permits } from '../state';
+import { attempt, notify, permits } from '../state';
 import ModalDialog from './ModalDialog.vue';
 import { t } from '../i18n';
 
@@ -34,6 +34,8 @@ function open(role?: CustomRole) {
 }
 async function save() {
   const { name, ...body } = form;
+  // The server changes a role that exists, for everybody who has it.
+  if (!editing.value && roles.value.some((r) => r.name === name)) return notify(t('roles.exists'), true);
   if (await attempt(() => request('PUT', `/custom-roles/${name}`, body), t('roles.saved'))) dialog.value = false;
   await attempt(load);
 }

@@ -663,6 +663,7 @@
   "roles.saved": "Rol kaydedildi",
   "roles.confirmDelete": "Bu rol silinsin mi? Yalnızca kimsede yoksa mümkündür.",
   "roles.beyond": "Bu rolde sahip olmadığınız izinler var.",
+  "roles.exists": "Bu adda bir rol zaten var. Listeden değiştirin.",
   "action.custom_role.save": "Rol tanımlandı",
   "action.custom_role.delete": "Rol silindi",
   "billing.title": "Faturalandırma",

@@ -663,6 +663,7 @@
   "roles.saved": "Ruolo salvato",
   "roles.confirmDelete": "Eliminare questo ruolo? Si può solo se nessuno lo ha.",
   "roles.beyond": "Questo ruolo ha permessi che non hai.",
+  "roles.exists": "Esiste già un ruolo con questo nome. Modificalo nell’elenco.",
   "action.custom_role.save": "Ruolo definito",
   "action.custom_role.delete": "Ruolo eliminato",
   "billing.title": "Fatturazione",
