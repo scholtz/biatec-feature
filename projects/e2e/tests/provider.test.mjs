@@ -118,6 +118,7 @@ test('starts from the copy while the edge cannot be reached, and changes when it
 
 test('without a copy there is nothing to start from, and a wrong key is not served from the copy', async () => {
   const empty = await mkdtemp(join(tmpdir(), 'bf-provider-empty-'));
+  const before = providers.length;
   try {
     await proxy.stop();
     const port = proxy.port;
@@ -133,7 +134,9 @@ test('without a copy there is nothing to start from, and a wrong key is not serv
     assert.equal(wrong.client.providerStatus, ProviderStatus.ERROR);
     assert.equal(await wrong.client.getStringValue('text', 'code'), 'code');
   } finally {
-    await rm(empty, { recursive: true, force: true });
+    // One of them may still be writing its copy.
+    for (const provider of providers.slice(before)) await provider.onClose();
+    await rm(empty, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
