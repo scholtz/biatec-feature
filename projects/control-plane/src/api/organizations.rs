@@ -527,7 +527,6 @@ pub async fn block(
     // In the order of `limits::lock`.
     let projects = tx.lock_projects_of(&organization).await?;
     tx.lock_organization(&organization).await?;
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     // Nobody can block the organization of the operator.
     if organization == OPERATOR || !tx.set_blocked(&organization, body.blocked).await? {
         return Err(Error::NotFound(Message::ItemNotFound));

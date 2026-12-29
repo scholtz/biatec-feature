@@ -87,8 +87,6 @@ pub async fn create_user(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
-    // Last: it locks the token of the caller, which others lock after what they change.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id })))
 }

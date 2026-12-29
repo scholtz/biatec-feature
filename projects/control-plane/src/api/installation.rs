@@ -79,8 +79,6 @@ pub async fn create_environment(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
-    // Last: it locks the token of the caller, which others lock after what they change.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     // One by one, so that no organization waits for the projects of the others. It can
     // take longer than the caller waits.
@@ -118,8 +116,6 @@ pub async fn update_environment(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
-    // Last: it locks the token of the caller, which others lock after what they change.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -146,8 +142,6 @@ pub async fn delete_environment(
     };
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
-    // Last: it locks the token of the caller, which others lock after what they change.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
@@ -266,8 +260,6 @@ pub async fn delete_edge_key(
     };
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
-    // Last: it locks the token of the caller, which others lock after what they change.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
