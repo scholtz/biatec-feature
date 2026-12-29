@@ -63,6 +63,7 @@ pub async fn create(
         organization: &principal.organization,
     };
     limits::lock(&mut *tx, &principal.organization, Some(&key)).await?;
+    principal.still_permitted(&mut *tx, Permission::ProjectManage, None, None).await?;
     tx.insert_project(&project).await?;
     let row = serde_json::to_value(tx.project(&key).await?)?;
     limits::in_organization(&mut *tx, &principal.organization, Limit::Projects).await?;
@@ -95,6 +96,13 @@ pub async fn update(
 ) -> Result<Json<ProjectRecord>> {
     principal.require_permission(Permission::ProjectManage, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
+    // Claimed like for a deletion: a shared lock of the project could not become the one for
+    // the change while somebody holds another and waits for the organization.
+    if !tx.claim_project(&project).await? {
+        return Err(Error::NotFound(Message::ProjectNotFound { project: (&project).into() }));
+    }
+    limits::lock(&mut *tx, &principal.organization, None).await?;
+    principal.still_permitted(&mut *tx, Permission::ProjectManage, Some(&project), None).await?;
     tx.update_project(&project, body.name.as_deref(), body.description.as_deref()).await?;
     let row = tx.project(&project).await?;
     let entry = AuditEntry {
@@ -134,6 +142,7 @@ pub async fn delete(
     }
     // Roles, tokens and invitations for the project go with it.
     limits::lock(&mut *tx, &principal.organization, None).await?;
+    principal.still_permitted(&mut *tx, Permission::ProjectManage, None, None).await?;
     tx.delete_project(&project).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
@@ -240,6 +249,8 @@ pub async fn delete_sdk_key(
     let mut tx = app.db.begin().await?;
     principal.require_view(&project)?;
     lock_project(&mut *tx, &project).await?;
+    // Rights change under this lock.
+    limits::lock(&mut *tx, &principal.organization, None).await?;
     let key = tx.sdk_key(&project, id).await?;
     // A key of an environment that the caller cannot see is answered like one that is not there.
     if !principal.sees(&project, &key.environment) {
@@ -250,6 +261,14 @@ pub async fn delete_sdk_key(
         Some(&project),
         Some(&key.environment),
     )?;
+    principal
+        .still_permitted(
+            &mut *tx,
+            Permission::ProjectManage,
+            Some(&project),
+            Some(&key.environment),
+        )
+        .await?;
     tx.delete_sdk_key(id).await?;
     let entry = AuditEntry {
         actor: &principal.name,
