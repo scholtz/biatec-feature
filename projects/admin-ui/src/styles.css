@@ -119,8 +119,9 @@ td.actions { text-align: end; white-space: nowrap; }
 
 /* Invoices are printed: only the page itself, dark on white. */
 @media print {
-  :root { --ground: #fff; --surface: #fff; --ink: #000; --muted: #333; --line: #bbb; color-scheme: light; }
-  .rail, .toasts, .no-print, main > .note { display: none !important; }
+  /* Also in the dark theme, and without printed backgrounds. */
+  :root { --ground: #fff; --surface: #fff; --sunken: #fff; --ink: #000; --muted: #333; --line: #bbb; --on: #000; --on-soft: #fff; --warn: #000; --warn-soft: #fff; --bad: #000; --bad-soft: #fff; color-scheme: light; }
+  .rail, .toasts, .no-print, main:has(.invoice) > .note { display: none !important; }
   .shell { display: block !important; }
   main { padding: 0 !important; max-width: none !important; }
   .panel { border: 0; }

@@ -28,9 +28,9 @@ const print = () => window.print();
     <button v-if="invoice" class="primary" @click="print">{{ t('billing.print') }}</button>
   </div>
   <p v-if="loaded && !invoice" class="note" role="status">{{ t('notFound.title') }}</p>
-  <div v-if="closed"><span class="tag" :class="{ on: closed === 'paid' }">{{ t(`billing.${closed}`) }}</span></div>
   <article v-if="invoice" class="panel pad stack invoice" lang="sk" dir="ltr">
     <h1>{{ invoice.corrects ? `Dobropis / Credit note ${invoice.number}` : `Faktúra / Invoice ${invoice.number}` }}</h1>
+    <p v-if="closed" class="closed">{{ closed === 'paid' ? 'Zaplatená, neplaťte znova / Paid, do not pay again' : 'Opravená dobropisom, neplaťte / Corrected by a credit note, do not pay' }}</p>
     <p v-if="invoice.corrects">Opravuje faktúru / Corrects invoice {{ invoice.corrects }}<template v-if="invoice.document.reason">: {{ invoice.document.reason }}</template></p>
     <div class="grid-2">
       <div>
@@ -87,4 +87,5 @@ const print = () => window.print();
 <style scoped>
 .invoice h2 { font-size: 0.95rem; margin-bottom: 4px; }
 .total { text-align: end; font-size: 1.1rem; }
+.closed { font-weight: 700; border: 2px solid currentColor; padding: 6px 12px; justify-self: start; }
 </style>

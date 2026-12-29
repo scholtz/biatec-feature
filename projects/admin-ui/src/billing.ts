@@ -112,7 +112,8 @@ export type Warning = 'stopped' | 'used' | 'nearly' | 'overdue';
 export const warning = computed((): Warning | null => {
   const o = overview.value;
   if (!o.offered) return null;
-  if (o.stopped) return 'stopped';
+  // With billing details the stop ends by itself, so nothing is asked for.
+  if (o.stopped && !o.account) return 'stopped';
   // Nothing free: the server has no percent to give.
   const none = o.prices.free === 0 && !o.account && o.month.requests > 0;
   if (none || (o.free_used_percent ?? 0) >= 100) return 'used';

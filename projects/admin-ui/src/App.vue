@@ -102,8 +102,8 @@ async function logout() {
     </header>
     <main>
       <p v-if="own.announcement" class="note warn" role="status">{{ own.announcement }}</p>
-      <p v-if="warning && !route.path.startsWith('/billing')" class="note" :class="warning === 'nearly' ? 'warn' : 'bad'" role="status">
-        {{ t(warnings[warning], { percent: used }) }} <RouterLink to="/billing">{{ t('billing.enter') }}</RouterLink>
+      <p v-if="warning" class="note" :class="warning === 'nearly' ? 'warn' : 'bad'" role="status">
+        {{ t(warnings[warning], { percent: used }) }} <RouterLink v-if="!route.path.startsWith('/billing')" to="/billing">{{ t('billing.enter') }}</RouterLink>
       </p>
       <RouterView :key="route.path" />
     </main>
