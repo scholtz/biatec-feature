@@ -113,7 +113,9 @@ export const warning = computed((): Warning | null => {
   const o = overview.value;
   if (!o.offered) return null;
   if (o.stopped) return 'stopped';
-  if ((o.free_used_percent ?? 0) >= 100) return 'used';
+  // Nothing free: the server has no percent to give.
+  const none = o.prices.free === 0 && !o.account && o.month.requests > 0;
+  if (none || (o.free_used_percent ?? 0) >= 100) return 'used';
   if (o.invoices.some((i) => status(i, o.invoices) === 'overdue')) return 'overdue';
   if ((o.free_used_percent ?? 0) >= 80) return 'nearly';
   return null;

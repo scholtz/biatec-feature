@@ -715,5 +715,6 @@
   "action.organization.billing": "Rechnungsangaben gespeichert",
   "action.organization.invoice_paid": "Rechnung als bezahlt markiert",
   "action.organization.invoice_credit": "Gutschrift ausgestellt",
-  "billing.confirmPaid": "Rechnung {number} über {amount} als bezahlt markieren? Das lässt sich nicht rückgängig machen."
+  "billing.confirmPaid": "Rechnung {number} über {amount} als bezahlt markieren? Das lässt sich nicht rückgängig machen.",
+  "billing.from": "Gezählt ab {date}."
 }

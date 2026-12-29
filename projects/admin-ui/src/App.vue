@@ -17,7 +17,11 @@ const router = useRouter();
 const open = ref(false);
 watch(() => route.fullPath, () => (open.value = false));
 // What cannot be loaded is tried again on the billing page, which says why.
-watch(() => state.me, () => void loadBilling().catch(() => {}), { immediate: true });
+// A load that failed is tried again on the next page.
+let failed = false;
+const billing = () => void loadBilling().then(() => (failed = false), () => (failed = true));
+watch(() => state.me, billing, { immediate: true });
+watch(() => route.path, () => failed && billing());
 const warnings = { stopped: 'billing.stopped', used: 'billing.warn100', nearly: 'billing.warn80', overdue: 'billing.overdueNote' } as const;
 const used = computed(() => (overview.value.offered ? (overview.value.free_used_percent ?? 0) : 0));
 
@@ -85,7 +89,7 @@ async function logout() {
         <RouterLink v-if="permits('organization_manage', undefined, true)" to="/mail"><Mail />{{ t('mail.title') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/usage"><ChartColumnBig />{{ t('usage.page') }}</RouterLink>
         <RouterLink v-if="permits('audit_read')" to="/audit"><ScrollText />{{ t('audit.title') }}</RouterLink>
-        <RouterLink v-if="overview.offered || all.length" to="/billing"><Receipt />{{ t('billing.title') }}</RouterLink>
+        <RouterLink v-if="overview.offered || all.length" to="/billing" :class="{ exact: route.path.startsWith('/billing') }"><Receipt />{{ t('billing.title') }}</RouterLink>
         <RouterLink v-if="showOrganization" to="/organization"><Building2 />{{ t('organization.title') }}</RouterLink>
         <a href="/api/v1/openapi.json" target="_blank" rel="noopener"><Braces />{{ t('nav.api') }}</a>
         <div class="me">

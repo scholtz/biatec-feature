@@ -710,5 +710,6 @@
   "action.organization.billing": "Data penagihan disimpan",
   "action.organization.invoice_paid": "Faktur ditandai lunas",
   "action.organization.invoice_credit": "Nota kredit diterbitkan",
-  "billing.confirmPaid": "Tandai faktur {number} sebesar {amount} sebagai lunas? Tindakan ini tidak dapat dibatalkan."
+  "billing.confirmPaid": "Tandai faktur {number} sebesar {amount} sebagai lunas? Tindakan ini tidak dapat dibatalkan.",
+  "billing.from": "Dihitung sejak {date}."
 }

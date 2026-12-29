@@ -710,5 +710,6 @@
   "action.organization.billing": "請求先情報を保存しました",
   "action.organization.invoice_paid": "請求書を支払済みにしました",
   "action.organization.invoice_credit": "クレジットノートを発行しました",
-  "billing.confirmPaid": "請求書 {number}（{amount}）を支払済みにしますか？元に戻すことはできません。"
+  "billing.confirmPaid": "請求書 {number}（{amount}）を支払済みにしますか？元に戻すことはできません。",
+  "billing.from": "{date} からの集計です。"
 }

@@ -686,7 +686,7 @@
   "billing.taxId": "Numéro fiscal (facultatif)",
   "billing.vatId": "Numéro de TVA (facultatif)",
   "billing.email": "E-mail pour les factures",
-  "billing.accept": "J’accepte au nom de l’entreprise les {terms} et ces tarifs, et j’y suis habilité.",
+  "billing.accept": "J’accepte au nom de l’entreprise {terms} et ces tarifs, et j’y suis habilité.",
   "billing.accepted": "Conditions acceptées le {date} par {name}.",
   "billing.invoices": "Factures",
   "billing.noInvoices": "Aucune facture pour le moment.",
@@ -715,5 +715,6 @@
   "action.organization.billing": "Coordonnées de facturation enregistrées",
   "action.organization.invoice_paid": "Facture marquée comme payée",
   "action.organization.invoice_credit": "Avoir émis",
-  "billing.confirmPaid": "Marquer la facture {number} de {amount} comme payée ? Cette action est irréversible."
+  "billing.confirmPaid": "Marquer la facture {number} de {amount} comme payée ? Cette action est irréversible.",
+  "billing.from": "Compté à partir du {date}."
 }

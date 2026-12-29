@@ -720,5 +720,6 @@
   "action.organization.billing": "Zapisano dane do faktury",
   "action.organization.invoice_paid": "Fakturę oznaczono jako opłaconą",
   "action.organization.invoice_credit": "Wystawiono fakturę korygującą",
-  "billing.confirmPaid": "Oznaczyć fakturę {number} na {amount} jako opłaconą? Nie można tego cofnąć."
+  "billing.confirmPaid": "Oznaczyć fakturę {number} na {amount} jako opłaconą? Nie można tego cofnąć.",
+  "billing.from": "Liczone od {date}."
 }

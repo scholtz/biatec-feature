@@ -715,5 +715,6 @@
   "action.organization.billing": "बिलिंग विवरण सहेजा गया",
   "action.organization.invoice_paid": "बिल को भुगतान हुआ चिह्नित किया गया",
   "action.organization.invoice_credit": "क्रेडिट नोट जारी किया गया",
-  "billing.confirmPaid": "{amount} के बिल {number} को भुगतान हुआ चिह्नित करें? इसे वापस नहीं लिया जा सकता।"
+  "billing.confirmPaid": "{amount} के बिल {number} को भुगतान हुआ चिह्नित करें? इसे वापस नहीं लिया जा सकता।",
+  "billing.from": "{date} से गिना जाता है।"
 }

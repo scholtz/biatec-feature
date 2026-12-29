@@ -83,12 +83,14 @@ const tone = { creditNote: '', corrected: '', paid: 'on', overdue: 'bad', open: 
     <p class="hint">{{ t('billing.hint') }}</p>
     <section class="panel pad stack">
       <div class="spread"><h2>{{ t('billing.month') }}</h2><span class="muted mono">{{ offered.month.period }}</span></div>
+      <!-- The month of the day on which the terms were accepted counts from that day. -->
+      <p v-if="!offered.month.from.endsWith('-01')" class="hint">{{ t('billing.from', { date: day(offered.month.from) }) }}</p>
       <div class="spread"><span>{{ t('billing.requests') }}</span><strong>{{ number(offered.month.requests) }}</strong></div>
       <!-- Without billing details nothing is ever charged. -->
       <div v-if="offered.account" class="spread"><span>{{ t('billing.amount') }}</span><strong>{{ money(offered.month.amount_cents) }}</strong></div>
       <template v-if="offered.free_used_percent !== null">
         <progress :value="Math.min(offered.free_used_percent, 100)" max="100" :class="{ full: offered.free_used_percent >= 80 }" :aria-label="t('billing.requests')" />
-        <p class="hint">{{ t('billing.freeUsed', { used: offered.month.requests, free: offered.prices.free }) }}</p>
+        <p class="hint">{{ t('billing.freeUsed', { used: Math.min(offered.month.requests, offered.prices.free), free: offered.prices.free }) }}</p>
       </template>
     </section>
     <section class="panel pad stack">

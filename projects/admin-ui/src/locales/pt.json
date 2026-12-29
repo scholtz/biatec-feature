@@ -686,7 +686,7 @@
   "billing.taxId": "Número fiscal (opcional)",
   "billing.vatId": "Número de IVA (opcional)",
   "billing.email": "E-mail para faturas",
-  "billing.accept": "Aceito em nome da empresa os {terms} e estes preços, e tenho poderes para o fazer.",
+  "billing.accept": "Aceito em nome da empresa {terms} e estes preços, e tenho poderes para o fazer.",
   "billing.accepted": "Condições aceites em {date} por {name}.",
   "billing.invoices": "Faturas",
   "billing.noInvoices": "Ainda não há faturas.",
@@ -715,5 +715,6 @@
   "action.organization.billing": "Dados de faturação guardados",
   "action.organization.invoice_paid": "Fatura marcada como paga",
   "action.organization.invoice_credit": "Nota de crédito emitida",
-  "billing.confirmPaid": "Marcar a fatura {number} de {amount} como paga? Não é possível anular."
+  "billing.confirmPaid": "Marcar a fatura {number} de {amount} como paga? Não é possível anular.",
+  "billing.from": "Contado desde {date}."
 }

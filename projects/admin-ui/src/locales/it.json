@@ -686,7 +686,7 @@
   "billing.taxId": "Codice fiscale (facoltativo)",
   "billing.vatId": "Partita IVA (facoltativo)",
   "billing.email": "E-mail per le fatture",
-  "billing.accept": "Accetto per l’impresa le {terms} e questi prezzi, e sono autorizzato a farlo.",
+  "billing.accept": "Accetto per l’impresa {terms} e questi prezzi, e sono autorizzato a farlo.",
   "billing.accepted": "Condizioni accettate il {date} da {name}.",
   "billing.invoices": "Fatture",
   "billing.noInvoices": "Ancora nessuna fattura.",
@@ -715,5 +715,6 @@
   "action.organization.billing": "Dati di fatturazione salvati",
   "action.organization.invoice_paid": "Fattura segnata come pagata",
   "action.organization.invoice_credit": "Nota di credito emessa",
-  "billing.confirmPaid": "Segnare come pagata la fattura {number} di {amount}? L’operazione non si può annullare."
+  "billing.confirmPaid": "Segnare come pagata la fattura {number} di {amount}? L’operazione non si può annullare.",
+  "billing.from": "Conteggio dal {date}."
 }

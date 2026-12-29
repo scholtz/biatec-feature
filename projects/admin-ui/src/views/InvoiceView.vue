@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { all, loadBilling, overview } from '../billing';
+import { all, loadBilling, overview, status } from '../billing';
 import { attempt } from '../state';
 import { t } from '../i18n';
 
 const props = defineProps<{ id: string }>();
-const invoice = computed(() => (overview.value.offered ? overview.value.invoices : all.value).find((i) => i.id === props.id));
+const among = computed(() => (overview.value.offered ? overview.value.invoices : all.value));
+const invoice = computed(() => among.value.find((i) => i.id === props.id));
+/** An invoice that must not be paid says so, also on paper. */
+const closed = computed(() => {
+  const now = invoice.value && status(invoice.value, among.value);
+  return now === 'corrected' || now === 'paid' ? now : null;
+});
 const loaded = ref(false);
 onMounted(async () => (loaded.value = await attempt(loadBilling)));
 
@@ -22,6 +28,7 @@ const print = () => window.print();
     <button v-if="invoice" class="primary" @click="print">{{ t('billing.print') }}</button>
   </div>
   <p v-if="loaded && !invoice" class="note" role="status">{{ t('notFound.title') }}</p>
+  <div v-if="closed"><span class="tag" :class="{ on: closed === 'paid' }">{{ t(`billing.${closed}`) }}</span></div>
   <article v-if="invoice" class="panel pad stack invoice" lang="sk" dir="ltr">
     <h1>{{ invoice.corrects ? `Dobropis / Credit note ${invoice.number}` : `Faktúra / Invoice ${invoice.number}` }}</h1>
     <p v-if="invoice.corrects">Opravuje faktúru / Corrects invoice {{ invoice.corrects }}<template v-if="invoice.document.reason">: {{ invoice.document.reason }}</template></p>

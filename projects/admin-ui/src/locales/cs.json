@@ -720,5 +720,6 @@
   "action.organization.billing": "Fakturační údaje uloženy",
   "action.organization.invoice_paid": "Faktura označena jako zaplacená",
   "action.organization.invoice_credit": "Vystaven dobropis",
-  "billing.confirmPaid": "Označit fakturu {number} na {amount} jako zaplacenou? Nelze to vrátit zpět."
+  "billing.confirmPaid": "Označit fakturu {number} na {amount} jako zaplacenou? Nelze to vrátit zpět.",
+  "billing.from": "Počítá se od {date}."
 }
