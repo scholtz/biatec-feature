@@ -71,6 +71,8 @@ pub async fn create_user(
     }
     let hash = hash_password(&body.password)?;
     let mut tx = app.db.begin().await?;
+    limits::lock(&mut *tx, OPERATOR, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let id = Uuid::new_v4();
     let user = UserToInsert {
         id,

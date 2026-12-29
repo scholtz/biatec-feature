@@ -2428,9 +2428,9 @@ async fn a_removed_administrator_cannot_finish_a_request() {
         let invitation = test.ok(&acme, "POST", "/invitations", json!({"role": "admin"})).await;
         let accept = json!({"invitation": invitation["invitation"]});
         test.ok(&bob, "POST", "/invitations/accept", accept).await;
-        // The rights of all three were read when they wait for their body.
-        let started = Arc::new(tokio::sync::Barrier::new(3));
-        let removed = Arc::new(tokio::sync::Barrier::new(3));
+        // The rights of all of them were read when they wait for their body.
+        let started = Arc::new(tokio::sync::Barrier::new(5));
+        let removed = Arc::new(tokio::sync::Barrier::new(5));
         let request = |method: &str, path: &str, body: Value, removes: bool| {
             let (started, removed) = (started.clone(), removed.clone());
             let direct = test.direct.clone();
@@ -2462,6 +2462,8 @@ async fn a_removed_administrator_cannot_finish_a_request() {
             request("POST", "/tokens", token, true),
             request("POST", "/projects/acme.web/sdk-keys", key, false),
             request("DELETE", "/organization", own, false),
+            request("POST", "/projects", json!({"key": "late", "name": "x"}), false),
+            request("PATCH", "/projects/acme.web", json!({"name": "taken"}), false),
         ];
         let answers = futures_join(requests.into_iter().map(|request| test.send(request))).await;
         for (status, body, _) in &answers {
@@ -2473,6 +2475,8 @@ async fn a_removed_administrator_cannot_finish_a_request() {
     }
     let keys = test.ok(&acme, "GET", "/projects/acme.web/sdk-keys", json!({})).await;
     assert_eq!(keys, json!([]));
+    let projects = test.ok(&acme, "GET", "/projects", json!({})).await;
+    assert_eq!((projects.as_array().unwrap().len(), &projects[0]["name"]), (1, &json!("Web")));
     assert_eq!(test.ok(&acme, "GET", "/tokens", json!({})).await, json!([]));
     test.fails(&acme, "DELETE", "/projects/acme.none", json!({}), "not_found").await;
 }
