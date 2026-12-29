@@ -85,8 +85,10 @@ impl Report for Session {
         .execute(&mut *self.0)
         .await?;
         let rows = sqlx::query_as(
-            "select project, count from stored_events
-             where day = cast(@today as date) and project member of (cast(? as json))",
+            "select s.project, s.count from json_table(?, '$[*]' columns (
+                 x varchar(201) character set utf8mb4 collate utf8mb4_0900_bin path '$')) i
+             straight_join stored_events s force index (primary)
+                 on s.project = i.x and s.day = cast(@today as date)",
         );
         let rows: Vec<(String, i64)> = rows.bind(Json(projects)).fetch_all(&mut *self.0).await?;
         Ok(rows.into_iter().collect())
