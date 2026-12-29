@@ -597,6 +597,7 @@
   "mail.custom": "Changed",
   "mail.subject": "Subject",
   "mail.body": "Text",
+  "mail.ignored": "This text is not sent, because it does not pass the rules below. The original text is sent instead.",
   "mail.restricted": "The text cannot contain web or e-mail addresses and has at most {max} characters.",
   "mail.placeholders": "Placeholders:",
   "mail.save": "Save",

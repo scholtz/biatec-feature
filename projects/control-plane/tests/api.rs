@@ -1557,6 +1557,10 @@ async fn an_organization_changes_the_texts_of_its_messages() {
     };
     tx.save_template(&old).await.unwrap();
     tx.commit().await.unwrap();
+    let shown = test.ok(&acme, "GET", "/mail-templates", none.clone()).await;
+    let shown = shown["templates"].as_array().unwrap().iter();
+    let ignored: Vec<_> = shown.filter(|t| t["ignored"] == true).map(|t| &t["language"]).collect();
+    assert_eq!(ignored, [&json!("cs")]);
     test.ok(&acme, "POST", "/invitations", invite("eva@example.com", "cs")).await;
     let sent = test.mail.sent().pop().unwrap();
     assert!(sent.subject.contains("vás zve do organizace acme"), "{}", sent.subject);

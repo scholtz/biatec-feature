@@ -602,6 +602,7 @@
   "mail.custom": "Zmienione",
   "mail.subject": "Temat",
   "mail.body": "Tekst",
+  "mail.ignored": "Ten tekst nie jest wysyłany, ponieważ nie spełnia poniższych zasad. Zamiast niego wysyłany jest tekst oryginalny.",
   "mail.restricted": "Tekst nie może zawierać adresów internetowych ani e-mail i ma najwyżej {max} znaków.",
   "mail.placeholders": "Symbole:",
   "mail.save": "Zapisz",

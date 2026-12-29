@@ -597,6 +597,7 @@
   "mail.custom": "Alterado",
   "mail.subject": "Assunto",
   "mail.body": "Texto",
+  "mail.ignored": "Este texto não é enviado porque não cumpre as regras abaixo. Em vez dele é enviado o texto original.",
   "mail.restricted": "O texto não pode conter endereços web ou de e-mail e tem no máximo {max} caracteres.",
   "mail.placeholders": "Marcadores:",
   "mail.save": "Guardar",

@@ -592,6 +592,7 @@
   "mail.custom": "変更済み",
   "mail.subject": "件名",
   "mail.body": "本文",
+  "mail.ignored": "この本文は下記のルールを満たしていないため送信されません。代わりに元の本文が送信されます。",
   "mail.restricted": "本文には Web アドレスやメールアドレスを含めることはできず、最大 {max} 文字です。",
   "mail.placeholders": "置換項目:",
   "mail.save": "保存",

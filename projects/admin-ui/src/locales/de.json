@@ -597,6 +597,7 @@
   "mail.custom": "Geändert",
   "mail.subject": "Betreff",
   "mail.body": "Text",
+  "mail.ignored": "Dieser Text wird nicht gesendet, weil er die Regeln unten nicht erfüllt. Stattdessen wird der ursprüngliche Text gesendet.",
   "mail.restricted": "Der Text darf keine Web- oder E-Mail-Adressen enthalten und hat höchstens {max} Zeichen.",
   "mail.placeholders": "Platzhalter:",
   "mail.save": "Speichern",

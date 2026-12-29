@@ -25,6 +25,8 @@ struct Template {
     body: String,
     /// The organization has changed it.
     custom: bool,
+    /// It is changed, but the text of the program is sent: it does not pass the rules.
+    ignored: bool,
 }
 
 #[derive(Serialize)]
@@ -50,8 +52,12 @@ pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<T
                 Some(own) => Text { subject: own.subject.clone(), body: own.body.clone() },
                 None => templates::default_text(kind, language),
             };
-            let (subject, body, custom) = (text.subject, text.body, own.is_some());
-            all.push(Template { kind: kind.name, language, subject, body, custom });
+            let custom = own.is_some();
+            let ignored = custom
+                && restricted(&principal.organization)
+                && templates::check_restricted(kind, &text).is_err();
+            let Text { subject, body } = text;
+            all.push(Template { kind: kind.name, language, subject, body, custom, ignored });
         }
     }
     let placeholders =

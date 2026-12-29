@@ -592,6 +592,7 @@
   "mail.custom": "변경됨",
   "mail.subject": "제목",
   "mail.body": "본문",
+  "mail.ignored": "이 본문은 아래 규칙에 맞지 않아 전송되지 않습니다. 대신 원래 본문이 전송됩니다.",
   "mail.restricted": "본문에는 웹 주소나 이메일 주소를 넣을 수 없으며 최대 {max}자입니다.",
   "mail.placeholders": "자리 표시자:",
   "mail.save": "저장",
