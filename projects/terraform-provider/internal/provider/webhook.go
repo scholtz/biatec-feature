@@ -5,6 +5,7 @@ import (
 	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -136,7 +137,32 @@ func (r *webhooks) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		})...)
 		return
 	}
+	wanted, diagnostics := webhookReach(ctx, state.Projects)
+	resp.Diagnostics.Append(diagnostics...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := hidden(ctx, r.client, wanted); err != nil {
+		refused(&resp.Diagnostics, "Webhook "+state.Name.ValueString(), err)
+		return
+	}
 	resp.State.RemoveResource(ctx)
+}
+
+// webhookReach is what a token has to cover to see a webhook. A webhook belongs to an
+// organization, which only the projects that it is limited to name. One without them cannot be
+// told apart between organizations.
+func webhookReach(ctx context.Context, projects types.Set) (reach, diag.Diagnostics) {
+	var names []string
+	var diagnostics diag.Diagnostics
+	if !projects.IsNull() && !projects.IsUnknown() {
+		diagnostics = projects.ElementsAs(ctx, &names, false)
+	}
+	wanted := reach{what: "the webhook", covers: func(grant) bool { return true }}
+	if len(names) > 0 {
+		wanted.project = names[0]
+	}
+	return wanted, diagnostics
 }
 
 func (r *webhooks) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -170,13 +196,19 @@ func (r *webhooks) Update(ctx context.Context, req resource.UpdateRequest, resp 
 }
 
 func (r *webhooks) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	var id types.String
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("id"), &id)...)
+	var state webhookModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.Call(ctx, "DELETE", api.Path("webhooks", id.ValueString()), nil, nil); err != nil && !api.IsNotFound(err) {
-		refused(&resp.Diagnostics, "Webhook", err)
+	wanted, diagnostics := webhookReach(ctx, state.Projects)
+	resp.Diagnostics.Append(diagnostics...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := r.client.Call(ctx, "DELETE", api.Path("webhooks", state.ID.ValueString()), nil, nil)
+	if err := deleted(ctx, r.client, err, wanted); err != nil {
+		refused(&resp.Diagnostics, "Webhook "+state.Name.ValueString(), err)
 	}
 }
 

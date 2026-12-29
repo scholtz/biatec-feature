@@ -334,6 +334,30 @@ test('a role of the organization: defined, given, changed and deleted', { timeou
   await defined.waitFor({ state: 'detached' });
 });
 
+test('only invitations within one’s own rights can be revoked', { timeout: 60_000 }, async () => {
+  const admin = await Session.login('admin', adminPassword);
+  const role = unique('team');
+  await admin.call('PUT', `/custom-roles/${role}`, { permissions: ['members_manage'] });
+  const member = { username: unique('member'), password: 'a-long-test-password' };
+  await admin.call('POST', '/users', member);
+  const { id } = (await admin.call('GET', '/users')).find((u) => u.username === member.username);
+  const binding = await admin.call('POST', '/role-bindings', { user_id: id, custom_role: role });
+  const made = [];
+  for (const given of ['admin', 'viewer']) made.push((await admin.call('POST', '/invitations', { role: given, project })).id);
+
+  const theirs = await signIn(member.username, member.password);
+  await theirs.goto(`${base}/access`);
+  const row = (name) => theirs.getByRole('row').filter({ hasText: project }).filter({ has: theirs.getByRole('cell', { name, exact: true }) });
+  await row('Viewer').getByRole('button', { name: 'Revoke' }).waitFor();
+  await row('Admin').waitFor();
+  assert.equal(await row('Admin').getByRole('button', { name: 'Revoke' }).count(), 0);
+  await theirs.context().close();
+
+  for (const invitation of made) await admin.call('DELETE', `/invitations/${invitation}`);
+  await admin.call('DELETE', `/role-bindings/${binding.id}`);
+  await admin.call('DELETE', `/custom-roles/${role}`);
+});
+
 test('a webhook with a test message', { timeout: 150_000 }, async () => {
   const messages = [];
   let answer = 204;

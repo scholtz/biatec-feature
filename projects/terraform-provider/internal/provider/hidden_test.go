@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
 	"github.com/scholtz/biatec-feature/projects/terraform-provider/internal/api"
 )
 
@@ -59,5 +61,30 @@ func TestHidden(t *testing.T) {
 	}
 	if err := deleted(context.Background(), limited, missing, inProject("blog")); err == nil {
 		t.Error("a hidden resource counts as deleted")
+	}
+}
+
+func TestWebhookReach(t *testing.T) {
+	everywhere := grants(`[{"project":null,"environment":null}]`)
+	for name, c := range map[string]struct {
+		projects []string
+		hidden   bool
+	}{
+		"of the own organization": {[]string{"shop"}, false},
+		"of another organization": {[]string{"acme.shop"}, true},
+		// Nothing tells whose it is.
+		"of all projects": {nil, false},
+	} {
+		set, problems := types.SetValueFrom(context.Background(), types.StringType, nonNil(c.projects))
+		if problems.HasError() {
+			t.Fatal(problems)
+		}
+		wanted, problems := webhookReach(context.Background(), set)
+		if problems.HasError() {
+			t.Fatal(problems)
+		}
+		if err := hidden(context.Background(), everywhere, wanted); (err != nil) != c.hidden {
+			t.Error(name, err)
+		}
 	}
 }

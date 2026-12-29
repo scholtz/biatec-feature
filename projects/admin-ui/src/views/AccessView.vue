@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Binding, CustomRole, Invitation, Role, User } from '../api';
-import { attempt, getNew, isOperator, notify, permits, state } from '../state';
+import { attempt, can, getNew, isOperator, notify, permits, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import TokensPanel from '../components/TokensPanel.vue';
@@ -91,7 +91,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <div class="scroll"><table>
       <thead><tr><th>{{ t('common.role') }}</th><th>{{ t('common.project') }}</th><th>{{ t('common.who') }}</th><th>{{ t('access.expires') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="i in invitations" :key="i.id"><td>{{ t(`role.${i.role}`) }}</td><td>{{ i.project ?? t('common.allProjects') }}</td><td>{{ i.created_by }}</td><td>{{ time(i.expires_at) }}</td><td class="actions"><button class="quiet" @click="remove(`/invitations/${i.id}`, t('invitation.confirmRevoke'))">{{ t('common.revoke') }}</button></td></tr>
+        <tr v-for="i in invitations" :key="i.id"><td>{{ t(`role.${i.role}`) }}</td><td>{{ i.project ?? t('common.allProjects') }}</td><td>{{ i.created_by }}</td><td>{{ time(i.expires_at) }}</td><td class="actions"><button v-if="can(i.role, i.project ?? undefined)" class="quiet" @click="remove(`/invitations/${i.id}`, t('invitation.confirmRevoke'))">{{ t('common.revoke') }}</button></td></tr>
         <tr v-if="!invitations.length"><td colspan="5" class="muted">{{ t('invitation.empty') }}</td></tr>
       </tbody>
     </table></div>
