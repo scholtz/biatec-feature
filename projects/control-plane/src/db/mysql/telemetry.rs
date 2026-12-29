@@ -60,15 +60,14 @@ impl Report for Session {
     }
 
     async fn keep_projects(&mut self, projects: &[&str]) -> Result<BTreeMap<String, String>> {
-        // In the order of the list, as this takes locks.
-        let mut kept = BTreeMap::new();
-        for project in projects {
-            let row =
-                sqlx::query_scalar("select organization from projects where `key` = ? for share");
-            let owner: Option<String> = row.bind(project).fetch_optional(&mut *self.0).await?;
-            kept.extend(owner.map(|owner| ((*project).to_owned(), owner)));
-        }
-        Ok(kept)
+        // Locks them in the order of the list. With another plan it could lock all projects.
+        let rows = sqlx::query_as(
+            "select p.`key`, p.organization from json_table(?, '$[*]' columns (
+                 x varchar(201) character set utf8mb4 collate utf8mb4_0900_bin path '$')) i
+             straight_join projects p force index (primary) on p.`key` = i.x for share of p",
+        );
+        let rows: Vec<(String, String)> = rows.bind(Json(projects)).fetch_all(&mut *self.0).await?;
+        Ok(rows.into_iter().collect())
     }
 
     async fn stored_today(&mut self, projects: &[&str]) -> Result<BTreeMap<String, i64>> {
@@ -86,23 +85,29 @@ impl Report for Session {
         .execute(&mut *self.0)
         .await?;
         let rows = sqlx::query_as(
-            "select project, count from stored_events
-             where day = cast(@today as date) and project member of (cast(? as json))",
+            "select s.project, s.count from json_table(?, '$[*]' columns (
+                 x varchar(201) character set utf8mb4 collate utf8mb4_0900_bin path '$')) i
+             straight_join stored_events s force index (primary)
+                 on s.project = i.x and s.day = cast(@today as date)",
         );
         let rows: Vec<(String, i64)> = rows.bind(Json(projects)).fetch_all(&mut *self.0).await?;
         Ok(rows.into_iter().collect())
     }
 
     async fn count_stored(&mut self, added: &BTreeMap<String, i64>) -> Result<()> {
-        // One statement for each: with a join, MySQL may read a small table from start to end
-        // and lock the rows of all other projects.
-        for (project, count) in added {
-            let row = sqlx::query(
-                "update stored_events set count = count + ?
-                 where project = ? and day = cast(@today as date)",
-            );
-            row.bind(count).bind(project).execute(&mut *self.0).await?;
-        }
+        // An insert finds each row by its key: with a join, MySQL may read a small table from
+        // start to end and lock the rows of all other projects. The rows exist already.
+        sqlx::query(
+            "insert into stored_events (project, day, count)
+             select i.project, cast(@today as date), i.added from json_table(?, '$[*]' columns (
+                 project varchar(201) character set utf8mb4 collate utf8mb4_0900_bin
+                     path '$.project',
+                 added bigint path '$.added')) i
+             order by i.project on duplicate key update count = stored_events.count + i.added",
+        )
+        .bind(table(added, |(project, added)| json!({ "project": project, "added": added })))
+        .execute(&mut *self.0)
+        .await?;
         Ok(())
     }
 

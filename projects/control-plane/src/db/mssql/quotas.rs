@@ -77,6 +77,30 @@ impl Session {
         .await?;
         Ok(())
     }
+
+    /// `lock_name` of each, in this order. One round trip for many, though not for all: the
+    /// client does not wait for a statement for ever.
+    pub(super) async fn lock_names(&mut self, names: &[String]) -> Result<()> {
+        for chunk in names.chunks(super::telemetry::ROWS) {
+            // A cursor reads the list once. `json_value` would read it again for each name.
+            sql("set nocount on;
+                declare @time int = @@lock_timeout, @result int, @name nvarchar(255);
+                declare names cursor local fast_forward for
+                    select value from openjson(@P1) order by cast([key] as int);
+                open names;
+                fetch next from names into @name;
+                while @@fetch_status = 0
+                begin
+                    exec @result = sp_getapplock @name, 'Exclusive', 'Transaction', @time;
+                    if @result < 0 throw 50002, 'a lock took too long', 1;
+                    fetch next from names into @name;
+                end")
+            .bind(Json(chunk))
+            .run(&mut self.db)
+            .await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
