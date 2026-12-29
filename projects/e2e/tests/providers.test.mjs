@@ -204,7 +204,8 @@ test('web provider: visibility, caching and live updates', async () => {
     return response;
   };
   const provider = new OFREPWebProvider({
-    baseUrl: edge[1], fetchImplementation, pollInterval: 1000, cacheMode: 'disabled',
+    // Without polling: the change has to come from the event stream.
+    baseUrl: edge[1], fetchImplementation, pollInterval: 0, cacheMode: 'disabled',
     headers: [['Authorization', `Bearer ${keys.client}`]],
   });
   await WebOpenFeature.setContext({ targetingKey: 'u', user: { email: 'x@corp.io' } });
