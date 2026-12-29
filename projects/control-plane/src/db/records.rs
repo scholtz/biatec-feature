@@ -42,6 +42,7 @@ macro_rules! records {
                 optional { allocation };
             ExperimentState { id, environment, flag, control_variant, status };
             ExperimentSummary { units } flatten { experiment };
+            Evaluation { flag, environment, day };
             FlagRecord { project, key, flag_type, kind, description, owner,
                 client_visible, archived, version, created_at, updated_at }
                 lists { tags }

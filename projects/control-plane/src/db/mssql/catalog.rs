@@ -170,6 +170,17 @@ impl Catalog for SqlServer {
         rows.bind(project).all(&mut self.connection().await?).await
     }
 
+    async fn last_evaluations(&self, project: &str) -> Result<Vec<Evaluation>> {
+        let rows =
+            sql("select f.[key] as flag, u.environment, convert(nchar(10), max(u.day), 23) as day
+             from flags f join usage u on u.project = f.project
+                 and u.flag = cast(cast(f.[key] collate Latin1_General_100_BIN2_UTF8
+                     as varchar(600)) as varbinary(600))
+             where f.project = @P1 and u.environment in (select [key] from environments)
+             group by f.[key], u.environment");
+        rows.bind(project).all(&mut self.connection().await?).await
+    }
+
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>> {
         let rows = sql("select environment, variant, convert(nchar(10), day, 23) as day, count
              from usage u where project = @P1 and flag = @P2

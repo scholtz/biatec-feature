@@ -1778,6 +1778,57 @@ async fn a_flag_and_its_environment_are_deleted_at_the_same_moment() {
     }
 }
 
+#[tokio::test]
+async fn the_last_evaluation_is_only_that_of_environments_one_sees() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let part = json!({"project": "shop", "environment": "development"});
+    let user = test.user(&admin, "part", "viewer", part).await;
+    let usage = NewUsage {
+        project: "shop".into(),
+        flag: "checkout".into(),
+        variant: "on".into(),
+        count: 1,
+    };
+    let day = async |who: &User| {
+        let flags = test.ok(who, "GET", "/projects/shop/flags", json!({})).await;
+        flags[0]["last_evaluated"].clone()
+    };
+    for (environment, seen) in [("production", false), ("development", true)] {
+        let mut report = test.app.db.report().await.unwrap();
+        report.add_usage(environment, std::slice::from_ref(&usage)).await.unwrap();
+        report.commit().await.unwrap();
+        assert!(day(&admin).await.is_string());
+        assert_eq!(day(&user).await.is_string(), seen, "{environment}");
+    }
+}
+
+#[tokio::test]
+async fn an_import_over_the_limit_of_the_day_stores_nothing() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    furnish(&test, &acme, "acme.web").await;
+    let base = "/projects/acme.web/experiments/secret-experiment";
+    test.ok(&acme, "POST", &format!("{base}/start"), json!({})).await;
+    let events = json!({"events": [{"event": "buy", "targeting_key": "a",
+        "at": "2020-01-01T00:00:00Z"}]});
+    let import = format!("{base}/metrics");
+    let stored = "select count(*) from metric_events";
+    test.ok(&acme, "POST", &import, events.clone()).await;
+    let before = test.direct.number(stored).await;
+    assert!(before > 0);
+    // Doubles the entries of today until they are over the limit.
+    for _ in 0..11 {
+        test.direct
+            .run("insert into audit (organization, actor, action, target, quota)
+                  select organization, actor, action, target, quota from audit where organization = 'acme'")
+            .await
+            .unwrap();
+    }
+    test.fails(&acme, "POST", &import, events, "conflict").await;
+    assert_eq!(test.direct.number(stored).await, before);
+}
+
 /// Another person with an organization of their own, which has one project.
 async fn stranger(test: &Test, admin: &User, name: &str) -> User {
     test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;

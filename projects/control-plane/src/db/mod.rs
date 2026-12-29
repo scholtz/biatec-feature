@@ -52,9 +52,9 @@ pub use billing::{
 };
 pub use catalog::{
     AuditFilter, AuditRecord, Catalog, ChangeRequestRecord, EdgeKeyRecord, EdgeRecord,
-    EnvironmentSummary, ExperimentSummary, FlagState, FlagSummary, InvitationRecord, MemberRecord,
-    Membership, OrganizationSummary, ProjectSummary, RoleBinding, SdkKeyRecord, TokenRecord,
-    UsageRecord, UserRecord,
+    EnvironmentSummary, Evaluation, ExperimentSummary, FlagState, FlagSummary, InvitationRecord,
+    MemberRecord, Membership, OrganizationSummary, ProjectSummary, RoleBinding, SdkKeyRecord,
+    TokenRecord, UsageRecord, UserRecord,
 };
 pub use driver::TALKATIVE;
 pub use error::{Error, Result};

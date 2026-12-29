@@ -62,7 +62,18 @@ pub async fn list(
         let (enabled, version) = (state.enabled, state.version);
         environments.insert(state.environment, FlagState { enabled, version });
     }
-    let flags = flags.into_iter().map(|flag| {
+    // Only of the environments that the caller sees.
+    let mut last: BTreeMap<String, String> = BTreeMap::new();
+    for evaluation in app.db.last_evaluations(&project).await? {
+        if principal.sees(&project, &evaluation.environment) {
+            let day = last.entry(evaluation.flag).or_default();
+            if evaluation.day > *day {
+                *day = evaluation.day;
+            }
+        }
+    }
+    let flags = flags.into_iter().map(|mut flag| {
+        flag.last_evaluated = last.remove(&flag.flag.key);
         let environments = states.remove(&flag.flag.key).unwrap_or_default();
         FlagWithStates { flag, environments }
     });

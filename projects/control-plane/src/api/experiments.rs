@@ -469,16 +469,8 @@ pub async fn import(
             timestamp_ms,
         });
     }
-    // The store has its own transaction, and this one must not hold a connection meanwhile.
-    drop(tx);
-    let request = ReportEventsRequest { metrics, ..Default::default() };
-    // Another project or experiment can use the same number, and edges share the table.
-    let batch = body.batch.map_or_else(Uuid::new_v4, |batch| {
-        let hash = biatec_proto::sha256(format!("{project}\0{key}\0{batch}"));
-        Uuid::from_slice(&hash[..16]).unwrap_or(batch)
-    });
-    crate::events::store(&*app.db, batch, &state.environment, request).await?;
-    let mut tx = app.db.begin().await?;
+    // Recorded first: an import over the limit of the day must not be stored. The store has
+    // its own transaction, and this one must not hold a connection meanwhile.
     let entry = AuditEntry {
         actor: &principal.name,
         action: "experiment.import",
@@ -489,5 +481,12 @@ pub async fn import(
     };
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
+    let request = ReportEventsRequest { metrics, ..Default::default() };
+    // Another project or experiment can use the same number, and edges share the table.
+    let batch = body.batch.map_or_else(Uuid::new_v4, |batch| {
+        let hash = biatec_proto::sha256(format!("{project}\0{key}\0{batch}"));
+        Uuid::from_slice(&hash[..16]).unwrap_or(batch)
+    });
+    crate::events::store(&*app.db, batch, &state.environment, request).await?;
     Ok(StatusCode::ACCEPTED)
 }
