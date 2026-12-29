@@ -28,6 +28,7 @@
   "UserOrGroupRequired": "ユーザーまたはグループのどちらか一方を指定してください",
   "LastAdministrator": "最後の管理者です",
   "RoleInUse": "このロールはまだ {count} 人またはグループに付与されています。先に外してください",
+  "RoleChanged": "その間に他の人がこのロールを変更または削除しました",
   "OperatorRequired": "この操作はこのインストールの運用者だけが行えます",
   "PersonRequired": "この操作はサインインしたユーザーだけが行えます。トークンでは行えません",
   "SignUpClosed": "このインストールでは新しい組織を受け付けていません",

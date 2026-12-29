@@ -668,7 +668,6 @@
   "roles.saved": "Role uložena",
   "roles.confirmDelete": "Smazat tuto roli? Jde to, jen pokud ji nikdo nemá.",
   "roles.beyond": "Tato role má oprávnění, která nemáte.",
-  "roles.exists": "Role s tímto názvem už existuje.",
   "action.custom_role.save": "Role definována",
   "action.custom_role.delete": "Role smazána",
   "billing.title": "Fakturace",

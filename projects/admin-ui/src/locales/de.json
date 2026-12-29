@@ -663,7 +663,6 @@
   "roles.saved": "Rolle gespeichert",
   "roles.confirmDelete": "Diese Rolle löschen? Das geht nur, wenn sie niemand hat.",
   "roles.beyond": "Diese Rolle hat Berechtigungen, die Sie nicht haben.",
-  "roles.exists": "Eine Rolle mit diesem Namen gibt es schon.",
   "action.custom_role.save": "Rolle definiert",
   "action.custom_role.delete": "Rolle gelöscht",
   "billing.title": "Abrechnung",

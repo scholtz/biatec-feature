@@ -62,6 +62,19 @@ pub struct RoleDefinition {
     description: String,
     /// At least one. Reading needs no permission, as any role in a project lets people read it.
     permissions: Vec<Permission>,
+    /// Only create: refused when there is a role with this name.
+    #[serde(default)]
+    new: bool,
+    /// Only change: refused when the role no longer is like this, because somebody else has
+    /// changed or deleted it in the meantime.
+    replaces: Option<Previous>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Previous {
+    description: String,
+    permissions: Vec<Permission>,
 }
 
 /// The name has lowercase letters, digits and dashes, and starts with a letter.
@@ -104,6 +117,22 @@ pub async fn save(
     let known = tx.defined_roles(&principal.organization).await?;
     let before = known.iter().find(|role| role.name == name);
     let new = before.is_none();
+    if body.new && !new {
+        return Err(Error::Conflict(Message::AlreadyExists));
+    }
+    if let Some(replaces) = &body.replaces {
+        let same = match before {
+            Some(role) => {
+                role.description == replaces.description
+                    && permissions_of(role.permissions.clone())?
+                        == Permissions::of(&replaces.permissions)
+            }
+            None => false,
+        };
+        if !same {
+            return Err(Error::Conflict(Message::RoleChanged));
+        }
+    }
     let old = match before {
         Some(old) => permissions_of(old.permissions.clone())?,
         None => Permissions::NONE,

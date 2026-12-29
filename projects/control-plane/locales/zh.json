@@ -28,6 +28,7 @@
   "UserOrGroupRequired": "必须指定用户或组，且只能指定其一",
   "LastAdministrator": "这是最后一位管理员",
   "RoleInUse": "此角色仍授予 {count} 个人或组；请先将其收回",
+  "RoleChanged": "其他人在此期间更改或删除了此角色",
   "OperatorRequired": "只有此安装的运营者才能执行此操作",
   "PersonRequired": "只有已登录的用户才能执行此操作，令牌不行",
   "SignUpClosed": "此安装不接受新组织",

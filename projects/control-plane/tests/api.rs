@@ -2200,6 +2200,23 @@ async fn actions_on_items_of_another_environment_do_not_find_them() {
 }
 
 #[tokio::test]
+async fn a_role_is_not_replaced_by_what_somebody_did_not_see() {
+    let (test, admin) = Test::new().await;
+    let path = "/custom-roles/auditor";
+    let audit = json!({"permissions": ["audit_read"]});
+    let change = |replaces: &Value| json!({"permissions": ["flags_write"], "replaces": replaces});
+    let seen = json!({"description": "", "permissions": ["audit_read"]});
+    test.fails(&admin, "PUT", path, change(&seen), "conflict").await;
+    let create = json!({"permissions": ["audit_read"], "new": true});
+    test.ok(&admin, "PUT", path, create.clone()).await;
+    test.fails(&admin, "PUT", path, create, "conflict").await;
+    test.ok(&admin, "PUT", path, change(&seen)).await;
+    test.fails(&admin, "PUT", path, change(&seen), "conflict").await;
+    // Without either, as before.
+    test.ok(&admin, "PUT", path, audit).await;
+}
+
+#[tokio::test]
 async fn the_operator_can_block_an_organization() {
     let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;

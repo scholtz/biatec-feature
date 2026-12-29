@@ -28,6 +28,7 @@
   "UserOrGroupRequired": "pengguna atau grup wajib diisi, salah satu saja",
   "LastAdministrator": "ini administrator terakhir",
   "RoleInUse": "peran ini masih dimiliki {count} orang atau grup; cabut dari mereka terlebih dahulu",
+  "RoleChanged": "orang lain telah mengubah atau menghapus peran ini sementara itu",
   "OperatorRequired": "hanya operator instalasi ini yang dapat melakukannya",
   "PersonRequired": "hanya orang yang sudah masuk yang dapat melakukannya, bukan token",
   "SignUpClosed": "instalasi ini tidak menerima organisasi baru",

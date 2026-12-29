@@ -289,7 +289,7 @@ test('a role of the organization: defined, given, changed and deleted', { timeou
   await form.getByRole('textbox').first().fill(other);
   await page.getByLabel('Change flags').check();
   await page.getByRole('button', { name: 'Save role' }).click();
-  await page.getByText('A role with this name exists already').waitFor();
+  await page.getByText(/already exists/i).waitFor();
   await form.getByRole('button', { name: 'Close' }).click();
   const kept = (await admin.call('GET', '/custom-roles')).find((r) => r.name === other);
   assert.deepEqual(kept.permissions, ['audit_read']);
@@ -310,6 +310,11 @@ test('a role of the organization: defined, given, changed and deleted', { timeou
   // A change applies to everybody who has the role.
   const defined = page.getByRole('row').filter({ hasText: role }).filter({ has: page.getByRole('button', { name: 'Change role' }) });
   await defined.getByRole('button', { name: 'Change role' }).click();
+  // Somebody else is quicker: the dialog shows their change, and saving works then.
+  await admin.call('PUT', `/custom-roles/${role}`, { description: 'By another', permissions: ['flags_write'] });
+  await page.getByRole('button', { name: 'Save role' }).click();
+  await page.getByText(/changed or deleted this role/i).waitFor();
+  await until('their change', async () => (await page.getByRole('dialog').getByRole('textbox').last().inputValue()) === 'By another');
   await page.getByLabel('Read the audit log').check();
   await page.getByLabel('Change flags').uncheck();
   await page.getByRole('button', { name: 'Save role' }).click();
