@@ -7,6 +7,7 @@ mod access;
 mod billing;
 mod experiments;
 mod flags;
+pub(crate) use flags::scope;
 mod installation;
 mod mail;
 mod mcp;

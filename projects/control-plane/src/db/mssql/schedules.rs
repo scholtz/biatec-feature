@@ -35,7 +35,7 @@ impl Schedules for Session {
     }
 
     async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
-        let row = sql("select top (1) id, project, title, changes, series, approved, author
+        let row = sql("select top (1) id, project, title, changes, series, approved, author_id, person, author
              from scheduled_changes with (updlock, readpast, rowlock)
              where project = @P1 and status = 'waiting' and due_at <= sysutcdatetime()
              order by due_at, id");

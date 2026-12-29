@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 
+use crate::api::scope;
+use crate::auth::{OPERATOR, Permission, Principal};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
-use crate::db::{Database, DueSchedule};
+use crate::db::{Database, DueSchedule, Transaction};
 use crate::error::{Error, Result};
+use crate::messages::{Message, Part};
 
 const IDLE: Duration = Duration::from_secs(10);
 
@@ -50,7 +53,11 @@ impl Scheduler {
         let approval = if due.approved { Approval::Given } else { Approval::Missing };
         let actor = format!("{} (scheduled)", due.author);
         let changes = due.changes.clone();
-        match execute(&mut *tx, &actor, &project, changes, approval).await {
+        let applied = async {
+            require_author(&mut *tx, &due).await?;
+            execute(&mut *tx, &actor, &project, changes, approval).await
+        };
+        match applied.await {
             Ok(()) => {
                 tx.settle_schedule(due.id, "applied", None).await?;
                 let entry = AuditEntry {
@@ -99,4 +106,33 @@ impl Scheduler {
         warn!(schedule = %due.id, project = %due.project, %reason, "scheduled change failed");
         Ok(())
     }
+}
+
+/// Whoever scheduled a change still has the right to make it: a change does not outlast the
+/// rights of its author.
+async fn require_author(tx: &mut dyn Transaction, due: &DueSchedule) -> Result<()> {
+    let organization = tx.owner_of(&due.project).await?.unwrap_or_else(|| OPERATOR.into());
+    // Nobody changes roles until this is committed. Projects are locked first.
+    tx.lock_organization(&organization).await?;
+    let author = Principal {
+        id: due.author_id.clone(),
+        person: due.person.clone(),
+        name: due.author.clone(),
+        organization,
+        grants: vec![],
+        projects: vec![],
+        turn: None,
+    };
+    let lost = || Error::Forbidden(Message::RoleRequired { role: Part::from(Message::RoleEditor) });
+    for change in &due.changes {
+        let allowed = author
+            .still_permitted(tx, Permission::FlagsWrite, Some(&due.project), scope(change))
+            .await;
+        // Removed, disabled, or the token is revoked.
+        allowed.map_err(|error| match error {
+            Error::Unauthorized => lost(),
+            other => other,
+        })?;
+    }
+    Ok(())
 }

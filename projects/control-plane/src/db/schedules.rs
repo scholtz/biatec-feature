@@ -56,6 +56,9 @@ pub struct DueSchedule {
     pub changes: Vec<Change>,
     pub series: Option<Uuid>,
     pub approved: bool,
+    /// Who scheduled it, `user:…` or `token:…`, and the person behind it, as in `Principal`.
+    pub author_id: String,
+    pub person: Option<String>,
     pub author: String,
 }
 
