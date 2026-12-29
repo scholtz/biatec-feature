@@ -2126,6 +2126,46 @@ async fn administrators_of_a_part_create_its_keys() {
 }
 
 #[tokio::test]
+async fn actions_on_items_of_another_environment_do_not_find_them() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let part = json!({"project": "shop", "environment": "staging"});
+    let user = test.user(&admin, "part", "admin", part).await;
+
+    let key = json!({"environment": "production", "kind": "client", "name": "x"});
+    let key = test.ok(&admin, "POST", "/projects/shop/sdk-keys", key).await;
+    let key = format!("/projects/shop/sdk-keys/{}", key["id"].as_str().unwrap());
+    test.fails(&user, "DELETE", &key, json!({}), "not_found").await;
+
+    let changes = json!([{"kind": "flag_config", "flag": "checkout", "environment": "production",
+        "version": 0, "config": on()}]);
+    let proposal = json!({"title": "on", "changes": changes});
+    let requests = "/projects/shop/change-requests";
+    let request = test.ok(&admin, "POST", requests, proposal.clone()).await;
+    let request = format!("{requests}/{}", request["id"].as_str().unwrap());
+    for decision in ["approve", "reject"] {
+        let path = format!("{request}/{decision}");
+        test.fails(&user, "POST", &path, json!({}), "conflict").await;
+        let (_, answer) = test.call(&user, "POST", &path, json!({})).await;
+        assert!(!answer.to_string().contains("production"), "{answer}");
+    }
+
+    let schedules = "/projects/shop/schedules";
+    let mut later = proposal;
+    later["at"] = json!(test.in_hours(1));
+    later["changes"][0]["environment"] = json!("development");
+    let schedule = test.ok(&admin, "POST", schedules, later).await;
+    let schedule = format!("{schedules}/{}", schedule["id"].as_str().unwrap());
+    test.fails(&user, "DELETE", &schedule, json!({}), "conflict").await;
+    let (_, answer) = test.call(&user, "DELETE", &schedule, json!({})).await;
+    assert!(!answer.to_string().contains("development"), "{answer}");
+
+    test.ok(&admin, "POST", &format!("{request}/reject"), json!({})).await;
+    test.ok(&admin, "DELETE", &schedule, json!({})).await;
+    test.ok(&admin, "DELETE", &key, json!({})).await;
+}
+
+#[tokio::test]
 async fn the_operator_can_block_an_organization() {
     let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;

@@ -110,6 +110,9 @@ func (r *flagEnvironments) read(ctx context.Context, m flagEnvironmentModel) (ve
 	}
 	found, ok := record.Environments[m.Environment.ValueString()]
 	if !ok {
+		if err := hidden(ctx, r.client, m.Project.ValueString(), m.Environment.ValueString()); err != nil {
+			return found, record, err
+		}
 		return found, record, &api.Error{Status: 404, Message: "Environment not found"}
 	}
 	return found, record, nil

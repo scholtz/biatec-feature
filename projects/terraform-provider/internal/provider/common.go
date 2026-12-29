@@ -82,6 +82,31 @@ func text(description string) schema.StringAttribute {
 	}
 }
 
+// hidden is the error for a resource that the API does not show, when the reason may be that
+// the token cannot see the environment. Without it a plan would take the resource for deleted
+// and create it again. An empty environment stands for one that is not known, as after an
+// import: then the token has to see them all. It is nil when the token can see it.
+func hidden(ctx context.Context, client api.Client, project, environment string) error {
+	var me struct {
+		Grants []struct{ Project, Environment *string }
+	}
+	if err := client.Call(ctx, "GET", api.Path("me"), nil, &me); err != nil {
+		return err
+	}
+	for _, grant := range me.Grants {
+		if (grant.Project == nil || *grant.Project == project) &&
+			(grant.Environment == nil || *grant.Environment == environment) {
+			return nil
+		}
+	}
+	what := "the environment " + environment
+	if environment == "" {
+		what = "every environment of the project " + project
+	}
+	return &api.Error{Status: 403, Message: "The API token cannot see " + what +
+		", so Terraform cannot tell whether the resource still exists. Use a token that covers it"}
+}
+
 // parts splits the id of an import into the attributes with these names. The last one
 // may contain the separator.
 func parts(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse, names ...string) {

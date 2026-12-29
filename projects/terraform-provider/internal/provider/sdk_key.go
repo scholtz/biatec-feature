@@ -95,6 +95,10 @@ func (r *sdkKeys) Read(ctx context.Context, req resource.ReadRequest, resp *reso
 			return
 		}
 	}
+	if err := hidden(ctx, r.client, state.Project.ValueString(), state.Environment.ValueString()); err != nil {
+		refused(&resp.Diagnostics, "SDK key "+state.Name.ValueString(), err)
+		return
+	}
 	resp.State.RemoveResource(ctx)
 }
 
