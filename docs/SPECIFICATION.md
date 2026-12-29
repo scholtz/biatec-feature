@@ -201,7 +201,7 @@ The published OFREP description is part of the tests: every kind of answer of a 
 
 The bulk `ETag` is derived from the evaluated response, so it changes when flags, context or time-based rules change the result.
 
-**flagd provider versions.** flagd changed the hash input of `fractional` in 2026. Biatec Feature implements the current algorithm, the one in `@openfeature/flagd-core` 5. In-process providers with an older core put users into other groups than the edge does. Use a current core, or OFREP or RPC, where evaluation always happens in the edge.
+**flagd provider versions.** flagd changed the hash input of `fractional` in 2026. Biatec Feature implements the current algorithm, the one in `@openfeature/flagd-core` 5. In-process providers with an older core put users into other groups than the edge does. Use a current core, or OFREP or RPC, where evaluation always happens in the edge. flagd 0.20 added the operator `resolve`, which is not supported yet.
 
 **Usage and exposure.** The edge counts single evaluations. It cannot see evaluations of in-process providers, which report exposure through the hook (the usage of flags stays unknown), and it does not count bulk requests, because those evaluate every flag whether the application uses it or not.
 

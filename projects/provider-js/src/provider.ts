@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { FeatureEvents } from '@biatec/feature-events';
 import {
   type EvaluationContext,
+  ErrorCode,
   GeneralError,
   type Hook,
   type JsonValue,
@@ -266,7 +267,7 @@ export class BiatecFeatureProvider implements Provider {
       this.lastSaved = '';
       this.clear();
       if (before === 'starting') this.first.reject(new GeneralError(`the edge refuses this key: ${failure.message}`));
-      else if (before !== 'error') this.events.emit(ProviderEvents.Error, { message: failure.message });
+      else if (before !== 'error') this.events.emit(ProviderEvents.Error, { message: failure.message, errorCode: ErrorCode.GENERAL });
     } else if (this.phase === 'starting') {
       void this.useCopy();
     } else if (this.phase === 'ready') {

@@ -107,11 +107,14 @@ test('an in-process provider exposes people without a request for each evaluatio
     const answer = await client.getBooleanDetails('button', false, { targetingKey: `person-${i}`, staff: i >= 180 });
     assert.ok(!answer.errorCode, `${answer.errorCode}: ${answer.errorMessage}`);
   });
+  // The tracking of OpenFeature, with a flagd provider.
+  for (let i = 0; i < 20; i += 1) client.track('click', { targetingKey: `person-${i}` });
   await events.close();
   // 180 people, `x` and the probe of the edge. Staff got a fixed variant and does not count.
   const results = await until('results', async () => {
     const r = await admin.call('GET', `/projects/${project}/experiments/button/results`);
-    return (r.units.on ?? 0) + (r.units.off ?? 0) >= 182 && r;
+    const clicked = r.metrics[0].variants.reduce((sum, v) => sum + Math.round(v.mean * (r.units[v.variant] ?? 0)), 0);
+    return (r.units.on ?? 0) + (r.units.off ?? 0) >= 182 && clicked >= 20 && r;
   }, 40_000);
   assert.equal(results.units.on + results.units.off, 182);
 });

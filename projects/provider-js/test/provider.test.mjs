@@ -124,6 +124,8 @@ test('a refusal while running stops the flags', async () => {
   assert.equal(await client.getStringValue('text', 'code'), 'code');
   assert.equal(store.cleared, 1);
   assert.deepEqual(events.map((e) => e.name), ['PROVIDER_ERROR']);
+  // OpenFeature 5.1.5: an error event says what kind of error it is.
+  assert.equal(events[0].errorCode, 'GENERAL');
   // The same refusal again says nothing new.
   source.refused('key revoked');
   assert.equal(events.length, 1);
