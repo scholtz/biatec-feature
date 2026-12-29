@@ -151,8 +151,9 @@ fn hidden(c: char) -> bool {
 /// The usual character for a full-width one, which a mail program may read the same way.
 fn narrow(c: char) -> char {
     match c {
+        // These periods end sentences too.
+        '\u{ff0e}' | '\u{ff61}' => '。',
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
-        '\u{ff61}' => '。',
         other => other,
     }
 }
@@ -253,11 +254,12 @@ pub fn compose(
             true => message.text.clone(),
             false => message.text.replace(link, stand_in("link")),
         };
-        if check_restricted(kind, text).is_err()
-            || address(&message.subject).is_some()
-            || address(&rest).is_some()
-        {
-            tracing::warn!("a text of an organization has an address, the default is used");
+        let refused = check_restricted(kind, text).err().or_else(|| {
+            let found = address(&message.subject).or_else(|| address(&rest));
+            found.map(|_| "a filled in value makes an address".to_owned())
+        });
+        if let Some(reason) = refused {
+            tracing::warn!(reason, "a text of an organization is not sent, the default is used");
             message = render(&default_text(kind, language), &values);
         }
     }
@@ -468,6 +470,7 @@ mod tests {
             "e.g. version 1.2.3",
             "Hello. Open it: {link}",
             "招待です。開いてください",
+            "招待です．開いてください",
             "有効です。John さん",
         ] {
             assert_eq!(address(plain), None, "{plain}");
