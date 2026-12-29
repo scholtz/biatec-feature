@@ -66,6 +66,8 @@ input, select, textarea {
 input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--on); }
 textarea { resize: vertical; }
 textarea.mono { font: 0.85rem/1.5 var(--mono); }
+/* Only to disable what it holds while the form is on its way. */
+fieldset.passive { display: contents; }
 label.field { display: grid; gap: 4px; font-weight: 550; font-size: 0.9rem; }
 label.field > small, .hint { font-weight: 400; color: var(--muted); font-size: 0.85rem; }
 label.check { display: flex; gap: 8px; align-items: baseline; }

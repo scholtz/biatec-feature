@@ -13,6 +13,8 @@ const dialog = ref(false);
 const editing = ref('');
 /** A second click while the first is on its way would find the role that the first creates. */
 const saving = ref(false);
+/** Counts the openings, so that a save notices that its dialog was closed. */
+let opening = 0;
 const form = reactive({ name: '', description: '', permissions: [] as Permission[] });
 /** The server refuses more than the person has, so only those are offered. */
 const mine = computed(() => permissions.filter((p) => permits(p)));
@@ -30,6 +32,7 @@ async function load() {
 onMounted(() => attempt(load));
 
 function open(role?: CustomRole) {
+  opening += 1;
   editing.value = role?.name ?? '';
   Object.assign(form, { name: role?.name ?? '', description: role?.description ?? '', permissions: [...(role?.permissions ?? [])] });
   dialog.value = true;
@@ -44,17 +47,18 @@ async function save() {
   }
 }
 async function write() {
+  const own = opening;
+  const left = () => !dialog.value || own !== opening;
   const { name, ...body } = form;
   // The server changes a role that exists, for everybody who has it. Somebody else may have
   // created one since the list was loaded.
   if (!editing.value) {
     if (!(await attempt(load))) return;
-    // Closed meanwhile.
-    if (!dialog.value) return;
+    if (left()) return;
     const taken = roles.value.find((r) => r.name === name);
     if (taken) return notify([t('roles.exists'), ...(beyond(taken) ? [t('roles.beyond')] : [])].join(' '), true);
   }
-  if (await attempt(() => request('PUT', `/custom-roles/${name}`, body), t('roles.saved'))) dialog.value = false;
+  if (await attempt(() => request('PUT', `/custom-roles/${name}`, body), t('roles.saved')) && !left()) dialog.value = false;
   await attempt(load);
 }
 async function remove(role: CustomRole) {
@@ -77,6 +81,7 @@ async function remove(role: CustomRole) {
   </section>
   <ModalDialog v-if="dialog" :title="editing ? t('roles.edit') : t('roles.new')" @close="dialog = false">
     <form class="stack" @submit.prevent="save">
+      <fieldset class="passive" :disabled="saving">
       <label class="field">{{ t('roles.name') }}<input v-model="form.name" required :disabled="!!editing" maxlength="18" pattern="[a-z][a-z0-9\-]*" autocomplete="off" /><small>{{ t('roles.nameHint') }}</small></label>
       <label class="field">{{ t('roles.description') }}<input v-model="form.description" maxlength="300" autocomplete="off" /></label>
       <fieldset class="field"><legend>{{ t('roles.permissions') }}</legend>
@@ -84,6 +89,7 @@ async function remove(role: CustomRole) {
         <small>{{ t('roles.permissionsHint') }}</small>
       </fieldset>
       <div class="row"><button class="primary" :disabled="saving || !form.permissions.length">{{ t('roles.save') }}</button></div>
+      </fieldset>
     </form>
   </ModalDialog>
 </template>
