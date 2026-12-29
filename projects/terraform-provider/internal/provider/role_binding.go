@@ -109,12 +109,9 @@ func (r *roleBindings) Read(ctx context.Context, req resource.ReadRequest, resp 
 			return
 		}
 	}
-	// After an import the scope is not known.
-	project, environment := state.Project.ValueStringPointer(), state.Environment.ValueStringPointer()
-	if state.Role.IsNull() {
-		project, environment = nil, nil
-	}
-	if err := hidden(ctx, r.client, manages(project, environment)); err != nil {
+	// After an import the scope is not known, and both are nil: the token has to cover everything.
+	wanted := manages(state.Project.ValueStringPointer(), state.Environment.ValueStringPointer())
+	if err := hidden(ctx, r.client, wanted); err != nil {
 		refused(&resp.Diagnostics, "Role "+state.Role.ValueString(), err)
 		return
 	}

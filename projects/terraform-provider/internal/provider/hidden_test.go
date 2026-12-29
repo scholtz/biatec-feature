@@ -16,14 +16,14 @@ func (g grants) Call(_ context.Context, method, path string, _, answer any) erro
 	if method != "GET" || path != "/auth/me" {
 		return errors.New("unexpected call: " + method + " " + path)
 	}
-	return json.Unmarshal([]byte(`{"grants":`+string(g)+`}`), answer)
+	return json.Unmarshal([]byte(`{"organization":"default","grants":`+string(g)+`}`), answer)
 }
 
 func TestHidden(t *testing.T) {
 	limited := grants(`[{"project":"shop","environment":"staging","permissions":["members_manage"]}]`)
 	everywhere := grants(`[{"project":null,"environment":null,"permissions":["members_manage"]}]`)
 	reader := grants(`[{"project":null,"environment":null,"permissions":[]}]`)
-	shop, staging := "shop", "staging"
+	shop, staging, other := "shop", "staging", "acme.shop"
 	for _, c := range []struct {
 		name   string
 		token  grants
@@ -40,6 +40,8 @@ func TestHidden(t *testing.T) {
 		{"role of the own scope", limited, manages(&shop, &staging), ""},
 		{"role of the whole project", limited, manages(&shop, nil), "the scope of the role"},
 		{"role of everything", everywhere, manages(nil, nil), ""},
+		{"another organization", everywhere, inProject("acme.shop"), "the project acme.shop"},
+		{"a role of another organization", everywhere, manages(&other, nil), "the scope of the role"},
 		{"no right to manage members", reader, manages(&shop, &staging), "the scope of the role"},
 	} {
 		err := hidden(context.Background(), c.token, c.wanted)

@@ -2151,7 +2151,7 @@ async fn actions_on_items_of_another_environment_do_not_find_them() {
     }
 
     let schedules = "/projects/shop/schedules";
-    let mut later = proposal;
+    let mut later = proposal.clone();
     later["at"] = json!(test.in_hours(1));
     later["changes"][0]["environment"] = json!("development");
     let schedule = test.ok(&admin, "POST", schedules, later).await;
@@ -2159,6 +2159,20 @@ async fn actions_on_items_of_another_environment_do_not_find_them() {
     test.fails(&user, "DELETE", &schedule, json!({}), "conflict").await;
     let (_, answer) = test.call(&user, "DELETE", &schedule, json!({})).await;
     assert!(!answer.to_string().contains("development"), "{answer}");
+
+    // Its author can withdraw it, also after losing the role in that environment.
+    let id =
+        test.ok(&user, "GET", "/auth/me", json!({})).await["id"].as_str().unwrap()[5..].to_owned();
+    let binding = json!({"user_id": id, "role": "editor", "project": "shop",
+        "environment": "production"});
+    let binding = test.ok(&admin, "POST", "/role-bindings", binding).await;
+    let mut own = proposal;
+    own["changes"][0]["environment"] = json!("production");
+    let own = test.ok(&user, "POST", requests, own).await;
+    let binding = format!("/role-bindings/{}", binding["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &binding, json!({})).await;
+    let own = format!("{requests}/{}/reject", own["id"].as_str().unwrap());
+    test.ok(&user, "POST", &own, json!({})).await;
 
     test.ok(&admin, "POST", &format!("{request}/reject"), json!({})).await;
     test.ok(&admin, "DELETE", &schedule, json!({})).await;
