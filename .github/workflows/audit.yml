@@ -1,0 +1,48 @@
+# Known vulnerabilities in dependencies. Also every week, because advisories appear
+# without any change here.
+name: Audit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Ignored advisories are listed, with reasons, in .cargo/audit.toml.
+      - run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit
+
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: projects/terraform-provider
+
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      # Every project with a lock file, also one that is added later.
+      - run: |
+          status=0
+          for lock in projects/*/package-lock.json; do
+            echo "== ${lock%/*}"
+            (cd "${lock%/*}" && npm audit --package-lock-only --audit-level=high) || status=1
+          done
+          exit $status

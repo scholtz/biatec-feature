@@ -1,0 +1,9 @@
+# Advisories that do not apply. Each needs its reason; see .github/workflows/audit.yml.
+[advisories]
+ignore = [
+    # rsa (Marvin) and crypto-bigint come with jsonwebtoken. Both leak the timing of
+    # operations on a private key. The control plane only verifies the signatures of
+    # identity providers with their public keys, and has no such private key.
+    "RUSTSEC-2023-0071",
+    "RUSTSEC-2026-0387",
+]
