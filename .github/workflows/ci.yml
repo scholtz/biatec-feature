@@ -208,6 +208,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
       - name: The provider for Terraform
+        # Without a version the tests ask HashiCorp for the latest one, which fails now and then.
+        env: { TF_ACC_TERRAFORM_VERSION: '1.17.3' }
         run: |
           (cd ../terraform-provider && test -z "$(gofmt -l .)" && go vet ./...)
           npm run test:terraform -- -coverprofile=acceptance.out -coverpkg=./...
