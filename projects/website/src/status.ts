@@ -66,7 +66,7 @@ export const standard: Group[] = [
   {
     id: 'flagd',
     rows: [
-      { id: 'definitions', status: 'full', evidence: 'projects/engine/tests/conformance.rs' },
+      { id: 'definitions', status: 'partial', evidence: 'projects/engine/tests/conformance.rs' },
       { id: 'rpc', status: 'full', evidence: providers },
       { id: 'inProcess', status: 'full', evidence: providers },
       { id: 'buckets', status: 'full', evidence: 'projects/engine/tests/bucketing.rs' },

@@ -280,7 +280,9 @@ fn to_json(value: ProtoValue) -> Value {
 /// A number with decimals is not an integer: flagd reports a mismatch, and cutting them off
 /// would give the application a value that nobody configured.
 fn to_int(value: &Value) -> Option<i64> {
-    let whole = |f: &f64| f.fract() == 0.0 && f.abs() < 9.3e18;
+    // From -2^63 to just below 2^63: `as` would clamp anything beyond.
+    const END: f64 = 9_223_372_036_854_775_808.0;
+    let whole = |f: &f64| f.fract() == 0.0 && (-END..END).contains(f);
     value.as_i64().or_else(|| value.as_f64().filter(whole).map(|f| f as i64))
 }
 
@@ -501,6 +503,7 @@ mod tests {
         "text":{"state":"ENABLED","variants":{"a":"A"},"defaultVariant":"a"},
         "num":{"state":"ENABLED","variants":{"a":1.5},"defaultVariant":"a"},
         "obj":{"state":"ENABLED","variants":{"a":{"x":[1,null,"y"]}},"defaultVariant":"a"},
+        "int":{"state":"ENABLED","variants":{"a":7},"defaultVariant":"a"},
         "off":{"state":"DISABLED","variants":{"on":true},"defaultVariant":"on"},
         "open":{"state":"ENABLED","variants":{"on":true}},
         "bad":{"state":"ENABLED","variants":{},"defaultVariant":"on"},
@@ -557,6 +560,7 @@ mod tests {
                 assert_eq!(float.value, $wrap(1.5));
                 let cut = ask!(resolve_int, ResolveIntRequest, "num").unwrap_err();
                 assert_eq!(cut.code(), Code::InvalidArgument, "1.5 is not an integer");
+                assert_eq!(ask!(resolve_int, ResolveIntRequest, "int").unwrap().value, $wrap(7));
                 let object = ask!(resolve_object, ResolveObjectRequest, "obj").unwrap().value;
                 let object = Value::Object(to_map(object.unwrap()));
                 assert_eq!(object, serde_json::json!({"x": [1, null, "y"]}));
@@ -579,9 +583,15 @@ mod tests {
 
     #[test]
     fn only_whole_numbers_are_integers() {
-        for (value, expected) in
-            [("3", Some(3)), ("3.0", Some(3)), ("-7", Some(-7)), ("3.5", None), ("1e30", None)]
-        {
+        for (value, expected) in [
+            ("3", Some(3)),
+            ("3.0", Some(3)),
+            ("-7", Some(-7)),
+            ("3.5", None),
+            ("1e30", None),
+            ("9223372036854775808", None),
+            ("-9.3e18", None),
+        ] {
             assert_eq!(to_int(&serde_json::from_str(value).unwrap()), expected, "{value}");
         }
     }
@@ -612,7 +622,7 @@ mod tests {
         let keys: Vec<_> = all.await.unwrap().into_inner().flags.into_keys().collect();
         assert_eq!(
             BTreeSet::from_iter(keys),
-            ["bool", "num", "obj", "text"].map(String::from).into()
+            ["bool", "int", "num", "obj", "text"].map(String::from).into()
         );
     }
 
