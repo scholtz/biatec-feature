@@ -207,9 +207,13 @@ impl Access for Session {
         Ok(row.bind(hash).fetch_optional(&mut *self.0).await?)
     }
 
-    async fn invitation_project(&mut self, organization: &str, id: Uuid) -> Result<Option<String>> {
-        let row = sqlx::query_scalar(
-            "select project from invitations where organization = ? and id = ? for update",
+    async fn invitation_scope(
+        &mut self,
+        organization: &str,
+        id: Uuid,
+    ) -> Result<(String, Option<String>)> {
+        let row = sqlx::query_as(
+            "select role, project from invitations where organization = ? and id = ? for update",
         );
         Ok(row.bind(organization).bind(id).fetch_one(&mut *self.0).await?)
     }

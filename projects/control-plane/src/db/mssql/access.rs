@@ -200,8 +200,12 @@ impl Access for Session {
         row.bind(hash).optional(&mut self.db).await
     }
 
-    async fn invitation_project(&mut self, organization: &str, id: Uuid) -> Result<Option<String>> {
-        let row = sql("select project from invitations with (updlock, rowlock)
+    async fn invitation_scope(
+        &mut self,
+        organization: &str,
+        id: Uuid,
+    ) -> Result<(String, Option<String>)> {
+        let row = sql("select role, project from invitations with (updlock, rowlock)
              where organization = @P1 and id = @P2");
         row.bind(organization).bind(id).one(&mut self.db).await
     }

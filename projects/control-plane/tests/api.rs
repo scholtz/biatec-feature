@@ -2126,6 +2126,22 @@ async fn administrators_of_a_part_create_its_keys() {
 }
 
 #[tokio::test]
+async fn an_invitation_is_revoked_only_with_what_it_gives() {
+    let (test, admin) = Test::new().await;
+    let only = json!({"permissions": ["members_manage"]});
+    test.ok(&admin, "PUT", "/custom-roles/greeter", only).await;
+    let created = json!({"username": "gina", "password": PASSWORD});
+    let created = test.ok(&admin, "POST", "/users", created).await;
+    let binding = json!({"user_id": created["id"], "custom_role": "greeter"});
+    test.ok(&admin, "POST", "/role-bindings", binding).await;
+    let greeter = test.login("gina").await;
+    let invitation = test.ok(&admin, "POST", "/invitations", json!({"role": "admin"})).await;
+    let path = format!("/invitations/{}", invitation["id"].as_str().unwrap());
+    test.fails(&greeter, "DELETE", &path, json!({}), "forbidden").await;
+    test.ok(&admin, "DELETE", &path, json!({})).await;
+}
+
+#[tokio::test]
 async fn the_operator_can_block_an_organization() {
     let (test, operator) = Test::new().await;
     let acme = stranger(&test, &operator, "acme").await;

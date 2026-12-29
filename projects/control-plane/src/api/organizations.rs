@@ -419,13 +419,17 @@ pub async fn revoke_invitation(
     principal.require_somewhere(Permission::MembersManage)?;
     let mut tx = app.db.begin().await?;
     limits::lock(&mut *tx, &principal.organization, None).await?;
-    let project = tx.invitation_project(&principal.organization, id).await?;
+    let (role, project) = tx.invitation_scope(&principal.organization, id).await?;
     if !principal.permits(Permission::MembersManage, project.as_deref(), None) {
         return Err(Error::NotFound(Message::ItemNotFound));
     }
+    // As for removing a role: nobody takes away more than they have.
+    let given = serde_json::from_value::<Role>(role.into())?.permissions();
+    principal.require_to_give(given, project.as_deref(), None)?;
     principal
         .still_permitted(&mut *tx, Permission::MembersManage, project.as_deref(), None)
         .await?;
+    principal.still_permitted(&mut *tx, given, project.as_deref(), None).await?;
     tx.delete_invitation(&principal.organization, id).await?;
     let entry = AuditEntry {
         organization: Some(&principal.organization),
