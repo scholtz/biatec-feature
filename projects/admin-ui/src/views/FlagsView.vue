@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router';
 import { flagPath, get, request } from '../api';
 import type { Flag, FlagKind, FlagSummary, FlagType } from '../api';
 import { parseTags, plain } from '../format';
-import { attempt, can, notify, state, submit } from '../state';
+import { attempt, can, environmentsOf, notify, submit } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import { day, parseJson, t } from '../i18n';
 
@@ -102,7 +102,7 @@ async function importFlags() {
   <div class="panel scroll">
     <table v-if="visible.length">
       <thead>
-        <tr><th>{{ t('common.flag') }}</th><th>{{ t('flags.type') }}</th><th v-for="e in state.environments" :key="e.key">{{ e.name }}</th><th>{{ t('flags.lastEvaluated') }}</th></tr>
+        <tr><th>{{ t('common.flag') }}</th><th>{{ t('flags.type') }}</th><th v-for="e in environmentsOf(project)" :key="e.key">{{ e.name }}</th><th>{{ t('flags.lastEvaluated') }}</th></tr>
       </thead>
       <tbody>
         <tr v-for="flag in visible" :key="flag.key">
@@ -112,7 +112,7 @@ async function importFlags() {
             <div v-if="flag.tags.length || stale(flag)" class="row tags"><span v-for="tag in flag.tags" :key="tag" class="tag">{{ tag }}</span><span v-if="stale(flag)" class="tag warn">{{ t('flags.unused') }}</span></div>
           </td>
           <td><span class="tag">{{ t(`kind.${flag.kind}`) }}</span> <span class="hint">{{ flag.type }}</span></td>
-          <td v-for="e in state.environments" :key="e.key">
+          <td v-for="e in environmentsOf(project)" :key="e.key">
             <input type="checkbox" role="switch" class="switch" :checked="flag.environments[e.key]?.enabled ?? false" :aria-label="t('requests.flagIn', { flag: flag.key, environment: e.name })" :disabled="flag.archived || busy === flag.key + e.key || !can('editor', project, e.key)" @change="toggle(flag, e.key, $event)" />
           </td>
           <td class="hint">{{ flag.last_evaluated ? day(flag.last_evaluated) : t('common.never') }}</td>
@@ -154,7 +154,7 @@ async function importFlags() {
       <label class="field">{{ t('flags.definition') }}<textarea v-model="importing.definition" class="mono" rows="10" required placeholder='{ "flags": { … } }' /></label>
       <fieldset>
         <legend>{{ t('flags.copyTo') }}</legend>
-        <label v-for="e in state.environments" :key="e.key" class="check"><input v-model="importing.environments" type="checkbox" :value="e.key" /> {{ e.name }}</label>
+        <label v-for="e in environmentsOf(project)" :key="e.key" class="check"><input v-model="importing.environments" type="checkbox" :value="e.key" /> {{ e.name }}</label>
       </fieldset>
       <p class="hint">{{ t('flags.importHint') }}</p>
       <div class="row"><button class="primary">{{ t('flags.importButton') }}</button></div>

@@ -47,7 +47,9 @@ pub async fn list(
     Path(project): Path<String>,
 ) -> Result<Json<Vec<ScheduleRecord>>> {
     principal.require_view(&project)?;
-    Ok(Json(app.db.schedules(&project).await?))
+    let mut schedules = app.db.schedules(&project).await?;
+    schedules.retain(|schedule| super::reaches(&principal, &project, schedule.changes.get()));
+    Ok(Json(schedules))
 }
 
 #[derive(Deserialize, JsonSchema)]

@@ -4,7 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Key } from '../api';
 import { t, time } from '../i18n';
-import { attempt, can, isOperator, state } from '../state';
+import { attempt, can, environmentsOf, isOperator, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 
@@ -35,7 +35,7 @@ const edgeOf = (environment?: string) => state.methods?.links?.edge_url?.replace
 /** The examples fit to the newest key. */
 const edge = computed(() => {
   const newest = [...(keys.value ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1);
-  return edgeOf(newest?.environment ?? state.environments.at(-1)?.key);
+  return edgeOf(newest?.environment ?? environmentsOf(props.project).at(-1)?.key);
 });
 const samples = computed((): Record<string, { label: string; code: string }> => ({
   node: { label: 'Node.js', code: `import { OpenFeature } from '@openfeature/server-sdk';

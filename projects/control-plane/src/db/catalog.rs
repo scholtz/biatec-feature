@@ -167,6 +167,8 @@ pub struct AuditFilter<'a> {
     pub project: Option<&'a str>,
     pub target: Option<&'a str>,
     pub environment: Option<&'a str>,
+    /// Only entries of these environments, and those of none.
+    pub within: Option<&'a [&'a str]>,
     /// Only entries that are older than the one with this id.
     pub before: Option<i64>,
     pub limit: i64,

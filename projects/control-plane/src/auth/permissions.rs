@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::Role;
 
-/// Reading needs only some role in the project, see `Principal::require_view`.
+/// Reading needs only some role in the project, see `Principal::require_view`, and for what
+/// belongs to one environment a role there, see `Principal::sees`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]

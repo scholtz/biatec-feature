@@ -308,7 +308,19 @@ impl Principal {
         holds.then_some(()).ok_or(Error::Forbidden(Message::RoleRequired { role: shown }))
     }
 
-    /// Reading needs any role that touches the project.
+    /// The environments of the project that the caller may read, `None` for all of them.
+    pub fn environments_of(&self, project: &str) -> Option<Vec<&str>> {
+        let here = self.grants.iter().filter(|g| g.project.as_deref().is_none_or(|p| p == project));
+        here.map(|grant| grant.environment.as_deref()).collect()
+    }
+
+    /// Whether the caller may read what belongs to this environment of the project.
+    pub fn sees(&self, project: &str, environment: &str) -> bool {
+        self.environments_of(project).is_none_or(|reach| reach.contains(&environment))
+    }
+
+    /// Reading needs any role that touches the project. What belongs to one environment
+    /// needs a role there, see `sees`.
     pub fn require_view(&self, project: &str) -> Result<()> {
         let visible = self.owns(project)
             && self.grants.iter().any(|g| g.project.as_deref().is_none_or(|p| p == project));

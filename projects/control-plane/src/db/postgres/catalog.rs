@@ -126,6 +126,7 @@ impl Catalog for Postgres {
                          where organization = $6 and ($1::text is null or project = $1)
                            and ($2::text is null or target = $2)
                            and ($3::text is null or environment = $3)
+                           and ($7::text[] is null or environment is null or environment = any($7))
                            and ($4::bigint is null or id < $4)
                          order by id desc limit $5) a) t
              where number = 1 or bytes <= 4194304 order by id desc",
@@ -135,7 +136,8 @@ impl Catalog for Postgres {
         .bind(filter.environment)
         .bind(filter.before)
         .bind(filter.limit)
-        .bind(filter.organization);
+        .bind(filter.organization)
+        .bind(filter.within);
         Ok(rows.fetch_all(&self.pool).await?)
     }
 

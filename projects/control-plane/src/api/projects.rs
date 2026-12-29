@@ -156,7 +156,9 @@ pub async fn sdk_keys(
     Path(project): Path<String>,
 ) -> Result<Json<Vec<SdkKeyRecord>>> {
     principal.require_view(&project)?;
-    Ok(Json(app.db.sdk_keys(&project).await?))
+    let mut keys = app.db.sdk_keys(&project).await?;
+    keys.retain(|key| principal.sees(&project, &key.environment));
+    Ok(Json(keys))
 }
 
 #[derive(Deserialize, JsonSchema)]
