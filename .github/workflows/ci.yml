@@ -79,8 +79,8 @@ jobs:
           flags: rust
           fail_ci_if_error: false
 
-  # Go and JavaScript projects with unit tests. The acceptance tests of the provider
-  # run with Terraform in the end-to-end job and are not counted.
+  # Go and JavaScript projects with unit tests. The end-to-end job adds the coverage
+  # of the provider's acceptance tests, which need Terraform.
   coverage:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -92,9 +92,18 @@ jobs:
         working-directory: projects/events-js
       # The paths in the report are made complete here: codecov.yml maps the short ones to events-js.
       - if: ${{ !cancelled() }}
-        run: npm ci && npm run coverage && sed -i 's|^SF:src/|SF:projects/provider-js/src/|' lcov.info
+        run: |
+          # The paths are made complete also when a test fails.
+          status=0; npm ci && npm run coverage || status=$?
+          sed -i 's|^SF:src/|SF:projects/provider-js/src/|' lcov.info; exit $status
         working-directory: projects/provider-js
       # Each project reports even when the other one fails.
+      - if: ${{ !cancelled() }}
+        run: |
+          # The paths are made complete also when a test fails.
+          status=0; npm ci && npm run coverage || status=$?
+          sed -i 's|^SF:src/|SF:projects/importer/src/|' lcov.info; exit $status
+        working-directory: projects/importer
       - if: ${{ !cancelled() }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
@@ -127,6 +136,15 @@ jobs:
           disable_search: true
           files: projects/terraform-provider/coverage.out
           flags: terraform-provider
+          fail_ci_if_error: false
+      - name: Coverage of the importer to Codecov
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/importer/lcov.info
+          flags: importer
           fail_ci_if_error: false
 
   protocol:
@@ -190,10 +208,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
       - name: The provider for Terraform
+        # Without a version the tests ask HashiCorp for the latest one, which fails now and then.
+        env: { TF_ACC_TERRAFORM_VERSION: '1.17.3' }
         run: |
           (cd ../terraform-provider && test -z "$(gofmt -l .)" && go vet ./...)
-          npm run test:terraform
+          npm run test:terraform -- -coverprofile=acceptance.out -coverpkg=./...
         working-directory: projects/e2e
+      - name: Coverage of the acceptance tests to Codecov
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/terraform-provider/acceptance.out
+          flags: terraform-provider
+          fail_ci_if_error: false
       - name: Lose the management zone
         run: npm run test:outage
         working-directory: projects/e2e
