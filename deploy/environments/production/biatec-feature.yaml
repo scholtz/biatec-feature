@@ -7,7 +7,8 @@ controlPlane:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 2Gi }
-# Only the edges, which run in this namespace, reach the gRPC port.
+# Only the edges, which run in this namespace, reach the gRPC port. With `syncIngress`, allow
+# the ingress controller too.
 networkPolicy:
   syncFrom:
     - podSelector: { matchLabels: { app.kubernetes.io/name: biatec-feature-edge } }
