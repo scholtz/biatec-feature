@@ -557,6 +557,19 @@ async fn permissions_are_scoped() {
     test.fails(&user, "GET", path, json!({}), "forbidden").await;
     let trial = json!({"environment": "staging", "flag": "checkout", "context": {}});
     test.fails(&user, "POST", "/projects/shop/evaluate", trial, "forbidden").await;
+    // A segment does not tell which flags use it elsewhere.
+    let rules = json!({"key": "beta", "name": "Beta", "rule": {"conditions": [
+        {"attribute": "a", "operator": "one_of", "values": ["1"]}]}});
+    test.ok(&admin, "PUT", "/projects/shop/segments/beta?version=0", rules).await;
+    let targeting = json!({"enabled": true, "fallthrough": {"variant": "on"}, "rules": [{
+        "conditions": [{"attribute": "a", "operator": "in_segment", "values": ["beta"]}],
+        "serve": {"variant": "on"}}]});
+    let staging = "/projects/shop/flags/checkout/environments/staging?version=1";
+    test.ok(&admin, "PUT", staging, targeting).await;
+    let used = |listed: Value| listed[0]["used_by"].clone();
+    let path = "/projects/shop/segments";
+    assert_eq!(used(test.ok(&admin, "GET", path, json!({})).await), json!(["checkout"]));
+    assert_eq!(used(test.ok(&user, "GET", path, json!({})).await), json!([]));
 
     let token = json!({"name": "ci", "role": "viewer", "project": "shop"});
     let created = test.ok(&admin, "POST", "/tokens", token).await;

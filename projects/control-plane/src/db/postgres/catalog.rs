@@ -198,10 +198,10 @@ impl Catalog for Postgres {
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
 
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>> {
         // Only the names, because the configurations of all flags can be large.
         let rows = sqlx::query_as(
-            "select distinct s.key, c.flag from flag_configs c
+            "select distinct s.key, c.flag, c.environment from flag_configs c
              cross join lateral jsonb_path_query(c.config, '$.rules[*].conditions[*]
                  ? (@.operator == \"in_segment\" || @.operator == \"not_in_segment\").values[*]') v
              join segments s on s.project = c.project and s.key = v #>> '{}'

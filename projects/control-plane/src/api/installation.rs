@@ -308,6 +308,11 @@ pub async fn audit_log(
     // A proposal and a schedule have no environment of their own, but their changes have.
     if let Some(project) = limited {
         for entry in &mut entries {
+            // Why a scheduled change failed can name what is in any environment.
+            if entry.action == "schedule.fail" {
+                entry.after = None;
+                continue;
+            }
             let listed = matches!(&*entry.action, "change_request.create" | "schedule.create");
             let after = entry.after.as_deref().map(|after| after.get());
             if listed && after.is_some_and(|after| !super::reaches(&principal, project, after)) {

@@ -44,7 +44,8 @@ pub trait Catalog: Send + Sync {
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>>;
     async fn segments(&self, project: &str) -> Result<Vec<SegmentRecord>>;
     /// Pairs of a segment and a flag that uses it.
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>>;
+    /// Segment, flag and environment of each use in a rule.
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>>;
     /// All that are open, and as many others as fit into an answer.
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>>;
     /// What waits, and the last ones that were done.

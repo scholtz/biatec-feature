@@ -398,7 +398,10 @@ pub async fn segments(
     principal.require_view(&project)?;
     let segments = app.db.segments(&project).await?;
     let mut flags: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (segment, flag) in app.db.segment_uses(&project).await? {
+    for (segment, flag, environment) in app.db.segment_uses(&project).await? {
+        if !principal.sees(&project, &environment) {
+            continue;
+        }
         flags.entry(segment).or_default().insert(flag);
     }
     let segments = segments.into_iter().map(|segment| {

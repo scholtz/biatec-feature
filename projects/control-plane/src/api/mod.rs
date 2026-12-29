@@ -221,7 +221,7 @@ routes! {
     get "/projects/{project}/flags" flags::list, private, "List flags with state and usage";
     post "/projects/{project}/flags" flags::create, private, "Create a flag", NewFlag;
     get "/projects/{project}/flags/{flag}" flags::read, private,
-        "A flag with its configuration in all environments";
+        "A flag with its configuration in the environments that the caller may read";
     patch "/projects/{project}/flags/{flag}" flags::update, private,
         "Change properties, variants or archive state. Query: version", FlagUpdate;
     delete "/projects/{project}/flags/{flag}" flags::delete, private, "Delete an archived flag";

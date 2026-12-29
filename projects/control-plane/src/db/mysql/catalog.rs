@@ -202,10 +202,10 @@ impl Catalog for MySql {
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
 
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>> {
         // Only the names, because the configurations of all flags can be large.
         let rows = sqlx::query_as(
-            "select distinct s.`key`, c.flag from flag_configs c
+            "select distinct s.`key`, c.flag, c.environment from flag_configs c
              join json_table(c.config, '$.rules[*].conditions[*]' columns (
                  operator varchar(30) path '$.operator',
                  nested path '$.values[*]' columns (

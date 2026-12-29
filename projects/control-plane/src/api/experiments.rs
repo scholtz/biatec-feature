@@ -202,11 +202,11 @@ pub async fn results(
     parts: Parts,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    let mut tx = app.db.begin().await?;
-    if let Some(experiment) = tx.experiment(&project, &key).await? {
-        within_reach(&principal, &project, &experiment.environment, &key)?;
+    // From the list, which locks nothing: `experiment` of a transaction keeps the row.
+    let listed = app.db.experiments(&project).await?;
+    if let Some(found) = listed.iter().find(|e| e.experiment.key == key) {
+        within_reach(&principal, &project, &found.experiment.environment, &key)?;
     }
-    drop(tx);
     let name = format!("{project} {key}");
     let Some(turn) = &principal.turn else {
         let mut tx = app.db.begin().await?;

@@ -57,7 +57,7 @@ resource "biatecfeature_flag_environment" "checkout" {
 }
 ```
 
-Plain `http://` is accepted for this computer only; for a network that you trust set `allow_http = true` (or `BIATEC_FEATURE_ALLOW_HTTP=true`). The token needs the role that the resources need: for example Admin of the organization for projects, keys, roles and webhooks, and Editor of the project for flags and segments.
+Plain `http://` is accepted for this computer only; for a network that you trust set `allow_http = true` (or `BIATEC_FEATURE_ALLOW_HTTP=true`). The token needs the role that the resources need: for example Admin of the organization for projects, keys, roles and webhooks, and Editor of the project for flags and segments. It must cover every environment that the configuration manages: a token limited to one environment does not see the others, and a plan would take their resources for deleted.
 
 ## Resources
 

@@ -185,9 +185,9 @@ impl Catalog for SqlServer {
         rows.bind(project).all(&mut self.connection().await?).await
     }
 
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>> {
         // Only the names, because the configurations of all flags can be large.
-        let rows = sql("select distinct s.[key], c.flag from flag_configs c
+        let rows = sql("select distinct s.[key], c.flag, c.environment from flag_configs c
              cross apply openjson(c.config, '$.rules') r
              cross apply openjson(r.value, '$.conditions') n
              cross apply openjson(n.value, '$.values') v
