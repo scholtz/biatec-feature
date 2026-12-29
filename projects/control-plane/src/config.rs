@@ -503,7 +503,7 @@ mod tests {
         assert!(error.contains(why), "{error}");
     }
 
-    const DATABASE: (&str, &str) = ("DATABASE_URL", "postgres://localhost/flags");
+    const DATABASE: (&str, &str) = ("DATABASE_URL", "db://localhost/flags");
     const PUBLIC: (&str, &str) = ("PUBLIC_URL", "https://flags.example.com/");
 
     #[test]
