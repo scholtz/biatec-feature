@@ -34,8 +34,13 @@ function open(role?: CustomRole) {
 }
 async function save() {
   const { name, ...body } = form;
-  // The server changes a role that exists, for everybody who has it.
-  if (!editing.value && roles.value.some((r) => r.name === name)) return notify(t('roles.exists'), true);
+  // The server changes a role that exists, for everybody who has it. Somebody else may have
+  // created one since the list was loaded.
+  if (!editing.value) {
+    if (!(await attempt(load))) return;
+    const taken = roles.value.find((r) => r.name === name);
+    if (taken) return notify(t(beyond(taken) ? 'roles.beyond' : 'roles.exists'), true);
+  }
   if (await attempt(() => request('PUT', `/custom-roles/${name}`, body), t('roles.saved'))) dialog.value = false;
   await attempt(load);
 }

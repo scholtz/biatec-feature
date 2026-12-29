@@ -267,8 +267,9 @@ test('users, roles, tokens and edge keys', async () => {
   await secret('bfe');
 });
 
-test('a role of the organization: defined, given, changed and deleted', async () => {
-  const role = unique('role');
+test('a role of the organization: defined, given, changed and deleted', { timeout: 90_000 }, async () => {
+  const role = unique('team');
+  const other = unique('o');
   const member = { username: unique('member'), password: 'a-long-test-password' };
   const admin = await Session.login('admin', adminPassword);
   await admin.call('POST', '/users', member);
@@ -281,13 +282,15 @@ test('a role of the organization: defined, given, changed and deleted', async ()
   await page.getByRole('button', { name: 'Save role' }).click();
   await page.getByText('Role saved').waitFor();
 
-  // The name of an existing role does not replace it.
+  // The name of an existing role does not replace it, also one that the page has not loaded.
+  await admin.call('PUT', `/custom-roles/${other}`, { permissions: ['audit_read'] });
   await page.getByRole('button', { name: 'New role' }).click();
-  await form.getByRole('textbox').first().fill(role);
-  await page.getByLabel('Read the audit log').check();
+  await form.getByRole('textbox').first().fill(other);
+  await page.getByLabel('Change flags').check();
   await page.getByRole('button', { name: 'Save role' }).click();
   await page.getByText('A role with this name exists already').waitFor();
   await form.getByRole('button', { name: 'Close' }).click();
+  await admin.call('DELETE', `/custom-roles/${other}`);
 
   await page.getByRole('button', { name: 'Assign role' }).first().click();
   await page.getByRole('radio', { name: 'User' }).check();
