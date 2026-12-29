@@ -1,10 +1,11 @@
-# Coverage on pull requests and on main. CI uploads three reports, each with a flag:
+# Coverage on pull requests and on main. CI uploads these reports, each with a flag:
 #   rust                cargo llvm-cov over the whole workspace (all crates below)
 #   events-js           the tests of projects/events-js, measured on src/index.ts with c8
 #                       (Node's own report counts the lines of types as not covered)
 #   provider-js         the tests of projects/provider-js, measured like events-js
-#   terraform-provider  go test of projects/terraform-provider; acceptance tests need
-#                       Terraform and run in the end-to-end job, so they are not counted
+#   importer            the tests of projects/importer, measured like events-js
+#   terraform-provider  go test of projects/terraform-provider, and in the end-to-end job
+#                       the acceptance tests, which need Terraform; Codecov adds them up
 #
 # Left out on purpose, because they have no unit tests of their own: admin-ui and website
 # (browser tests in projects/e2e cover them), and the harnesses e2e, comparison, benchmarks.
@@ -12,7 +13,7 @@
 codecov:
   require_ci_to_pass: true
 
-# c8 writes paths relative to projects/events-js.
+# c8 writes paths relative to its project. CI completes them for the others.
 fixes:
   - "^src/::projects/events-js/src/"
 
@@ -42,8 +43,8 @@ flag_management:
       paths: [projects/events-js/src/]
     - name: provider-js
       paths: [projects/provider-js/src/]
-    # Only the unit tests: the acceptance tests need Terraform and run in the end-to-end job,
-    # so most of the provider counts as not covered.
+    - name: importer
+      paths: [projects/importer/src/]
     - name: terraform-provider
       paths: [projects/terraform-provider/]
 
@@ -73,6 +74,7 @@ component_management:
     - { component_id: signing, name: Signing, paths: [projects/signing/] }
     - { component_id: events-js, name: Events for JavaScript, paths: [projects/events-js/] }
     - { component_id: provider-js, name: Provider for Node.js, paths: [projects/provider-js/] }
+    - { component_id: importer, name: Importer, paths: [projects/importer/] }
     - { component_id: terraform-provider, name: Terraform provider, paths: [projects/terraform-provider/] }
 
 comment:
