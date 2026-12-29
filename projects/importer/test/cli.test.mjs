@@ -1,7 +1,9 @@
 // The command itself: what it answers, and that it changes nothing unless asked.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -76,9 +78,14 @@ test('options that do not fit are refused', () => {
   assert.equal(run(['unleash', exported, '--skip', 'production']).code, 0);
 });
 
-test('a control plane that does not answer', () => {
-  // Port 9 is allowed by fetch, unlike port 1, and nothing listens there.
-  const result = run(['unleash', exported, '--url', 'http://127.0.0.1:9', '--project', 'shop', '--apply'], { BIATEC_FEATURE_TOKEN: 'bft_x' });
+test('a control plane that does not answer', async () => {
+  // A port that was free a moment ago. fetch refuses low ports before it tries them.
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((done) => server.close(done));
+  const result = run(['unleash', exported, '--url', `http://127.0.0.1:${port}`, '--project', 'shop', '--apply'], { BIATEC_FEATURE_TOKEN: 'bft_x' });
   assert.ok(result.code === 1 || result.code === 2, String(result.code));
+  assert.doesNotMatch(result.out + result.err, /bad port/);
   assert.match(result.out + result.err, /fetch failed|ECONNREFUSED|reach|FAILED/i);
 });

@@ -92,11 +92,17 @@ jobs:
         working-directory: projects/events-js
       # The paths in the report are made complete here: codecov.yml maps the short ones to events-js.
       - if: ${{ !cancelled() }}
-        run: npm ci && npm run coverage && sed -i 's|^SF:src/|SF:projects/provider-js/src/|' lcov.info
+        run: |
+          # The paths are made complete also when a test fails.
+          status=0; npm ci && npm run coverage || status=$?
+          sed -i 's|^SF:src/|SF:projects/provider-js/src/|' lcov.info; exit $status
         working-directory: projects/provider-js
       # Each project reports even when the other one fails.
       - if: ${{ !cancelled() }}
-        run: npm ci && npm run coverage && sed -i 's|^SF:src/|SF:projects/importer/src/|' lcov.info
+        run: |
+          # The paths are made complete also when a test fails.
+          status=0; npm ci && npm run coverage || status=$?
+          sed -i 's|^SF:src/|SF:projects/importer/src/|' lcov.info; exit $status
         working-directory: projects/importer
       - if: ${{ !cancelled() }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
