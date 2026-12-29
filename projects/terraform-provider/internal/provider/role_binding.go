@@ -109,6 +109,12 @@ func (r *roleBindings) Read(ctx context.Context, req resource.ReadRequest, resp 
 			return
 		}
 	}
+	// After an import the scope is not known, and both are nil: the token has to cover everything.
+	wanted := manages(state.Project.ValueStringPointer(), state.Environment.ValueStringPointer())
+	if err := hidden(ctx, r.client, wanted); err != nil {
+		refused(&resp.Diagnostics, "Role binding "+state.ID.ValueString(), err)
+		return
+	}
 	resp.State.RemoveResource(ctx)
 }
 
@@ -117,12 +123,14 @@ func (r *roleBindings) Update(_ context.Context, _ resource.UpdateRequest, resp 
 }
 
 func (r *roleBindings) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	var id types.String
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("id"), &id)...)
+	var state roleBindingModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.Call(ctx, "DELETE", api.Path("role-bindings", id.ValueString()), nil, nil); err != nil && !api.IsNotFound(err) {
+	err := r.client.Call(ctx, "DELETE", api.Path("role-bindings", state.ID.ValueString()), nil, nil)
+	wanted := manages(state.Project.ValueStringPointer(), state.Environment.ValueStringPointer())
+	if err := deleted(ctx, r.client, err, wanted); err != nil {
 		refused(&resp.Diagnostics, "Role", err)
 	}
 }

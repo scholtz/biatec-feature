@@ -82,8 +82,10 @@ func (r *sdkKeys) Read(ctx context.Context, req resource.ReadRequest, resp *reso
 	var all []sdkKeyRecord
 	if err := r.client.Call(ctx, "GET", api.Path("projects", state.Project.ValueString(), "sdk-keys"), nil, &all); err != nil {
 		if api.IsNotFound(err) {
-			resp.State.RemoveResource(ctx)
-			return
+			if err = hidden(ctx, r.client, inProject(state.Project.ValueString())); err == nil {
+				resp.State.RemoveResource(ctx)
+				return
+			}
 		}
 		refused(&resp.Diagnostics, "SDK key "+state.Name.ValueString(), err)
 		return
@@ -94,6 +96,10 @@ func (r *sdkKeys) Read(ctx context.Context, req resource.ReadRequest, resp *reso
 			resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 			return
 		}
+	}
+	if err := hidden(ctx, r.client, inEnvironment(state.Project.ValueString(), state.Environment.ValueString())); err != nil {
+		refused(&resp.Diagnostics, "SDK key "+state.Name.ValueString(), err)
+		return
 	}
 	resp.State.RemoveResource(ctx)
 }
@@ -109,7 +115,8 @@ func (r *sdkKeys) Delete(ctx context.Context, req resource.DeleteRequest, resp *
 		return
 	}
 	address := api.Path("projects", state.Project.ValueString(), "sdk-keys", state.ID.ValueString())
-	if err := r.client.Call(ctx, "DELETE", address, nil, nil); err != nil && !api.IsNotFound(err) {
+	err := r.client.Call(ctx, "DELETE", address, nil, nil)
+	if err := deleted(ctx, r.client, err, inEnvironment(state.Project.ValueString(), state.Environment.ValueString())); err != nil {
 		refused(&resp.Diagnostics, "SDK key "+state.Name.ValueString(), err)
 	}
 }

@@ -524,6 +524,22 @@ async fn find_request(tx: &mut dyn Transaction, project: &str, id: Uuid) -> Resu
     request.ok_or(Error::Conflict(Message::RequestNotOpen))
 }
 
+/// Like `find_request`. A proposal for an environment that the caller cannot see is answered
+/// like one that is not there, except to its author, who may withdraw it.
+async fn visible_request(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+) -> Result<OpenRequest> {
+    let request = find_request(tx, project, id).await?;
+    let seen = |change| scope(change).is_none_or(|e| principal.sees(project, e));
+    if request.author_id != principal.id && !request.changes.iter().all(seen) {
+        return Err(Error::Conflict(Message::RequestNotOpen));
+    }
+    Ok(request)
+}
+
 /// The person who made a proposal, with whatever.
 fn proposer(request: &OpenRequest) -> Option<&str> {
     let signed_in = || Some(&*request.author_id).filter(|id| id.starts_with("user:"));
@@ -539,7 +555,7 @@ pub async fn approve(
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
-    let request = find_request(&mut *tx, &project, id).await?;
+    let request = visible_request(&mut *tx, &principal, &project, id).await?;
     // The steps of a rollout are approved together.
     let mut requests = vec![(id, request)];
     if let Some(series) = requests[0].1.series {
@@ -611,7 +627,7 @@ pub async fn reject(
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
-    let request = find_request(&mut *tx, &project, id).await?;
+    let request = visible_request(&mut *tx, &principal, &project, id).await?;
     // A rollout is decided as a whole.
     let mut requests = vec![(id, request)];
     if let Some(series) = requests[0].1.series {

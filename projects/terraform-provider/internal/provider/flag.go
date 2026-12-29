@@ -224,8 +224,10 @@ func (r *flags) Read(ctx context.Context, req resource.ReadRequest, resp *resour
 	}
 	record, err := readFlag(ctx, r.client, state.Project.ValueString(), state.Key.ValueString())
 	if api.IsNotFound(err) {
-		resp.State.RemoveResource(ctx)
-		return
+		if err = hidden(ctx, r.client, inProject(state.Project.ValueString())); err == nil {
+			resp.State.RemoveResource(ctx)
+			return
+		}
 	}
 	if err != nil {
 		refused(&resp.Diagnostics, "Flag "+state.Key.ValueString(), err)
@@ -283,7 +285,7 @@ func (r *flags) Delete(ctx context.Context, req resource.DeleteRequest, resp *re
 	if err == nil {
 		err = r.client.Call(ctx, "DELETE", address, nil, nil)
 	}
-	if err != nil && !api.IsNotFound(err) {
+	if err := deleted(ctx, r.client, err, inProject(state.Project.ValueString())); err != nil {
 		refused(&resp.Diagnostics, "Flag "+key, err)
 	}
 }
