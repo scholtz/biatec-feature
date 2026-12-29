@@ -123,5 +123,6 @@
   "TermsRequired": "acepte las condiciones para introducir los datos de facturación",
   "BillingCountry": "solo se puede facturar a clientes de estos países: {countries}",
   "InvalidBillingField": "'{field}' falta, es demasiado largo o no es válido",
-  "InvoiceClosed": "esta factura ya está pagada o corregida, o es una nota de crédito"
+  "InvoiceClosed": "esta factura ya está pagada o corregida, o es una nota de crédito",
+  "ScheduleAuthorLostRight": "el autor del cambio ya no puede hacerlo"
 }

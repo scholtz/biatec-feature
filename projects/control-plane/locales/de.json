@@ -123,5 +123,6 @@
   "TermsRequired": "akzeptieren Sie die Bedingungen, um Rechnungsdaten einzugeben",
   "BillingCountry": "abgerechnet werden kann nur mit Kunden in diesen Ländern: {countries}",
   "InvalidBillingField": "'{field}' fehlt, ist zu lang oder ungültig",
-  "InvoiceClosed": "diese Rechnung ist bereits bezahlt oder berichtigt, oder sie ist eine Gutschrift"
+  "InvoiceClosed": "diese Rechnung ist bereits bezahlt oder berichtigt, oder sie ist eine Gutschrift",
+  "ScheduleAuthorLostRight": "wer die Änderung geplant hat, darf sie nicht mehr vornehmen"
 }

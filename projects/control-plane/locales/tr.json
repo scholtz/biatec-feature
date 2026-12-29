@@ -123,5 +123,6 @@
   "TermsRequired": "fatura bilgilerini girmek için koşulları kabul edin",
   "BillingCountry": "yalnızca şu ülkelerdeki müşterilere fatura kesilebilir: {countries}",
   "InvalidBillingField": "'{field}' eksik, çok uzun veya geçersiz",
-  "InvoiceClosed": "bu fatura zaten ödenmiş veya düzeltilmiş ya da bir alacak dekontu"
+  "InvoiceClosed": "bu fatura zaten ödenmiş veya düzeltilmiş ya da bir alacak dekontu",
+  "ScheduleAuthorLostRight": "değişikliği planlayan artık onu yapma yetkisine sahip değil"
 }

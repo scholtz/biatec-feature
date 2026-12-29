@@ -273,6 +273,10 @@ mod tests {
             unreachable!()
         }
 
+        async fn token_by_id(&self, _: Uuid) -> db::Result<Option<TokenHolder>> {
+            unreachable!()
+        }
+
         async fn session(&self, _: &[u8], _: Option<&str>) -> db::Result<Option<SessionHolder>> {
             unreachable!()
         }

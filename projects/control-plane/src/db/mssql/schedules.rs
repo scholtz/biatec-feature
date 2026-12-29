@@ -29,13 +29,17 @@ impl Schedules for Session {
     }
 
     async fn due_project(&mut self) -> Result<Option<String>> {
-        let row = sql("select top (1) project from scheduled_changes
-             where status = 'waiting' and due_at <= sysutcdatetime() order by due_at, id");
+        let row = sql("select top (1) s.project from scheduled_changes s
+             where status = 'waiting'
+                 -- Those of a blocked organization wait: blocking is undone without loss.
+                 and not exists (select 1 from projects p
+                     join organizations o on o.[key] = p.organization
+                     where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime() order by due_at, id");
         row.optional(&mut self.db).await
     }
 
     async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
-        let row = sql("select top (1) id, project, title, changes, series, approved, author
+        let row = sql("select top (1) id, project, title, changes, series, approved, author_id, person, author
              from scheduled_changes with (updlock, readpast, rowlock)
              where project = @P1 and status = 'waiting' and due_at <= sysutcdatetime()
              order by due_at, id");
