@@ -241,6 +241,10 @@ pub async fn delete_sdk_key(
     principal.require_view(&project)?;
     lock_project(&mut *tx, &project).await?;
     let key = tx.sdk_key(&project, id).await?;
+    // A key of an environment that the caller cannot see is answered like one that is not there.
+    if !principal.sees(&project, &key.environment) {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
     principal.require_permission(
         Permission::ProjectManage,
         Some(&project),

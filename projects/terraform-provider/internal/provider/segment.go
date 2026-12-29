@@ -129,6 +129,10 @@ func (r *segments) Read(ctx context.Context, req resource.ReadRequest, resp *res
 		return
 	}
 	if found == nil {
+		if err := hidden(ctx, r.client, inProject(state.Project.ValueString())); err != nil {
+			refused(&resp.Diagnostics, "Segment "+state.Key.ValueString(), err)
+			return
+		}
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -145,7 +149,8 @@ func (r *segments) Delete(ctx context.Context, req resource.DeleteRequest, resp 
 		return
 	}
 	address := api.Path("projects", state.Project.ValueString(), "segments", state.Key.ValueString())
-	if err := r.client.Call(ctx, "DELETE", address, nil, nil); err != nil && !api.IsNotFound(err) {
+	err := r.client.Call(ctx, "DELETE", address, nil, nil)
+	if err := deleted(ctx, r.client, err, inProject(state.Project.ValueString())); err != nil {
 		refused(&resp.Diagnostics, "Segment "+state.Key.ValueString(), err)
 	}
 }

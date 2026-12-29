@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -44,6 +45,8 @@ func (b *base) Configure(_ context.Context, req resource.ConfigureRequest, resp 
 // refused explains what to do about an answer of the API.
 func refused(diagnostics *diag.Diagnostics, what string, err error) {
 	switch {
+	case errors.As(err, &beyondReach{}):
+		diagnostics.AddError("Beyond the reach of the API token", what+": "+err.Error())
 	case api.NeedsApproval(err):
 		diagnostics.AddError("A protected environment needs approval", what+": "+err.Error()+
 			"\n\nThis change affects a protected environment, so a second person has to approve it. The provider does not "+
