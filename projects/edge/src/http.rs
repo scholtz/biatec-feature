@@ -479,6 +479,12 @@ async fn evaluate_all(
     (tag, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
+/// Spreads the requests of many connected clients.
+async fn spread() {
+    let jitter = u64::from(rand::random::<u16>() % 1_000);
+    tokio::time::sleep(Duration::from_millis(jitter)).await;
+}
+
 /// Tells clients to fetch again after a change.
 ///
 /// Every event carries the revision as its id, which a browser sends back when
@@ -508,12 +514,22 @@ async fn stream(
         }
         Event::default().id(revision.to_string()).data(data.to_string())
     };
-    let known = headers.get("last-event-id").and_then(|v| v.to_str().ok());
+    let known = headers.get("last-event-id").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    let missed = known.is_some_and(|known| known < revision);
+    // Clients ignore this type. Safari keeps the id only of an event with data.
+    let connected = Event::default().data(json!({ "type": "connected" }).to_string());
     let first = match known {
-        Some(known) if known != revision.to_string() => announce(&project),
-        // Without data no client acts on it, but the browser keeps the id.
-        _ => Event::default().id(revision.to_string()),
+        _ if missed => announce(&project),
+        // This replica is behind: the client keeps its id and its values.
+        Some(known) if known > revision => connected,
+        _ => connected.id(revision.to_string()),
     };
+    let first = futures::stream::once(async move {
+        if missed {
+            spread().await;
+        }
+        Ok(first)
+    });
     let start = (changes, revision);
     let changed = futures::stream::unfold(start, move |(mut changes, seen)| {
         // Free again when the client leaves.
@@ -526,15 +542,13 @@ async fn stream(
                 let (project, _) = store.authenticate(&key)?;
                 let revision = project.snapshot.revision;
                 if revision != seen {
-                    // Spreads the requests of many connected clients.
-                    let jitter = u64::from(rand::random::<u16>() % 1_000);
-                    tokio::time::sleep(Duration::from_millis(jitter)).await;
+                    spread().await;
                     return Some((Ok(announce(&project)), (changes, revision)));
                 }
             }
         }
     });
-    let events = futures::StreamExt::chain(futures::stream::iter([Ok(first)]), changed);
+    let events = futures::StreamExt::chain(first, changed);
     Ok(Sse::new(events).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
 }
 
@@ -1114,8 +1128,9 @@ mod tests {
         app.store.retain(&["shop".into()]).unwrap();
         assert_eq!(open("wrong").await.unwrap().status(), StatusCode::UNAUTHORIZED);
         let mut stream = open("client-shop").await.unwrap().into_body().into_data_stream();
-        // Only an id, which the browser sends back when it connects again.
-        assert_eq!(stream.next().await.unwrap().unwrap(), "id: 1\n\n");
+        // The browser sends the id back when it connects again.
+        let text = String::from_utf8(stream.next().await.unwrap().unwrap().to_vec()).unwrap();
+        assert!(text.contains("id: 1") && text.contains("connected"), "{text}");
         let mut next = snapshot("shop", 2, FLAGS);
         next.published_at = 1_700_000_000;
         app.store.install(next, false).unwrap();
@@ -1126,7 +1141,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(data).unwrap(), expected);
 
         // A client that was away hears of the change at once, one that was not does not.
-        for (seen, missed) in [("1", true), ("2", false)] {
+        for (seen, missed, id) in [("1", true, true), ("2", false, true), ("3", false, false)] {
             let request = Request::get("/ofrep/v1/stream?key=client-shop")
                 .header("last-event-id", seen)
                 .body(HttpBody::empty())
@@ -1135,7 +1150,7 @@ mod tests {
             let mut again = response.oneshot(request).await.unwrap().into_body().into_data_stream();
             let text = String::from_utf8(again.next().await.unwrap().unwrap().to_vec()).unwrap();
             assert_eq!(text.contains("refetchEvaluation"), missed, "{text}");
-            assert!(text.contains("id: 2"), "{text}");
+            assert_eq!(text.contains("id: 2"), id, "{text}");
         }
 
         app.store.install(snapshot("other", 1, FLAGS), false).unwrap();
