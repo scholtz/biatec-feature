@@ -47,7 +47,8 @@ async function save() {
   const saved = await attempt(() => request('PUT', `/custom-roles/${name}`, { ...body, ...expected }), t('roles.saved'));
   // Opened again before the list is read again, it shows what was saved.
   const row = saved && roles.value.find((r) => r.name === name);
-  if (row) Object.assign(row, body);
+  // As the server stores them: trimmed, and in its order.
+  if (row) Object.assign(row, { description: body.description.trim(), permissions: permissions.filter((p) => body.permissions.includes(p)) });
   if (saved && own === opening) dialog.value = false;
   await attempt(load);
   saving.value = false;

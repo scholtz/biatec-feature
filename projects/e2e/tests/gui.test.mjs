@@ -351,6 +351,10 @@ test('only invitations within one’s own rights can be revoked', { timeout: 60_
   await row('Viewer').getByRole('button', { name: 'Revoke' }).waitFor();
   await row('Admin').waitFor();
   assert.equal(await row('Admin').getByRole('button', { name: 'Revoke' }).count(), 0);
+  // The same for roles that are given: the reviewer's is larger than theirs.
+  const given = theirs.getByRole('row').filter({ hasText: reviewer.username }).filter({ hasText: 'Approver' });
+  await given.first().waitFor();
+  assert.equal(await given.first().getByRole('button', { name: 'Remove' }).count(), 0);
   await theirs.context().close();
 
   for (const invitation of made) await admin.call('DELETE', `/invitations/${invitation}`);
