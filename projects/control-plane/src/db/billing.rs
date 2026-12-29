@@ -80,6 +80,11 @@ pub trait BillingChanges: Send {
     /// Before the organization is deleted: its account and request counts go to another
     /// name, so that they are billed and a new organization with the same key starts anew.
     async fn set_aside_billing(&mut self, organization: &str, name: &str) -> Result<()>;
+
+    /// Moves the requests since `from` of set aside organizations whose name starts with
+    /// `prefix`, and that no account is billed for, to this organization. Each keeps a row of
+    /// its own, with the name in place of the project.
+    async fn carry_requests(&mut self, prefix: &str, organization: &str, from: &str) -> Result<()>;
 }
 
 #[derive(Debug, Clone)]

@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{Body, created, valid_name};
 use crate::App;
 use crate::auth::{self, OPERATOR, Permission, Principal, Role, SESSION_COOKIE, secret};
+use crate::billing;
 use crate::change::{AuditEntry, audit, name, republish};
 use crate::db::{
     InvitationRecord, NewInvitation as InvitationToInsert, NewRole, OrganizationRecord,
@@ -99,6 +100,12 @@ pub async fn create(
         environment: None,
     };
     tx.insert_role(&role).await?;
+    // Deleting an organization and creating another does not give the free requests of the
+    // month again.
+    if principal.require_operator().is_err() {
+        let first = billing::Period::of(billing::today(&*app.clock)).first_day();
+        tx.carry_requests(&set_aside_prefix(Some(user)), &body.key, &billing::day(first)).await?;
+    }
     let entry = AuditEntry {
         organization: Some(&body.key),
         actor: &principal.name,
@@ -199,9 +206,16 @@ async fn lock_everything(tx: &mut dyn Transaction, organization: &str) -> Result
     limits::lock(tx, organization, None).await
 }
 
+/// How the names begin under which the deleted organizations of a person are set aside.
+fn set_aside_prefix(creator: Option<Uuid>) -> String {
+    format!("~{}.", creator.unwrap_or_else(Uuid::new_v4).simple())
+}
+
 async fn erase(tx: &mut dyn Transaction, organization: &str) -> Result<()> {
     // What it owes stays, under a name that no organization can have.
-    tx.set_aside_billing(organization, &format!("~{}", Uuid::new_v4().simple())).await?;
+    let creator = tx.organization_creator(organization).await?;
+    let name = set_aside_prefix(creator) + &Uuid::new_v4().simple().to_string();
+    tx.set_aside_billing(organization, &name).await?;
     tx.delete_organization(organization).await?;
     Ok(tx.announce().await?)
 }

@@ -222,4 +222,21 @@ impl BillingChanges for Session {
         }
         Ok(())
     }
+
+    async fn carry_requests(&mut self, prefix: &str, organization: &str, from: &str) -> Result<()> {
+        let pattern = format!("{prefix}%");
+        let insert = sql("insert into api_requests (organization, project, day, count)
+             select @P1, organization, day, sum(count) from api_requests
+             where organization like @P2 and day >= @P3
+                 and not exists (select 1 from billing_accounts a
+                     where a.organization = api_requests.organization)
+             group by organization, day");
+        insert.bind(organization).bind(&pattern).bind(from).run(&mut self.db).await?;
+        let delete = sql("delete from api_requests
+             where organization like @P1 and day >= @P2
+                 and not exists (select 1 from billing_accounts a
+                     where a.organization = api_requests.organization)");
+        delete.bind(&pattern).bind(from).run(&mut self.db).await?;
+        Ok(())
+    }
 }

@@ -35,6 +35,11 @@ impl Session {
 
 #[async_trait]
 impl Organizations for Session {
+    async fn organization_creator(&mut self, key: &str) -> Result<Option<Uuid>> {
+        let row = sqlx::query_scalar("select created_by from organizations where `key` = ?");
+        Ok(row.bind(key).fetch_one(&mut *self.0).await?)
+    }
+
     async fn insert_organization(
         &mut self,
         key: &str,

@@ -28,6 +28,11 @@ impl Session {
 
 #[async_trait]
 impl Organizations for Session {
+    async fn organization_creator(&mut self, key: &str) -> Result<Option<Uuid>> {
+        let row = sql("select created_by from organizations where [key] = @P1");
+        row.bind(key).one(&mut self.db).await
+    }
+
     async fn insert_organization(
         &mut self,
         key: &str,

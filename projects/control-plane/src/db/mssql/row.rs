@@ -90,7 +90,7 @@ macro_rules! scalars {
         }
     )*};
 }
-scalars!(bool i64 String Uuid Vec<u8> Option<String>);
+scalars!(bool i64 String Uuid Vec<u8> Option<String> Option<Uuid>);
 
 impl<T: DeserializeOwned> Record for Json<T> {
     fn read(row: &Row) -> Result<Self> {
