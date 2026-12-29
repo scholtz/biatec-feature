@@ -126,6 +126,7 @@ impl Catalog for Postgres {
                          where organization = $6 and ($1::text is null or project = $1)
                            and ($2::text is null or target = $2)
                            and ($3::text is null or environment = $3)
+                           and ($7::text[] is null or environment is null or environment = any($7))
                            and ($4::bigint is null or id < $4)
                          order by id desc limit $5) a) t
              where number = 1 or bytes <= 4194304 order by id desc",
@@ -135,7 +136,8 @@ impl Catalog for Postgres {
         .bind(filter.environment)
         .bind(filter.before)
         .bind(filter.limit)
-        .bind(filter.organization);
+        .bind(filter.organization)
+        .bind(filter.within);
         Ok(rows.fetch_all(&self.pool).await?)
     }
 
@@ -196,10 +198,10 @@ impl Catalog for Postgres {
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
 
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>> {
         // Only the names, because the configurations of all flags can be large.
         let rows = sqlx::query_as(
-            "select distinct s.key, c.flag from flag_configs c
+            "select distinct s.key, c.flag, c.environment from flag_configs c
              cross join lateral jsonb_path_query(c.config, '$.rules[*].conditions[*]
                  ? (@.operator == \"in_segment\" || @.operator == \"not_in_segment\").values[*]') v
              join segments s on s.project = c.project and s.key = v #>> '{}'

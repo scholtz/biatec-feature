@@ -5,7 +5,7 @@ import { flagPath, get, request } from '../api';
 import type { AuditEntry, Flag, FlagConfig, Rule, Segment } from '../api';
 import { clone, describeServe } from '../format';
 import { own } from '../own-flags';
-import { attempt, can, state, submit } from '../state';
+import { attempt, can, environmentsOf, state, submit } from '../state';
 import ScheduleDialog from '../components/ScheduleDialog.vue';
 import ConditionsEditor from '../components/ConditionsEditor.vue';
 import FlagProperties from '../components/FlagProperties.vue';
@@ -55,7 +55,9 @@ async function load() {
       get<Flag>(path.value),
       get<Segment[]>(`/projects/${props.project}/segments`),
     ]);
-    if (!tab.value) tab.value = state.environments[0]?.key ?? 'properties';
+    // Also for a link to an environment that is out of reach.
+    const reach = environmentsOf(props.project);
+    if (tab.value !== 'properties' && !reach.some((e) => e.key === tab.value)) tab.value = reach[0]?.key ?? 'properties';
     reset();
     await loadHistory();
   });
@@ -138,7 +140,7 @@ function restore(entry: AuditEntry) {
     </div>
 
     <div class="tabs" role="tablist">
-      <button v-for="e in state.environments" :key="e.key" role="tab" :aria-selected="tab === e.key" @click="change(e.key)">
+      <button v-for="e in environmentsOf(project)" :key="e.key" role="tab" :aria-selected="tab === e.key" @click="change(e.key)">
         <i :class="{ on: data.environments[e.key]?.config.enabled }" />{{ e.name }}
       </button>
       <button role="tab" :aria-selected="tab === 'properties'" @click="change('properties')">{{ t('flag.properties') }}</button>

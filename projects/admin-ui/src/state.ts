@@ -87,6 +87,9 @@ export function can(role: Role, project?: string, environment?: string) {
   return here().length > 0 && needs[role].every((p) => here().some((g) => g.permissions.includes(p)));
 }
 
+/** The environments of the project that the person may read. The server leaves out the others. */
+export const environmentsOf = (project: string) => state.environments.filter((e) => can('viewer', project, e.key));
+
 /** Whether the person has the permission in some project or, without `somewhere`, in all of them. */
 export function permits(permission: Permission, project?: string, somewhere = false) {
   return !!state.me?.grants.some(

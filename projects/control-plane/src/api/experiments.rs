@@ -40,7 +40,9 @@ pub async fn list(
     Path(project): Path<String>,
 ) -> Result<Json<Vec<ExperimentSummary>>> {
     principal.require_view(&project)?;
-    Ok(Json(app.db.experiments(&project).await?))
+    let mut experiments = app.db.experiments(&project).await?;
+    experiments.retain(|e| principal.sees(&project, &e.experiment.environment));
+    Ok(Json(experiments))
 }
 
 pub async fn create(
@@ -100,6 +102,7 @@ pub async fn start(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let experiment = find(&mut *tx, &project, &key).await?;
+    within_reach(&principal, &project, &experiment.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
     if experiment.status != "draft" {
         return Err(Error::Conflict(Message::ExperimentNotDraft));
@@ -132,6 +135,7 @@ pub async fn stop(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let experiment = find(&mut *tx, &project, &key).await?;
+    within_reach(&principal, &project, &experiment.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
     if experiment.status != "running" {
         return Err(Error::Conflict(Message::ExperimentNotRunning));
@@ -149,12 +153,20 @@ pub async fn delete(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let experiment = find(&mut *tx, &project, &key).await?;
+    within_reach(&principal, &project, &experiment.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
     if experiment.status == "running" {
         return Err(Error::Conflict(Message::ExperimentRunning));
     }
     tx.delete_experiment(experiment.id).await?;
     finish(tx, &principal, &project, &key, "experiment.delete", &experiment).await
+}
+
+/// An experiment of an environment out of reach does not exist for the caller.
+fn within_reach(principal: &Principal, project: &str, environment: &str, key: &str) -> Result<()> {
+    let missing =
+        || Error::NotFound(Message::ExperimentNotFound { experiment: key.to_owned().into() });
+    principal.sees(project, environment).then_some(()).ok_or_else(missing)
 }
 
 async fn finish(
@@ -190,13 +202,21 @@ pub async fn results(
     parts: Parts,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
+    // Before the work, with `plan`, which locks nothing.
+    let mut tx = app.db.begin().await?;
+    if let Some(plan) = Results::plan(&mut *tx, &project, &key).await? {
+        within_reach(&principal, &project, &plan.environment, &key)?;
+    }
+    drop(tx);
     let name = format!("{project} {key}");
     let Some(turn) = &principal.turn else {
         let mut tx = app.db.begin().await?;
-        return calculate(&mut *tx, &project, &key, None).await.map(Json);
+        let results = calculate(&mut *tx, &project, &key, None).await?;
+        return checked_results(&principal, &project, &key, results);
     };
-    let db = app.db.clone();
+    let (db, asked) = (app.db.clone(), (project.clone(), key.clone()));
     let work = async move {
+        let (project, key) = asked;
         let mut tx = db.begin().await?;
         calculate(&mut *tx, &project, &key, Some(RESULTS_TIME)).await
     };
@@ -205,6 +225,18 @@ pub async fn results(
     if let Some(checked) = parts.extensions.get::<Checked>() {
         checked.again(&parts, &app).await?;
     }
+    checked_results(&principal, &project, &key, results)
+}
+
+/// Also for what was calculated, which may be of an experiment that was made meanwhile.
+fn checked_results(
+    principal: &Principal,
+    project: &str,
+    key: &str,
+    results: Value,
+) -> Result<Json<Value>> {
+    let environment = results["environment"].as_str().unwrap_or_default();
+    within_reach(principal, project, environment, key)?;
     Ok(Json(results))
 }
 
@@ -301,6 +333,7 @@ async fn calculate(
         out.push(json!({ "metric": metric, "variants": variants }));
     }
     Ok(json!({
+        "environment": plan.environment,
         "control": plan.control_variant,
         "units": units,
         "excluded_units": excluded,
@@ -329,6 +362,7 @@ pub async fn exposures(
     let missing =
         || Error::NotFound(Message::ExperimentNotFound { experiment: key.clone().into() });
     let plan = Results::plan(&mut *tx, &project, &key).await?.ok_or_else(missing)?;
+    within_reach(&principal, &project, &plan.environment, &key)?;
     // Hashes of identifiers can be guessed for known identifiers, so not everybody gets them.
     principal.require(Role::Editor, Some(&project), Some(&plan.environment))?;
     let rows = tx.exposures(plan.id, page.after.as_deref().unwrap_or(""), limit).await?;
@@ -389,6 +423,7 @@ pub async fn import(
     let missing =
         || Error::NotFound(Message::ExperimentNotFound { experiment: key.clone().into() });
     let state = tx.experiment(&project, &key).await?.ok_or_else(missing)?;
+    within_reach(&principal, &project, &state.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&state.environment))?;
     if state.status == "stopped" {
         return Err(Error::Conflict(Message::ExperimentStopped));

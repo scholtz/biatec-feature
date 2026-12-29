@@ -518,6 +518,73 @@ async fn permissions_are_scoped() {
     // Everybody sees their own tokens, and others do not show.
     assert_eq!(test.ok(&user, "GET", "/tokens", json!({})).await, json!([]));
 
+    // Reading is limited to the environment as well.
+    let staging = "/projects/shop/flags/checkout/environments/staging?version=0";
+    test.ok(&admin, "PUT", staging, on()).await;
+    let key = json!({"environment": "staging", "kind": "server", "name": "staging-key"});
+    test.ok(&admin, "POST", "/projects/shop/sdk-keys", key).await;
+    let change = |environment: &str| {
+        json!({"title": format!("off in {environment}"), "changes": [{"kind": "flag_config",
+            "flag": "checkout", "environment": environment, "version": 1, "config": on()}]})
+    };
+    for environment in ["development", "staging"] {
+        let path = "/projects/shop/change-requests";
+        test.ok(&admin, "POST", path, change(environment)).await;
+    }
+    let flag = test.ok(&user, "GET", "/projects/shop/flags/checkout", json!({})).await;
+    assert!(flag["environments"].get("development").is_some());
+    assert!(flag["environments"].get("staging").is_none(), "{flag}");
+    let listed = test.ok(&user, "GET", "/projects/shop/flags", json!({})).await;
+    assert!(listed[0]["environments"].get("staging").is_none(), "{listed}");
+    for path in ["sdk-keys", "change-requests"] {
+        let path = format!("/projects/shop/{path}");
+        let own = test.ok(&user, "GET", &path, json!({})).await;
+        assert!(!own.to_string().contains("staging"), "{path}: {own}");
+        let all = test.ok(&admin, "GET", &path, json!({})).await;
+        assert!(all.to_string().contains("staging"), "{path}: {all}");
+    }
+    let log = test.ok(&user, "GET", "/audit?project=shop", json!({})).await;
+    let entries = log.as_array().unwrap();
+    assert!(entries.iter().all(|e| e["environment"] != "staging"), "{log}");
+    let proposed = entries.iter().filter(|e| e["action"] == "change_request.create");
+    let shown: Vec<bool> = proposed.map(|e| e["after"].is_null()).collect();
+    // The newest first: the one of staging says nothing of what it would change.
+    assert_eq!(shown, [true, false], "{log}");
+    // A page is filled with what is within reach.
+    let page = test.ok(&user, "GET", "/audit?project=shop&limit=2", json!({})).await;
+    assert_eq!(page.as_array().unwrap().len(), 2);
+    let path = "/audit?project=shop&environment=staging";
+    test.fails(&user, "GET", path, json!({}), "forbidden").await;
+    let trial = json!({"environment": "staging", "flag": "checkout", "context": {}});
+    test.fails(&user, "POST", "/projects/shop/evaluate", trial, "forbidden").await;
+    // A segment does not tell which flags use it elsewhere.
+    let rules = json!({"key": "beta", "name": "Beta", "rule": {"conditions": [
+        {"attribute": "a", "operator": "one_of", "values": ["1"]}]}});
+    test.ok(&admin, "PUT", "/projects/shop/segments/beta?version=0", rules).await;
+    let targeting = json!({"enabled": true, "fallthrough": {"variant": "on"}, "rules": [{
+        "conditions": [{"attribute": "a", "operator": "in_segment", "values": ["beta"]}],
+        "serve": {"variant": "on"}}]});
+    let staging = "/projects/shop/flags/checkout/environments/staging?version=1";
+    test.ok(&admin, "PUT", staging, targeting).await;
+    let used = |listed: Value| listed[0]["used_by"].clone();
+    let path = "/projects/shop/segments";
+    assert_eq!(used(test.ok(&admin, "GET", path, json!({})).await), json!(["checkout"]));
+    assert_eq!(used(test.ok(&user, "GET", path, json!({})).await), json!([]));
+    // Nor why a scheduled change failed.
+    let scheduled = json!({"title": "later", "at": test.in_hours(1), "changes": [{
+        "kind": "flag_config", "flag": "checkout", "environment": "development", "version": 1,
+        "config": on()}]});
+    let id = test.ok(&admin, "POST", "/projects/shop/schedules", scheduled).await["id"].clone();
+    let id = id.as_str().unwrap().parse().unwrap();
+    let mut tx = test.app.db.begin().await.unwrap();
+    tx.settle_schedule(id, "failed", Some("production says no")).await.unwrap();
+    tx.commit().await.unwrap();
+    let path = "/projects/shop/schedules";
+    let own = test.ok(&user, "GET", path, json!({})).await;
+    assert_eq!((&own[0]["status"], &own[0]["outcome"]), (&json!("failed"), &Value::Null));
+    let all = test.ok(&admin, "GET", path, json!({})).await;
+    assert_eq!(all[0]["outcome"], "production says no");
+
     let token = json!({"name": "ci", "role": "viewer", "project": "shop"});
     let created = test.ok(&admin, "POST", "/tokens", token).await;
     let token = User(created["token"].as_str().unwrap().into());

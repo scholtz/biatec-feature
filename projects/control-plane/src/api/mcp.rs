@@ -141,7 +141,7 @@ const TOOLS: &[Definition] = tools! {
          last evaluated. That time is missing for flags that only browsers or in-process \
          providers use: it does not prove that a flag is unused";
     get_flag Reads get "/projects/{project}/flags/{flag}",
-        "Read a flag with its variants, and its configuration and version in each environment";
+        "Read a flag with its variants, and its configuration and version in each environment that the token may read";
     get_flag_usage Reads get "/projects/{project}/flags/{flag}/usage",
         "How often a flag was evaluated in the last 30 days, for each day, environment and \
          variant. Bulk requests of browsers and in-process providers are not counted, so an \

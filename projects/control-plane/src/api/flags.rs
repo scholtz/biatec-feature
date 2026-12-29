@@ -55,6 +55,9 @@ pub async fn list(
     let flags = app.db.flags(&project).await?;
     let mut states: BTreeMap<String, BTreeMap<String, FlagState>> = BTreeMap::new();
     for state in app.db.flag_states(&project).await? {
+        if !principal.sees(&project, &state.environment) {
+            continue;
+        }
         let environments = states.entry(state.flag).or_default();
         let (enabled, version) = (state.enabled, state.version);
         environments.insert(state.environment, FlagState { enabled, version });
@@ -103,6 +106,9 @@ pub async fn read(
     let flag = find_flag(&mut *tx, &project, &key).await?;
     let mut environments = BTreeMap::new();
     for environment in tx.environment_keys().await? {
+        if !principal.sees(&project, &environment) {
+            continue;
+        }
         let (config, version) = current_config(&mut *tx, &project, &key, &environment).await?;
         environments.insert(environment, VersionedConfig { config, version });
     }
@@ -202,7 +208,9 @@ pub async fn usage(
     Path((project, flag)): Path<(String, String)>,
 ) -> Result<Json<Vec<UsageRecord>>> {
     principal.require_view(&project)?;
-    Ok(Json(app.db.usage(&project, &flag).await?))
+    let mut usage = app.db.usage(&project, &flag).await?;
+    usage.retain(|day| principal.sees(&project, &day.environment));
+    Ok(Json(usage))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -221,7 +229,7 @@ pub async fn evaluate(
     Path(project): Path<String>,
     Body(trial): Body<Trial>,
 ) -> Result<Json<Value>> {
-    principal.require_view(&project)?;
+    principal.require(Role::Viewer, Some(&project), Some(&trial.environment))?;
     let content = compiled(&*app.db, &project, &trial.environment).await?;
     let flags =
         FlagSet::parse(&content.flag_configuration).map_err(|e| Error::Internal(e.to_string()))?;
@@ -390,7 +398,10 @@ pub async fn segments(
     principal.require_view(&project)?;
     let segments = app.db.segments(&project).await?;
     let mut flags: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (segment, flag) in app.db.segment_uses(&project).await? {
+    for (segment, flag, environment) in app.db.segment_uses(&project).await? {
+        if !principal.sees(&project, &environment) {
+            continue;
+        }
         flags.entry(segment).or_default().insert(flag);
     }
     let segments = segments.into_iter().map(|segment| {
@@ -428,7 +439,9 @@ pub async fn change_requests(
     Path(project): Path<String>,
 ) -> Result<Json<Vec<ChangeRequestRecord>>> {
     principal.require_view(&project)?;
-    Ok(Json(app.db.change_requests(&project).await?))
+    let mut requests = app.db.change_requests(&project).await?;
+    requests.retain(|request| super::reaches(&principal, &project, request.change.get()));
+    Ok(Json(requests))
 }
 
 #[derive(Deserialize, JsonSchema)]

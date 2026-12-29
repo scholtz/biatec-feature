@@ -1053,11 +1053,48 @@ async fn numbers_do_not_change() {
         project: None,
         target: None,
         environment: None,
+        within: None,
         before: None,
         limit: 1,
     };
     let entry = serde_json::to_value(&db.audit(&filter).await.unwrap()[0]).unwrap();
     assert_eq!((&entry["before"], &entry["after"]), (&numbers, &numbers));
+}
+
+#[tokio::test]
+async fn the_audit_log_can_leave_out_environments() {
+    let (db, _own) = prepared().await;
+    let mut tx = db.begin().await.unwrap();
+    for environment in [Some("production"), Some("development"), None, Some("production")] {
+        let entry = AuditEntry {
+            actor: "x",
+            action: "x",
+            target: environment.unwrap_or("none"),
+            environment,
+            ..Default::default()
+        };
+        tx.append(OPERATOR, entry, None).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let found = async |within: Option<&[&str]>, limit| {
+        let filter = AuditFilter {
+            organization: OPERATOR,
+            project: None,
+            target: None,
+            environment: None,
+            within,
+            before: None,
+            limit,
+        };
+        let entries = db.audit(&filter).await.unwrap().into_iter().map(|e| e.target);
+        entries.collect::<Vec<_>>()
+    };
+    assert_eq!(found(Some(&["development"]), 10).await, ["none", "development"]);
+    // The limit counts only what is shown.
+    assert_eq!(found(Some(&["development"]), 2).await, ["none", "development"]);
+    assert_eq!(found(Some(&["Development"]), 10).await, ["none"]);
+    assert_eq!(found(Some(&[]), 10).await, ["none"]);
+    assert_eq!(found(None, 10).await.len(), 4);
 }
 
 /// Also while the tables are small, when an engine may read all of their rows.
@@ -1219,6 +1256,7 @@ async fn large_rows_can_be_listed() {
         project: None,
         target: None,
         environment: None,
+        within: None,
         before: None,
         limit: 100,
     };

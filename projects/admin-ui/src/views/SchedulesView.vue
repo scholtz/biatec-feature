@@ -3,7 +3,7 @@ import { CalendarClock } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { ApiError, get, request } from '../api';
 import type { Flag, FlagSummary, Schedule } from '../api';
-import { attempt, can, notify, state } from '../state';
+import { attempt, can, environmentsOf, notify } from '../state';
 import { t, time } from '../i18n';
 
 const props = defineProps<{ project: string }>();
@@ -89,7 +89,7 @@ const environmentName = (c: Schedule['changes'][number]) => ('environment' in c 
         <select v-model="flag"><option value="" disabled></option><option v-for="f in flags" :key="f.key" :value="f.key">{{ f.key }}</option></select>
       </label>
       <label class="field">{{ t('schedules.environment') }}
-        <select v-model="environment"><option value="" disabled></option><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select>
+        <select v-model="environment"><option value="" disabled></option><option v-for="e in environmentsOf(project)" :key="e.key" :value="e.key">{{ e.name }}</option></select>
       </label>
       <label class="field">{{ t('schedules.variant') }}
         <select v-model="to"><option value="" disabled></option><option v-for="v in variants" :key="v" :value="v">{{ v }}</option></select>

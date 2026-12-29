@@ -286,15 +286,46 @@ pub async fn audit_log(
         // Without a filter the log shows access changes of everybody.
         _ => principal.require_permission(Permission::AuditRead, None, None)?,
     }
+    // Those who read the log of everything have no environment to keep from.
+    let limited = match &query.project {
+        Some(project)
+            if !principal.permits(Permission::AuditRead, None, None)
+                && principal.environments_of(project).is_some() =>
+        {
+            Some(project)
+        }
+        _ => None,
+    };
+    if let (Some(project), Some(environment)) = (limited, &query.environment) {
+        principal.require(Role::Viewer, Some(project), Some(environment))?;
+    }
+    let within = limited.and_then(|project| principal.environments_of(project));
     let filter = AuditFilter {
         organization: &principal.organization,
         project: query.project.as_deref(),
         target: query.target.as_deref(),
         environment: query.environment.as_deref(),
+        within: within.as_deref(),
         before: query.before,
         limit: query.limit.unwrap_or(50).clamp(1, 200),
     };
-    Ok(Json(app.db.audit(&filter).await?))
+    let mut entries = app.db.audit(&filter).await?;
+    // A proposal and a schedule have no environment of their own, but their changes have.
+    if let Some(project) = limited {
+        for entry in &mut entries {
+            // Why a scheduled change failed can name what is in any environment.
+            if entry.action == "schedule.fail" {
+                entry.after = None;
+                continue;
+            }
+            let listed = matches!(&*entry.action, "change_request.create" | "schedule.create");
+            let after = entry.after.as_deref().map(|after| after.get());
+            if listed && after.is_some_and(|after| !super::reaches(&principal, project, after)) {
+                (entry.before, entry.after) = (None, None);
+            }
+        }
+    }
+    Ok(Json(entries))
 }
 
 /// The product uses its own flags through the regular OpenFeature protocol.

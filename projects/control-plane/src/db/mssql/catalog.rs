@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use super::row::Json;
 use super::statement::Text;
 use super::{SqlServer, sql};
 use crate::db::*;
@@ -114,6 +115,8 @@ impl Catalog for SqlServer {
                          where organization = @P1 and (@P2 is null or project = @P2)
                            and (@P3 is null or target = @P3)
                            and (@P4 is null or environment = @P4)
+                           and (@P7 is null or environment is null or environment in (
+                               select value collate Latin1_General_100_BIN2 from openjson(@P7)))
                            and (@P5 is null or id < @P5)
                          order by id desc) a) t
              where number = 1 or bytes <= 4194304 order by id desc option (recompile)")
@@ -123,6 +126,7 @@ impl Catalog for SqlServer {
         .bind(filter.environment)
         .bind(filter.before)
         .bind(filter.limit)
+        .bind(filter.within.map(Json))
         .all(&mut self.connection().await?)
         .await
     }
@@ -181,9 +185,9 @@ impl Catalog for SqlServer {
         rows.bind(project).all(&mut self.connection().await?).await
     }
 
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>> {
         // Only the names, because the configurations of all flags can be large.
-        let rows = sql("select distinct s.[key], c.flag from flag_configs c
+        let rows = sql("select distinct s.[key], c.flag, c.environment from flag_configs c
              cross apply openjson(c.config, '$.rules') r
              cross apply openjson(r.value, '$.conditions') n
              cross apply openjson(n.value, '$.values') v

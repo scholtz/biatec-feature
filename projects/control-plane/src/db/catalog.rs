@@ -43,8 +43,8 @@ pub trait Catalog: Send + Sync {
     /// Of the last 30 days.
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>>;
     async fn segments(&self, project: &str) -> Result<Vec<SegmentRecord>>;
-    /// Pairs of a segment and a flag that uses it.
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>>;
+    /// Segment, flag and environment of each use in a rule.
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>>;
     /// All that are open, and as many others as fit into an answer.
     async fn change_requests(&self, project: &str) -> Result<Vec<ChangeRequestRecord>>;
     /// What waits, and the last ones that were done.
@@ -167,6 +167,8 @@ pub struct AuditFilter<'a> {
     pub project: Option<&'a str>,
     pub target: Option<&'a str>,
     pub environment: Option<&'a str>,
+    /// Only entries of these environments, and those of none.
+    pub within: Option<&'a [&'a str]>,
     /// Only entries that are older than the one with this id.
     pub before: Option<i64>,
     pub limit: i64,

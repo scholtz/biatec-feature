@@ -47,7 +47,15 @@ pub async fn list(
     Path(project): Path<String>,
 ) -> Result<Json<Vec<ScheduleRecord>>> {
     principal.require_view(&project)?;
-    Ok(Json(app.db.schedules(&project).await?))
+    let mut schedules = app.db.schedules(&project).await?;
+    schedules.retain(|schedule| super::reaches(&principal, &project, schedule.changes.get()));
+    // Why one failed can name what is in any environment, also for a change that names none.
+    if principal.environments_of(&project).is_some() {
+        for schedule in schedules.iter_mut().filter(|schedule| schedule.status == "failed") {
+            schedule.outcome = None;
+        }
+    }
+    Ok(Json(schedules))
 }
 
 #[derive(Deserialize, JsonSchema)]

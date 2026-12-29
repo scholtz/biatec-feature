@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { Boxes } from '@lucide/vue';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { get } from '../api';
 import type { Segment } from '../api';
 import { clone, describeMatcher, keyPattern, toKey } from '../format';
-import { attempt, can, submit } from '../state';
+import { attempt, can, environmentsOf, state, submit } from '../state';
 import ConditionsEditor from '../components/ConditionsEditor.vue';
 import ModalDialog from '../components/ModalDialog.vue';
 import { t } from '../i18n';
 
 const props = defineProps<{ project: string }>();
+// Whoever sees only some environments cannot know that a segment is unused.
+const seesAll = computed(() => environmentsOf(props.project).length === state.environments.length);
 const segments = ref<Segment[] | null>(null);
 const editing = ref<Segment | null>(null);
 
@@ -45,7 +47,7 @@ async function remove(segment: Segment) {
         <tr v-for="s in segments" :key="s.key">
           <td><b>{{ s.name }}</b><div class="mono hint">{{ s.key }}</div></td>
           <td>{{ describeMatcher(s.rule) }}<p v-if="s.description" class="hint">{{ s.description }}</p></td>
-          <td><RouterLink v-for="f in s.used_by" :key="f" class="mono used" :to="`/projects/${project}/flags/${encodeURIComponent(f)}`">{{ f }}</RouterLink><span v-if="!s.used_by.length" class="muted">{{ t('segments.unused') }}</span></td>
+          <td><RouterLink v-for="f in s.used_by" :key="f" class="mono used" :to="`/projects/${project}/flags/${encodeURIComponent(f)}`">{{ f }}</RouterLink><span v-if="!s.used_by.length" class="muted">{{ seesAll ? t('segments.unused') : '—' }}</span></td>
           <td class="actions">
             <template v-if="can('editor', project)">
               <button class="quiet" @click="editing = clone(s)">{{ t('segments.edit') }}</button>

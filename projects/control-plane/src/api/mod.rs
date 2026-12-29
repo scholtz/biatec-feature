@@ -221,7 +221,7 @@ routes! {
     get "/projects/{project}/flags" flags::list, private, "List flags with state and usage";
     post "/projects/{project}/flags" flags::create, private, "Create a flag", NewFlag;
     get "/projects/{project}/flags/{flag}" flags::read, private,
-        "A flag with its configuration in all environments";
+        "A flag with its configuration in the environments that the caller may read";
     patch "/projects/{project}/flags/{flag}" flags::update, private,
         "Change properties, variants or archive state. Query: version", FlagUpdate;
     delete "/projects/{project}/flags/{flag}" flags::delete, private, "Delete an archived flag";
@@ -319,6 +319,21 @@ routes! {
     post "/self/ofrep/v1/evaluate/flags" installation::own_flags, private,
         "Flags that control this product, in OFREP format";
     post "/mcp" mcp::serve, private, "Tools for AI assistants, over the Model Context Protocol";
+}
+
+/// Whether the caller reaches every environment that these changes name, as stored: a list,
+/// or what has it in `changes`. A change that names none is about the project.
+fn reaches(principal: &crate::auth::Principal, project: &str, changes: &str) -> bool {
+    if principal.environments_of(project).is_none() {
+        return true;
+    }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(changes) else { return false };
+    let listed = value.get("changes").unwrap_or(&value);
+    let listed = listed.as_array().map_or(std::slice::from_ref(listed), Vec::as_slice);
+    listed.iter().all(|change| {
+        let environment = change.get("environment").and_then(|e| e.as_str());
+        environment.is_none_or(|environment| principal.sees(project, environment))
+    })
 }
 
 const MAX_BODY_BYTES: usize = 3 * 1024 * 1024;

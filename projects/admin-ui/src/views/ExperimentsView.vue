@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router';
 import { get, request } from '../api';
 import type { Experiment, FlagSummary, Metric } from '../api';
 import { keyPattern, toKey } from '../format';
-import { attempt, can, state } from '../state';
+import { attempt, can, environmentsOf } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import { number, t, time } from '../i18n';
 
@@ -61,7 +61,7 @@ async function create() {
       <label class="field">{{ t('common.key') }}<input v-model="form.key" class="mono" :placeholder="toKey(form.name)" :required="!toKey(form.name)" :pattern="keyPattern" /></label>
       <label class="field">{{ t('experiments.hypothesis') }}<textarea v-model="form.hypothesis" rows="2" :placeholder="t('experiments.hypothesisExample')" /></label>
       <div class="grid-2">
-        <label class="field">{{ t('common.environment') }}<select v-model="form.environment" required><option v-for="e in state.environments" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
+        <label class="field">{{ t('common.environment') }}<select v-model="form.environment" required><option v-for="e in environmentsOf(project)" :key="e.key" :value="e.key">{{ e.name }}</option></select></label>
         <label class="field">{{ t('common.flag') }}<select v-model="form.flag" required><option v-for="f in flags.filter((f) => !f.archived)" :key="f.key">{{ f.key }}</option></select></label>
         <label class="field">{{ t('experiments.control') }}<select v-model="form.control_variant" required><option v-for="v in variants" :key="v">{{ v }}</option></select></label>
       </div>

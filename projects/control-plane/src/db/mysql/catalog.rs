@@ -124,6 +124,8 @@ impl Catalog for MySql {
                          where organization = ? and (? is null or project = ?)
                            and (? is null or target = ?)
                            and (? is null or environment = ?)
+                           and (? is null or environment is null
+                               or environment member of (cast(? as json)))
                            and (? is null or id < ?)
                          order by id desc limit ?) a) t
              where number = 1 or bytes <= 4194304 order by id desc",
@@ -135,6 +137,8 @@ impl Catalog for MySql {
         .bind(filter.target)
         .bind(filter.environment)
         .bind(filter.environment)
+        .bind(filter.within.map(sqlx::types::Json))
+        .bind(filter.within.map(sqlx::types::Json))
         .bind(filter.before)
         .bind(filter.before)
         .bind(filter.limit);
@@ -198,10 +202,10 @@ impl Catalog for MySql {
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
 
-    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String)>> {
+    async fn segment_uses(&self, project: &str) -> Result<Vec<(String, String, String)>> {
         // Only the names, because the configurations of all flags can be large.
         let rows = sqlx::query_as(
-            "select distinct s.`key`, c.flag from flag_configs c
+            "select distinct s.`key`, c.flag, c.environment from flag_configs c
              join json_table(c.config, '$.rules[*].conditions[*]' columns (
                  operator varchar(30) path '$.operator',
                  nested path '$.values[*]' columns (
