@@ -366,12 +366,29 @@ pub struct Issuer {
 impl Issuer {
     /// Safe to run on every replica. Never returns.
     pub async fn run(self: Arc<Self>) {
+        let mut planned = false;
         loop {
+            // Once for each start, so that a replica that still has the settings from before
+            // does not take back a plan in a later round.
+            if !planned {
+                match self.plan().await {
+                    Ok(()) => planned = true,
+                    Err(error) => warn!(%error, "the prices of the next month are not noted"),
+                }
+            }
             if let Err(error) = self.issue_due().await {
                 warn!(%error, "invoices have to wait");
             }
             tokio::time::sleep(WAIT).await;
         }
+    }
+
+    /// The next month has the present prices, also when it had others planned.
+    async fn plan(&self) -> Result<()> {
+        let next = Period::of(Period::of(today(&*self.clock)).end());
+        let prices = json!(self.settings.prices).to_string();
+        self.db.plan_month_prices(&next.to_string(), &prices).await?;
+        Ok(())
     }
 
     /// Issues what is missing, the oldest month first.
@@ -380,10 +397,10 @@ impl Issuer {
         let prices = json!(self.settings.prices).to_string();
         let current = Period::of(today);
         self.db.keep_month_prices(&current.to_string(), &prices).await?;
-        // The next month follows the configuration until it begins. So it is priced right
-        // also when the first round in it comes after a change.
+        // Also the next one, so that it is priced right when its first round comes after a
+        // change.
         let next = Period::of(current.end());
-        self.db.plan_month_prices(&next.to_string(), &prices).await?;
+        self.db.keep_month_prices(&next.to_string(), &prices).await?;
         let mut periods = Vec::new();
         let mut period = Period::of(today);
         for back in 0..MONTHS_BACK {
