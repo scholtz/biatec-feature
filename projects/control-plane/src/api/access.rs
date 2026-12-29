@@ -71,8 +71,9 @@ pub async fn create_user(
     }
     let hash = hash_password(&body.password)?;
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, OPERATOR, None).await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    // First, and without the lock of the organization: these changes reach into the projects,
+    // which others lock before it.
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     let id = Uuid::new_v4();
     let user = UserToInsert {
         id,

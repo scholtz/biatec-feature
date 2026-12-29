@@ -96,7 +96,11 @@ pub async fn update(
 ) -> Result<Json<ProjectRecord>> {
     principal.require_permission(Permission::ProjectManage, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
-    lock_project(&mut *tx, &project).await?;
+    // Claimed like for a deletion: a shared lock of the project could not become the one for
+    // the change while somebody holds another and waits for the organization.
+    if !tx.claim_project(&project).await? {
+        return Err(Error::NotFound(Message::ProjectNotFound { project: (&project).into() }));
+    }
     limits::lock(&mut *tx, &principal.organization, None).await?;
     principal.still_permitted(&mut *tx, Permission::ProjectManage, Some(&project), None).await?;
     tx.update_project(&project, body.name.as_deref(), body.description.as_deref()).await?;
@@ -245,6 +249,8 @@ pub async fn delete_sdk_key(
     let mut tx = app.db.begin().await?;
     principal.require_view(&project)?;
     lock_project(&mut *tx, &project).await?;
+    // Before the key: the deletion of an environment holds this lock and then needs it.
+    limits::lock(&mut *tx, &principal.organization, None).await?;
     let key = tx.sdk_key(&project, id).await?;
     // A key of an environment that the caller cannot see is answered like one that is not there.
     if !principal.sees(&project, &key.environment) {
@@ -255,7 +261,6 @@ pub async fn delete_sdk_key(
         Some(&project),
         Some(&key.environment),
     )?;
-    limits::lock(&mut *tx, &principal.organization, None).await?;
     principal
         .still_permitted(
             &mut *tx,

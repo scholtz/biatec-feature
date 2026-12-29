@@ -524,6 +524,7 @@ pub async fn block(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     // In the order of `limits::lock`.
     let projects = tx.lock_projects_of(&organization).await?;
     tx.lock_organization(&organization).await?;
