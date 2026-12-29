@@ -49,6 +49,12 @@ pub async fn list(
     principal.require_view(&project)?;
     let mut schedules = app.db.schedules(&project).await?;
     schedules.retain(|schedule| super::reaches(&principal, &project, schedule.changes.get()));
+    // Why one failed can name what is in any environment, also for a change that names none.
+    if principal.environments_of(&project).is_some() {
+        for schedule in schedules.iter_mut().filter(|schedule| schedule.status == "failed") {
+            schedule.outcome = None;
+        }
+    }
     Ok(Json(schedules))
 }
 

@@ -202,18 +202,21 @@ pub async fn results(
     parts: Parts,
 ) -> Result<Json<Value>> {
     principal.require_view(&project)?;
-    // From the list, which locks nothing: `experiment` of a transaction keeps the row.
-    let listed = app.db.experiments(&project).await?;
-    if let Some(found) = listed.iter().find(|e| e.experiment.key == key) {
-        within_reach(&principal, &project, &found.experiment.environment, &key)?;
+    // Before the work, with `plan`, which locks nothing.
+    let mut tx = app.db.begin().await?;
+    if let Some(plan) = Results::plan(&mut *tx, &project, &key).await? {
+        within_reach(&principal, &project, &plan.environment, &key)?;
     }
+    drop(tx);
     let name = format!("{project} {key}");
     let Some(turn) = &principal.turn else {
         let mut tx = app.db.begin().await?;
-        return calculate(&mut *tx, &project, &key, None).await.map(Json);
+        let results = calculate(&mut *tx, &project, &key, None).await?;
+        return checked_results(&principal, &project, &key, results);
     };
-    let db = app.db.clone();
+    let (db, asked) = (app.db.clone(), (project.clone(), key.clone()));
     let work = async move {
+        let (project, key) = asked;
         let mut tx = db.begin().await?;
         calculate(&mut *tx, &project, &key, Some(RESULTS_TIME)).await
     };
@@ -222,6 +225,18 @@ pub async fn results(
     if let Some(checked) = parts.extensions.get::<Checked>() {
         checked.again(&parts, &app).await?;
     }
+    checked_results(&principal, &project, &key, results)
+}
+
+/// Also for what was calculated, which may be of an experiment that was made meanwhile.
+fn checked_results(
+    principal: &Principal,
+    project: &str,
+    key: &str,
+    results: Value,
+) -> Result<Json<Value>> {
+    let environment = results["environment"].as_str().unwrap_or_default();
+    within_reach(principal, project, environment, key)?;
     Ok(Json(results))
 }
 
@@ -318,6 +333,7 @@ async fn calculate(
         out.push(json!({ "metric": metric, "variants": variants }));
     }
     Ok(json!({
+        "environment": plan.environment,
         "control": plan.control_variant,
         "units": units,
         "excluded_units": excluded,

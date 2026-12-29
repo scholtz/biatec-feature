@@ -570,6 +570,20 @@ async fn permissions_are_scoped() {
     let path = "/projects/shop/segments";
     assert_eq!(used(test.ok(&admin, "GET", path, json!({})).await), json!(["checkout"]));
     assert_eq!(used(test.ok(&user, "GET", path, json!({})).await), json!([]));
+    // Nor why a scheduled change failed.
+    let scheduled = json!({"title": "later", "at": test.in_hours(1), "changes": [{
+        "kind": "flag_config", "flag": "checkout", "environment": "development", "version": 1,
+        "config": on()}]});
+    let id = test.ok(&admin, "POST", "/projects/shop/schedules", scheduled).await["id"].clone();
+    let id = id.as_str().unwrap().parse().unwrap();
+    let mut tx = test.app.db.begin().await.unwrap();
+    tx.settle_schedule(id, "failed", Some("production says no")).await.unwrap();
+    tx.commit().await.unwrap();
+    let path = "/projects/shop/schedules";
+    let own = test.ok(&user, "GET", path, json!({})).await;
+    assert_eq!((&own[0]["status"], &own[0]["outcome"]), (&json!("failed"), &Value::Null));
+    let all = test.ok(&admin, "GET", path, json!({})).await;
+    assert_eq!(all[0]["outcome"], "production says no");
 
     let token = json!({"name": "ci", "role": "viewer", "project": "shop"});
     let created = test.ok(&admin, "POST", "/tokens", token).await;

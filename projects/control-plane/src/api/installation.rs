@@ -288,7 +288,12 @@ pub async fn audit_log(
     }
     // Those who read the log of everything have no environment to keep from.
     let limited = match &query.project {
-        Some(project) if !principal.permits(Permission::AuditRead, None, None) => Some(project),
+        Some(project)
+            if !principal.permits(Permission::AuditRead, None, None)
+                && principal.environments_of(project).is_some() =>
+        {
+            Some(project)
+        }
         _ => None,
     };
     if let (Some(project), Some(environment)) = (limited, &query.environment) {
