@@ -381,7 +381,9 @@ impl Config {
                 starttls: env.flag("LDAP_STARTTLS", false)?,
                 ca: env
                     .var("LDAP_CA_FILE")
-                    .map(|path| std::fs::read(&path).with_context(|| path))
+                    .map(|path| {
+                        std::fs::read(&path).with_context(|| format!("LDAP_CA_FILE {path}"))
+                    })
                     .transpose()?,
                 bind_dn: env.required("LDAP_BIND_DN")?,
                 bind_password: env.required("LDAP_BIND_PASSWORD")?,
@@ -452,11 +454,9 @@ impl Config {
                 },
                 public_url: env.var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
                 mail_wait: std::time::Duration::from_secs(
-                    3600 * env
-                        .var("MAIL_NEW_ORGANIZATION_HOURS")
-                        .map(|hours| hours.parse().context("MAIL_NEW_ORGANIZATION_HOURS"))
-                        .transpose()?
-                        .unwrap_or(24),
+                    env.number("MAIL_NEW_ORGANIZATION_HOURS", 24_u64)?
+                        .checked_mul(3600)
+                        .context("MAIL_NEW_ORGANIZATION_HOURS is too large")?,
                 ),
                 scim,
             },
@@ -533,6 +533,7 @@ mod tests {
             ("WEBHOOK_PRIVATE_NETWORK", "on"),
             ("MAX_ORGANIZATIONS", "many"),
             ("MAIL_NEW_ORGANIZATION_HOURS", "-1"),
+            ("MAIL_NEW_ORGANIZATION_HOURS", "10000000000000000"),
             ("SIGNING_KEY", "short"),
             ("MAIL_PROVIDER", "pigeon"),
         ] {

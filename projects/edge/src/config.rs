@@ -85,7 +85,10 @@ impl Config {
             upstream_url: env.var("UPSTREAM_URL").context("UPSTREAM_URL is required")?,
             upstream_ca: env
                 .var("UPSTREAM_CA_FILE")
-                .map(|path| std::fs::read_to_string(&path).with_context(|| path))
+                .map(|path| {
+                    std::fs::read_to_string(&path)
+                        .with_context(|| format!("UPSTREAM_CA_FILE {path}"))
+                })
                 .transpose()?,
             edge_key: env.var("EDGE_KEY").context("EDGE_KEY is required")?,
             trusted_keys,
@@ -99,7 +102,10 @@ impl Config {
             http_addr: env.parsed("HTTP_ADDR", "0.0.0.0:8080")?,
             internal_addr: env.parsed("INTERNAL_ADDR", "0.0.0.0:9100")?,
             sync_addr: env.parsed("SYNC_ADDR", "0.0.0.0:9090")?,
-            flagd_addr: env.var("FLAGD_ADDR").map(|a| a.parse()).transpose()?,
+            flagd_addr: env
+                .var("FLAGD_ADDR")
+                .map(|a| a.parse().context("FLAGD_ADDR is invalid"))
+                .transpose()?,
             flagd_require_key: env.parsed("FLAGD_REQUIRE_KEY", "false")?,
             cors_origins: env
                 .var("CORS_ORIGINS")
@@ -188,7 +194,8 @@ mod tests {
             ("TRUSTED_KEYS", "x"),
             ("UPSTREAM_CA_FILE", "no/such/file"),
         ] {
-            assert!(read(&[&NEEDED[..], &[(name, value)]].concat()).is_err(), "{name}");
+            let error = read(&[&NEEDED[..], &[(name, value)]].concat()).err().unwrap_or_default();
+            assert!(error.contains(name), "{name}: {error}");
         }
     }
 }
