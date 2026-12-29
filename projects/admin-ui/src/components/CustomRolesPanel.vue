@@ -11,6 +11,8 @@ const roles = ref<CustomRole[]>([]);
 const dialog = ref(false);
 /** The name of the role that is changed, empty for a new one. */
 const editing = ref('');
+/** A second click while the first is on its way would find the role that the first creates. */
+const saving = ref(false);
 const form = reactive({ name: '', description: '', permissions: [] as Permission[] });
 /** The server refuses more than the person has, so only those are offered. */
 const mine = computed(() => permissions.filter((p) => permits(p)));
@@ -33,13 +35,24 @@ function open(role?: CustomRole) {
   dialog.value = true;
 }
 async function save() {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    await write();
+  } finally {
+    saving.value = false;
+  }
+}
+async function write() {
   const { name, ...body } = form;
   // The server changes a role that exists, for everybody who has it. Somebody else may have
   // created one since the list was loaded.
   if (!editing.value) {
     if (!(await attempt(load))) return;
+    // Closed meanwhile.
+    if (!dialog.value) return;
     const taken = roles.value.find((r) => r.name === name);
-    if (taken) return notify(t(beyond(taken) ? 'roles.beyond' : 'roles.exists'), true);
+    if (taken) return notify([t('roles.exists'), ...(beyond(taken) ? [t('roles.beyond')] : [])].join(' '), true);
   }
   if (await attempt(() => request('PUT', `/custom-roles/${name}`, body), t('roles.saved'))) dialog.value = false;
   await attempt(load);
@@ -70,7 +83,7 @@ async function remove(role: CustomRole) {
         <label v-for="p in mine" :key="p" class="check"><input v-model="form.permissions" type="checkbox" :value="p" /> {{ t(`permission.${p}`) }}</label>
         <small>{{ t('roles.permissionsHint') }}</small>
       </fieldset>
-      <div class="row"><button class="primary" :disabled="!form.permissions.length">{{ t('roles.save') }}</button></div>
+      <div class="row"><button class="primary" :disabled="saving || !form.permissions.length">{{ t('roles.save') }}</button></div>
     </form>
   </ModalDialog>
 </template>

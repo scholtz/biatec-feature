@@ -668,7 +668,7 @@
   "roles.saved": "Rolę zapisano",
   "roles.confirmDelete": "Usunąć tę rolę? Można, tylko jeśli nikt jej nie ma.",
   "roles.beyond": "Ta rola ma uprawnienia, których nie masz.",
-  "roles.exists": "Rola o tej nazwie już istnieje. Zmień ją na liście.",
+  "roles.exists": "Rola o tej nazwie już istnieje.",
   "action.custom_role.save": "Rola zdefiniowana",
   "action.custom_role.delete": "Rola usunięta",
   "billing.title": "Rozliczenia",

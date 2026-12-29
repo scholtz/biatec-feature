@@ -658,7 +658,7 @@
   "roles.saved": "角色已保存",
   "roles.confirmDelete": "删除此角色？只有没人拥有它时才可以。",
   "roles.beyond": "此角色包含你没有的权限。",
-  "roles.exists": "已存在同名角色。请在列表中修改。",
+  "roles.exists": "已存在同名角色。",
   "action.custom_role.save": "已定义角色",
   "action.custom_role.delete": "已删除角色",
   "billing.title": "账单",

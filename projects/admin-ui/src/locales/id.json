@@ -658,7 +658,7 @@
   "roles.saved": "Peran disimpan",
   "roles.confirmDelete": "Hapus peran ini? Hanya bisa jika tidak ada yang memilikinya.",
   "roles.beyond": "Peran ini memiliki izin yang tidak Anda miliki.",
-  "roles.exists": "Peran dengan nama ini sudah ada. Ubah dari daftar.",
+  "roles.exists": "Peran dengan nama ini sudah ada.",
   "action.custom_role.save": "Peran ditentukan",
   "action.custom_role.delete": "Peran dihapus",
   "billing.title": "Penagihan",

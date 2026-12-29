@@ -663,7 +663,7 @@
   "roles.saved": "Papel guardado",
   "roles.confirmDelete": "Eliminar este papel? Só é possível se ninguém o tiver.",
   "roles.beyond": "Este papel tem permissões que você não tem.",
-  "roles.exists": "Já existe um papel com este nome. Altere-o na lista.",
+  "roles.exists": "Já existe um papel com este nome.",
   "action.custom_role.save": "Papel definido",
   "action.custom_role.delete": "Papel eliminado",
   "billing.title": "Faturação",
