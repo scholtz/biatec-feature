@@ -92,6 +92,7 @@ pub fn router(app: App, cors_origins: &[String]) -> Router {
             header::CONTENT_TYPE,
             header::IF_NONE_MATCH,
             HeaderName::from_static("x-api-key"),
+            HeaderName::from_static("last-event-id"),
         ])
         .expose_headers([header::ETAG, header::RETRY_AFTER])
         .max_age(Duration::from_secs(3600));
@@ -479,9 +480,13 @@ async fn evaluate_all(
 }
 
 /// Tells clients to fetch again after a change.
+///
+/// Every event carries the revision as its id, which a browser sends back when
+/// it connects again. So a change in between is announced then.
 async fn stream(
     Shared(app): Shared<App>,
     Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Response> {
     let key = query.get("key").cloned().unwrap_or_default();
     let changes = app.store.changes();
@@ -494,8 +499,23 @@ async fn stream(
     let place = app.streams.enter(&project.snapshot.project).ok_or_else(|| {
         refused(StatusCode::TOO_MANY_REQUESTS, 60, "too many open streams of this project")
     })?;
-    let start = (changes, project.snapshot.revision);
-    let events = futures::stream::unfold(start, move |(mut changes, seen)| {
+    let revision = project.snapshot.revision;
+    let announce = |project: &Project| {
+        let revision = project.snapshot.revision;
+        let mut data = json!({ "type": "refetchEvaluation", "etag": revision.to_string() });
+        if project.snapshot.published_at > 0 {
+            data["lastModified"] = project.snapshot.published_at.into();
+        }
+        Event::default().id(revision.to_string()).data(data.to_string())
+    };
+    let known = headers.get("last-event-id").and_then(|v| v.to_str().ok());
+    let first = match known {
+        Some(known) if known != revision.to_string() => announce(&project),
+        // Without data no client acts on it, but the browser keeps the id.
+        _ => Event::default().id(revision.to_string()),
+    };
+    let start = (changes, revision);
+    let changed = futures::stream::unfold(start, move |(mut changes, seen)| {
         // Free again when the client leaves.
         let _ = &place;
         let (store, key) = (app.store.clone(), key.clone());
@@ -509,17 +529,12 @@ async fn stream(
                     // Spreads the requests of many connected clients.
                     let jitter = u64::from(rand::random::<u16>() % 1_000);
                     tokio::time::sleep(Duration::from_millis(jitter)).await;
-                    let mut data =
-                        json!({ "type": "refetchEvaluation", "etag": revision.to_string() });
-                    if project.snapshot.published_at > 0 {
-                        data["lastModified"] = project.snapshot.published_at.into();
-                    }
-                    let event = Event::default().id(revision.to_string()).data(data.to_string());
-                    return Some((Ok(event), (changes, revision)));
+                    return Some((Ok(announce(&project)), (changes, revision)));
                 }
             }
         }
     });
+    let events = futures::StreamExt::chain(futures::stream::iter([Ok(first)]), changed);
     Ok(Sse::new(events).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
 }
 
@@ -1099,6 +1114,8 @@ mod tests {
         app.store.retain(&["shop".into()]).unwrap();
         assert_eq!(open("wrong").await.unwrap().status(), StatusCode::UNAUTHORIZED);
         let mut stream = open("client-shop").await.unwrap().into_body().into_data_stream();
+        // Only an id, which the browser sends back when it connects again.
+        assert_eq!(stream.next().await.unwrap().unwrap(), "id: 1\n\n");
         let mut next = snapshot("shop", 2, FLAGS);
         next.published_at = 1_700_000_000;
         app.store.install(next, false).unwrap();
@@ -1107,6 +1124,19 @@ mod tests {
         let expected =
             json!({"type": "refetchEvaluation", "etag": "2", "lastModified": 1_700_000_000});
         assert_eq!(serde_json::from_str::<Value>(data).unwrap(), expected);
+
+        // A client that was away hears of the change at once, one that was not does not.
+        for (seen, missed) in [("1", true), ("2", false)] {
+            let request = Request::get("/ofrep/v1/stream?key=client-shop")
+                .header("last-event-id", seen)
+                .body(HttpBody::empty())
+                .unwrap();
+            let response = router(app.clone(), &["https://example.com".into()]);
+            let mut again = response.oneshot(request).await.unwrap().into_body().into_data_stream();
+            let text = String::from_utf8(again.next().await.unwrap().unwrap().to_vec()).unwrap();
+            assert_eq!(text.contains("refetchEvaluation"), missed, "{text}");
+            assert!(text.contains("id: 2"), "{text}");
+        }
 
         app.store.install(snapshot("other", 1, FLAGS), false).unwrap();
         app.store.retain(&["other".into()]).unwrap();
