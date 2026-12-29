@@ -186,7 +186,7 @@ Only for who runs the hosted service. A self-hosted installation is free and nee
 
 In the Helm chart set the `BILLING_` settings in `controlPlane.extraEnv`, the terms and the privacy statement in `signUp.termsUrl` and `signUp.privacyUrl`; `PUBLIC_URL` follows `ingress.host`.
 
-A change of prices applies from the month after the one in which the control plane runs with it. The terms promise 30 days of notice in the GUI before a higher price or fewer free requests, and the website and the terms state the figures: announce first, and change the texts together with these settings. Invoices are not sent by the program: send them to the e-mail address of the customer, above all to a customer whose organization is deleted and who cannot see them any more. Invoices and accounts are never deleted by time: remove them when accounting law no longer requires them.
+A change of prices applies from the month after the one in which the control plane runs with it; do not roll it out across the end of a month. The terms promise 30 days of notice in the GUI before a higher price or fewer free requests, and the website and the terms state the figures: announce first, and change the texts together with these settings. Invoices are not sent by the program: send them to the e-mail address of the customer, above all to a customer whose organization is deleted and who cannot see them any more. Invoices and accounts are never deleted by time: remove them when accounting law no longer requires them.
 
 **Before the first invoice**, have an accountant confirm the content of the invoices, the numbering (year and five digits, also the variable symbol), the VAT status and the countries. Tax rules differ and change; nothing here is advice.
 
