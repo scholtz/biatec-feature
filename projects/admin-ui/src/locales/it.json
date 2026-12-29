@@ -597,6 +597,7 @@
   "mail.custom": "Modificato",
   "mail.subject": "Oggetto",
   "mail.body": "Testo",
+  "mail.restricted": "Il testo non può contenere indirizzi web o e-mail e ha al massimo {max} caratteri.",
   "mail.placeholders": "Segnaposto:",
   "mail.save": "Salva",
   "mail.preview": "Anteprima",

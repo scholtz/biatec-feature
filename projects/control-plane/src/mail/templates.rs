@@ -9,6 +9,8 @@ use crate::messages::languages;
 
 pub const MAX_SUBJECT: usize = 200;
 pub const MAX_BODY: usize = 5000;
+/// Longest text of an organization that is not the operator's.
+pub const MAX_RESTRICTED_BODY: usize = 1000;
 /// Longest value of a placeholder, so that a long name does not fill the message.
 const MAX_VALUE: usize = 200;
 
@@ -132,6 +134,89 @@ pub fn check(kind: &Kind, text: &Text) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether a mail program may make a link of something in the text: a web or e-mail address,
+/// or the name of a host such as `example.com`.
+pub fn has_address(text: &str) -> bool {
+    let text = text.to_lowercase();
+    if ["://", "@", "www.", "mailto:"].iter().any(|part| text.contains(part)) {
+        return true;
+    }
+    let numbers = |word: &str| {
+        let parts: Vec<&str> = word.trim_matches('.').split('.').collect();
+        parts.len() == 4 && parts.iter().all(|part| part.parse::<u8>().is_ok())
+    };
+    if text.split(|c: char| !c.is_ascii_digit() && c != '.').any(numbers) {
+        return true;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    chars.windows(4).any(|w| {
+        let name = w[0].is_alphanumeric() || w[0] == '-';
+        // Chinese and Japanese end a sentence with `。`, so only between Latin letters.
+        name && match w[1] {
+            '.' => w[2].is_alphabetic() && w[3].is_alphabetic(),
+            '。' | '．' | '｡' => [w[0], w[2], w[3]].iter().all(char::is_ascii_alphabetic),
+            _ => false,
+        }
+    })
+}
+
+/// A value in which there is no address any more. Others may have chosen it, such as the name
+/// of an organization.
+fn defang(value: &str) -> String {
+    if !has_address(value) {
+        return value.to_owned();
+    }
+    value.replace('@', " at ").replace(['.', '。', '．', '｡', ':', '/'], " ")
+}
+
+/// Like `check`, for organizations that are not the operator's: their text goes to strangers
+/// from the address of the service, so it is short and links nowhere but to the service.
+pub fn check_restricted(kind: &Kind, text: &Text) -> Result<(), String> {
+    check(kind, text)?;
+    if text.body.chars().count() > MAX_RESTRICTED_BODY {
+        return Err(format!("the text has at most {MAX_RESTRICTED_BODY} characters"));
+    }
+    // As it reads with something filled in: `{organization}.com` is an address too.
+    let stand_ins: Vec<(&str, &str)> = kind.placeholders.iter().map(|name| (*name, "xx")).collect();
+    let message = render(text, &stand_ins);
+    if has_address(&message.subject) || has_address(&message.text) {
+        return Err("web and e-mail addresses are not allowed, only {link}".into());
+    }
+    Ok(())
+}
+
+/// The message to send or show, with its footer. When `restricted`, only the link is an
+/// address, and a text that was saved before this rule gives way to the one of the program.
+pub fn compose(
+    kind: &Kind,
+    language: &str,
+    text: &Text,
+    values: &[(&str, &str)],
+    restricted: bool,
+) -> Rendered {
+    let values: Vec<(&str, String)> = values
+        .iter()
+        .map(|(name, value)| match restricted && *name != "link" {
+            true => (*name, defang(value)),
+            false => (*name, (*value).to_owned()),
+        })
+        .collect();
+    let values: Vec<(&str, &str)> = values.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let value = |name: &str| values.iter().find(|(known, _)| *known == name).map_or("", |v| v.1);
+    let mut message = render(text, &values);
+    // Values can make an address together with the text around them.
+    let link = value("link");
+    let rest = if link.is_empty() { message.text.clone() } else { message.text.replace(link, " ") };
+    if restricted
+        && (check_restricted(kind, text).is_err()
+            || has_address(&message.subject)
+            || has_address(&rest))
+    {
+        message = render(&default_text(kind, language), &values);
+    }
+    with_footer(message, language, value("organization"), value("inviter"))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -258,7 +343,8 @@ mod tests {
         for code in languages() {
             for kind in KINDS {
                 let written = default_text(kind, code);
-                assert!(check(kind, &written).is_ok(), "{code} {}", kind.name);
+                let checked = check_restricted(kind, &written);
+                assert!(checked.is_ok(), "{code} {}: {checked:?}", kind.name);
                 for name in kind.placeholders {
                     let wanted = format!("{{{name}}}");
                     assert!(
@@ -304,6 +390,73 @@ mod tests {
             text("x", &"{link}".repeat(1000)),
         ] {
             assert!(check(&INVITATION, &bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn addresses_are_found() {
+        for address in [
+            "see https://evil.example",
+            "see evil.com",
+            "EVIL.CO/login",
+            "www.evil",
+            "someone@evil",
+            "mailto:x",
+            "open 192.168.10.1 now",
+            "evil。com",
+            "пример.рф",
+            "xn--e1afmkfd.xn--p1ai",
+        ] {
+            assert!(has_address(address), "{address}");
+        }
+        for plain in [
+            "Acme s.r.o.",
+            "Scholtz & Company, j.s.a.",
+            "e.g. version 1.2.3",
+            "Hello. Open it: {link}",
+            "招待です。開いてください",
+            "有効です。John さん",
+        ] {
+            assert!(!has_address(plain), "{plain}");
+        }
+    }
+
+    #[test]
+    fn a_restricted_organization_links_only_to_the_service() {
+        for bad in [
+            text("x", "{link} or evil.com"),
+            text("Visit evil.com", "{link}"),
+            text("x", "{link} {organization}.com"),
+            text("x", "{link}@evil"),
+            text("x", &format!("{{link}} {}", "a".repeat(MAX_RESTRICTED_BODY))),
+        ] {
+            assert!(check(&INVITATION, &bad).is_ok(), "{bad:?}");
+            assert!(check_restricted(&INVITATION, &bad).is_err(), "{bad:?}");
+        }
+
+        let link = "https://app.example/invitation#bfi_x";
+        let values =
+            [("organization", "pay.example.com"), ("inviter", "a@evil.com"), ("link", link)];
+        let written = text("{organization}", "Hi from {inviter}: {link}");
+        let message = compose(&INVITATION, "en", &written, &values, true);
+        assert_eq!(message.subject, "pay example com");
+        assert!(message.text.contains("Hi from a at evil com"), "{}", message.text);
+        // The footer is of the service.
+        let written_part = message.text.split("\n\n-- \n").next().unwrap_or_default();
+        assert!(!has_address(&written_part.replace(link, "")), "{}", message.text);
+        // The operator's organization is as before.
+        let message = compose(&INVITATION, "en", &written, &values, false);
+        assert_eq!(message.subject, "pay.example.com");
+
+        // A text from before the rule, and one that values turn into an address.
+        for (written, inviter) in [
+            (text("Old", "evil.com {link}"), "Eva"),
+            (text("Old", "paypal{inviter} {link}"), ".com"),
+        ] {
+            let values = [("organization", "Acme"), ("inviter", inviter), ("link", link)];
+            let message = compose(&INVITATION, "en", &written, &values, true);
+            assert_ne!(message.subject, "Old");
+            assert!(message.text.contains(link) && !message.text.contains("evil.com"));
         }
     }
 

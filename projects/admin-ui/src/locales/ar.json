@@ -617,6 +617,7 @@
   "mail.custom": "معدّل",
   "mail.subject": "الموضوع",
   "mail.body": "النص",
+  "mail.restricted": "لا يمكن أن يحتوي النص على عناوين ويب أو بريد إلكتروني، وطوله {max} حرف على الأكثر.",
   "mail.placeholders": "العناصر النائبة:",
   "mail.save": "حفظ",
   "mail.preview": "معاينة",

@@ -597,6 +597,7 @@
   "mail.custom": "बदला गया",
   "mail.subject": "विषय",
   "mail.body": "पाठ",
+  "mail.restricted": "पाठ में वेब या ई-मेल पते नहीं हो सकते और इसमें अधिकतम {max} वर्ण हो सकते हैं।",
   "mail.placeholders": "प्लेसहोल्डर:",
   "mail.save": "सहेजें",
   "mail.preview": "पूर्वावलोकन",

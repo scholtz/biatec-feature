@@ -592,6 +592,7 @@
   "mail.custom": "変更済み",
   "mail.subject": "件名",
   "mail.body": "本文",
+  "mail.restricted": "本文には Web アドレスやメールアドレスを含めることはできず、最大 {max} 文字です。",
   "mail.placeholders": "置換項目:",
   "mail.save": "保存",
   "mail.preview": "プレビュー",

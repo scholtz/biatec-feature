@@ -602,6 +602,7 @@
   "mail.custom": "Zmenené",
   "mail.subject": "Predmet",
   "mail.body": "Text",
+  "mail.restricted": "Text nesmie obsahovať webové ani e-mailové adresy a má najviac {max} znakov.",
   "mail.placeholders": "Zástupné znaky:",
   "mail.save": "Uložiť",
   "mail.preview": "Náhľad",

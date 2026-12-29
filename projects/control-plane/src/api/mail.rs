@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::Body;
 use crate::App;
-use crate::auth::{Permission, Principal};
+use crate::auth::{OPERATOR, Permission, Principal};
 use crate::change::{AuditEntry, audit};
 use crate::db::{NewTemplate, TemplateRecord, Transaction};
 use crate::error::{Error, Result};
@@ -34,6 +34,9 @@ pub struct Templates {
     /// What can be in `{}`, for each kind.
     placeholders: Value,
     templates: Vec<Template>,
+    /// The texts can hold no address, and are at most `max_body` characters.
+    restricted: bool,
+    max_body: usize,
 }
 
 pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<Templates>> {
@@ -57,6 +60,11 @@ pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<T
         enabled: app.mailer.enabled(),
         placeholders: json!(placeholders.into_iter().collect::<std::collections::BTreeMap<_, _>>()),
         templates: all,
+        restricted: restricted(&principal.organization),
+        max_body: match restricted(&principal.organization) {
+            true => templates::MAX_RESTRICTED_BODY,
+            false => templates::MAX_BODY,
+        },
     }))
 }
 
@@ -77,12 +85,21 @@ fn which(kind: &str, language: &str) -> Result<&'static Kind> {
     Ok(kind)
 }
 
-fn checked(kind: &Kind, body: NewText) -> Result<Text> {
+/// Whether the texts of the organization are limited, as its number of messages is.
+pub fn restricted(organization: &str) -> bool {
+    organization != OPERATOR
+}
+
+fn checked(kind: &Kind, body: NewText, organization: &str) -> Result<Text> {
     let text = Text {
         subject: body.subject.trim().to_owned(),
         body: body.body.replace("\r\n", "\n").replace('\r', "\n"),
     };
-    templates::check(kind, &text)
+    let check = match restricted(organization) {
+        true => templates::check_restricted,
+        false => templates::check,
+    };
+    check(kind, &text)
         .map_err(|detail| Error::Invalid(Message::InvalidBody { detail: detail.into() }))?;
     Ok(text)
 }
@@ -95,7 +112,7 @@ pub async fn save(
 ) -> Result<StatusCode> {
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     let known = which(&kind, &language)?;
-    let text = checked(known, body)?;
+    let text = checked(known, body, &principal.organization)?;
     let template = NewTemplate {
         organization: &principal.organization,
         kind: known.name,
@@ -166,7 +183,7 @@ pub async fn preview(
 ) -> Result<Json<Preview>> {
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     let known = which(&kind, &language)?;
-    let text = checked(known, body)?;
+    let text = checked(known, body, &principal.organization)?;
     let role = Message::RoleEditor.in_language(&language);
     // The name that the invitee sees.
     let organization = app.db.begin().await?.organization(&principal.organization).await?.name;
@@ -177,8 +194,8 @@ pub async fn preview(
         ("days", "7"),
         ("link", "https://feature.example/invitation#bfi_example"),
     ];
-    let message = templates::render(&text, &values);
-    let message = templates::with_footer(message, &language, &organization, "Eva Example");
+    let restricted = restricted(&principal.organization);
+    let message = templates::compose(known, &language, &text, &values, restricted);
     Ok(Json(Preview { subject: message.subject, text: message.text, html: message.html }))
 }
 

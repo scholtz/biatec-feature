@@ -597,6 +597,7 @@
   "mail.custom": "Alterado",
   "mail.subject": "Assunto",
   "mail.body": "Texto",
+  "mail.restricted": "O texto não pode conter endereços web ou de e-mail e tem no máximo {max} caracteres.",
   "mail.placeholders": "Marcadores:",
   "mail.save": "Guardar",
   "mail.preview": "Pré-visualizar",
