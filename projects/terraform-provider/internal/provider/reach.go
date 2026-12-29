@@ -29,7 +29,7 @@ type reach struct {
 type beyondReach struct{ what string }
 
 func (e beyondReach) Error() string {
-	return "The API token cannot see " + e.what + ", so Terraform cannot tell what is there. Use a token that covers it"
+	return "The API token cannot see " + e.what + ", so Terraform cannot tell what is there. Use a token that covers it, and check the id of the project: outside the organization of the operator it starts with the key of the organization"
 }
 
 // organization of a project: the part of its id before the dot. Those of the operator have none.
