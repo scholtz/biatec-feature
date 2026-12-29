@@ -62,9 +62,6 @@ pub async fn create_environment(
         return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
-    // First, and without the lock of the organization: these changes reach into the projects,
-    // which others lock before it.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     let environment = EnvironmentToInsert {
         key: &body.key,
         name: &body.name,
@@ -82,6 +79,8 @@ pub async fn create_environment(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    // Last: it locks the token of the caller, which others lock after what they change.
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     // One by one, so that no organization waits for the projects of the others. It can
     // take longer than the caller waits.
@@ -106,9 +105,6 @@ pub async fn update_environment(
 ) -> Result<Json<EnvironmentRecord>> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    // First, and without the lock of the organization: these changes reach into the projects,
-    // which others lock before it.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     let before = tx.environment(&key).await?;
     tx.update_environment(&key, body.name.as_deref(), body.protected, body.position).await?;
     let after = tx.environment(&key).await?;
@@ -122,6 +118,8 @@ pub async fn update_environment(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    // Last: it locks the token of the caller, which others lock after what they change.
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -133,9 +131,6 @@ pub async fn delete_environment(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    // First, and without the lock of the organization: these changes reach into the projects,
-    // which others lock before it.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     let before = tx.environment(&key).await?;
     if before.protected {
         return Err(Error::Conflict(Message::EnvironmentProtected));
@@ -151,6 +146,8 @@ pub async fn delete_environment(
     };
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
+    // Last: it locks the token of the caller, which others lock after what they change.
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
@@ -258,9 +255,6 @@ pub async fn delete_edge_key(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    // First, and without the lock of the organization: these changes reach into the projects,
-    // which others lock before it.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     let key = tx.edge_key(id).await?;
     tx.delete_edge_key(id).await?;
     let entry = AuditEntry {
@@ -272,6 +266,8 @@ pub async fn delete_edge_key(
     };
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
+    // Last: it locks the token of the caller, which others lock after what they change.
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

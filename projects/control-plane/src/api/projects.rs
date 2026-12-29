@@ -249,7 +249,7 @@ pub async fn delete_sdk_key(
     let mut tx = app.db.begin().await?;
     principal.require_view(&project)?;
     lock_project(&mut *tx, &project).await?;
-    // Before the key: the deletion of an environment holds this lock and then needs it.
+    // Rights change under this lock.
     limits::lock(&mut *tx, &principal.organization, None).await?;
     let key = tx.sdk_key(&project, id).await?;
     // A key of an environment that the caller cannot see is answered like one that is not there.

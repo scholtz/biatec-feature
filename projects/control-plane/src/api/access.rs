@@ -71,9 +71,6 @@ pub async fn create_user(
     }
     let hash = hash_password(&body.password)?;
     let mut tx = app.db.begin().await?;
-    // First, and without the lock of the organization: these changes reach into the projects,
-    // which others lock before it.
-    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     let id = Uuid::new_v4();
     let user = UserToInsert {
         id,
@@ -90,6 +87,8 @@ pub async fn create_user(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    // Last: it locks the token of the caller, which others lock after what they change.
+    principal.still_permitted(&mut *tx, Role::Admin.permissions(), None, None).await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id })))
 }
