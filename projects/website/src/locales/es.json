@@ -173,7 +173,7 @@
   "status.rateLimit.name": "Límite de peticiones con `429` y `Retry-After`",
   "status.rateLimit.note": "Opcional, para cada clave de SDK. Está desactivado de forma predeterminada, porque el edge se ejecuta en su propio entorno.",
   "status.definitions.name": "Definiciones de flags de flagd",
-  "status.definitions.note": "Las reglas se publican en este formato, y cada build ejecuta la suite de pruebas pública de flagd. Se omiten sus ejemplos para algoritmos de porcentajes más antiguos.",
+  "status.definitions.note": "Las reglas se publican en este formato, y cada build ejecuta la suite de pruebas pública de flagd. Se omiten sus ejemplos para algoritmos de porcentajes más antiguos. El operador resolve de flagd 0.20 todavía no está admitido.",
   "status.rpc.name": "Modo RPC, `flagd.evaluation.v1` y `v2`",
   "status.rpc.note": "Todos los tipos de valor y el flujo de eventos. El puerto está desactivado de forma predeterminada, porque flagd no tiene autenticación. Se puede exigir una clave de servidor.",
   "status.inProcess.name": "Modo in-process, `flagd.sync.v1`",

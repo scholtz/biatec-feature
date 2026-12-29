@@ -169,7 +169,7 @@
   "status.rateLimit.name": "Rate limit with `429` and `Retry-After`",
   "status.rateLimit.note": "Optional, for each SDK key. It is off by default, because the edge runs in your own environment.",
   "status.definitions.name": "flagd flag definitions",
-  "status.definitions.note": "Rules are published in this format, and every build runs the public flagd test suite. Its examples for older percentage algorithms are left out.",
+  "status.definitions.note": "Rules are published in this format, and every build runs the public flagd test suite. Its examples for older percentage algorithms are left out. The operator resolve of flagd 0.20 is not supported yet.",
   "status.rpc.name": "RPC mode, `flagd.evaluation.v1` and `v2`",
   "status.rpc.note": "All value types and the event stream. The port is off by default, because flagd has no sign-in. A server key can be made mandatory.",
   "status.inProcess.name": "In-process mode, `flagd.sync.v1`",

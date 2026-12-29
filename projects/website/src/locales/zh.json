@@ -173,7 +173,7 @@
   "status.rateLimit.name": "使用 `429` 和 `Retry-After` 的速率限制",
   "status.rateLimit.note": "可选，按 SDK Key 设置。默认关闭，因为边缘节点运行在您自己的环境中。",
   "status.definitions.name": "flagd 标志定义",
-  "status.definitions.note": "规则以此格式发布，每次构建都会运行 flagd 的公开测试套件，但不包括其中针对旧版百分比算法的示例。",
+  "status.definitions.note": "规则以此格式发布，每次构建都会运行 flagd 的公开测试套件，但不包括其中针对旧版百分比算法的示例。暂不支持 flagd 0.20 的 resolve 运算符。",
   "status.rpc.name": "RPC 模式，`flagd.evaluation.v1` 和 `v2`",
   "status.rpc.note": "支持所有值类型和事件流。由于 flagd 没有身份验证，该端口默认关闭。您可以将服务器密钥设为必需。",
   "status.inProcess.name": "进程内模式，`flagd.sync.v1`",

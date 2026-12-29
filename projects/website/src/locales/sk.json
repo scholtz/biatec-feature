@@ -173,7 +173,7 @@
   "status.rateLimit.name": "Obmedzenie počtu požiadaviek s `429` a `Retry-After`",
   "status.rateLimit.note": "Voliteľne pre každý kľúč SDK. Predvolene je vypnutý, pretože edge server beží vo vašom vlastnom prostredí.",
   "status.definitions.name": "Definície flagov flagd",
-  "status.definitions.note": "Pravidlá sa zverejňujú v tomto formáte a každý build spúšťa verejnú sadu testov flagd. Jej príklady pre staršie percentuálne algoritmy sú vynechané.",
+  "status.definitions.note": "Pravidlá sa zverejňujú v tomto formáte a každý build spúšťa verejnú sadu testov flagd. Jej príklady pre staršie percentuálne algoritmy sú vynechané. Operátor resolve z flagd 0.20 zatiaľ nie je podporovaný.",
   "status.rpc.name": "Režim RPC, `flagd.evaluation.v1` a `v2`",
   "status.rpc.note": "Všetky typy hodnôt a prúd udalostí. Port je predvolene vypnutý, pretože flagd nemá prihlasovanie. Serverový kľúč možno nastaviť ako povinný.",
   "status.inProcess.name": "Režim in-process, `flagd.sync.v1`",

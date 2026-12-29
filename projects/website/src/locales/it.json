@@ -173,7 +173,7 @@
   "status.rateLimit.name": "Limite di frequenza con `429` e `Retry-After`",
   "status.rateLimit.note": "Facoltativo, per ogni chiave SDK. È disattivato per impostazione predefinita, perché l'edge gira nel tuo ambiente.",
   "status.definitions.name": "Definizioni dei flag di flagd",
-  "status.definitions.note": "Le regole vengono pubblicate in questo formato e ogni build esegue la suite di test pubblica di flagd, esclusi gli esempi per gli algoritmi percentuali più vecchi.",
+  "status.definitions.note": "Le regole vengono pubblicate in questo formato e ogni build esegue la suite di test pubblica di flagd, esclusi gli esempi per gli algoritmi percentuali più vecchi. L’operatore resolve di flagd 0.20 non è ancora supportato.",
   "status.rpc.name": "Modalità RPC, `flagd.evaluation.v1` e `v2`",
   "status.rpc.note": "Tutti i tipi di valore e il flusso di eventi. La porta è disattivata per impostazione predefinita, perché flagd non prevede autenticazione. Si può rendere obbligatoria una chiave server.",
   "status.inProcess.name": "Modalità in-process, `flagd.sync.v1`",

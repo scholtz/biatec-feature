@@ -173,7 +173,7 @@
   "status.rateLimit.name": "Limitation de débit avec `429` et `Retry-After`",
   "status.rateLimit.note": "Facultative, pour chaque clé SDK. Désactivée par défaut, car l’edge fonctionne dans votre propre environnement.",
   "status.definitions.name": "Définitions de flags flagd",
-  "status.definitions.note": "Les règles sont publiées dans ce format, et chaque build exécute la suite de tests publique de flagd. Ses exemples pour les anciens algorithmes de pourcentage sont exclus.",
+  "status.definitions.note": "Les règles sont publiées dans ce format, et chaque build exécute la suite de tests publique de flagd. Ses exemples pour les anciens algorithmes de pourcentage sont exclus. L’opérateur resolve de flagd 0.20 n’est pas encore pris en charge.",
   "status.rpc.name": "Mode RPC, `flagd.evaluation.v1` et `v2`",
   "status.rpc.note": "Tous les types de valeur et le flux d’événements. Le port est désactivé par défaut, car flagd n’a pas d’authentification. Une clé serveur peut être rendue obligatoire.",
   "status.inProcess.name": "Mode in-process, `flagd.sync.v1`",

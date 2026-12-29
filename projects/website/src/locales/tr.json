@@ -173,7 +173,7 @@
   "status.rateLimit.name": "`429` ve `Retry-After` ile hız sınırı",
   "status.rateLimit.note": "İsteğe bağlıdır ve her SDK anahtarı için geçerlidir. Edge sunucusu kendi ortamınızda çalıştığı için varsayılan olarak kapalıdır.",
   "status.definitions.name": "flagd bayrak tanımları",
-  "status.definitions.note": "Kurallar bu biçimde yayımlanır ve her derlemede herkese açık flagd test paketi çalıştırılır. Paketteki eski yüzde algoritmalarına ait örnekler dışarıda bırakılmıştır.",
+  "status.definitions.note": "Kurallar bu biçimde yayımlanır ve her derlemede herkese açık flagd test paketi çalıştırılır. Paketteki eski yüzde algoritmalarına ait örnekler dışarıda bırakılmıştır. flagd 0.20 ile gelen resolve işleci henüz desteklenmiyor.",
   "status.rpc.name": "RPC modu, `flagd.evaluation.v1` ve `v2`",
   "status.rpc.note": "Tüm değer türleri ve olay akışı. flagd'de kimlik doğrulama olmadığı için bağlantı noktası varsayılan olarak kapalıdır. Sunucu anahtarı zorunlu kılınabilir.",
   "status.inProcess.name": "Süreç içi mod, `flagd.sync.v1`",

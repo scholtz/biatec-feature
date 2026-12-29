@@ -173,7 +173,7 @@
   "status.rateLimit.name": "Ratenbegrenzung mit `429` und `Retry-After`",
   "status.rateLimit.note": "Optional, je SDK-Schlüssel. Standardmäßig ausgeschaltet, weil die Edge in Ihrer eigenen Umgebung läuft.",
   "status.definitions.name": "Flag-Definitionen von flagd",
-  "status.definitions.note": "Regeln werden in diesem Format veröffentlicht, und bei jedem Build läuft die öffentliche Testsuite von flagd. Ihre Beispiele für ältere Prozent-Algorithmen sind ausgenommen.",
+  "status.definitions.note": "Regeln werden in diesem Format veröffentlicht, und bei jedem Build läuft die öffentliche Testsuite von flagd. Ihre Beispiele für ältere Prozent-Algorithmen sind ausgenommen. Der Operator resolve aus flagd 0.20 wird noch nicht unterstützt.",
   "status.rpc.name": "RPC-Modus, `flagd.evaluation.v1` und `v2`",
   "status.rpc.note": "Alle Werttypen und der Ereignisstrom. Der Port ist standardmäßig ausgeschaltet, weil flagd keine Anmeldung kennt. Ein Server-Schlüssel kann zur Pflicht gemacht werden.",
   "status.inProcess.name": "In-Process-Modus, `flagd.sync.v1`",

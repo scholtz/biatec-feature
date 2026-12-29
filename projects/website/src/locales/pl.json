@@ -173,7 +173,7 @@
   "status.rateLimit.name": "Limit żądań z `429` i `Retry-After`",
   "status.rateLimit.note": "Opcjonalny, dla każdego klucza SDK. Domyślnie wyłączony, ponieważ serwer edge działa w Twoim własnym środowisku.",
   "status.definitions.name": "Definicje flag w formacie flagd",
-  "status.definitions.note": "Reguły są publikowane w tym formacie, a każdy build uruchamia publiczny zestaw testów flagd. Pominięte są zawarte w nim przykłady starszych algorytmów procentowych.",
+  "status.definitions.note": "Reguły są publikowane w tym formacie, a każdy build uruchamia publiczny zestaw testów flagd. Pominięte są zawarte w nim przykłady starszych algorytmów procentowych. Operator resolve z flagd 0.20 nie jest jeszcze obsługiwany.",
   "status.rpc.name": "Tryb RPC, `flagd.evaluation.v1` i `v2`",
   "status.rpc.note": "Wszystkie typy wartości i strumień zdarzeń. Port jest domyślnie wyłączony, ponieważ flagd nie ma uwierzytelniania. Można wymusić użycie klucza serwerowego.",
   "status.inProcess.name": "Tryb in-process, `flagd.sync.v1`",
