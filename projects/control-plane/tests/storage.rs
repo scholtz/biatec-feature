@@ -10,12 +10,14 @@ use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
     Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, GroupKey, GroupToProvision,
     KnownIdentity, NewCustomRole, NewDelivery, NewEdgeKey, NewEnvironment, NewExposure,
-    NewIdentity, NewMetric, NewProject, NewRequest, NewRole, NewSchedule, NewSdkKey, NewSession,
-    NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated, Published, Task, Terms,
-    Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
+    NewIdentity, NewMetric, NewProject, NewRequest, NewRequests, NewRole, NewSchedule, NewSdkKey,
+    NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated, Published, Task,
+    Terms, Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
 };
+use biatec_control_plane::events;
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
 use biatec_proto::clock::{Clock, SystemClock};
+use biatec_proto::sync::{ReportEventsRequest, RequestCount};
 use futures::StreamExt;
 use serde_json::json;
 use tokio::time::timeout;
@@ -1117,6 +1119,84 @@ async fn reports_of_different_projects_do_not_wait() {
     for report in reports {
         report.commit().await.unwrap();
     }
+}
+
+/// Another edge, with a project that a large report does not name.
+async fn does_not_wait(db: &dyn Database, usage: NewUsage, requests: NewRequests) {
+    let mut small = db.report().await.unwrap();
+    timeout(SOON, small.keep_projects(&["a"])).await.expect("keeping waits").unwrap();
+    timeout(SOON, small.stored_today(&["a"])).await.expect("counting waits").unwrap();
+    let rows = [usage];
+    timeout(SOON, small.add_usage("production", &rows)).await.expect("usage waits").unwrap();
+    let rows = [requests];
+    timeout(SOON, small.add_requests(&rows)).await.expect("requests wait").unwrap();
+    small.commit().await.unwrap();
+}
+
+/// SQL Server may lock a whole table after some thousands of rows of one statement, unless
+/// the table forbids it.
+#[tokio::test]
+async fn a_large_report_does_not_stop_the_others() {
+    let (db, _own) = prepared().await;
+    let keys: Vec<String> = (0..6_000).map(|n| format!("p{n:04}")).collect();
+    let mut tx = db.begin().await.unwrap();
+    for key in &keys {
+        tx.insert_project(&project(key)).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let usage = |project: &String| NewUsage {
+        project: project.clone(),
+        flag: "f".into(),
+        variant: "on".into(),
+        count: 1,
+    };
+    let requests = |project: &String| NewRequests {
+        organization: OPERATOR.into(),
+        project: project.clone(),
+        count: 1,
+    };
+
+    // The first report of a day adds the rows, and the next ones change them.
+    let mut first = db.report().await.unwrap();
+    let asked: Vec<&str> = keys.iter().map(String::as_str).collect();
+    first.keep_projects(&asked).await.unwrap();
+    first.stored_today(&asked).await.unwrap();
+    let rows: Vec<NewUsage> = keys.iter().map(usage).collect();
+    first.add_usage("production", &rows).await.unwrap();
+    let rows: Vec<NewRequests> = keys.iter().map(requests).collect();
+    first.add_requests(&rows).await.unwrap();
+
+    // While it adds the rows of a day, and while the next one changes them.
+    let other = "a".to_owned();
+    does_not_wait(&*db, usage(&other), requests(&other)).await;
+    first.commit().await.unwrap();
+
+    let mut large = db.report().await.unwrap();
+    let asked: Vec<&str> = keys.iter().map(String::as_str).collect();
+    large.keep_projects(&asked).await.unwrap();
+    large.stored_today(&asked).await.unwrap();
+    let rows: Vec<NewUsage> = keys.iter().map(usage).collect();
+    large.add_usage("production", &rows).await.unwrap();
+    let rows: Vec<NewRequests> = keys.iter().map(requests).collect();
+    large.add_requests(&rows).await.unwrap();
+
+    does_not_wait(&*db, usage(&other), requests(&other)).await;
+    large.commit().await.unwrap();
+}
+
+/// A faulty edge must not cost the others in its report.
+#[tokio::test]
+async fn a_name_that_no_project_can_have_is_left_out() {
+    let (db, _own) = prepared().await;
+    let count = |project: String| RequestCount { project, count: 2 };
+    let request = ReportEventsRequest {
+        requests: vec![count("a\0".into()), count("x".repeat(5_000)), count("a".into())],
+        ..Default::default()
+    };
+    events::store(&*db, Uuid::new_v4(), "production", request).await.unwrap();
+    // Two days, as midnight may pass meanwhile.
+    let stored = db.requests(OPERATOR, 2).await.unwrap();
+    assert_eq!(stored.iter().map(|day| day.count).sum::<i64>(), 2);
 }
 
 /// Also while the table is small, when an engine may read all of it.
