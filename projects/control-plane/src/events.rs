@@ -298,6 +298,7 @@ mod tests {
 
         async fn keep_projects(&mut self, projects: &[&str]) -> Result<BTreeMap<String, String>> {
             assert!(projects.is_sorted());
+            assert!(projects.iter().all(|project| fits(project, MAX_PROJECT)), "{projects:?}");
             let all = [("shop", OPERATOR), ("acme.web", "acme")];
             let known = all.into_iter().filter(|(key, _)| projects.contains(key));
             Ok(known.map(|(key, owner)| (key.into(), owner.into())).collect())
@@ -463,6 +464,9 @@ mod tests {
                 EvaluationCount { flag_key: long.clone(), ..evaluation("shop", 1) },
                 EvaluationCount { variant: long.clone(), ..evaluation("shop", 1) },
             ],
+            requests: ["a\0".into(), "x".repeat(MAX_PROJECT + 1)]
+                .map(|project| RequestCount { project, count: 1 })
+                .into(),
             ..Default::default()
         };
         let stored = Memory::default().send(1, request).await;

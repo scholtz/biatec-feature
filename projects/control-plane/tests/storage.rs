@@ -1084,6 +1084,18 @@ async fn reports_of_different_projects_do_not_wait() {
     }
 }
 
+/// Another edge, with a project that a large report does not name.
+async fn does_not_wait(db: &dyn Database, usage: NewUsage, requests: NewRequests) {
+    let mut small = db.report().await.unwrap();
+    timeout(SOON, small.keep_projects(&["a"])).await.expect("keeping waits").unwrap();
+    timeout(SOON, small.stored_today(&["a"])).await.expect("counting waits").unwrap();
+    let rows = [usage];
+    timeout(SOON, small.add_usage("production", &rows)).await.expect("usage waits").unwrap();
+    let rows = [requests];
+    timeout(SOON, small.add_requests(&rows)).await.expect("requests wait").unwrap();
+    small.commit().await.unwrap();
+}
+
 /// SQL Server may lock a whole table after some thousands of rows of one statement, unless
 /// the table forbids it.
 #[tokio::test]
@@ -1117,6 +1129,9 @@ async fn a_large_report_does_not_stop_the_others() {
     let rows: Vec<NewRequests> = keys.iter().map(requests).collect();
     first.add_requests(&rows).await.unwrap();
 
+    // While it adds the rows of a day, and while the next one changes them.
+    let other = "a".to_owned();
+    does_not_wait(&*db, usage(&other), requests(&other)).await;
     first.commit().await.unwrap();
 
     let mut large = db.report().await.unwrap();
@@ -1128,16 +1143,7 @@ async fn a_large_report_does_not_stop_the_others() {
     let rows: Vec<NewRequests> = keys.iter().map(requests).collect();
     large.add_requests(&rows).await.unwrap();
 
-    // Another edge, with a project that the large report does not name.
-    let mut small = db.report().await.unwrap();
-    let other = "a".to_owned();
-    timeout(SOON, small.keep_projects(&["a"])).await.expect("keeping waits").unwrap();
-    timeout(SOON, small.stored_today(&["a"])).await.expect("counting waits").unwrap();
-    let rows = [usage(&other)];
-    timeout(SOON, small.add_usage("production", &rows)).await.expect("usage waits").unwrap();
-    let rows = [requests(&other)];
-    timeout(SOON, small.add_requests(&rows)).await.expect("requests wait").unwrap();
-    small.commit().await.unwrap();
+    does_not_wait(&*db, usage(&other), requests(&other)).await;
     large.commit().await.unwrap();
 }
 
@@ -1151,7 +1157,8 @@ async fn a_name_that_no_project_can_have_is_left_out() {
         ..Default::default()
     };
     events::store(&*db, Uuid::new_v4(), "production", request).await.unwrap();
-    let stored = db.requests(OPERATOR, 1).await.unwrap();
+    // Two days, as midnight may pass meanwhile.
+    let stored = db.requests(OPERATOR, 2).await.unwrap();
     assert_eq!(stored.iter().map(|day| day.count).sum::<i64>(), 2);
 }
 
