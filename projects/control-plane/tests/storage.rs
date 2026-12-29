@@ -1082,6 +1082,19 @@ async fn reports_of_different_projects_do_not_wait() {
     }
 }
 
+/// Also while the table is small, when an engine may read all of it.
+#[tokio::test]
+async fn a_report_keeps_only_the_projects_it_names() {
+    let (db, _own) = prepared().await;
+    let mut report = db.report().await.unwrap();
+    assert_eq!(report.keep_projects(&["a"]).await.unwrap().len(), 1);
+    let mut other = db.begin().await.unwrap();
+    timeout(SOON, other.lock_project("b")).await.expect("does not wait").unwrap();
+    timeout(SOON, other.delete_project("b")).await.expect("does not wait").unwrap();
+    other.commit().await.unwrap();
+    report.commit().await.unwrap();
+}
+
 /// A busy edge names thousands. Only they are kept, and nobody else waits.
 #[tokio::test]
 async fn a_report_can_name_thousands_of_projects() {

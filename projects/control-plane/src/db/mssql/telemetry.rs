@@ -21,7 +21,7 @@ fn table<T>(rows: impl IntoIterator<Item = T>, row: impl Fn(T) -> Value) -> Json
 
 /// Rows for one statement that keeps its locks. With some 5,000, SQL Server locks the whole
 /// table instead, and everybody else waits.
-const ROWS: usize = 1_000;
+pub(super) const ROWS: usize = 1_000;
 
 /// What `openjson` reads into a column with bytes.
 fn bytes(text: &str) -> String {
@@ -82,10 +82,10 @@ impl Report for Session {
             projects.iter().copied().filter(|project| !project.ends_with(' ')).collect();
         let mut kept = BTreeMap::new();
         for chunk in asked.chunks(ROWS) {
-            // In the order of the list, as this takes locks.
+            // In the order of the list, as this takes locks. A scan would keep every project.
             let rows = sql("select p.[key], p.organization
                  from openjson(@P1) with (project nvarchar(201) '$') n
-                 inner loop join projects p with (repeatableread, rowlock)
+                 inner loop join projects p with (forceseek, repeatableread, rowlock)
                      on p.[key] = n.project collate Latin1_General_100_BIN2");
             kept.extend(rows.bind(Json(chunk)).all::<(String, String)>(&mut self.db).await?);
         }
@@ -120,7 +120,7 @@ impl Report for Session {
             let rows = sql("update s set count = s.count + n.added
                  from openjson(@P1) with (project nvarchar(201) '$.project',
                      added bigint '$.added') n
-                 inner loop join stored_events s
+                 inner loop join stored_events s with (forceseek)
                      on s.project = n.project collate Latin1_General_100_BIN2 and s.day = @P2");
             rows.bind(Json(chunk)).bind(&self.today).run(&mut self.db).await?;
         }
