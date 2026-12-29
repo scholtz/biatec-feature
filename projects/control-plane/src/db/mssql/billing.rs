@@ -48,6 +48,20 @@ impl Billing for SqlServer {
         rows.bind(from).all(&mut self.connection().await?).await
     }
 
+    async fn month_prices(&self, period: &str) -> Result<Option<String>> {
+        let row = sql("select document from month_prices where period = @P1");
+        row.bind(period).optional(&mut self.connection().await?).await
+    }
+
+    async fn keep_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        // Two replicas at the same moment: the lock of the key makes the second one wait.
+        let insert = sql("insert into month_prices (period, document)
+             select @P1, @P2 where not exists
+                 (select 1 from month_prices with (updlock, holdlock) where period = @P1)");
+        insert.bind(period).bind(document).run(&mut self.connection().await?).await?;
+        Ok(())
+    }
+
     async fn stopped(&self) -> Result<Vec<Stop>> {
         let rows = sql("select organization, until_at from billing_stops order by organization");
         rows.all(&mut self.connection().await?).await
@@ -115,6 +129,15 @@ impl BillingChanges for Session {
         let settled = sql("update billing_accounts set billed_through = @P1
              where id = @P2 and billed_through < @P1");
         Ok(settled.bind(period).bind(account).run(&mut self.db).await? == 1)
+    }
+
+    async fn forget_account(&mut self, account: Uuid) -> Result<()> {
+        sql("delete from billing_accounts where id = @P1 and former <> ''
+             and not exists (select 1 from invoices where account = @P1)")
+        .bind(account)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
     }
 
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {

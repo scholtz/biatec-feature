@@ -7,4 +7,4 @@ helm install biatec-feature-website oci://ghcr.io/scholtz/biatec-feature/charts/
   --set ingress.enabled=true,ingress.host=features.example.com,ingress.tlsSecret=website-tls
 ```
 
-Biatec Feature is completely free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).
+Biatec Feature is open source and free on your own servers. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

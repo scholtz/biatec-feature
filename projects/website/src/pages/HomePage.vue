@@ -52,7 +52,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     <div class="wrap">
       <div class="top"><div>
       <h1>{{ t('home.hero') }}</h1>
-      <p class="lead">{{ t('home.lead') }}</p>
+      <p class="lead">{{ t('home.lead') }}<template v-if="service.live"> {{ t('home.leadHosted') }}</template></p>
       <div class="actions"><a class="button" :href="link('/docs')">{{ t('home.start') }}</a><a class="button plain" :href="sponsors"><Heart :size="17" aria-hidden="true" />{{ t('sponsor.button') }}</a><a v-if="service.live" class="button plain" :href="link('/docs/hosted')">{{ t('docs.hosted.title') }}</a><a class="button plain" :href="repository">{{ t('home.source') }}</a></div>
       </div>
       <div class="flag">

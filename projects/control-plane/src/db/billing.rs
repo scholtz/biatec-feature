@@ -21,6 +21,12 @@ pub trait Billing: Send + Sync {
     /// organizations that exist and have no billing details.
     async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>>;
 
+    /// The prices kept for the month, if any.
+    async fn month_prices(&self, period: &str) -> Result<Option<String>>;
+
+    /// Keeps the prices of the month, unless it has some already.
+    async fn keep_month_prices(&self, period: &str, document: &str) -> Result<()>;
+
     /// Organizations whose evaluations are refused, and until when.
     async fn stopped(&self) -> Result<Vec<Stop>>;
 
@@ -47,6 +53,9 @@ pub trait BillingChanges: Send {
     /// before it. False when it is settled already. A settled month is never billed again,
     /// also when the prices change.
     async fn settle_month(&mut self, account: Uuid, period: &str) -> Result<bool>;
+
+    /// Deletes the account of a deleted organization that has no invoice.
+    async fn forget_account(&mut self, account: Uuid) -> Result<()>;
 
     /// The greatest number from `from` on, below `to`.
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>>;

@@ -711,5 +711,6 @@
   "action.organization.invoice_paid": "청구서를 납부됨으로 표시함",
   "action.organization.invoice_credit": "대변 전표를 발행함",
   "billing.confirmPaid": "청구서 {number}({amount})을(를) 납부됨으로 표시할까요? 되돌릴 수 없습니다.",
-  "billing.from": "{date}부터 집계합니다."
+  "billing.from": "{date}부터 집계합니다.",
+  "billing.deleteNote": "청구 정보, 청구서, 요청 수 기록은 청구와 법률에 필요한 기간 동안 보관됩니다."
 }

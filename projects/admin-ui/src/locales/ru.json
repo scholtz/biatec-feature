@@ -721,5 +721,6 @@
   "action.organization.invoice_paid": "Счёт отмечен как оплаченный",
   "action.organization.invoice_credit": "Выставлена кредит-нота",
   "billing.confirmPaid": "Отметить счёт {number} на сумму {amount} как оплаченный? Это действие нельзя отменить.",
-  "billing.from": "Считается с {date}."
+  "billing.from": "Считается с {date}.",
+  "billing.deleteNote": "Платёжные реквизиты, счета и подсчёты запросов хранятся столько, сколько требуют расчёты и закон."
 }

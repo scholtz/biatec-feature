@@ -186,6 +186,8 @@ Only for who runs the hosted service. A self-hosted installation is free and nee
 
 In the Helm chart set the `BILLING_` settings in `controlPlane.extraEnv`, the terms and the privacy statement in `signUp.termsUrl` and `signUp.privacyUrl`; `PUBLIC_URL` follows `ingress.host`.
 
+A change of prices applies from the month after the one in which the control plane first runs with it. Invoices are not sent by the program: send them to the e-mail address of the customer, above all to a customer whose organization is deleted and who cannot see them any more. Invoices and accounts are never deleted by time: remove them when accounting law no longer requires them.
+
 **Before the first invoice**, have an accountant confirm the content of the invoices, the numbering (year and five digits, also the variable symbol), the VAT status and the countries. Tax rules differ and change; nothing here is advice.
 
 Invoices are issued from the third day of the next month (UTC). The operator sees all of them in `GET /api/v1/all-invoices`, marks payments with `POST /api/v1/all-invoices/{id}/paid` and corrects a wrong one with a credit note, `POST /api/v1/all-invoices/{id}/credit`; a corrected month is not invoiced again. Payments are not read from the bank. Keep backups of the database for as long as the law requires you to keep invoices.
@@ -270,7 +272,8 @@ Before you add the control plane and the edges to `DEPLOY_CHARTS`:
 
 1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace, and one with the name of the release for every other edge. The edge keys come from the GUI, so install the chart `biatec-feature` first, create the keys, and store them.
 2. For the hosted service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app: the callback addresses are `https://app.feature.biatec.io/api/v1/auth/github/callback` and `https://stage.app.feature.biatec.io/api/v1/auth/github/callback`, and they change when the host changes. Then set `service.live` in `projects/website/src/site.ts`: the guide for the service appears on the website only then. Read the terms and the privacy notice in `LegalPage.vue` before. If you run a service of your own, they are not yours: write your own and set `signUp.termsUrl` and `signUp.privacyUrl`.
-3. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
+3. To charge for the service, configure the `BILLING_` settings of section "Billing" before you set `service.live`: the website and the terms name prices and a stop after the free requests.
+4. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 

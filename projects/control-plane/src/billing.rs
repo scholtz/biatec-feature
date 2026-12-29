@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use biatec_proto::clock::Clock;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{Date, Month, OffsetDateTime};
 use tracing::{info, warn};
@@ -29,7 +29,7 @@ const MONTHS_BACK: usize = 6;
 const WAIT: Duration = Duration::from_secs(3600);
 
 /// One part of the graduated price.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tier {
     /// The last request of a month that has this price. `None` for all further ones.
     pub up_to: Option<i64>,
@@ -37,7 +37,7 @@ pub struct Tier {
     pub cents_per_million: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prices {
     /// Requests of a month that cost nothing.
     pub free: i64,
@@ -274,7 +274,8 @@ impl Enforcer {
             let usage = self.db.unaccounted_requests(&from).await?;
             let latest = day(today.saturating_sub(time::Duration::days(GRACE_DAYS)));
             let until = period.end().midnight().assume_utc().unix_timestamp();
-            for (organization, on) in passed(&usage, settings.prices.free) {
+            let free = prices_of(&*self.db, settings, period).await?.free;
+            for (organization, on) in passed(&usage, free) {
                 if organization != OPERATOR && *on < *latest {
                     over.insert(organization.to_owned(), until);
                 }
@@ -344,6 +345,17 @@ pub async fn set_stopped(
     )))
 }
 
+/// The prices of a month: those in force when it began, so that a change applies from the next
+/// one. A month without any kept, when billing was not running, has the present ones.
+pub async fn prices_of(db: &dyn Database, settings: &Settings, period: Period) -> Result<Prices> {
+    let Some(document) = db.month_prices(&period.to_string()).await? else {
+        return Ok(settings.prices.clone());
+    };
+    serde_json::from_str(&document).map_err(|error| {
+        crate::error::Error::Internal(format!("the prices of {period} are unreadable: {error}"))
+    })
+}
+
 /// Issues the invoices of finished months.
 pub struct Issuer {
     pub db: Arc<dyn Database>,
@@ -365,6 +377,8 @@ impl Issuer {
     /// Issues what is missing, the oldest month first.
     pub async fn issue_due(&self) -> Result<()> {
         let today = today(&*self.clock);
+        let prices = json!(self.settings.prices).to_string();
+        self.db.keep_month_prices(&Period::of(today).to_string(), &prices).await?;
         let mut periods = Vec::new();
         let mut period = Period::of(today);
         for back in 0..MONTHS_BACK {
@@ -421,7 +435,7 @@ impl Issuer {
             true => self.db.requests_between(&account.organization, &from, &to).await?,
             false => 0,
         };
-        let prices = &self.settings.prices;
+        let prices = prices_of(&*self.db, &self.settings, period).await?;
         let amount = prices.cents(requests);
         // Another replica may have been first.
         if !tx.settle_month(account.id, &period.to_string()).await? {
@@ -429,6 +443,12 @@ impl Issuer {
             return Ok(true);
         }
         if amount <= 0 || amount < prices.minimum_cents {
+            // Of a deleted organization nothing is left to bill: its details are not needed.
+            if !account.former.is_empty()
+                && self.db.requests_between(&account.organization, &to, "9999-01-01").await? == 0
+            {
+                tx.forget_account(account.id).await?;
+            }
             tx.commit().await?;
             return Ok(true);
         }

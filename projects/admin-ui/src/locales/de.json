@@ -716,5 +716,6 @@
   "action.organization.invoice_paid": "Rechnung als bezahlt markiert",
   "action.organization.invoice_credit": "Gutschrift ausgestellt",
   "billing.confirmPaid": "Rechnung {number} über {amount} als bezahlt markieren? Das lässt sich nicht rückgängig machen.",
-  "billing.from": "Gezählt ab {date}."
+  "billing.from": "Gezählt ab {date}.",
+  "billing.deleteNote": "Rechnungsangaben, Rechnungen und die Zählungen der Anfragen bleiben so lange erhalten, wie Abrechnung und Gesetz es verlangen."
 }

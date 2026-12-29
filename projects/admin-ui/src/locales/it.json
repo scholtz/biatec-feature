@@ -716,5 +716,6 @@
   "action.organization.invoice_paid": "Fattura segnata come pagata",
   "action.organization.invoice_credit": "Nota di credito emessa",
   "billing.confirmPaid": "Segnare come pagata la fattura {number} di {amount}? L’operazione non si può annullare.",
-  "billing.from": "Conteggio dal {date}."
+  "billing.from": "Conteggio dal {date}.",
+  "billing.deleteNote": "Dati di fatturazione, fatture e conteggi delle richieste restano finché lo richiedono la fatturazione e la legge."
 }
