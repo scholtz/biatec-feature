@@ -27,6 +27,9 @@ pub trait Billing: Send + Sync {
     /// Keeps the prices of the month, unless it has some already.
     async fn keep_month_prices(&self, period: &str, document: &str) -> Result<()>;
 
+    /// Keeps the prices of a month that has not begun, in place of any kept before.
+    async fn plan_month_prices(&self, period: &str, document: &str) -> Result<()>;
+
     /// Organizations whose evaluations are refused, and until when.
     async fn stopped(&self) -> Result<Vec<Stop>>;
 

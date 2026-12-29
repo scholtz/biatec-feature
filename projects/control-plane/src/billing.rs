@@ -378,7 +378,12 @@ impl Issuer {
     pub async fn issue_due(&self) -> Result<()> {
         let today = today(&*self.clock);
         let prices = json!(self.settings.prices).to_string();
-        self.db.keep_month_prices(&Period::of(today).to_string(), &prices).await?;
+        let current = Period::of(today);
+        self.db.keep_month_prices(&current.to_string(), &prices).await?;
+        // The next month follows the configuration until it begins. So it is priced right
+        // also when the first round in it comes after a change.
+        let next = Period::of(current.end());
+        self.db.plan_month_prices(&next.to_string(), &prices).await?;
         let mut periods = Vec::new();
         let mut period = Period::of(today);
         for back in 0..MONTHS_BACK {

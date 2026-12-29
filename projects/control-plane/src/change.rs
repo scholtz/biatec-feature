@@ -172,7 +172,7 @@ fn initial_config(variants: &BTreeMap<String, Value>) -> FlagConfig {
     }
 }
 
-/// `limited` refuses snapshots that are too large for the free service.
+/// `limited` refuses snapshots that are too large for the hosted service.
 async fn publish(
     tx: &mut dyn Transaction,
     project: &str,

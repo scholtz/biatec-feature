@@ -62,6 +62,18 @@ impl Billing for SqlServer {
         Ok(())
     }
 
+    async fn plan_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        sql("merge month_prices with (holdlock) as t
+             using (select @P1 as period) as s on t.period = s.period
+             when matched then update set document = @P2
+             when not matched then insert (period, document) values (@P1, @P2);")
+        .bind(period)
+        .bind(document)
+        .run(&mut self.connection().await?)
+        .await?;
+        Ok(())
+    }
+
     async fn stopped(&self) -> Result<Vec<Stop>> {
         let rows = sql("select organization, until_at from billing_stops order by organization");
         rows.all(&mut self.connection().await?).await

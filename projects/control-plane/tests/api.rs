@@ -2937,6 +2937,8 @@ async fn finished_months_are_invoiced_once_and_kept() {
     let issuer =
         billing::Issuer { db: test.app.db.clone(), settings, clock: Arc::new(At(later * 1000)) };
     issuer.issue_due().await.unwrap();
+    // A settled month stays settled, also without kept prices.
+    test.direct.run("delete from month_prices").await.unwrap();
     issuer.issue_due().await.unwrap();
     let kept = "select count(*) from billing_accounts where former in ('carol', 'dave')";
     assert_eq!(test.direct.number(kept).await, 1);
@@ -2981,7 +2983,7 @@ async fn finished_months_are_invoiced_once_and_kept() {
     assert_eq!((&fresh["account"], &fresh["month"]["requests"]), (&Value::Null, &json!(0)));
 }
 
-/// The free service stores a limited number of events for each project.
+/// The hosted service stores a limited number of events for each project.
 #[tokio::test]
 async fn events_of_a_project_have_a_daily_limit() {
     let (test, operator) = Test::new().await;

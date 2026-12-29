@@ -63,6 +63,15 @@ impl Billing for Postgres {
         Ok(())
     }
 
+    async fn plan_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        let upsert = sqlx::query(
+            "insert into month_prices (period, document) values ($1, $2)
+             on conflict (period) do update set document = excluded.document",
+        );
+        upsert.bind(period).bind(document).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn stopped(&self) -> Result<Vec<Stop>> {
         let rows = sqlx::query_as(
             "select organization, until_at from billing_stops order by organization",
