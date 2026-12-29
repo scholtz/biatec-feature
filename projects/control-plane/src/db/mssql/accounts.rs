@@ -21,6 +21,16 @@ impl Accounts for SqlServer {
         row.bind(hash).optional(&mut self.connection().await?).await
     }
 
+    async fn token_by_id(&self, id: Uuid) -> Result<Option<TokenHolder>> {
+        let row =
+            sql("select id, name, organization, owner, permissions, role, project, environment
+             from organization_tokens t
+             where id = @P1 and (expires_at is null or expires_at > sysutcdatetime())
+               and not exists (select 1 from organizations
+                   where [key] = t.organization and blocked = 1)");
+        row.bind(id).optional(&mut self.connection().await?).await
+    }
+
     async fn session(&self, hash: &[u8], wanted: Option<&str>) -> Result<Option<SessionHolder>> {
         let row = sql("select u.id, u.username, u.provider, (
                  select top (1) m.organization from memberships m where m.person = u.id

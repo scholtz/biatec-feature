@@ -19,6 +19,16 @@ impl Accounts for MySql {
         Ok(row.bind(hash).fetch_optional(&self.pool).await?)
     }
 
+    async fn token_by_id(&self, id: Uuid) -> Result<Option<TokenHolder>> {
+        let row = sqlx::query_as(
+            "select id, name, organization, owner, permissions, role, project, environment
+             from organization_tokens t
+             where id = ? and (expires_at is null or expires_at > now(6))
+               and not exists (select 1 from organizations where `key` = t.organization and blocked)",
+        );
+        Ok(row.bind(id).fetch_optional(&self.pool).await?)
+    }
+
     async fn session(&self, hash: &[u8], wanted: Option<&str>) -> Result<Option<SessionHolder>> {
         let row = sqlx::query_as(
             "select u.id, u.username, u.provider, (

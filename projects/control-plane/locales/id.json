@@ -123,5 +123,6 @@
   "TermsRequired": "setujui ketentuan untuk memasukkan data penagihan",
   "BillingCountry": "hanya pelanggan di negara berikut yang dapat ditagih: {countries}",
   "InvalidBillingField": "'{field}' kosong, terlalu panjang, atau tidak valid",
-  "InvoiceClosed": "faktur ini sudah dibayar atau dikoreksi, atau merupakan nota kredit"
+  "InvoiceClosed": "faktur ini sudah dibayar atau dikoreksi, atau merupakan nota kredit",
+  "ScheduleAuthorLostRight": "pembuat perubahan tidak lagi boleh melakukannya"
 }

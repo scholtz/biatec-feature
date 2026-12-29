@@ -123,5 +123,6 @@
   "TermsRequired": "pro zadání fakturačních údajů přijměte podmínky",
   "BillingCountry": "fakturovat lze jen zákazníkům v těchto zemích: {countries}",
   "InvalidBillingField": "'{field}' chybí, je příliš dlouhé nebo neplatné",
-  "InvoiceClosed": "tato faktura je již uhrazená nebo opravená, nebo je to dobropis"
+  "InvoiceClosed": "tato faktura je již uhrazená nebo opravená, nebo je to dobropis",
+  "ScheduleAuthorLostRight": "autor změny ji už nesmí provést"
 }

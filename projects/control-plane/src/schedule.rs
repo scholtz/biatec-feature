@@ -6,11 +6,11 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::api::scope;
-use crate::auth::{OPERATOR, Permission, Principal};
+use crate::auth::{self, OPERATOR, Role};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
-use crate::db::{Database, DueSchedule, Transaction};
+use crate::db::{Database, DueSchedule};
 use crate::error::{Error, Result};
-use crate::messages::{Message, Part};
+use crate::messages::Message;
 
 const IDLE: Duration = Duration::from_secs(10);
 
@@ -53,8 +53,16 @@ impl Scheduler {
         let approval = if due.approved { Approval::Given } else { Approval::Missing };
         let actor = format!("{} (scheduled)", due.author);
         let changes = due.changes.clone();
+        let organization = tx.owner_of(&project).await?.unwrap_or_else(|| OPERATOR.into());
+        // Nobody changes roles or blocks until this is committed. Projects are locked first.
+        tx.lock_organization(&organization).await?;
+        // Blocked just now: it waits, like the others of this organization.
+        if organization != OPERATOR && tx.organization(&organization).await?.blocked {
+            tx.rollback().await?;
+            return Ok(true);
+        }
         let applied = async {
-            require_author(&mut *tx, &due).await?;
+            require_author(&*self.db, &organization, &due).await?;
             execute(&mut *tx, &actor, &project, changes, approval).await
         };
         match applied.await {
@@ -110,29 +118,16 @@ impl Scheduler {
 
 /// Whoever scheduled a change still has the right to make it: a change does not outlast the
 /// rights of its author.
-async fn require_author(tx: &mut dyn Transaction, due: &DueSchedule) -> Result<()> {
-    let organization = tx.owner_of(&due.project).await?.unwrap_or_else(|| OPERATOR.into());
-    // Nobody changes roles until this is committed. Projects are locked first.
-    tx.lock_organization(&organization).await?;
-    let author = Principal {
-        id: due.author_id.clone(),
-        person: due.person.clone(),
-        name: due.author.clone(),
-        organization,
-        grants: vec![],
-        projects: vec![],
-        turn: None,
+async fn require_author(db: &dyn Database, organization: &str, due: &DueSchedule) -> Result<()> {
+    let lost = || Error::Forbidden(Message::ScheduleAuthorLostRight);
+    let author = match auth::author(db, organization, &due.author_id).await {
+        // Removed, disabled, or the token is revoked or has expired.
+        Err(Error::Unauthorized) => return Err(lost()),
+        other => other?,
     };
-    let lost = || Error::Forbidden(Message::RoleRequired { role: Part::from(Message::RoleEditor) });
     for change in &due.changes {
-        let allowed = author
-            .still_permitted(tx, Permission::FlagsWrite, Some(&due.project), scope(change))
-            .await;
-        // Removed, disabled, or the token is revoked.
-        allowed.map_err(|error| match error {
-            Error::Unauthorized => lost(),
-            other => other,
-        })?;
+        let allowed = author.require(Role::Editor, Some(&due.project), scope(change));
+        allowed.map_err(|_| lost())?;
     }
     Ok(())
 }

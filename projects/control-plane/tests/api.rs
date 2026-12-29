@@ -4455,7 +4455,11 @@ async fn a_change_of_somebody_who_lost_the_right_is_not_applied() {
     let token = json!({"name": "ci", "role": "editor", "project": "shop"});
     let token = test.ok(&admin, "POST", "/tokens", token).await;
     let key = User(token["token"].as_str().unwrap().into());
-    let by_token = test.ok(&key, "POST", "/projects/shop/schedules", at).await;
+    let by_token = test.ok(&key, "POST", "/projects/shop/schedules", at.clone()).await;
+    let old = json!({"name": "old", "role": "editor", "project": "shop"});
+    let old = test.ok(&admin, "POST", "/tokens", old).await;
+    let key = User(old["token"].as_str().unwrap().into());
+    let by_expired = test.ok(&key, "POST", "/projects/shop/schedules", at).await;
 
     let users = test.ok(&admin, "GET", "/users", Value::Null).await;
     let id = users.as_array().unwrap().iter().find(|u| u["username"] == "eva").unwrap()["id"]
@@ -4465,13 +4469,16 @@ async fn a_change_of_somebody_who_lost_the_right_is_not_applied() {
     test.ok(&admin, "PATCH", &format!("/users/{id}"), json!({"disabled": true})).await;
     let token = format!("/tokens/{}", token["id"].as_str().unwrap());
     test.ok(&admin, "DELETE", &token, Value::Null).await;
-    let ids = [by_eva["id"].as_str().unwrap(), by_token["id"].as_str().unwrap()];
+    let expire = "update organization_tokens set expires_at = '2020-01-01' where name = 'old'";
+    assert_eq!(test.direct.run(expire).await.unwrap(), 1);
+    let ids = [&by_eva, &by_token, &by_expired].map(|s| s["id"].as_str().unwrap());
     test.make_due(&ids).await;
-    assert!(scheduler.apply_one().await.unwrap());
-    assert!(scheduler.apply_one().await.unwrap());
+    for _ in ids {
+        assert!(scheduler.apply_one().await.unwrap());
+    }
     assert_eq!(test.served("development", json!({})).await.1, None);
     let states: Vec<_> = test.schedules(&admin).await.iter().map(|s| s["status"].clone()).collect();
-    assert_eq!(states, ["failed", "failed"]);
+    assert_eq!(states, ["failed", "failed", "failed"]);
 }
 
 #[tokio::test]
