@@ -736,5 +736,6 @@
   "action.organization.invoice_paid": "وُضعت على الفاتورة علامة مدفوعة",
   "action.organization.invoice_credit": "صدر إشعار دائن",
   "billing.confirmPaid": "هل تريد وضع علامة مدفوعة على الفاتورة {number} بمبلغ {amount}؟ لا يمكن التراجع عن ذلك.",
-  "billing.from": "يُحتسب ابتداءً من {date}."
+  "billing.from": "يُحتسب ابتداءً من {date}.",
+  "billing.deleteNote": "تبقى بيانات الفوترة والفواتير وأعداد الطلبات ما دامت الفوترة والقانون يقتضيانها."
 }

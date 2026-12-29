@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue';
 import { request } from '../api';
 import { t } from '../i18n';
+import { overview } from '../billing';
 import { attempt, can, isOperator, loadShared, organization, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import NewOrganization from '../components/NewOrganization.vue';
@@ -48,6 +49,7 @@ async function remove() {
     <section v-if="!isOperator" class="panel pad stack">
       <h2>{{ t('organization.delete') }}</h2>
       <p>{{ t('organization.deleteHint') }}</p>
+      <p v-if="overview.offered">{{ t('billing.deleteNote') }}</p>
       <div class="row"><button class="danger" @click="remove">{{ t('organization.delete') }}</button></div>
     </section>
   </template>

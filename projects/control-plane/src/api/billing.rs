@@ -44,7 +44,8 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
     for invoice in &mut invoices {
         invoice.paid_by.clear();
     }
-    let free = settings.prices.free;
+    let prices = billing::prices_of(&*app.db, settings, period).await?;
+    let free = prices.free;
     let stops = app.db.stopped().await?;
     let now = app.clock.unix();
     let stopped = stops.iter().any(|s| s.organization == *organization && now < s.until_at);
@@ -56,7 +57,7 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
         "free_used_percent": (free > 0 && account.is_none())
             .then(|| requests.saturating_mul(100) / free),
         "currency": CURRENCY,
-        "prices": settings.prices,
+        "prices": prices,
         "countries": settings.countries,
         "account": account,
         // What the month would cost until now.
@@ -64,7 +65,7 @@ pub async fn overview(State(app): State<App>, principal: Principal) -> Result<Js
             "period": period.to_string(),
             "from": from,
             "requests": requests,
-            "amount_cents": settings.prices.cents(requests),
+            "amount_cents": prices.cents(requests),
         },
         "invoices": invoices,
     })))

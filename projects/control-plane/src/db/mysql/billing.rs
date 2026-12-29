@@ -49,6 +49,29 @@ impl Billing for MySql {
         Ok(rows.bind(from).fetch_all(&self.pool).await?)
     }
 
+    async fn month_prices(&self, period: &str) -> Result<Option<String>> {
+        let row = sqlx::query_scalar("select document from month_prices where period = ?");
+        Ok(row.bind(period).fetch_optional(&self.pool).await?)
+    }
+
+    async fn keep_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        let insert = sqlx::query(
+            "insert into month_prices (period, document) values (?, ?)
+             on duplicate key update period = period",
+        );
+        insert.bind(period).bind(document).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    async fn plan_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        let upsert = sqlx::query(
+            "insert into month_prices (period, document) values (?, ?)
+             on duplicate key update document = ?",
+        );
+        upsert.bind(period).bind(document).bind(document).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn stopped(&self) -> Result<Vec<Stop>> {
         let rows = sqlx::query_as(
             "select organization, until_at from billing_stops order by organization",
@@ -123,6 +146,15 @@ impl BillingChanges for Session {
         );
         let settled = settled.bind(period).bind(account).bind(period).execute(&mut *self.0).await?;
         Ok(settled.rows_affected() == 1)
+    }
+
+    async fn forget_account(&mut self, account: Uuid) -> Result<()> {
+        let delete = sqlx::query(
+            "delete from billing_accounts where id = ? and former <> ''
+                 and not exists (select 1 from invoices where account = ?)",
+        );
+        delete.bind(account).bind(account).execute(&mut *self.0).await?;
+        Ok(())
     }
 
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {

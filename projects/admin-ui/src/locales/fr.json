@@ -716,5 +716,6 @@
   "action.organization.invoice_paid": "Facture marquée comme payée",
   "action.organization.invoice_credit": "Avoir émis",
   "billing.confirmPaid": "Marquer la facture {number} de {amount} comme payée ? Cette action est irréversible.",
-  "billing.from": "Compté à partir du {date}."
+  "billing.from": "Compté à partir du {date}.",
+  "billing.deleteNote": "Les coordonnées de facturation, les factures et les décomptes de requêtes sont conservés tant que la facturation et la loi l’exigent."
 }

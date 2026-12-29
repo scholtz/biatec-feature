@@ -13,7 +13,7 @@ ingress:
   host: stage.app.feature.biatec.io
   tlsSecret: biatec-feature-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
-# Free for everybody. The client ID is the one of our OAuth app on GitHub. Without it,
+# Anybody can sign up. The client ID is the one of our OAuth app on GitHub. Without it,
 # nobody new can sign in.
 github: { clientId: "" }
 # Open it together with `service.live` in projects/website/src/site.ts, which shows the

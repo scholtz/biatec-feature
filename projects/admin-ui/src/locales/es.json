@@ -716,5 +716,6 @@
   "action.organization.invoice_paid": "Factura marcada como pagada",
   "action.organization.invoice_credit": "Factura rectificativa emitida",
   "billing.confirmPaid": "¿Marcar como pagada la factura {number} de {amount}? No se puede deshacer.",
-  "billing.from": "Se cuenta desde el {date}."
+  "billing.from": "Se cuenta desde el {date}.",
+  "billing.deleteNote": "Los datos de facturación, las facturas y los recuentos de solicitudes se conservan mientras la facturación y la ley lo exijan."
 }

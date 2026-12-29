@@ -9,7 +9,7 @@ const props = defineProps<{ path: string }>();
 const who = `${company.name}, ${company.address}. ${company.register}`;
 const contact = `[GitHub issues](${company.contact})`;
 const opening = service.live ? [] : ['The service is not open yet. What these texts say about it applies from the day it opens.'];
-const version = 'Version of 25 December 2026.';
+const version = 'Version of 29 December 2026.';
 
 const terms = [
   '# Terms of use',
@@ -17,7 +17,7 @@ const terms = [
   version,
   '## {#who} Who we are',
   `${who} (“we”). Contact: ${contact}. Issues are public, so send confidential matters by post.`,
-  'These terms apply to this website and to the free service at app.feature.biatec.io (“the service”). By using them you accept these terms. If you use the service for a company, you confirm that you may act for it.',
+  'These terms apply to this website and to the hosted service at app.feature.biatec.io (“the service”). By using them you accept these terms. If you use the service for a company, you confirm that you may act for it.',
   ...opening,
   '## {#software} The software',
   'Everybody may use, change and distribute the software under the [MIT licence](repo:LICENSE). For the software, that licence alone counts, and nothing on this page limits the rights that it gives you. Parts by other authors have licences of their own.',
@@ -32,12 +32,21 @@ const terms = [
   '## {#sponsors} Sponsorship',
   'A sponsorship through GitHub Sponsors is voluntary support of the development. It buys no licence, service, support or influence, and you get the same software without it. The payment follows the terms of GitHub.',
   '## {#service} The service',
-  'We offer the service free of charge, for private and commercial purposes. Nobody has a right to an account. Your content stays yours, and you allow us to store and process it as far as the service needs it.',
+  'We offer the service for private and commercial purposes. A number of API requests each month is free, and more are paid. Nobody has a right to an account. Your content stays yours, and you allow us to store and process it as far as the service needs it.',
   `Each organization has ${service.live ? '[limits](/docs/hosted#limits)' : 'limits'}, which we can change. If a change makes them lower, we announce it in the GUI at least 30 days before, unless the service is in danger.`,
   '- You sign in with GitHub. Keep that account safe, because it opens your organizations.',
   '- Administrators of an organization decide who is a member, and the organization is responsible for what its members do.',
   '- Keep SDK keys of servers and API tokens secret. Revoke a key when somebody else may know it.',
   '- Keep a copy of data that you need. The service is not a backup.',
+  '## {#price} Prices and payment',
+  `The free requests and the prices are those ${service.live ? 'on the [page of the hosted service](/docs/hosted#pricing) and ' : ''}in the GUI. A calendar month (UTC) is billed on its own, with those that were in force when it began, so a change applies from the next month. A request counts on the day on which it reaches our servers, which is normally within minutes. Our count of API requests decides, unless you show that it is wrong.`,
+  '- Paid use is for businesses only: companies and people who act for their trade or profession, in the countries that the GUI offers. By entering billing details you confirm that you are one and accept these terms and the prices. A contract for paid use starts then, and requests from that day are billed.',
+  '- We issue an invoice after the month, in electronic form, and you agree to receive it so: you find it on the Billing page of the GUI, and we can send it to your e-mail address. You pay it by bank transfer within the time that it names, with the reference that it names. We are not registered for VAT, so we do not add it.',
+  '- Without billing details, evaluations are refused three full days after the free requests of a month are used up, until you enter the details or the month ends.',
+  '- If an invoice is not paid in time, we can ask for the interest and costs that the law allows, and block the organization after we have warned you.',
+  '- Tell us within 30 days of an invoice if you think that it is wrong. This does not take away rights that you have by law.',
+  '- We announce a higher price or fewer free requests in the GUI at least 30 days before. If you do not agree, stop using the service or delete your organization before that day.',
+  '- Invoices and the data that they need stay after you delete your organization, and what you used until then is still billed.',
   '## {#rules} What is not allowed in the service',
   '- attacks on the service or on others, and attempts to see data of other organizations. Please report a weakness that you find, without details in public',
   '- going around the limits, for example with many accounts',
@@ -45,7 +54,7 @@ const terms = [
   '- secrets, passwords, or special categories of personal data (such as health data) in flags, targeting rules or evaluation contexts',
   'We can block an organization or an account that breaks these rules. If there is no urgent danger, we first try to warn you. While an organization is blocked, its administrators cannot delete it themselves. We delete it when one of them asks us, or when we no longer need it to deal with the matter, unless the law requires us to keep it.',
   '## {#liability} No guarantee and limited liability',
-  'Everything here is free of charge. As far as the law allows, we provide the website and the service “as is” and “as available”: without a guarantee that they are available, free of errors, secure or fit for a purpose, or that data is kept.',
+  'As far as the law allows, we provide the website and the service “as is” and “as available”: without a guarantee that they are available, free of errors, secure or fit for a purpose, or that data is kept.',
   'As far as the law allows, we are not liable for any damage from the use of the website, the software or the service, or from the fact that they cannot be used. This includes lost profit, lost data, interrupted business, wrong flag values, decisions based on experiments, and claims of others.',
   'If you act as a business and we are liable all the same, our liability is limited to 100 euros in total, as far as the law allows. If somebody makes a claim against us because you broke these terms or the law with the service, you compensate us for the damage and the costs.',
   'We do not exclude liability where the law does not allow it, above all for intent, for gross negligence and for harm to life or health. The rights that the law gives consumers stay as they are.',
@@ -54,7 +63,7 @@ const terms = [
   '- We process the data only to provide the service, as you instruct us with your settings and requests, unless the law requires something else.',
   '- People with access to the data are bound to secrecy. We protect the data with encrypted connections between you and the service, separated organizations, roles and an audit log.',
   '- You allow us to use other processors, such as the provider of our servers, with the same duties. We announce a change in the GUI at least 30 days before, and you can object by deleting your organization.',
-  '- We help you, as far as is reasonable for a free service, to answer requests of the people concerned and to meet Articles 32 to 36 of the GDPR. We tell you without undue delay when we learn of a breach of your data.',
+  '- We help you, as far as is reasonable for a service of this kind, to answer requests of the people concerned and to meet Articles 32 to 36 of the GDPR. We tell you without undue delay when we learn of a breach of your data.',
   '- Deleting your organization deletes the data, in the [time that the privacy notice names](/privacy#time). We give you the information that you need to show that these duties are met, and allow audits at your cost.',
   '- You make sure that you may send us the data.',
   '## {#end} End and changes',
@@ -67,7 +76,7 @@ const terms = [
 ];
 const privacy = [
   '# Privacy notice',
-  '> This notice is for this website and the free service at app.feature.biatec.io. If somebody else runs Biatec Feature for you, ask them.',
+  '> This notice is for this website and the hosted service at app.feature.biatec.io. If somebody else runs Biatec Feature for you, ask them.',
   version,
   '## {#who} Who is responsible',
   `${who}.`,
@@ -83,6 +92,9 @@ const privacy = [
   '- Technically necessary cookies: one keeps you signed in, one protects the sign-in. Your language is stored in your browser. There is no tracking and no advertising.',
   '- Logs of the servers, as for this website.',
   'We need this data to provide the service that you ask for (Article 6(1)(b) GDPR), and the logs to keep it secure (Article 6(1)(f) GDPR). Without it you cannot sign in. We make no automated decisions about you.',
+  '## {#billing} Billing data',
+  'If your company pays for the service, we store its name, address, registration and tax numbers, the e-mail address for invoices, who accepted the terms and when, the number of API requests, the invoices and their payment. We need this for the contract (Article 6(1)(b) GDPR) and to keep accounts and taxes as the law requires (Article 6(1)(c) GDPR).',
+  'We keep invoices and what belongs to them as long as accounting and tax law requires, also after the organization is deleted. The details of a deleted organization without an invoice are removed once nothing is left to bill. The number of API requests of each day is kept for 400 days.',
   '## {#applications} Data of your applications',
   'For the data that your applications send to the service, you decide about purpose and means. You are the controller of it, and we [process it for you](/terms#processing).',
   '- The evaluation context of a request is used to calculate the answer and is not stored.',
@@ -90,10 +102,10 @@ const privacy = [
   '- For experiments, we store the targeting key, the variant and the metrics that you send. Send a random identifier as the targeting key, not a name or an e-mail address.',
   '## {#time} How long',
   '- Data of experiments: 90 days. Counts of evaluations: 400 days.',
-  '- An organization with everything in it, also its log: until an administrator deletes it, or we delete it because it is [blocked](/terms#rules). Then it is gone at once from the running system, events of its experiments within an hour, and from backups when they expire.',
+  '- An organization with everything in it, also its log: until an administrator deletes it, or we delete it because it is [blocked](/terms#rules). Then it is gone at once from the running system, except for [billing data](#billing) and the number of API requests of each project and day, which stays for 400 days, events of its experiments within an hour, and from backups when they expire.',
   '- An account without an organization: 30 days after the last sign-in. We keep a blocked account for as long as the block is needed to protect the service.',
   '## {#others} Who else receives data',
-  'GitHub, a company in the USA, learns that you sign in with it. The provider of our servers processes the data on our behalf. We do not sell data and do not give it to anybody else, unless the law requires it.',
+  'GitHub, a company in the USA, learns that you sign in with it. If you pay for the service, our bank and our accountant receive what they need. The provider of our servers processes the data on our behalf. We do not sell data and do not give it to anybody else, unless the law requires it.',
   '## {#rights} Your rights',
   'You can ask us for access to your data, its correction, deletion, restriction or transfer, and you can object to its use. You can also complain to a data protection authority, for example in the country where you live. In Slovakia it is the [Office for Personal Data Protection](https://dataprotection.gov.sk).',
 ];

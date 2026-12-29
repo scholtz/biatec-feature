@@ -49,6 +49,29 @@ impl Billing for Postgres {
         Ok(rows.bind(from).fetch_all(&self.pool).await?)
     }
 
+    async fn month_prices(&self, period: &str) -> Result<Option<String>> {
+        let row = sqlx::query_scalar("select document from month_prices where period = $1");
+        Ok(row.bind(period).fetch_optional(&self.pool).await?)
+    }
+
+    async fn keep_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        let insert = sqlx::query(
+            "insert into month_prices (period, document) values ($1, $2)
+             on conflict (period) do nothing",
+        );
+        insert.bind(period).bind(document).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    async fn plan_month_prices(&self, period: &str, document: &str) -> Result<()> {
+        let upsert = sqlx::query(
+            "insert into month_prices (period, document) values ($1, $2)
+             on conflict (period) do update set document = excluded.document",
+        );
+        upsert.bind(period).bind(document).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn stopped(&self) -> Result<Vec<Stop>> {
         let rows = sqlx::query_as(
             "select organization, until_at from billing_stops order by organization",
@@ -124,6 +147,15 @@ impl BillingChanges for Session {
         );
         let settled = settled.bind(period).bind(account).execute(&mut *self.0).await?;
         Ok(settled.rows_affected() == 1)
+    }
+
+    async fn forget_account(&mut self, account: Uuid) -> Result<()> {
+        let delete = sqlx::query(
+            "delete from billing_accounts where id = $1 and former <> ''
+                 and not exists (select 1 from invoices where account = $1)",
+        );
+        delete.bind(account).execute(&mut *self.0).await?;
+        Ok(())
     }
 
     async fn last_invoice_number(&mut self, from: i64, to: i64) -> Result<Option<i64>> {

@@ -716,5 +716,6 @@
   "action.organization.invoice_paid": "Invoice marked as paid",
   "action.organization.invoice_credit": "Credit note issued",
   "billing.confirmPaid": "Mark invoice {number} of {amount} as paid? This cannot be undone.",
-  "billing.from": "Counted from {date}."
+  "billing.from": "Counted from {date}.",
+  "billing.deleteNote": "Billing details, invoices and counts of requests stay as long as billing and the law need them."
 }

@@ -721,5 +721,6 @@
   "action.organization.invoice_paid": "Fakturę oznaczono jako opłaconą",
   "action.organization.invoice_credit": "Wystawiono fakturę korygującą",
   "billing.confirmPaid": "Oznaczyć fakturę {number} na {amount} jako opłaconą? Nie można tego cofnąć.",
-  "billing.from": "Liczone od {date}."
+  "billing.from": "Liczone od {date}.",
+  "billing.deleteNote": "Dane do faktury, faktury i liczniki żądań są przechowywane tak długo, jak wymagają tego rozliczenia i prawo."
 }
