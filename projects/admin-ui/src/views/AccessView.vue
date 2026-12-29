@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { get, request } from '../api';
 import type { Binding, CustomRole, Invitation, Role, User } from '../api';
-import { attempt, getNew, isOperator, notify, permits, state } from '../state';
+import { attempt, can, getNew, isOperator, notify, permits, state } from '../state';
 import ModalDialog from '../components/ModalDialog.vue';
 import SecretDialog from '../components/SecretDialog.vue';
 import TokensPanel from '../components/TokensPanel.vue';
@@ -24,6 +24,15 @@ const roles = computed((): { value: Role; label: string }[] => [
 ]);
 /** Those that the organization has defined. */
 const defined = ref<CustomRole[]>([]);
+/** Nobody removes a role that holds more than they have there. The server refuses it. */
+function removable(binding: Binding) {
+  const project = binding.project ?? undefined;
+  const environment = binding.environment ?? undefined;
+  if (!binding.role.startsWith('c:')) return can(binding.role as Role, project, environment);
+  const wanted = defined.value.find((r) => r.name === binding.role.slice(2))?.permissions ?? [];
+  return wanted.every((p) => state.me?.grants.some((g) => g.permissions.includes(p)
+    && (g.project === null || g.project === project) && (g.environment === null || g.environment === environment)));
+}
 const roleName = (role: string) => (role.startsWith('c:') ? role.slice(2) : t(`role.${role as Role}`));
 const user = reactive({ username: '', display_name: '', password: '' });
 const scope = { role: 'editor' as Role | `c:${string}`, project: null as string | null, environment: null as string | null };
@@ -75,7 +84,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <div class="pad spread"><div><h2>{{ t('access.roles') }}</h2><p v-if="isOperator" class="hint">{{ t('access.rolesHint') }}</p></div><button class="primary" @click="dialog = 'binding'">{{ t('access.assign') }}</button></div>
     <div class="scroll"><table>
       <thead><tr><th>{{ t('common.who') }}</th><th>{{ t('common.role') }}</th><th>{{ t('common.where') }}</th><th /></tr></thead>
-      <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">{{ t('access.group') }}</span> {{ b.group_name ?? b.username }}</td><td>{{ roleName(b.role) }}</td><td>{{ where(b) }}</td><td class="actions"><button class="quiet" @click="remove(`/role-bindings/${b.id}`, t('access.confirmRemoveRole'))">{{ t('common.remove') }}</button></td></tr></tbody>
+      <tbody><tr v-for="b in bindings" :key="b.id"><td><span v-if="b.group_name" class="tag">{{ t('access.group') }}</span> {{ b.group_name ?? b.username }}</td><td>{{ roleName(b.role) }}</td><td>{{ where(b) }}</td><td class="actions"><button v-if="removable(b)" class="quiet" @click="remove(`/role-bindings/${b.id}`, t('access.confirmRemoveRole'))">{{ t('common.remove') }}</button></td></tr></tbody>
     </table></div>
   </section>
   <CustomRolesPanel v-if="permits('organization_manage')" @changed="defined = $event" />
@@ -91,7 +100,7 @@ const where = (x: { project: string | null; environment: string | null }) => `${
     <div class="scroll"><table>
       <thead><tr><th>{{ t('common.role') }}</th><th>{{ t('common.project') }}</th><th>{{ t('common.who') }}</th><th>{{ t('access.expires') }}</th><th /></tr></thead>
       <tbody>
-        <tr v-for="i in invitations" :key="i.id"><td>{{ t(`role.${i.role}`) }}</td><td>{{ i.project ?? t('common.allProjects') }}</td><td>{{ i.created_by }}</td><td>{{ time(i.expires_at) }}</td><td class="actions"><button class="quiet" @click="remove(`/invitations/${i.id}`, t('invitation.confirmRevoke'))">{{ t('common.revoke') }}</button></td></tr>
+        <tr v-for="i in invitations" :key="i.id"><td>{{ t(`role.${i.role}`) }}</td><td>{{ i.project ?? t('common.allProjects') }}</td><td>{{ i.created_by }}</td><td>{{ time(i.expires_at) }}</td><td class="actions"><button v-if="can(i.role, i.project ?? undefined)" class="quiet" @click="remove(`/invitations/${i.id}`, t('invitation.confirmRevoke'))">{{ t('common.revoke') }}</button></td></tr>
         <tr v-if="!invitations.length"><td colspan="5" class="muted">{{ t('invitation.empty') }}</td></tr>
       </tbody>
     </table></div>

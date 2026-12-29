@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { get, permissions, request } from '../api';
 import type { CustomRole, Permission } from '../api';
-import { attempt, permits } from '../state';
+import { attempt, notify, permits } from '../state';
 import ModalDialog from './ModalDialog.vue';
 import { t } from '../i18n';
 
@@ -45,6 +45,10 @@ async function save() {
   const { name, ...body } = form;
   const expected = editing.value ? { replaces: opened } : { new: true };
   const saved = await attempt(() => request('PUT', `/custom-roles/${name}`, { ...body, ...expected }), t('roles.saved'));
+  // Opened again before the list is read again, it shows what was saved.
+  const row = saved && roles.value.find((r) => r.name === name);
+  // As the server stores them: trimmed, and in its order.
+  if (row) Object.assign(row, { description: body.description.trim(), permissions: permissions.filter((p) => body.permissions.includes(p)) });
   if (saved && own === opening) dialog.value = false;
   await attempt(load);
   saving.value = false;
@@ -54,6 +58,11 @@ async function save() {
 function showNewer(name: string) {
   const now = roles.value.find((r) => r.name === name);
   if (!now) dialog.value = false;
+  else if (beyond(now)) {
+    // It was given permissions that the person does not have, so they cannot change it.
+    dialog.value = false;
+    notify(t('roles.beyond'), true);
+  }
   else if (now.description !== opened?.description || String(now.permissions) !== String(opened?.permissions)) open(now);
 }
 async function remove(role: CustomRole) {
