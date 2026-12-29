@@ -25,7 +25,7 @@ helm install biatec-feature-edge projects/helm/biatec-feature-edge -n production
   --set upstream.url=http://biatec-feature-control-plane.feature:9090
 ```
 
-For an edge in another cluster, enable `syncIngress` in the first chart. The ingress controller must support gRPC and long connections. The edge then uses an `https://` address. If many clusters are far away, an edge can use another edge as its upstream; allow it with `networkPolicy.syncFrom`.
+For an edge in another cluster, enable `syncIngress` in the first chart. The ingress controller must support gRPC and long connections, and `networkPolicy.syncFrom`, if you set it, has to allow the controller too. The edge then uses an `https://` address. If many clusters are far away, an edge can use another edge as its upstream; allow it with `networkPolicy.syncFrom`.
 
 ### MySQL
 
@@ -210,6 +210,10 @@ Every replica applies what is due, every 10 seconds, and takes a project's lock 
 
 The flagd protocol has no authentication, so the listener is off by default. Before you set `flagd.enabled=true`, limit `networkPolicy.flagdFrom` to the applications that use it. Everyone who reaches the port can read all flags of the environment.
 
+### HTTPS only
+
+The GUI and the website send `Strict-Transport-Security` for one year, without subdomains. A browser that has seen it over HTTPS refuses plain HTTP on that host name for that time, also on other ports.
+
 ## Upgrade
 
 Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. A version without organizations sees only the roles and tokens of the operator then, so members of other organizations cannot use the GUI until you upgrade again. Their applications keep their flags. It does not know who owns a project either, so members and tokens of `default` whose role is not limited to a project can open the projects of all organizations. With other organizations on the installation, prefer a newer version with a fix to a rollback. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
@@ -273,7 +277,8 @@ Before you add the control plane and the edges to `DEPLOY_CHARTS`:
 1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace, and one with the name of the release for every other edge. The edge keys come from the GUI, so install the chart `biatec-feature` first, create the keys, and store them.
 2. For the hosted service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app: the callback addresses are `https://app.feature.biatec.io/api/v1/auth/github/callback` and `https://stage.app.feature.biatec.io/api/v1/auth/github/callback`, and they change when the host changes. Then set `service.live` in `projects/website/src/site.ts`: the guide for the service appears on the website only then. Read the terms and the privacy notice in `LegalPage.vue` before. If you run a service of your own, they are not yours: write your own and set `signUp.termsUrl` and `signUp.privacyUrl`.
 3. To charge for the service, configure the `BILLING_` settings of section "Billing" before you set `service.live`: the website and the terms name prices and a stop after the free requests.
-4. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
+4. Harden what anybody can sign up for: create a `SIGNING_KEY` and give every edge release `environment` and `trustedKeys` (section "Signed flag data"), and set `networkPolicy.metricsFrom` to the namespace of your monitoring for the control plane and in the values of every edge release, because the metrics of the edges name the projects of all organizations.
+5. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 
