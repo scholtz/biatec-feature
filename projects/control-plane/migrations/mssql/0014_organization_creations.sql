@@ -3,7 +3,7 @@
 create table organization_creations (
     user_id uniqueidentifier not null references users on delete cascade,
     -- The first day of the month.
-    month varchar(10) not null,
+    month nvarchar(10) collate Latin1_General_100_BIN2 not null,
     created bigint not null,
     primary key (user_id, month)
 );

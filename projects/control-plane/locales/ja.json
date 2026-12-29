@@ -37,7 +37,7 @@
   "InvitationInvalid": "この招待は使用済み、取り消し済み、または期限切れです。新しい招待を依頼してください",
   "LimitReached": "この組織は上限の{limit}に達しました",
   "DailyLimitReached": "この組織は24時間あたりの変更数の上限({limit})に達しました。フラグをオフにすることは引き続き可能です",
-  "MonthlyOrganizationsReached": "1 か月に作成できる組織は {limit} 件までです（削除したものも含みます）",
+  "MonthlyOrganizationsReached": "暦月 1 か月に作成できる組織は {limit} 件までです（削除したものも含みます）",
   "NotInOrganization": "このページに表示されている組織のメンバーではなくなりました。ページを再読み込みしてください",
   "WebhookUrlInvalid": "アドレスは https:// で始まり、公開インターネット上にある必要があります。ユーザー名とパスワードは含められません",
   "WebhookDisabled": "Webhook はオフになっています",
