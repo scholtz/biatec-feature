@@ -181,6 +181,16 @@ impl Catalog for Postgres {
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
 
+    async fn last_evaluations(&self, project: &str) -> Result<Vec<Evaluation>> {
+        let rows = sqlx::query_as(
+            "select u.flag, u.environment, max(u.day)::text as day from usage u
+             where u.project = $1 and exists (select 1 from flags f
+                 where f.project = u.project and f.key = u.flag)
+             group by u.flag, u.environment",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>> {
         let rows = sqlx::query_as(
             "select environment, variant, day::text as day, count from usage u

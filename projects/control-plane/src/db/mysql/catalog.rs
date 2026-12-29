@@ -185,6 +185,16 @@ impl Catalog for MySql {
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }
 
+    async fn last_evaluations(&self, project: &str) -> Result<Vec<Evaluation>> {
+        let rows = sqlx::query_as(
+            "select u.flag, u.environment, cast(max(u.day) as char) as day from `usage` u
+             where u.project = ? and exists (select 1 from flags f
+                 where f.project = u.project and f.`key` = u.flag)
+             group by u.flag, u.environment",
+        );
+        Ok(rows.bind(project).fetch_all(&self.pool).await?)
+    }
+
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>> {
         let rows = sqlx::query_as(
             "select environment, variant, cast(day as char) as day, count from `usage` u

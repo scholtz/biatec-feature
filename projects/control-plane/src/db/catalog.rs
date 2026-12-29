@@ -40,6 +40,8 @@ pub trait Catalog: Send + Sync {
     async fn flags(&self, project: &str) -> Result<Vec<FlagSummary>>;
     /// Of all flags, in the environments where they were configured.
     async fn flag_states(&self, project: &str) -> Result<Vec<FlagState>>;
+    /// The last day on which each environment evaluated each flag of the project.
+    async fn last_evaluations(&self, project: &str) -> Result<Vec<Evaluation>>;
     /// Of the last 30 days.
     async fn usage(&self, project: &str, flag: &str) -> Result<Vec<UsageRecord>>;
     async fn segments(&self, project: &str) -> Result<Vec<SegmentRecord>>;
@@ -224,6 +226,14 @@ pub struct FlagState {
     pub environment: String,
     pub enabled: Option<bool>,
     pub version: i64,
+}
+
+#[derive(Debug)]
+pub struct Evaluation {
+    pub flag: String,
+    pub environment: String,
+    /// As in `2027-01-31`.
+    pub day: String,
 }
 
 #[derive(Debug, Serialize)]
