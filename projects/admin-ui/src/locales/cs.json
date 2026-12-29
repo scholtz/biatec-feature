@@ -602,6 +602,8 @@
   "mail.custom": "Změněno",
   "mail.subject": "Předmět",
   "mail.body": "Text",
+  "mail.ignored": "Tento text se neposílá, protože nesplňuje pravidla níže. Místo něj se posílá původní text.",
+  "mail.restricted": "Text nesmí obsahovat webové ani e-mailové adresy a má nejvýše {max} znaků.",
   "mail.placeholders": "Zástupné znaky:",
   "mail.save": "Uložit",
   "mail.preview": "Náhled",

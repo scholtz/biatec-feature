@@ -592,6 +592,8 @@
   "mail.custom": "已修改",
   "mail.subject": "主题",
   "mail.body": "正文",
+  "mail.ignored": "此正文不符合下面的规则，因此不会发送，而是发送原始正文。",
+  "mail.restricted": "正文不能包含网址或电子邮件地址，最多 {max} 个字符。",
   "mail.placeholders": "占位符：",
   "mail.save": "保存",
   "mail.preview": "预览",

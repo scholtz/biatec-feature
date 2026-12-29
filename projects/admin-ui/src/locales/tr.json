@@ -597,6 +597,8 @@
   "mail.custom": "Değiştirildi",
   "mail.subject": "Konu",
   "mail.body": "Metin",
+  "mail.ignored": "Bu metin aşağıdaki kurallara uymadığı için gönderilmiyor. Onun yerine özgün metin gönderiliyor.",
+  "mail.restricted": "Metin web veya e-posta adresi içeremez ve en fazla {max} karakter olabilir.",
   "mail.placeholders": "Yer tutucular:",
   "mail.save": "Kaydet",
   "mail.preview": "Önizleme",

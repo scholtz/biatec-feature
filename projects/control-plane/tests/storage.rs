@@ -1119,6 +1119,61 @@ async fn reports_of_different_projects_do_not_wait() {
     }
 }
 
+/// Also while the table is small, when an engine may read all of it.
+#[tokio::test]
+async fn a_report_keeps_only_the_projects_it_names() {
+    let (db, _own) = prepared().await;
+    let mut report = db.report().await.unwrap();
+    assert_eq!(report.keep_projects(&["a"]).await.unwrap().len(), 1);
+    let mut other = db.begin().await.unwrap();
+    timeout(SOON, other.lock_project("b")).await.expect("does not wait").unwrap();
+    timeout(SOON, other.delete_project("b")).await.expect("does not wait").unwrap();
+    other.commit().await.unwrap();
+    report.commit().await.unwrap();
+}
+
+/// A busy edge names thousands. Only they are kept, and nobody else waits.
+#[tokio::test]
+async fn a_report_can_name_thousands_of_projects() {
+    let (db, _own) = prepared().await;
+    // More than the locks after which an engine may lock a whole table instead.
+    let keys: Vec<String> = (0..6_000).map(|n| format!("p{n:04}")).collect();
+    let mut tx = db.begin().await.unwrap();
+    for key in &keys {
+        tx.insert_project(&project(key)).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let mut asked: Vec<&str> = keys.iter().map(String::as_str).collect();
+    asked.extend(["P0000", "gone", "p0001 "]);
+    asked.sort_unstable();
+    let mut report = db.report().await.unwrap();
+    let started = std::time::Instant::now();
+    let owners = report.keep_projects(&asked).await.unwrap();
+    eprintln!("kept {} projects in {:?}", owners.len(), started.elapsed());
+    assert!(owners.keys().eq(keys.iter()), "{}", owners.len());
+    assert!(owners.values().all(|owner| owner == OPERATOR));
+    let kept: Vec<&str> = owners.keys().map(String::as_str).collect();
+    assert_eq!(report.stored_today(&kept).await.unwrap().len(), keys.len());
+    let added = keys.iter().enumerate().map(|(n, key)| (key.clone(), n as i64)).collect();
+    report.count_stored(&added).await.unwrap();
+    report.count_stored(&added).await.unwrap();
+    let stored = report.stored_today(&kept).await.unwrap();
+    assert!(added.iter().all(|(key, n)| stored[key] == 2 * n));
+
+    // Projects that the report does not name are free.
+    let mut other = db.begin().await.unwrap();
+    timeout(SOON, other.lock_project("a")).await.expect("does not wait").unwrap();
+    timeout(SOON, other.delete_project("a")).await.expect("does not wait").unwrap();
+    other.commit().await.unwrap();
+    // Those that it names stay until it ends.
+    let mut deletion = db.begin().await.unwrap();
+    let mut claim = std::pin::pin!(deletion.claim_project("p5999"));
+    assert!(timeout(WHILE, &mut claim).await.is_err(), "the report keeps it");
+    report.commit().await.unwrap();
+    assert!(timeout(SOON, claim).await.expect("does not wait").unwrap());
+}
+
 /// This may take long, and nobody has to wait for the other one.
 #[tokio::test]
 async fn old_events_are_removed_while_somebody_changes_their_project() {

@@ -592,6 +592,8 @@
   "mail.custom": "Diubah",
   "mail.subject": "Subjek",
   "mail.body": "Teks",
+  "mail.ignored": "Teks ini tidak dikirim karena tidak memenuhi aturan di bawah. Teks asli yang dikirim sebagai gantinya.",
+  "mail.restricted": "Teks tidak boleh berisi alamat web atau e-mail dan paling banyak {max} karakter.",
   "mail.placeholders": "Penanda:",
   "mail.save": "Simpan",
   "mail.preview": "Pratinjau",

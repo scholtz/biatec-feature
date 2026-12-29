@@ -123,5 +123,6 @@
   "TermsRequired": "請求情報を入力するには規約に同意してください",
   "BillingCountry": "請求できるのは次の国の顧客だけです: {countries}",
   "InvalidBillingField": "'{field}' が未入力か、長すぎるか、無効です",
-  "InvoiceClosed": "この請求書は支払い済みか訂正済み、またはクレジットノートです"
+  "InvoiceClosed": "この請求書は支払い済みか訂正済み、またはクレジットノートです",
+  "ScheduleAuthorLostRight": "変更を予約した人には、もうその変更を行う権限がありません"
 }

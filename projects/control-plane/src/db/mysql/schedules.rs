@@ -30,7 +30,11 @@ impl Schedules for Session {
 
     async fn due_project(&mut self) -> Result<Option<String>> {
         let row = sqlx::query_scalar(
-            "select project from scheduled_changes where status = 'waiting' and due_at <= now(6)
+            "select s.project from scheduled_changes s where status = 'waiting'
+                 -- Those of a blocked organization wait: blocking is undone without loss.
+                 and not exists (select 1 from projects p
+                     join organizations o on o.`key` = p.organization
+                     where p.`key` = s.project and o.blocked) and due_at <= now(6)
              order by due_at, id limit 1",
         );
         Ok(row.fetch_optional(&mut *self.0).await?)
@@ -38,7 +42,8 @@ impl Schedules for Session {
 
     async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
         let row = sqlx::query_as(
-            "select id, project, title, changes, series, approved, author from scheduled_changes
+            "select id, project, title, changes, series, approved, author_id, person, author
+             from scheduled_changes
              where project = ? and status = 'waiting' and due_at <= now(6)
              order by due_at, id limit 1 for update skip locked",
         );

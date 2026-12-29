@@ -123,5 +123,6 @@
   "TermsRequired": "acceptez les conditions pour saisir les données de facturation",
   "BillingCountry": "seuls les clients de ces pays peuvent être facturés : {countries}",
   "InvalidBillingField": "'{field}' est manquant, trop long ou non valide",
-  "InvoiceClosed": "cette facture est déjà payée ou corrigée, ou c’est un avoir"
+  "InvoiceClosed": "cette facture est déjà payée ou corrigée, ou c’est un avoir",
+  "ScheduleAuthorLostRight": "l’auteur de la modification n’a plus le droit de la faire"
 }

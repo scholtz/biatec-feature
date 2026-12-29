@@ -31,7 +31,9 @@ use self::directory::Directory;
 pub use self::permissions::{Permission, Permissions};
 use crate::App;
 use crate::change::{AuditEntry, audit};
-use crate::db::{Access, Accounts, CustomRoleRecord, GrantRecord, NewIdentity, NewSession};
+use crate::db::{
+    Access, Accounts, CustomRoleRecord, GrantRecord, NewIdentity, NewSession, TokenHolder,
+};
 use crate::error::{Error, Result};
 use crate::limits::Turn;
 use crate::messages::{Message, Part};
@@ -487,6 +489,11 @@ pub fn limited_to(token: &Grant, owner: &[Grant]) -> Vec<Grant> {
 
 async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
     let token = accounts.token(&sha256(token)).await?.ok_or(Error::Unauthorized)?;
+    of_token(accounts, token).await
+}
+
+/// What the token may do now.
+async fn of_token(accounts: &dyn Accounts, token: TokenHolder) -> Result<Principal> {
     let mut own: Grant = token.grant.try_into()?;
     if let Some(list) = token.permissions {
         // A name that this version does not know gives nothing: a newer one may have written it.
@@ -524,6 +531,39 @@ async fn from_token(accounts: &dyn Accounts, token: &str) -> Result<Principal> {
         projects: accounts.projects_of(&token.organization).await?,
         turn: None,
         organization: token.organization,
+    })
+}
+
+/// What whoever scheduled something may do now: the caller that `author_id` would be, if they
+/// called. `Unauthorized` when they could not call at all any more.
+pub async fn author(
+    accounts: &dyn Accounts,
+    organization: &str,
+    author_id: &str,
+) -> Result<Principal> {
+    if let Some(token) = author_id.strip_prefix("token:") {
+        let token = token.parse::<Uuid>().map_err(|_| Error::Unauthorized)?;
+        let token = accounts.token_by_id(token).await?.ok_or(Error::Unauthorized)?;
+        return of_token(accounts, token).await;
+    }
+    let person = author_id.strip_prefix("user:").and_then(|id| id.parse::<Uuid>().ok());
+    let person = person.ok_or(Error::Unauthorized)?;
+    if !accounts.person_active(person).await? {
+        return Err(Error::Unauthorized);
+    }
+    let held = accounts.grants(person, organization).await?;
+    let custom = match uses_custom(&held) {
+        true => accounts.custom_roles(organization).await?,
+        false => vec![],
+    };
+    Ok(Principal {
+        id: author_id.to_owned(),
+        person: Some(author_id.to_owned()),
+        name: String::new(),
+        grants: held.into_iter().map(|g| Grant::resolve(g, &custom)).collect::<Result<_>>()?,
+        projects: accounts.projects_of(organization).await?,
+        turn: None,
+        organization: organization.to_owned(),
     })
 }
 

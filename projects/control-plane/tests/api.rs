@@ -14,7 +14,8 @@ use biatec_control_plane::billing;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
-    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewUsage, Published, UserToProvision,
+    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewTemplate, NewUsage, Published,
+    UserToProvision,
 };
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
@@ -1576,6 +1577,34 @@ async fn an_organization_changes_the_texts_of_its_messages() {
     // The address is not stored.
     let stored = test.ok(&acme, "GET", "/invitations", none.clone()).await;
     assert!(!stored.to_string().contains("example.com"), "{stored}");
+
+    // The messages of an organization other than the operator's link only to the service.
+    assert_eq!((&listed["restricted"], &listed["max_body"]), (&json!(true), &json!(1000)));
+    let linking = json!({"subject": "Pozvánka", "body": "{link} nebo evil.com"});
+    test.fails(&acme, "PUT", path, linking.clone(), "invalid").await;
+    test.fails(&acme, "POST", &format!("{path}/preview"), linking.clone(), "invalid").await;
+    test.ok(&operator, "PUT", path, linking).await;
+    test.ok(&operator, "DELETE", path, none.clone()).await;
+    // Also one that was saved before the rule.
+    let mut tx = test.app.db.begin().await.unwrap();
+    let old = NewTemplate {
+        organization: "acme",
+        kind: "invitation",
+        language: "cs",
+        subject: "Old",
+        body: "{link} nebo evil.com",
+        updated_by: "acme",
+    };
+    tx.save_template(&old).await.unwrap();
+    tx.commit().await.unwrap();
+    let shown = test.ok(&acme, "GET", "/mail-templates", none.clone()).await;
+    let shown = shown["templates"].as_array().unwrap().iter();
+    let ignored: Vec<_> = shown.filter(|t| t["ignored"] == true).map(|t| &t["language"]).collect();
+    assert_eq!(ignored, [&json!("cs")]);
+    test.ok(&acme, "POST", "/invitations", invite("eva@example.com", "cs")).await;
+    let sent = test.mail.sent().pop().unwrap();
+    assert!(sent.subject.contains("vás zve do organizace acme"), "{}", sent.subject);
+    assert!(!sent.text.contains("evil.com") && !sent.html.contains("evil.com"));
 
     // Back to the text of the program.
     test.ok(&acme, "DELETE", path, none.clone()).await;
@@ -4479,6 +4508,46 @@ impl Test {
         let list = self.ok(user, "GET", "/projects/shop/schedules", json!({})).await;
         list.as_array().unwrap().clone()
     }
+}
+
+/// A change does not outlast the rights of whoever scheduled it.
+#[tokio::test]
+async fn a_change_of_somebody_who_lost_the_right_is_not_applied() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                        "config": on(), "version": 0});
+    let at = json!({"title": "Open", "at": test.in_hours(1), "changes": [change]});
+    let eva = test.user(&admin, "eva", "editor", json!({"project": "shop"})).await;
+    let by_eva = test.ok(&eva, "POST", "/projects/shop/schedules", at.clone()).await;
+    let token = json!({"name": "ci", "role": "editor", "project": "shop"});
+    let token = test.ok(&admin, "POST", "/tokens", token).await;
+    let key = User(token["token"].as_str().unwrap().into());
+    let by_token = test.ok(&key, "POST", "/projects/shop/schedules", at.clone()).await;
+    let old = json!({"name": "old", "role": "editor", "project": "shop"});
+    let old = test.ok(&admin, "POST", "/tokens", old).await;
+    let key = User(old["token"].as_str().unwrap().into());
+    let by_expired = test.ok(&key, "POST", "/projects/shop/schedules", at).await;
+
+    let users = test.ok(&admin, "GET", "/users", Value::Null).await;
+    let id = users.as_array().unwrap().iter().find(|u| u["username"] == "eva").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    test.ok(&admin, "PATCH", &format!("/users/{id}"), json!({"disabled": true})).await;
+    let token = format!("/tokens/{}", token["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &token, Value::Null).await;
+    let expire = "update organization_tokens set expires_at = '2020-01-01' where name = 'old'";
+    assert_eq!(test.direct.run(expire).await.unwrap(), 1);
+    let ids = [&by_eva, &by_token, &by_expired].map(|s| s["id"].as_str().unwrap());
+    test.make_due(&ids).await;
+    for _ in ids {
+        assert!(scheduler.apply_one().await.unwrap());
+    }
+    assert_eq!(test.served("development", json!({})).await.1, None);
+    let states: Vec<_> = test.schedules(&admin).await.iter().map(|s| s["status"].clone()).collect();
+    assert_eq!(states, ["failed", "failed", "failed"]);
 }
 
 #[tokio::test]

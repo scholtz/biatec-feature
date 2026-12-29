@@ -22,6 +22,9 @@ const MAX_COUNT: i64 = u32::MAX as i64;
 /// must not cost all others in its batch.
 const MAX_UNIT: usize = 700;
 
+/// Bytes of the longest key of a project, with the key of its organization.
+const MAX_PROJECT: usize = 201;
+
 /// Whether every database can store it. PostgreSQL knows no NUL.
 fn fits(text: &str, bytes: usize) -> bool {
     text.len() <= bytes && !text.contains('\0')
@@ -53,7 +56,9 @@ pub async fn store(
     mentioned.extend(requests.iter().map(|r| r.project.as_str()));
 
     // The deletion of a project takes its row first, and then those below.
-    let mentioned: Vec<&str> = mentioned.into_iter().collect();
+    // A name that no project can have must not cost the whole batch.
+    let mentioned: Vec<&str> =
+        mentioned.into_iter().filter(|project| fits(project, MAX_PROJECT)).collect();
     let owners = report.keep_projects(&mentioned).await?;
     // In one order, so that the reports of two edges cannot wait for each other in a circle.
     let limited: Vec<&str> = counted

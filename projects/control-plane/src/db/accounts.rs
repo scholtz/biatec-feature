@@ -9,6 +9,10 @@ use super::{CustomRoleRecord, Result};
 pub trait Accounts: Send + Sync {
     async fn token(&self, hash: &[u8]) -> Result<Option<TokenHolder>>;
 
+    /// As `token`, for a token that is not presented: none when it is revoked or expired, or
+    /// its organization is blocked.
+    async fn token_by_id(&self, id: Uuid) -> Result<Option<TokenHolder>>;
+
     /// The organization is `wanted` or else the one that was chosen last, as long as the
     /// person belongs to it, or else another one of theirs.
     async fn session(&self, hash: &[u8], wanted: Option<&str>) -> Result<Option<SessionHolder>>;

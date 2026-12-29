@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 
+use crate::api::scope;
+use crate::auth::{self, OPERATOR, Role};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
 use crate::db::{Database, DueSchedule};
 use crate::error::{Error, Result};
+use crate::messages::Message;
 
 const IDLE: Duration = Duration::from_secs(10);
 
@@ -50,7 +53,19 @@ impl Scheduler {
         let approval = if due.approved { Approval::Given } else { Approval::Missing };
         let actor = format!("{} (scheduled)", due.author);
         let changes = due.changes.clone();
-        match execute(&mut *tx, &actor, &project, changes, approval).await {
+        let organization = tx.owner_of(&project).await?.unwrap_or_else(|| OPERATOR.into());
+        // Nobody changes roles or blocks until this is committed. Projects are locked first.
+        tx.lock_organization(&organization).await?;
+        // Blocked just now: it waits, like the others of this organization.
+        if organization != OPERATOR && tx.organization(&organization).await?.blocked {
+            tx.rollback().await?;
+            return Ok(true);
+        }
+        let applied = async {
+            require_author(&*self.db, &organization, &due).await?;
+            execute(&mut *tx, &actor, &project, changes, approval).await
+        };
+        match applied.await {
             Ok(()) => {
                 tx.settle_schedule(due.id, "applied", None).await?;
                 let entry = AuditEntry {
@@ -99,4 +114,20 @@ impl Scheduler {
         warn!(schedule = %due.id, project = %due.project, %reason, "scheduled change failed");
         Ok(())
     }
+}
+
+/// Whoever scheduled a change still has the right to make it: a change does not outlast the
+/// rights of its author.
+async fn require_author(db: &dyn Database, organization: &str, due: &DueSchedule) -> Result<()> {
+    let lost = || Error::Forbidden(Message::ScheduleAuthorLostRight);
+    let author = match auth::author(db, organization, &due.author_id).await {
+        // Removed, disabled, or the token is revoked or has expired.
+        Err(Error::Unauthorized) => return Err(lost()),
+        other => other?,
+    };
+    for change in &due.changes {
+        let allowed = author.require(Role::Editor, Some(&due.project), scope(change));
+        allowed.map_err(|_| lost())?;
+    }
+    Ok(())
 }

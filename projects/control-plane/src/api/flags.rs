@@ -138,7 +138,7 @@ pub async fn configure(
 }
 
 /// Environment that a change is limited to, `None` if it affects all.
-pub(super) fn scope(change: &Change) -> Option<&str> {
+pub(crate) fn scope(change: &Change) -> Option<&str> {
     match change {
         Change::FlagConfig { environment, .. } | Change::Rollout { environment, .. } => {
             Some(environment)
