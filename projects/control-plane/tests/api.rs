@@ -2139,6 +2139,10 @@ async fn an_invitation_is_revoked_only_with_what_it_gives() {
     let path = format!("/invitations/{}", invitation["id"].as_str().unwrap());
     test.fails(&greeter, "DELETE", &path, json!({}), "forbidden").await;
     test.ok(&admin, "DELETE", &path, json!({})).await;
+    // One within its reach it can revoke.
+    let invitation = test.ok(&admin, "POST", "/invitations", json!({"role": "viewer"})).await;
+    let path = format!("/invitations/{}", invitation["id"].as_str().unwrap());
+    test.ok(&greeter, "DELETE", &path, json!({})).await;
 }
 
 #[tokio::test]

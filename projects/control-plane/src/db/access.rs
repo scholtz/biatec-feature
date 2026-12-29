@@ -47,7 +47,7 @@ pub trait Access: RoleDefinitions + Send {
     /// The organization and the project of an invitation. Without a lock, as those of its
     /// organization come first.
     async fn invited_to(&mut self, hash: &[u8]) -> Result<Option<(String, Option<String>)>>;
-    /// The project that it is limited to. Locks it. `Error::NotFound` when it does not exist.
+    /// Its role and the project that it is limited to. Locks it. `Error::NotFound` when it does not exist.
     async fn invitation_scope(
         &mut self,
         organization: &str,
