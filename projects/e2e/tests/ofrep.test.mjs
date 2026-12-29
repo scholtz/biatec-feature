@@ -121,8 +121,10 @@ test('the event stream says what to fetch, and a refetch gets it from every repl
       const { value, done } = await reader.read();
       assert.ok(!done, 'the stream ended');
       text += value;
-      const data = /^data: ?(.+)\n/m.exec(text);
-      if (data) return JSON.parse(data[1]);
+      // The first event only says that the stream is open.
+      const data = [...text.matchAll(/^data: ?(.+)\n/gm)].map((m) => JSON.parse(m[1]))
+        .find((d) => d.type !== 'connected');
+      if (data) return data;
     }
   })();
   await admin.configure(project, 'text', { ...variant('empty'), enabled: false, off_variant: null });

@@ -181,7 +181,7 @@ Roles are bound to a user or directory group, optionally limited to a project an
 |---|---|---|
 | `POST /ofrep/v1/evaluate/flags/{key}` | 8080 | Server-side OFREP providers |
 | `POST /ofrep/v1/evaluate/flags` | 8080 | Web and mobile OFREP providers, `ETag` and `304` |
-| `GET /ofrep/v1/stream` | 8080 | Server-sent change events (OFREP 0.4), advertised to client keys |
+| `GET /ofrep/v1/stream` | 8080 | Server-sent change events (OFREP 0.4), advertised to client keys. A client that connects again with `Last-Event-ID` hears at once of a change that it missed |
 | `flagd.sync.v1` | 8013 / 8015 | flagd in-process providers |
 | `flagd.evaluation.v1` and `v2` | 8013 / 8015 | flagd RPC providers |
 
