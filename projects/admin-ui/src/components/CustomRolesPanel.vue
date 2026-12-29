@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { get, permissions, request } from '../api';
 import type { CustomRole, Permission } from '../api';
-import { attempt, notify, permits } from '../state';
+import { attempt, permits } from '../state';
 import ModalDialog from './ModalDialog.vue';
 import { t } from '../i18n';
 
@@ -11,10 +11,11 @@ const roles = ref<CustomRole[]>([]);
 const dialog = ref(false);
 /** The name of the role that is changed, empty for a new one. */
 const editing = ref('');
-/** A second click while the first is on its way would find the role that the first creates. */
 const saving = ref(false);
-/** Counts the openings, so that a save notices that its dialog was closed. */
+/** Counts the openings, so that a save closes only the dialog that it came from. */
 let opening = 0;
+/** The role as it was opened: the server refuses when it is no longer like this. */
+let opened: Pick<CustomRole, 'description' | 'permissions'> | undefined;
 const form = reactive({ name: '', description: '', permissions: [] as Permission[] });
 /** The server refuses more than the person has, so only those are offered. */
 const mine = computed(() => permissions.filter((p) => permits(p)));
@@ -33,33 +34,20 @@ onMounted(() => attempt(load));
 
 function open(role?: CustomRole) {
   opening += 1;
+  opened = role && { description: role.description, permissions: [...role.permissions] };
   editing.value = role?.name ?? '';
   Object.assign(form, { name: role?.name ?? '', description: role?.description ?? '', permissions: [...(role?.permissions ?? [])] });
   dialog.value = true;
 }
 async function save() {
-  if (saving.value) return;
   saving.value = true;
-  try {
-    await write();
-  } finally {
-    saving.value = false;
-  }
-}
-async function write() {
   const own = opening;
-  const left = () => !dialog.value || own !== opening;
   const { name, ...body } = form;
-  // The server changes a role that exists, for everybody who has it. Somebody else may have
-  // created one since the list was loaded.
-  if (!editing.value) {
-    if (!(await attempt(load))) return;
-    if (left()) return;
-    const taken = roles.value.find((r) => r.name === name);
-    if (taken) return notify([t('roles.exists'), ...(beyond(taken) ? [t('roles.beyond')] : [])].join(' '), true);
-  }
-  if (await attempt(() => request('PUT', `/custom-roles/${name}`, body), t('roles.saved')) && !left()) dialog.value = false;
+  const expected = editing.value ? { replaces: opened } : { new: true };
+  const saved = await attempt(() => request('PUT', `/custom-roles/${name}`, { ...body, ...expected }), t('roles.saved'));
+  if (saved && own === opening) dialog.value = false;
   await attempt(load);
+  saving.value = false;
 }
 async function remove(role: CustomRole) {
   if (!confirm(t('roles.confirmDelete'))) return;

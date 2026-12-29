@@ -115,6 +115,7 @@ messages! {
     UserOrGroupRequired,
     LastAdministrator,
     RoleInUse { count },
+    RoleChanged,
     // Organizations
     OperatorRequired,
     PersonRequired,

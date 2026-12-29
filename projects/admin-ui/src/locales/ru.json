@@ -668,7 +668,6 @@
   "roles.saved": "Роль сохранена",
   "roles.confirmDelete": "Удалить эту роль? Это возможно, только если её ни у кого нет.",
   "roles.beyond": "У этой роли есть разрешения, которых у вас нет.",
-  "roles.exists": "Роль с таким названием уже есть.",
   "action.custom_role.save": "Роль определена",
   "action.custom_role.delete": "Роль удалена",
   "billing.title": "Оплата",

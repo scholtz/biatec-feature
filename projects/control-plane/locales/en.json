@@ -28,6 +28,7 @@
   "UserOrGroupRequired": "either a user or a group is required",
   "LastAdministrator": "this is the last administrator",
   "RoleInUse": "this role is still given to {count} people or groups; take it away from them first",
+  "RoleChanged": "somebody else changed or deleted this role in the meantime",
   "OperatorRequired": "only the operator of this installation can do this",
   "PersonRequired": "only a signed-in person can do this, not a token",
   "SignUpClosed": "this installation does not accept new organizations",

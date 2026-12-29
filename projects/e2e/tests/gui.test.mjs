@@ -289,7 +289,7 @@ test('a role of the organization: defined, given, changed and deleted', { timeou
   await form.getByRole('textbox').first().fill(other);
   await page.getByLabel('Change flags').check();
   await page.getByRole('button', { name: 'Save role' }).click();
-  await page.getByText('A role with this name exists already').waitFor();
+  await page.getByText(/already exists/i).waitFor();
   await form.getByRole('button', { name: 'Close' }).click();
   const kept = (await admin.call('GET', '/custom-roles')).find((r) => r.name === other);
   assert.deepEqual(kept.permissions, ['audit_read']);
