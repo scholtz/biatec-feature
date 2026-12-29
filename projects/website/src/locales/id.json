@@ -145,7 +145,7 @@
   "status.errors.name": "Kode kesalahan",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH`, dan `GENERAL`, masing-masing di tempat yang sesuai. `TARGETING_KEY_MISSING` tidak diperlukan: tanpa kunci, pembagian menyajikan varian default, sebagaimana dituntut rangkaian pengujian flagd.",
   "status.metadata.name": "Metadata flag",
-  "status.metadata.note": "Proyek, revisi, dan eksperimen yang sedang berjalan, beserta teks, angka, dan boolean Anda sendiri. Impor dari flagd mempertahankan metadata Anda.",
+  "status.metadata.note": "Proyek, revisi, dan eksperimen yang sedang berjalan, beserta teks, angka, dan boolean Anda sendiri. Impor dari flagd mempertahankan metadata Anda. Revisi dan eksperimen dikirim melalui OFREP.",
   "status.api.name": "API evaluasi dan provider per domain",
   "status.api.note": "Tidak ada yang perlu diinstal dari kami. Gunakan SDK untuk bahasa pemrograman Anda.",
   "status.targetingKey.name": "Targeting key",

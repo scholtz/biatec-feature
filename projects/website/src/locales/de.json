@@ -145,7 +145,7 @@
   "status.errors.name": "Fehlercodes",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` und `GENERAL`, jeweils dort, wo sie zutreffen. `TARGETING_KEY_MISSING` wird nicht gebraucht: Ohne Schlüssel liefert eine Aufteilung die Standardvariante, wie es die Testsuite von flagd verlangt.",
   "status.metadata.name": "Flag-Metadaten",
-  "status.metadata.note": "Das Projekt, die Revision und das laufende Experiment, dazu eigene Texte, Zahlen und boolesche Werte. Ein Import aus flagd behält Ihre Metadaten.",
+  "status.metadata.note": "Das Projekt, die Revision und das laufende Experiment, dazu eigene Texte, Zahlen und boolesche Werte. Ein Import aus flagd behält Ihre Metadaten. Revision und Experiment kommen über OFREP.",
   "status.api.name": "Evaluation API und Provider je Domain",
   "status.api.note": "Von uns müssen Sie nichts installieren. Verwenden Sie das SDK für Ihre Sprache.",
   "status.targetingKey.name": "Targeting Key",

@@ -141,7 +141,7 @@
   "status.errors.name": "Error codes",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` and `GENERAL`, each where it applies. `TARGETING_KEY_MISSING` is not needed: without a key, a split serves the default variant, as the flagd test suite demands.",
   "status.metadata.name": "Flag metadata",
-  "status.metadata.note": "The project, the revision and the running experiment, together with your own text, numbers and booleans. An import from flagd keeps yours.",
+  "status.metadata.note": "The project, the revision and the running experiment, together with your own text, numbers and booleans. An import from flagd keeps yours. The revision and the experiment come over OFREP.",
   "status.api.name": "Evaluation API and providers per domain",
   "status.api.note": "Nothing to install from us. Use the SDK for your language.",
   "status.targetingKey.name": "Targeting key",

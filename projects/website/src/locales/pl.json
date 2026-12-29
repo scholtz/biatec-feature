@@ -145,7 +145,7 @@
   "status.errors.name": "Kody błędów",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` i `GENERAL`, każdy tam, gdzie ma zastosowanie. Kod `TARGETING_KEY_MISSING` nie jest potrzebny: bez klucza podział zwraca wariant domyślny, czego wymaga zestaw testów flagd.",
   "status.metadata.name": "Metadane flagi",
-  "status.metadata.note": "Projekt, rewizja i trwający eksperyment, a także własne teksty, liczby i wartości logiczne. Import z flagd zachowuje Twoje metadane.",
+  "status.metadata.note": "Projekt, rewizja i trwający eksperyment, a także własne teksty, liczby i wartości logiczne. Import z flagd zachowuje Twoje metadane. Rewizja i eksperyment przychodzą przez OFREP.",
   "status.api.name": "API ewaluacji i providery dla poszczególnych domen",
   "status.api.note": "Nie musisz instalować niczego od nas. Użyj SDK dla swojego języka.",
   "status.targetingKey.name": "Klucz targetowania",

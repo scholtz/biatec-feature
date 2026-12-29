@@ -56,7 +56,7 @@ export const standard: Group[] = [
     id: 'ofrep',
     rows: [
       { id: 'single', status: 'full', evidence: ofrep },
-      { id: 'bulk', status: 'full', evidence: ofrep },
+      { id: 'bulk', status: 'full', evidence: providers },
       { id: 'stream', status: 'full', evidence: ofrep },
       { id: 'keys', status: 'full', evidence: providers },
       { id: 'refetch', status: 'full', evidence: ofrep },
@@ -87,7 +87,7 @@ export const product: Group[] = [
       { id: 'governance', status: 'full', evidence: 'projects/control-plane/tests/api.rs' },
       { id: 'experiments', status: 'full', evidence: experiment },
       { id: 'usage', status: 'full', evidence: experiment },
-      { id: 'signed', status: 'full', evidence: 'projects/signing/src/lib.rs' },
+      { id: 'signed', status: 'full', evidence: 'projects/edge/src/store.rs' },
       { id: 'assistants', status: 'full', evidence: 'projects/e2e/tests/mcp.test.mjs' },
       { id: 'webhooks', status: 'full', evidence: 'projects/e2e/tests/webhooks.test.mjs' },
       { id: 'schedule', status: 'partial', evidence: 'projects/e2e/tests/schedules.test.mjs' },

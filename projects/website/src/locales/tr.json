@@ -145,7 +145,7 @@
   "status.errors.name": "Hata kodları",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` ve `GENERAL`, her biri geçerli olduğu yerde. `TARGETING_KEY_MISSING` gerekmez: Anahtar yoksa dağılım, flagd test paketinin gerektirdiği gibi varsayılan varyantı sunar.",
   "status.metadata.name": "Bayrak meta verileri",
-  "status.metadata.note": "Proje, revizyon ve süren deney ile birlikte kendi metin, sayı ve boolean değerleriniz. flagd'den içe aktarma sizinkileri korur.",
+  "status.metadata.note": "Proje, revizyon ve süren deney ile birlikte kendi metin, sayı ve boolean değerleriniz. flagd'den içe aktarma sizinkileri korur. Revizyon ve deney OFREP üzerinden gelir.",
   "status.api.name": "Değerlendirme API'si ve etki alanı başına sağlayıcılar",
   "status.api.note": "Bizden kurmanız gereken bir şey yok. Kullandığınız dilin SDK'sını kullanın.",
   "status.targetingKey.name": "Hedefleme anahtarı",

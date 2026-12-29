@@ -145,7 +145,7 @@
   "status.errors.name": "Códigos de error",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` y `GENERAL`, cada uno donde corresponde. `TARGETING_KEY_MISSING` no hace falta: sin clave, una distribución sirve la variante predeterminada, como exige el conjunto de pruebas de flagd.",
   "status.metadata.name": "Metadatos de los flags",
-  "status.metadata.note": "El proyecto, la revisión y el experimento en curso, junto con sus propios textos, números y booleanos. Una importación desde flagd conserva los suyos.",
+  "status.metadata.note": "El proyecto, la revisión y el experimento en curso, junto con sus propios textos, números y booleanos. Una importación desde flagd conserva los suyos. La revisión y el experimento llegan por OFREP.",
   "status.api.name": "API de evaluación y proveedores por dominio",
   "status.api.note": "No hay que instalar nada nuestro. Use el SDK para su lenguaje.",
   "status.targetingKey.name": "Clave de segmentación",

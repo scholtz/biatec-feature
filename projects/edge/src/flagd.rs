@@ -277,8 +277,11 @@ fn to_json(value: ProtoValue) -> Value {
     }
 }
 
+/// A number with decimals is not an integer: flagd reports a mismatch, and cutting them off
+/// would give the application a value that nobody configured.
 fn to_int(value: &Value) -> Option<i64> {
-    value.as_i64().or_else(|| value.as_f64().map(|f| f as i64))
+    let whole = |f: &f64| f.fract() == 0.0 && f.abs() < 9.3e18;
+    value.as_i64().or_else(|| value.as_f64().filter(whole).map(|f| f as i64))
 }
 
 fn to_text(value: &Value) -> Option<String> {
@@ -361,13 +364,14 @@ impl sync::flag_sync_service_server::FlagSyncService for Flagd {
     }
 }
 
-/// v1 has no way to say "no value": report a disabled flag as an error, so that
-/// the provider uses the default from the code.
-fn required<T: Default>(r: Resolved<T>) -> Result<(T, String), Status> {
+/// v1 has no way to say "no value": report it as an error, as flagd does, so that the provider
+/// uses the default from the code. Otherwise `false`, `0` or nothing would be served.
+fn required<T>(r: Resolved<T>) -> Result<(T, String), Status> {
     if r.reason == Reason::Disabled {
         return Err(Status::not_found("FLAG_DISABLED"));
     }
-    Ok((r.value.unwrap_or_default(), r.variant.unwrap_or_default()))
+    let value = r.value.ok_or_else(|| Status::not_found("FLAG_NOT_FOUND"))?;
+    Ok((value, r.variant.unwrap_or_default()))
 }
 
 #[allow(clippy::unnecessary_wraps)]
@@ -551,7 +555,8 @@ mod tests {
                 assert_eq!((text.value, text.reason.as_str()), ($wrap("A".to_owned()), "STATIC"));
                 let float = ask!(resolve_float, ResolveFloatRequest, "num").unwrap();
                 assert_eq!(float.value, $wrap(1.5));
-                assert_eq!(ask!(resolve_int, ResolveIntRequest, "num").unwrap().value, $wrap(1));
+                let cut = ask!(resolve_int, ResolveIntRequest, "num").unwrap_err();
+                assert_eq!(cut.code(), Code::InvalidArgument, "1.5 is not an integer");
                 let object = ask!(resolve_object, ResolveObjectRequest, "obj").unwrap().value;
                 let object = Value::Object(to_map(object.unwrap()));
                 assert_eq!(object, serde_json::json!({"x": [1, null, "y"]}));
@@ -572,6 +577,15 @@ mod tests {
         check!(v2, Some);
     }
 
+    #[test]
+    fn only_whole_numbers_are_integers() {
+        for (value, expected) in
+            [("3", Some(3)), ("3.0", Some(3)), ("-7", Some(-7)), ("3.5", None), ("1e30", None)]
+        {
+            assert_eq!(to_int(&serde_json::from_str(value).unwrap()), expected, "{value}");
+        }
+    }
+
     #[tokio::test]
     async fn a_flag_without_a_value_leaves_the_decision_to_the_application() {
         let flagd = flagd(&["shop"], false);
@@ -585,9 +599,14 @@ mod tests {
                 (None, None, reason)
             );
         }
-        let ask = v1::ResolveBooleanRequest { flag_key: "off".into(), ..Default::default() };
-        let error = v1::service_server::Service::resolve_boolean(&flagd, Request::new(ask));
-        assert_eq!(error.await.unwrap_err().message(), "FLAG_DISABLED");
+        // v1 cannot leave a value out, so it has to refuse: also for a flag that only has no
+        // default.
+        for (key, message) in [("off", "FLAG_DISABLED"), ("open", "FLAG_NOT_FOUND")] {
+            let ask = v1::ResolveBooleanRequest { flag_key: key.into(), ..Default::default() };
+            let error = v1::service_server::Service::resolve_boolean(&flagd, Request::new(ask));
+            let error = error.await.unwrap_err();
+            assert_eq!((error.code(), error.message()), (Code::NotFound, message));
+        }
         let all =
             v1::service_server::Service::resolve_all(&flagd, Request::new(Default::default()));
         let keys: Vec<_> = all.await.unwrap().into_inner().flags.into_keys().collect();

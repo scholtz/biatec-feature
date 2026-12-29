@@ -145,7 +145,7 @@
   "status.errors.name": "Chybové kódy",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` a `GENERAL`, každý tam, kam patrí. `TARGETING_KEY_MISSING` nie je potrebný: bez kľúča vráti rozdelenie predvolený variant, ako to vyžaduje testovacia sada flagd.",
   "status.metadata.name": "Metadáta flagu",
-  "status.metadata.note": "Projekt, revízia a prebiehajúci experiment, a k tomu vaše vlastné texty, čísla a hodnoty boolean. Import z flagd vaše metadáta zachová.",
+  "status.metadata.note": "Projekt, revízia a prebiehajúci experiment, a k tomu vaše vlastné texty, čísla a hodnoty boolean. Import z flagd vaše metadáta zachová. Revízia a experiment prichádzajú cez OFREP.",
   "status.api.name": "API na vyhodnocovanie a providery pre domény",
   "status.api.note": "Od nás netreba nič inštalovať. Použite SDK pre svoj jazyk.",
   "status.targetingKey.name": "Kľúč cielenia (targeting key)",

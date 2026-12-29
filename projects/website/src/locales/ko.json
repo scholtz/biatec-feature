@@ -145,7 +145,7 @@
   "status.errors.name": "오류 코드",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH`, `GENERAL` 코드를 각각 해당하는 경우에 사용합니다. `TARGETING_KEY_MISSING` 코드는 필요하지 않습니다. 키가 없으면 flagd 테스트 모음의 요구대로 분할이 기본 변형을 제공합니다.",
   "status.metadata.name": "플래그 메타데이터",
-  "status.metadata.note": "프로젝트, 리비전, 진행 중인 실험과 함께 직접 정한 텍스트, 숫자, 불리언이 포함됩니다. flagd에서 가져와도 메타데이터가 유지됩니다.",
+  "status.metadata.note": "프로젝트, 리비전, 진행 중인 실험과 함께 직접 정한 텍스트, 숫자, 불리언이 포함됩니다. flagd에서 가져와도 메타데이터가 유지됩니다. 리비전과 실험은 OFREP로 전달됩니다.",
   "status.api.name": "평가 API와 도메인별 프로바이더",
   "status.api.note": "저희가 따로 제공하는 것을 설치할 필요가 없습니다. 사용하는 언어의 SDK를 쓰면 됩니다.",
   "status.targetingKey.name": "타기팅 키",

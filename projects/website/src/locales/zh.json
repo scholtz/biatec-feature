@@ -145,7 +145,7 @@
   "status.errors.name": "错误代码",
   "status.errors.note": "`FLAG_NOT_FOUND`、`PARSE_ERROR`、`INVALID_CONTEXT`、`TYPE_MISMATCH` 和 `GENERAL`，各用于相应的情况。不需要 `TARGETING_KEY_MISSING`：没有 Key 时，分流会按照 flagd 测试套件的要求返回默认变体。",
   "status.metadata.name": "标志元数据",
-  "status.metadata.note": "包含项目、修订版本和正在运行的实验，以及您自己的文本、数字和布尔值。从 flagd 导入时会保留您的元数据。",
+  "status.metadata.note": "包含项目、修订版本和正在运行的实验，以及您自己的文本、数字和布尔值。从 flagd 导入时会保留您的元数据。 修订号和实验通过 OFREP 返回。",
   "status.api.name": "求值 API 和按域设置的 Provider",
   "status.api.note": "无需安装我们的任何组件，使用您所用语言的 SDK 即可。",
   "status.targetingKey.name": "定向 Key",

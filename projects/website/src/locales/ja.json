@@ -145,7 +145,7 @@
   "status.errors.name": "エラーコード",
   "status.errors.note": "`FLAG_NOT_FOUND`、`PARSE_ERROR`、`INVALID_CONTEXT`、`TYPE_MISMATCH`、`GENERAL`を、それぞれ該当する場面で使用します。`TARGETING_KEY_MISSING`は不要です。キーがない場合、振り分けはflagdのテストスイートの要求どおり既定のバリアントを配信します。",
   "status.metadata.name": "フラグのメタデータ",
-  "status.metadata.note": "プロジェクト、リビジョン、実行中の実験に加えて、独自のテキスト、数値、真偽値が含まれます。flagdからインポートしても独自のメタデータは保持されます。",
+  "status.metadata.note": "プロジェクト、リビジョン、実行中の実験に加えて、独自のテキスト、数値、真偽値が含まれます。flagdからインポートしても独自のメタデータは保持されます。 リビジョンと実験は OFREP で返されます。",
   "status.api.name": "評価APIとドメインごとのプロバイダー",
   "status.api.note": "当社から提供するもののインストールは不要です。お使いの言語のSDKを使用してください。",
   "status.targetingKey.name": "ターゲティングキー",

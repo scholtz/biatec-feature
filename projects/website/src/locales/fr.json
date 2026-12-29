@@ -145,7 +145,7 @@
   "status.errors.name": "Codes d’erreur",
   "status.errors.note": "`FLAG_NOT_FOUND`, `PARSE_ERROR`, `INVALID_CONTEXT`, `TYPE_MISMATCH` et `GENERAL`, chacun là où il s’applique. `TARGETING_KEY_MISSING` n’est pas nécessaire : sans clé, une répartition sert la variante par défaut, comme l’exige la suite de tests de flagd.",
   "status.metadata.name": "Métadonnées des flags",
-  "status.metadata.note": "Le projet, la révision et l’expérience en cours, avec vos propres textes, nombres et booléens. Un import depuis flagd conserve les vôtres.",
+  "status.metadata.note": "Le projet, la révision et l’expérience en cours, avec vos propres textes, nombres et booléens. Un import depuis flagd conserve les vôtres. La révision et l’expérience arrivent par OFREP.",
   "status.api.name": "API d’évaluation et providers par domaine",
   "status.api.note": "Rien à installer de notre part. Utilisez le SDK de votre langage.",
   "status.targetingKey.name": "Clé de ciblage",
