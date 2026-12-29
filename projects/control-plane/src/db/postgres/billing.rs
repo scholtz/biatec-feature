@@ -236,25 +236,4 @@ impl BillingChanges for Session {
         }
         Ok(())
     }
-
-    async fn carry_requests(&mut self, prefix: &str, organization: &str, from: &str) -> Result<()> {
-        let pattern = format!("{prefix}%");
-        let insert = sqlx::query(
-            "insert into api_requests (organization, project, day, count)
-             select $1, organization, day, sum(count) from api_requests
-             where organization like $2 and day >= $3::date
-                 and not exists (select 1 from billing_accounts a
-                     where a.organization = api_requests.organization)
-             group by organization, day",
-        );
-        insert.bind(organization).bind(&pattern).bind(from).execute(&mut *self.0).await?;
-        let delete = sqlx::query(
-            "delete from api_requests
-             where organization like $1 and day >= $2::date
-                 and not exists (select 1 from billing_accounts a
-                     where a.organization = api_requests.organization)",
-        );
-        delete.bind(&pattern).bind(from).execute(&mut *self.0).await?;
-        Ok(())
-    }
 }

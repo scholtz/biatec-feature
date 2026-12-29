@@ -6,9 +6,6 @@ use super::{Result, Timestamp};
 
 #[async_trait]
 pub trait Organizations: Send {
-    /// Who created it, if that account is still there.
-    async fn organization_creator(&mut self, key: &str) -> Result<Option<Uuid>>;
-
     async fn insert_organization(
         &mut self,
         key: &str,

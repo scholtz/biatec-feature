@@ -2972,16 +2972,6 @@ async fn api_requests_are_counted_for_their_organization() {
     // Under a name that no organization can have.
     let sum = "select sum(count) from api_requests where organization like '~%'";
     assert_eq!(test.direct.number(sum).await, 7);
-
-    // Another person starts at nothing, and the one who deleted it goes on from there.
-    let eve = stranger(&test, &operator, "eve").await;
-    let usage = test.ok(&eve, "GET", "/usage", json!({})).await;
-    assert_eq!(usage["requests"].as_array().unwrap().len(), 0);
-    test.ok(&acme, "POST", "/organizations", json!({"key": "acme2", "name": "x"})).await;
-    let usage = test.ok(&acme, "GET", "/usage", json!({})).await;
-    assert_eq!(usage["requests"][0]["count"], 7);
-    let left = "select count(*) from api_requests where organization like '~%'";
-    assert_eq!(test.direct.number(left).await, 0);
 }
 
 /// Above the free requests without billing details, evaluations stop after three days.
