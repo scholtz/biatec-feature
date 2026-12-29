@@ -179,6 +179,16 @@ impl Quotas for Session {
         sql("select count(*) from organizations").one(&mut self.db).await
     }
 
+    async fn add_organization_creation(&mut self, person: Uuid, month: &str) -> Result<i64> {
+        let count = sql("update organization_creations set created = created + 1
+             where user_id = @P1 and month = @P2;
+             if @@rowcount = 0
+                 insert into organization_creations (user_id, month, created)
+                 values (@P1, @P2, 1);
+             select created from organization_creations where user_id = @P1 and month = @P2");
+        count.bind(person).bind(month).one(&mut self.db).await
+    }
+
     async fn count_organizations_created_by(&mut self, person: Uuid) -> Result<i64> {
         let count = sql("select count(*) from organizations where created_by = @P1");
         count.bind(person).one(&mut self.db).await

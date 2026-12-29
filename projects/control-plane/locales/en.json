@@ -37,6 +37,7 @@
   "InvitationInvalid": "this invitation was used, revoked or has expired; ask for a new one",
   "LimitReached": "this organization has reached its limit of {limit}",
   "DailyLimitReached": "this organization has reached its limit of {limit} changes in 24 hours; flags can still be turned off",
+  "MonthlyOrganizationsReached": "you can create {limit} organizations in a calendar month, deleted ones included",
   "NotInOrganization": "you are no longer a member of the organization that this page shows; reload the page",
   "WebhookUrlInvalid": "the address must start with https:// and be on the public internet, without a user name or password",
   "WebhookDisabled": "the webhook is turned off",

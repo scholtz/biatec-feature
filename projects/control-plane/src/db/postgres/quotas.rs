@@ -102,6 +102,25 @@ impl Quotas for Session {
         Ok(count.fetch_one(&mut *self.0).await?)
     }
 
+    async fn add_organization_creation(&mut self, person: Uuid, month: &str) -> Result<i64> {
+        let update = sqlx::query(
+            "update organization_creations set created = created + 1
+             where user_id = $1 and month = $2",
+        );
+        let updated = update.bind(person).bind(month).execute(&mut *self.0).await?;
+        if updated.rows_affected() == 0 {
+            let insert = sqlx::query(
+                "insert into organization_creations (user_id, month, created)
+                 values ($1, $2, 1)",
+            );
+            insert.bind(person).bind(month).execute(&mut *self.0).await?;
+        }
+        let created = sqlx::query_scalar(
+            "select created from organization_creations where user_id = $1 and month = $2",
+        );
+        Ok(created.bind(person).bind(month).fetch_one(&mut *self.0).await?)
+    }
+
     async fn count_organizations_created_by(&mut self, person: Uuid) -> Result<i64> {
         let count = sqlx::query_scalar("select count(*) from organizations where created_by = $1");
         Ok(count.bind(person).fetch_one(&mut *self.0).await?)

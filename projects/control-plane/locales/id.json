@@ -37,6 +37,7 @@
   "InvitationInvalid": "undangan ini sudah dipakai, dicabut, atau kedaluwarsa; mintalah yang baru",
   "LimitReached": "organisasi ini telah mencapai batasnya, yaitu {limit}",
   "DailyLimitReached": "organisasi ini telah mencapai batas {limit} perubahan dalam 24 jam; flag tetap dapat dimatikan",
+  "MonthlyOrganizationsReached": "Anda dapat membuat {limit} organisasi dalam satu bulan kalender, termasuk yang sudah dihapus",
   "NotInOrganization": "Anda bukan lagi anggota organisasi yang ditampilkan halaman ini; muat ulang halaman",
   "WebhookUrlInvalid": "alamat harus diawali dengan https:// dan berada di internet publik, tanpa nama pengguna atau kata sandi",
   "WebhookDisabled": "webhook dimatikan",

@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{Body, created, valid_name};
 use crate::App;
 use crate::auth::{self, OPERATOR, Permission, Principal, Role, SESSION_COOKIE, secret};
+use crate::billing;
 use crate::change::{AuditEntry, audit, name, republish};
 use crate::db::{
     InvitationRecord, NewInvitation as InvitationToInsert, NewRole, OrganizationRecord,
@@ -86,6 +87,8 @@ pub async fn create(
             return Err(Error::Forbidden(Message::SignUpClosed));
         }
         limits::of_person(&mut *tx, user).await?;
+        let month = billing::Period::of(billing::today(&*app.clock)).first_day();
+        limits::creation(&mut *tx, user, &billing::day(month)).await?;
         if tx.count_organizations().await? > app.auth.max_organizations {
             return Err(Error::Forbidden(Message::SignUpClosed));
         }

@@ -17,6 +17,7 @@ const ALL: &[&str] = &[
     include_str!("../../../migrations/mssql/0011_billing.sql"),
     include_str!("../../../migrations/mssql/0012_billing_stops.sql"),
     include_str!("../../../migrations/mssql/0013_month_prices.sql"),
+    include_str!("../../../migrations/mssql/0014_organization_creations.sql"),
 ];
 
 pub async fn run(mut db: Connection) -> Result<()> {

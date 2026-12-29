@@ -58,6 +58,9 @@ pub trait Quotas: Locks {
     async fn count_organizations(&mut self) -> Result<i64>;
 
     async fn count_organizations_created_by(&mut self, person: Uuid) -> Result<i64>;
+    /// Counts one more creation by the person in the month, and returns how many there are.
+    /// The caller holds [`Task::CreateOrganization`].
+    async fn add_organization_creation(&mut self, person: Uuid, month: &str) -> Result<i64>;
 
     /// Size of the audit entries of the last 24 hours, among the newest `entries`.
     async fn audit_bytes(&mut self, organization: &str, entries: i64) -> Result<i64>;

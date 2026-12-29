@@ -37,6 +37,7 @@
   "InvitationInvalid": "táto pozvánka bola použitá, zrušená alebo vypršala; požiadajte o novú",
   "LimitReached": "táto organizácia dosiahla svoj limit {limit}",
   "DailyLimitReached": "táto organizácia dosiahla svoj limit zmien za 24 hodín ({limit}); flagy možno stále vypnúť",
+  "MonthlyOrganizationsReached": "za kalendárny mesiac možno vytvoriť najviac {limit} organizácií vrátane zmazaných",
   "NotInOrganization": "už nie ste členom organizácie, ktorú táto stránka zobrazuje; načítajte stránku znova",
   "WebhookUrlInvalid": "adresa musí začínať https:// a byť na verejnom internete, bez mena používateľa a hesla",
   "WebhookDisabled": "webhook je vypnutý",

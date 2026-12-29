@@ -37,6 +37,7 @@
   "InvitationInvalid": "이미 사용되었거나 취소되었거나 만료된 초대입니다. 새 초대를 요청하세요",
   "LimitReached": "이 조직이 한도 {limit}에 도달했습니다",
   "DailyLimitReached": "이 조직이 24시간 동안의 변경 한도 {limit}에 도달했습니다. 플래그를 끄는 것은 계속 가능합니다",
+  "MonthlyOrganizationsReached": "한 달에 만들 수 있는 조직은 삭제한 조직을 포함해 {limit}개입니다",
   "NotInOrganization": "더 이상 이 페이지에 표시된 조직의 구성원이 아닙니다. 페이지를 새로 고치세요",
   "WebhookUrlInvalid": "주소는 https://로 시작하고 공용 인터넷에 있어야 하며, 사용자 이름이나 비밀번호를 포함할 수 없습니다",
   "WebhookDisabled": "웹훅이 꺼져 있습니다",

@@ -131,6 +131,7 @@ messages! {
     InvitationInvalid,
     LimitReached { limit },
     DailyLimitReached { limit },
+    MonthlyOrganizationsReached { limit },
     NotInOrganization,
     WebhookUrlInvalid,
     WebhookDisabled,

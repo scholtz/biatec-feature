@@ -37,6 +37,7 @@
   "InvitationInvalid": "此邀请已被使用、撤销或已过期；请索取新的邀请",
   "LimitReached": "此组织已达到上限 {limit}",
   "DailyLimitReached": "此组织已达到 24 小时内 {limit} 次更改的上限；仍然可以关闭标志",
+  "MonthlyOrganizationsReached": "每个自然月最多可创建 {limit} 个组织（包括已删除的）",
   "NotInOrganization": "您已不再是此页面所显示组织的成员；请重新加载页面",
   "WebhookUrlInvalid": "地址必须以 https:// 开头并位于公共互联网上，且不含用户名或密码",
   "WebhookDisabled": "该 Webhook 已关闭",
