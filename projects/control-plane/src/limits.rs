@@ -36,6 +36,8 @@ pub const METRICS: usize = 20;
 const AUDIT_BYTES_PER_DAY: i64 = 10 * 1024 * 1024;
 /// Organizations that one person may create.
 pub const ORGANIZATIONS: i64 = 3;
+/// Creations of organizations by one person in a calendar month, deleted ones included.
+pub const ORGANIZATIONS_PER_MONTH: i64 = 5;
 
 /// Requests that one organization can have in progress in a replica. Each one
 /// can hold a connection to the database, and all organizations share those.
@@ -275,6 +277,16 @@ async fn count(tx: &mut dyn Quotas, owner: &str, limit: Limit) -> Result<()> {
     if count > limit.max() { Err(reached(limit.max())) } else { Ok(()) }
 }
 
+/// Counts a creation. Deleting an organization does not take it back, so that nobody can
+/// get the free requests of a month again and again.
+pub async fn creation(tx: &mut dyn Quotas, person: Uuid, month: &str) -> Result<()> {
+    if tx.add_organization_creation(person, month).await? <= ORGANIZATIONS_PER_MONTH {
+        return Ok(());
+    }
+    let limit = ORGANIZATIONS_PER_MONTH.to_string().into();
+    Err(Error::Conflict(Message::MonthlyOrganizationsReached { limit }))
+}
+
 /// Organizations that this person has created, including a new one.
 pub async fn of_person(tx: &mut dyn Quotas, person: Uuid) -> Result<()> {
     tx.lock_person(person).await?;
@@ -339,6 +351,9 @@ mod tests {
             Ok(self.count)
         }
         async fn count_organizations(&mut self) -> Stored<i64> {
+            unreachable!()
+        }
+        async fn add_organization_creation(&mut self, _: Uuid, _: &str) -> Stored<i64> {
             unreachable!()
         }
         async fn count_organizations_created_by(&mut self, _: Uuid) -> Stored<i64> {

@@ -2112,6 +2112,22 @@ async fn organizations_can_be_closed_to_the_public() {
 }
 
 #[tokio::test]
+async fn deleting_an_organization_does_not_give_back_its_creation() {
+    let (mut test, admin) = Test::new().await;
+    test.app.auth = Arc::new(AuthConfig { sign_up: true, ..closed() });
+    test.router = api::router(test.app.clone());
+    test.ok(&admin, "POST", "/users", json!({"username": "eve", "password": PASSWORD})).await;
+    let eve = test.login("eve").await;
+    let body = |n: usize| json!({"key": format!("eve{n}"), "name": "Eve"});
+    for n in 0..5 {
+        test.ok(&eve, "POST", "/organizations", body(n)).await;
+        let own = json!({"organization": format!("eve{n}")});
+        test.ok(&eve, "DELETE", "/organization", own).await;
+    }
+    test.fails(&eve, "POST", "/organizations", body(5), "conflict").await;
+}
+
+#[tokio::test]
 async fn administrators_of_a_part_create_its_keys() {
     let (test, admin) = Test::new().await;
     test.shop(&admin).await;

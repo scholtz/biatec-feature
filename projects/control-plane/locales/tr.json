@@ -37,6 +37,7 @@
   "InvitationInvalid": "bu davet kullanılmış, iptal edilmiş veya süresi dolmuş; yenisini isteyin",
   "LimitReached": "bu kuruluş {limit} sınırına ulaştı",
   "DailyLimitReached": "bu kuruluş 24 saatteki {limit} değişiklik sınırına ulaştı; bayraklar yine de kapatılabilir",
+  "MonthlyOrganizationsReached": "bir takvim ayında, silinenler dahil {limit} kuruluş oluşturabilirsiniz",
   "NotInOrganization": "artık bu sayfanın gösterdiği kuruluşun üyesi değilsiniz; sayfayı yeniden yükleyin",
   "WebhookUrlInvalid": "adres https:// ile başlamalı ve herkese açık internette olmalı, kullanıcı adı ve parola içermemeli",
   "WebhookDisabled": "webhook kapalı",
