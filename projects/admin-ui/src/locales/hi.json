@@ -725,7 +725,7 @@
   "oversight.free": "निःशुल्क",
   "oversight.billable": "बिल योग्य",
   "oversight.unbilled": "बिल नहीं किए गए",
-  "oversight.unbilledHint": "बिल नहीं किए गए: बिलिंग विवरण के बिना संगठनों के निःशुल्क सीमा से ऊपर के अनुरोध, या शर्तें स्वीकार करने से पहले के अनुरोध।",
+  "oversight.unbilledHint": "बिल नहीं किए गए: बिलिंग विवरण के बिना संगठनों के निःशुल्क सीमा से ऊपर के अनुरोध, या शर्तें स्वीकार करने से पहले के अनुरोध। साथ ही वे राशियाँ जो चालान के लिए बहुत छोटी हैं।",
   "oversight.organizations": "संगठन",
   "oversight.admins": "व्यवस्थापक",
   "oversight.blocked": "अवरुद्ध",
@@ -733,5 +733,7 @@
   "oversight.billed": "बिल की गई राशि",
   "oversight.outstanding": "बकाया",
   "oversight.activity": "हाल की गतिविधि",
-  "action.organization.delete": "संगठन हटाया गया"
+  "action.organization.delete": "संगठन हटाया गया",
+  "action.organization.block": "संगठन अवरुद्ध किया गया",
+  "action.organization.allow": "संगठन को अनुमति दी गई"
 }

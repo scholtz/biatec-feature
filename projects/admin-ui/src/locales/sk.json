@@ -730,7 +730,7 @@
   "oversight.free": "Zadarmo",
   "oversight.billable": "Na fakturáciu",
   "oversight.unbilled": "Nefakturované",
-  "oversight.unbilledHint": "Nefakturované: požiadavky nad bezplatný limit od organizácií bez fakturačných údajov alebo z obdobia pred prijatím podmienok.",
+  "oversight.unbilledHint": "Nefakturované: požiadavky nad bezplatný limit od organizácií bez fakturačných údajov alebo z obdobia pred prijatím podmienok. A tiež sumy príliš malé na vystavenie faktúry.",
   "oversight.organizations": "Organizácie",
   "oversight.admins": "Správcovia",
   "oversight.blocked": "Zablokovaná",
@@ -738,5 +738,7 @@
   "oversight.billed": "Fakturované",
   "oversight.outstanding": "Neuhradené",
   "oversight.activity": "Posledná aktivita",
-  "action.organization.delete": "Organizácia vymazaná"
+  "action.organization.delete": "Organizácia vymazaná",
+  "action.organization.block": "Organizácia zablokovaná",
+  "action.organization.allow": "Organizácia povolená"
 }

@@ -725,7 +725,7 @@
   "oversight.free": "Free",
   "oversight.billable": "Billable",
   "oversight.unbilled": "Not billed",
-  "oversight.unbilledHint": "Not billed: requests over the free allowance from organizations without billing details, or made before the terms were accepted.",
+  "oversight.unbilledHint": "Not billed: requests over the free allowance from organizations without billing details, or made before the terms were accepted. Also amounts too small to be invoiced.",
   "oversight.organizations": "Organizations",
   "oversight.admins": "Administrators",
   "oversight.blocked": "Blocked",
@@ -733,5 +733,7 @@
   "oversight.billed": "Billed",
   "oversight.outstanding": "Outstanding",
   "oversight.activity": "Recent activity",
-  "action.organization.delete": "Organization deleted"
+  "action.organization.delete": "Organization deleted",
+  "action.organization.block": "Organization blocked",
+  "action.organization.allow": "Organization allowed"
 }

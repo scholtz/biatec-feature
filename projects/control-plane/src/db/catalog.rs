@@ -32,11 +32,11 @@ pub trait Catalog: Send + Sync {
     /// Seen in the last day.
     async fn edges(&self) -> Result<Vec<EdgeRecord>>;
     async fn list_edge_keys(&self) -> Result<Vec<EdgeKeyRecord>>;
-    /// Newest first. Ends early when the entries are large, but never without one.
     /// Who did what lately in all organizations, without the values, newest first: entries
     /// older than the one with the id `before`.
     async fn recent_activity(&self, before: Option<i64>, limit: i64) -> Result<Vec<Activity>>;
 
+    /// Newest first. Ends early when the entries are large, but never without one.
     async fn audit(&self, filter: &AuditFilter<'_>) -> Result<Vec<AuditRecord>>;
 
     async fn projects(&self, organization: &str) -> Result<Vec<ProjectSummary>>;

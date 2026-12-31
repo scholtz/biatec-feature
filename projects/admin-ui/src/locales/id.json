@@ -720,7 +720,7 @@
   "oversight.free": "Gratis",
   "oversight.billable": "Dapat ditagih",
   "oversight.unbilled": "Tidak ditagih",
-  "oversight.unbilledHint": "Tidak ditagih: permintaan di atas kuota gratis dari organisasi tanpa data penagihan, atau yang dibuat sebelum ketentuan diterima.",
+  "oversight.unbilledHint": "Tidak ditagih: permintaan di atas kuota gratis dari organisasi tanpa data penagihan, atau yang dibuat sebelum ketentuan diterima. Juga jumlah yang terlalu kecil untuk ditagih.",
   "oversight.organizations": "Organisasi",
   "oversight.admins": "Administrator",
   "oversight.blocked": "Diblokir",
@@ -728,5 +728,7 @@
   "oversight.billed": "Ditagih",
   "oversight.outstanding": "Belum dibayar",
   "oversight.activity": "Aktivitas terbaru",
-  "action.organization.delete": "Organisasi dihapus"
+  "action.organization.delete": "Organisasi dihapus",
+  "action.organization.block": "Organisasi diblokir",
+  "action.organization.allow": "Organisasi diizinkan"
 }

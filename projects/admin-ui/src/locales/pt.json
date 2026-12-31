@@ -725,7 +725,7 @@
   "oversight.free": "Gratuitos",
   "oversight.billable": "Faturáveis",
   "oversight.unbilled": "Não faturados",
-  "oversight.unbilledHint": "Não faturados: pedidos acima da quota gratuita de organizações sem dados de faturação, ou anteriores à aceitação das condições.",
+  "oversight.unbilledHint": "Não faturados: pedidos acima da quota gratuita de organizações sem dados de faturação, ou anteriores à aceitação das condições. Também os valores demasiado pequenos para faturar.",
   "oversight.organizations": "Organizações",
   "oversight.admins": "Administradores",
   "oversight.blocked": "Bloqueada",
@@ -733,5 +733,7 @@
   "oversight.billed": "Faturado",
   "oversight.outstanding": "Em dívida",
   "oversight.activity": "Atividade recente",
-  "action.organization.delete": "Organização eliminada"
+  "action.organization.delete": "Organização eliminada",
+  "action.organization.block": "Organização bloqueada",
+  "action.organization.allow": "Organização permitida"
 }

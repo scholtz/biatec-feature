@@ -725,7 +725,7 @@
   "oversight.free": "Kostenlos",
   "oversight.billable": "Abrechenbar",
   "oversight.unbilled": "Nicht abgerechnet",
-  "oversight.unbilledHint": "Nicht abgerechnet: Anfragen über dem Freikontingent von Organisationen ohne Rechnungsdaten oder aus der Zeit vor der Annahme der Bedingungen.",
+  "oversight.unbilledHint": "Nicht abgerechnet: Anfragen über dem Freikontingent von Organisationen ohne Rechnungsdaten oder aus der Zeit vor der Annahme der Bedingungen. Ebenso Beträge, die für eine Rechnung zu klein sind.",
   "oversight.organizations": "Organisationen",
   "oversight.admins": "Administratoren",
   "oversight.blocked": "Gesperrt",
@@ -733,5 +733,7 @@
   "oversight.billed": "Berechnet",
   "oversight.outstanding": "Offen",
   "oversight.activity": "Letzte Aktivitäten",
-  "action.organization.delete": "Organisation gelöscht"
+  "action.organization.delete": "Organisation gelöscht",
+  "action.organization.block": "Organisation gesperrt",
+  "action.organization.allow": "Organisation freigegeben"
 }

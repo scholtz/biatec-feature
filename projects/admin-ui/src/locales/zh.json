@@ -720,7 +720,7 @@
   "oversight.free": "免费",
   "oversight.billable": "应计费",
   "oversight.unbilled": "未计费",
-  "oversight.unbilledHint": "未计费：没有账单信息的组织超出免费额度的请求，或在接受条款之前发出的请求。",
+  "oversight.unbilledHint": "未计费：没有账单信息的组织超出免费额度的请求，或在接受条款之前发出的请求。金额过小而不开具发票的部分也包括在内。",
   "oversight.organizations": "组织",
   "oversight.admins": "管理员",
   "oversight.blocked": "已封禁",
@@ -728,5 +728,7 @@
   "oversight.billed": "已开票金额",
   "oversight.outstanding": "未付金额",
   "oversight.activity": "最近活动",
-  "action.organization.delete": "组织已删除"
+  "action.organization.delete": "组织已删除",
+  "action.organization.block": "组织已封禁",
+  "action.organization.allow": "组织已解封"
 }

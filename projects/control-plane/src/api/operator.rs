@@ -134,8 +134,11 @@ pub async fn overview(
                         true => app.db.requests_between(&name, &since, &to).await?,
                         false => 0,
                     };
-                    usage.billable = (after - prices.free).max(0);
                     estimate_cents = charged(prices, after);
+                    // Nothing is charged for an amount under the minimum.
+                    if estimate_cents > 0 {
+                        usage.billable = (after - prices.free).max(0);
+                    }
                 }
                 usage.free = requests.min(prices.free);
                 usage.unbilled = (requests - usage.free - usage.billable).max(0);
@@ -234,7 +237,8 @@ async fn people(app: &App, organization: &str) -> Result<(usize, usize)> {
         .role_bindings(organization)
         .await?
         .into_iter()
-        .filter(|b| b.role.role == "admin" && b.role.project.is_none())
+        .filter(|b| b.role.role == "admin")
+        .filter(|b| b.role.project.is_none() && b.role.environment.is_none())
         .filter_map(|b| b.username)
         .collect();
     Ok((members, admins.len()))

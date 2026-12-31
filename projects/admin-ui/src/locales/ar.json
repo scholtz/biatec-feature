@@ -745,7 +745,7 @@
   "oversight.free": "مجاني",
   "oversight.billable": "قابل للفوترة",
   "oversight.unbilled": "غير مفوتر",
-  "oversight.unbilledHint": "غير مفوتر: الطلبات التي تتجاوز الحصة المجانية من مؤسسات بلا بيانات فوترة، أو التي أُجريت قبل قبول الشروط.",
+  "oversight.unbilledHint": "غير مفوتر: الطلبات التي تتجاوز الحصة المجانية من مؤسسات بلا بيانات فوترة، أو التي أُجريت قبل قبول الشروط. وكذلك المبالغ الأصغر من أن تصدر بها فاتورة.",
   "oversight.organizations": "المؤسسات",
   "oversight.admins": "المسؤولون",
   "oversight.blocked": "محظورة",
@@ -753,5 +753,7 @@
   "oversight.billed": "المبلغ المفوتر",
   "oversight.outstanding": "المبلغ المستحق",
   "oversight.activity": "أحدث النشاطات",
-  "action.organization.delete": "تم حذف المؤسسة"
+  "action.organization.delete": "تم حذف المؤسسة",
+  "action.organization.block": "تم حظر المؤسسة",
+  "action.organization.allow": "تم السماح للمؤسسة"
 }

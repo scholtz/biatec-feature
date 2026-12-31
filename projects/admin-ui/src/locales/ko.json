@@ -720,7 +720,7 @@
   "oversight.free": "무료",
   "oversight.billable": "청구 대상",
   "oversight.unbilled": "미청구",
-  "oversight.unbilledHint": "미청구: 청구 정보가 없는 조직의 무료 한도 초과 요청 또는 약관 동의 전의 요청입니다.",
+  "oversight.unbilledHint": "미청구: 청구 정보가 없는 조직의 무료 한도 초과 요청 또는 약관 동의 전의 요청입니다. 청구서를 발행하기에 너무 적은 금액도 포함됩니다.",
   "oversight.organizations": "조직",
   "oversight.admins": "관리자",
   "oversight.blocked": "차단됨",
@@ -728,5 +728,7 @@
   "oversight.billed": "청구액",
   "oversight.outstanding": "미수금",
   "oversight.activity": "최근 활동",
-  "action.organization.delete": "조직 삭제됨"
+  "action.organization.delete": "조직 삭제됨",
+  "action.organization.block": "조직 차단됨",
+  "action.organization.allow": "조직 허용됨"
 }

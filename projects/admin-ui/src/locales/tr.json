@@ -725,7 +725,7 @@
   "oversight.free": "Ücretsiz",
   "oversight.billable": "Faturalanacak",
   "oversight.unbilled": "Faturalanmayan",
-  "oversight.unbilledHint": "Faturalanmayan: fatura bilgisi olmayan kuruluşların ücretsiz kotayı aşan istekleri veya koşullar kabul edilmeden önce yapılan istekler.",
+  "oversight.unbilledHint": "Faturalanmayan: fatura bilgisi olmayan kuruluşların ücretsiz kotayı aşan istekleri veya koşullar kabul edilmeden önce yapılan istekler. Faturalanamayacak kadar küçük tutarlar da buna dahildir.",
   "oversight.organizations": "Kuruluşlar",
   "oversight.admins": "Yöneticiler",
   "oversight.blocked": "Engellendi",
@@ -733,5 +733,7 @@
   "oversight.billed": "Faturalanan",
   "oversight.outstanding": "Ödenmemiş",
   "oversight.activity": "Son etkinlikler",
-  "action.organization.delete": "Kuruluş silindi"
+  "action.organization.delete": "Kuruluş silindi",
+  "action.organization.block": "Kuruluş engellendi",
+  "action.organization.allow": "Kuruluşa izin verildi"
 }

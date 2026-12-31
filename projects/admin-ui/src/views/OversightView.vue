@@ -27,9 +27,18 @@ type Activity = AuditEntry & { organization: string };
 
 const period = ref(new Date().toISOString().slice(0, 7));
 const overview = ref<Overview>();
-const load = () => attempt(async () => (overview.value = await get<Overview>(`/operator/overview?period=${period.value}`)));
+function load() {
+  const asked = period.value;
+  // A year that is still being typed, such as 0002.
+  if (asked < '2000') return;
+  void attempt(async () => {
+    const answer = await get<Overview>(`/operator/overview?period=${asked}`);
+    // A slower answer must not replace the one for the month chosen since.
+    if (asked === period.value) overview.value = answer;
+  });
+}
 
-const opened = ref<{ key: string; access: Access; log: AuditEntry[] }>();
+const opened = ref<{ key: string; access: Access; log: AuditEntry[]; more: boolean }>();
 async function open(key: string) {
   if (opened.value?.key === key) {
     opened.value = undefined;
@@ -38,14 +47,32 @@ async function open(key: string) {
   await attempt(async () => {
     const path = `/all-organizations/${encodeURIComponent(key)}`;
     const [access, log] = await Promise.all([get<Access>(path), get<AuditEntry[]>(`${path}/audit`)]);
-    opened.value = { key, access, log };
+    opened.value = { key, access, log, more: log.length > 0 };
+  });
+}
+const busy = ref(false);
+/** One page at a time, so that none is added twice. */
+async function once(action: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  await attempt(action);
+  busy.value = false;
+}
+function olderLog() {
+  const shown = opened.value;
+  const last = shown?.log.at(-1);
+  if (!shown || !last) return;
+  void once(async () => {
+    const page = await get<AuditEntry[]>(`/all-organizations/${encodeURIComponent(shown.key)}/audit?before=${last.id}`);
+    shown.log.push(...page);
+    shown.more = page.length > 0;
   });
 }
 
 const activity = ref<Activity[]>([]);
 const more = ref(true);
-async function older() {
-  await attempt(async () => {
+function older() {
+  void once(async () => {
     const last = activity.value.at(-1);
     const page = await get<Activity[]>(`/operator/activity${last ? `?before=${last.id}` : ''}`);
     activity.value.push(...page);
@@ -54,8 +81,8 @@ async function older() {
 }
 
 onMounted(() => {
-  void load();
-  void older();
+  load();
+  older();
 });
 
 const money = (cents: number) => number(cents / 100, { style: 'currency', currency: 'EUR' });
@@ -81,7 +108,7 @@ const tiles = computed(() => {
 
 <template>
   <div><h1>{{ t('oversight.title') }}</h1><p class="muted">{{ t('oversight.hint') }}</p></div>
-  <label class="month">{{ t('billing.period') }}<input v-model="period" type="month" min="2000-01" required @change="period && load()" /></label>
+  <label class="month">{{ t('billing.period') }}<input v-model="period" type="month" min="2000-01" required @change="load" /></label>
   <template v-if="overview">
     <dl class="tiles">
       <div v-for="x in tiles" :key="x.label" class="panel pad"><dt class="muted">{{ x.label }}</dt><dd>{{ x.value }}</dd></div>
@@ -100,7 +127,7 @@ const tiles = computed(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(o, i) in overview.organizations" :key="o.key || i">
+          <tr v-for="(o, i) in overview.organizations" :key="i">
             <td>
               <strong>{{ o.name || t('common.deleted') }}</strong> <span class="mono muted">{{ o.key }}</span>
               <span v-if="o.deleted" class="tag">{{ t('common.deleted') }}</span>
@@ -146,6 +173,7 @@ const tiles = computed(() => {
           </tbody>
         </table>
       </div>
+      <div v-if="opened.more"><button :disabled="busy" @click="olderLog">{{ t('audit.older') }}</button></div>
     </section>
 
     <template v-if="overview.invoiced.length">
@@ -180,7 +208,7 @@ const tiles = computed(() => {
     </table>
     <p v-if="!activity.length && !more" class="empty">{{ t('audit.empty') }}</p>
   </div>
-  <div v-if="more && activity.length"><button @click="older">{{ t('audit.older') }}</button></div>
+  <div v-if="more && activity.length"><button :disabled="busy" @click="older">{{ t('audit.older') }}</button></div>
 </template>
 
 <style scoped>

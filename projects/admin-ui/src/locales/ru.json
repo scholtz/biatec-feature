@@ -730,7 +730,7 @@
   "oversight.free": "Бесплатные",
   "oversight.billable": "К оплате",
   "oversight.unbilled": "Не выставлены",
-  "oversight.unbilledHint": "Не выставлены: запросы сверх бесплатного объёма от организаций без платёжных реквизитов или сделанные до принятия условий.",
+  "oversight.unbilledHint": "Не выставлены: запросы сверх бесплатного объёма от организаций без платёжных реквизитов или сделанные до принятия условий. А также суммы, слишком малые для выставления счёта.",
   "oversight.organizations": "Организации",
   "oversight.admins": "Администраторы",
   "oversight.blocked": "Заблокирована",
@@ -738,5 +738,7 @@
   "oversight.billed": "Выставлено",
   "oversight.outstanding": "Не оплачено",
   "oversight.activity": "Последние действия",
-  "action.organization.delete": "Организация удалена"
+  "action.organization.delete": "Организация удалена",
+  "action.organization.block": "Организация заблокирована",
+  "action.organization.allow": "Организация разрешена"
 }
