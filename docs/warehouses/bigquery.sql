@@ -4,10 +4,11 @@
 --
 -- BigQuery leaves out a batch that is sent a second time for about a minute only. When a day
 -- fails and is sent again later, rows arrive twice. They have the same `row_id`: query the
--- views, which show each once.
+-- views, which show the latest of each.
 
 CREATE TABLE IF NOT EXISTS my_dataset.biatec_exposures (
     row_id STRING,
+    sent_at TIMESTAMP,
     project STRING,
     environment STRING,
     experiment STRING,
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_exposures (
 
 CREATE TABLE IF NOT EXISTS my_dataset.biatec_events (
     row_id STRING,
+    sent_at TIMESTAMP,
     project STRING,
     environment STRING,
     name STRING,
@@ -32,6 +34,7 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_events (
 
 CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
     row_id STRING,
+    sent_at TIMESTAMP,
     project STRING,
     environment STRING,
     flag STRING,
@@ -42,12 +45,12 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
 
 CREATE OR REPLACE VIEW my_dataset.biatec_exposures_once AS
 SELECT * FROM my_dataset.biatec_exposures
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id) = 1;
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_events_once AS
 SELECT * FROM my_dataset.biatec_events
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id) = 1;
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_evaluations_once AS
 SELECT * FROM my_dataset.biatec_evaluations
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id) = 1;
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;

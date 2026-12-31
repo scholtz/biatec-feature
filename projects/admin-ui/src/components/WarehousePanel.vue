@@ -14,7 +14,8 @@ const reset = () => {
     form[field.name] = field.secret ? '' : (props.stored?.settings?.[field.name] ?? field.initial ?? '');
   }
 };
-watch(() => props.stored, reset, { immediate: true });
+// Only when what is stored changes, so that saving the other warehouse keeps what is typed.
+watch(() => JSON.stringify(props.stored?.settings ?? null), reset, { immediate: true });
 const busy = ref(false);
 /** The test is of what is saved, so it waits until the form is that. */
 const changed = computed(() =>
@@ -34,7 +35,7 @@ const save = () =>
     const body = Object.fromEntries(
       props.warehouse.fields
         .filter((f) => form[f.name] || (!f.optional && !(f.secret && props.stored)))
-        .map((f) => [f.name, form[f.name]]),
+        .map((f) => [f.name, f.secret ? form[f.name] : form[f.name]!.trim()]),
     );
     await request('PUT', path, body);
     // Also when nothing else changed, so that the secret does not stay in the form.
@@ -72,6 +73,7 @@ function remove() {
       <input
         v-else
         v-model="form[field.name]"
+        @change="form[field.name] = field.secret ? form[field.name]! : form[field.name]!.trim()"
         :type="field.type"
         :required="!field.optional && !(field.secret && stored)"
         :pattern="field.pattern"

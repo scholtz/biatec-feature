@@ -84,6 +84,14 @@ fn destination(settings: &str) -> Value {
     serde_json::from_str(settings).unwrap_or(Value::Null)
 }
 
+/// The first of the fields that is given although it belongs to another kind.
+fn foreign(fields: &[(&str, &Option<String>)]) -> Result<()> {
+    match fields.iter().find(|(_, value)| value.is_some()) {
+        Some((name, _)) => Err(invalid(name)),
+        None => Ok(()),
+    }
+}
+
 /// The settings without secrets, and the secret.
 fn clickhouse(
     app: &App,
@@ -91,6 +99,7 @@ fn clickhouse(
     body: &NewWarehouse,
     before: Option<&WarehouseRecord>,
 ) -> Result<(Value, String)> {
+    foreign(&[("project", &body.project), ("dataset", &body.dataset), ("key", &body.key)])?;
     let url = body.url.as_deref().and_then(|url| app.webhook_targets.check(organization, url));
     let url = url.ok_or_else(|| invalid("url"))?;
     // Credentials belong into their fields, not into the address.
@@ -127,6 +136,12 @@ struct KeyFile {
 }
 
 fn bigquery(body: &NewWarehouse, before: Option<&WarehouseRecord>) -> Result<(Value, String)> {
+    foreign(&[
+        ("url", &body.url),
+        ("database", &body.database),
+        ("username", &body.username),
+        ("password", &body.password),
+    ])?;
     let file = match body.key.as_deref() {
         Some(text) if text.len() <= 10_000 => {
             Some(serde_json::from_str::<KeyFile>(text).map_err(|_| invalid("key"))?)
@@ -140,7 +155,8 @@ fn bigquery(body: &NewWarehouse, before: Option<&WarehouseRecord>) -> Result<(Va
         (None, Some(before)) => {
             let settings = destination(&before.settings);
             let email = settings["client_email"].as_str().unwrap_or_default().to_owned();
-            (email, before.secret.clone(), None)
+            let project = settings["project"].as_str().map(str::to_owned);
+            (email, before.secret.clone(), project)
         }
         (None, None) => return Err(invalid("key")),
     };

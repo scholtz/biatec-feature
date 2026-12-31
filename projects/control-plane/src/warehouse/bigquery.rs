@@ -1,6 +1,7 @@
 //! Google BigQuery over its REST interface, signed in with the key of a service account. The
 //! hosts are Google's: an administrator chooses only the project and the dataset.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -127,6 +128,27 @@ impl BigQuery {
     }
 }
 
+/// A name for each row from what it is about, and not from what can still change, such as a
+/// count: with it queries show the latest of each row once. An event has nothing but its
+/// content, so equal ones are numbered.
+fn names(table: Table, rows: &[Value]) -> Vec<String> {
+    let fields: &[&str] = match table {
+        Table::Exposures => &["project", "environment", "experiment", "unit", "at"],
+        Table::Events => &["project", "environment", "name", "unit", "value", "at"],
+        Table::Evaluations => &["project", "environment", "flag", "variant", "day"],
+    };
+    let mut seen = HashMap::<String, u32>::new();
+    rows.iter()
+        .map(|row| {
+            let about: Vec<&Value> = fields.iter().map(|field| &row[*field]).collect();
+            let about = json!(about).to_string();
+            let number = seen.entry(about.clone()).or_default();
+            *number += 1;
+            hex(&sha256(format!("{about}:{number}"))[..16])
+        })
+        .collect()
+}
+
 fn accepted(answer: Response) -> Result<Response, WarehouseError> {
     match answer.status() {
         status if status.is_success() => Ok(answer),
@@ -155,18 +177,21 @@ impl Warehouse for BigQuery {
         token: &str,
         rows: &[Value],
     ) -> Result<(), WarehouseError> {
-        let rows: Vec<Value> = rows
-            .iter()
+        let sent_at = OffsetDateTime::now_utc().unix_timestamp();
+        let rows: Vec<Value> = names(table, rows)
+            .into_iter()
+            .zip(rows)
             .enumerate()
-            .map(|(index, row)| {
-                // BigQuery leaves out a repeated one for about a minute only, so the row keeps
-                // its name, by which repeats can be left out in queries.
-                let id = hex(&sha256(format!("{token}:{index}"))[..16]);
+            .map(|(index, (name, row))| {
                 let mut row = row.clone();
                 if let Some(fields) = row.as_object_mut() {
-                    fields.insert("row_id".into(), id.clone().into());
+                    fields.insert("row_id".into(), name.into());
+                    fields.insert("sent_at".into(), sent_at.into());
                 }
-                json!({ "insertId": id, "json": row })
+                // The same for the same batch only, so that a row that has changed since is
+                // not left out. BigQuery remembers it for about a minute.
+                let insert = hex(&sha256(format!("{token}:{index}"))[..16]);
+                json!({ "insertId": insert, "json": row })
             })
             .collect();
         let bearer = self.token().await?;
@@ -180,5 +205,22 @@ impl Warehouse for BigQuery {
             Some(errors) if !errors.is_empty() => Err(WarehouseError::Rows),
             _ => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_keeps_its_name_when_its_count_changes() {
+        let row = |flag: &str, count: i64| json!({"flag": flag, "count": count});
+        let before = names(Table::Evaluations, &[row("a", 1), row("b", 1)]);
+        let after = names(Table::Evaluations, &[row("a", 2), row("b", 1)]);
+        assert_eq!(before, after);
+        assert_ne!(before[0], before[1]);
+        // Two equal events are two.
+        let events = names(Table::Events, &[json!({"name": "buy"}), json!({"name": "buy"})]);
+        assert_ne!(events[0], events[1]);
     }
 }

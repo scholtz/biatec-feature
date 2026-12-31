@@ -585,7 +585,7 @@ test('feedback reaches the operator', async () => {
 test('data export to a warehouse', async () => {
   // A run before this one may have left one behind.
   const admin = await Session.login('admin', adminPassword);
-  if ((await admin.call('GET', '/warehouses')).length) await admin.call('DELETE', '/warehouses/clickhouse');
+  for (const { kind } of await admin.call('GET', '/warehouses')) await admin.call('DELETE', `/warehouses/${kind}`);
   await page.goto(`${base}/export`);
   const warehouse = (name) => page.locator('form').filter({ has: page.getByRole('heading', { name, exact: true }) });
   const clickhouse = warehouse('ClickHouse');

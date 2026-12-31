@@ -69,7 +69,7 @@ pub enum WarehouseError {
     Unreachable,
     #[error("the warehouse refused the request with status {0}")]
     Refused(u16),
-    #[error("the table {0} does not exist")]
+    #[error("the table {0} does not exist there, or the database or dataset is wrong")]
     MissingTable(&'static str),
     #[error("the warehouse did not accept the rows")]
     Rows,

@@ -199,7 +199,7 @@ routes! {
     get "/warehouses" warehouses::list, private,
         "Data warehouses that the organization sends its data to";
     put "/warehouses/{kind}" warehouses::save, private,
-        "Enter or change a data warehouse. Kinds: clickhouse", warehouses::NewWarehouse;
+        "Enter or change a data warehouse. Kinds: clickhouse, bigquery", warehouses::NewWarehouse;
     delete "/warehouses/{kind}" warehouses::delete, private, "Stop sending to a data warehouse";
     post "/warehouses/{kind}/test" warehouses::test, private,
         "Sign in to the warehouse and look for the tables";

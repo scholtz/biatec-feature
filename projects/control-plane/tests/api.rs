@@ -3918,6 +3918,7 @@ async fn the_data_of_a_day_reaches_bigquery() {
     let none = json!({});
     for (body, field) in [
         (json!({"dataset": "analytics"}), "key"),
+        (json!({"key": file, "dataset": "analytics", "url": "https://x"}), "url"),
         (json!({"dataset": "analytics", "key": "{}"}), "key"),
         (json!({"key": file}), "dataset"),
         (json!({"key": file, "dataset": "analytics", "project": "../x"}), "project"),
@@ -3929,7 +3930,7 @@ async fn the_data_of_a_day_reaches_bigquery() {
     }
     test.ok(&operator, "PUT", path, json!({"key": file, "dataset": "analytics"})).await;
     // Without the key it stays.
-    let kept = json!({"project": "acme-data", "dataset": "analytics"});
+    let kept = json!({"dataset": "analytics"});
     test.ok(&operator, "PUT", path, kept).await;
     let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
     assert_eq!(listed[0]["settings"]["project"], "acme-data");
@@ -3961,7 +3962,8 @@ async fn the_data_of_a_day_reaches_bigquery() {
     assert_eq!(inserted.len(), 1, "{inserted:?}");
     let (table, row) = &inserted[0];
     assert_eq!((table.as_str(), &row["json"]["value"]), ("biatec_events", &json!(2.5)));
-    assert_eq!(row["json"]["row_id"], row["insertId"]);
+    assert_eq!(row["json"]["row_id"].as_str().unwrap().len(), 32);
+    assert!(row["json"]["sent_at"].is_i64());
     assert_eq!(row["insertId"].as_str().unwrap().len(), 32);
 }
 
