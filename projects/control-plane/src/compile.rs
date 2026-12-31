@@ -331,7 +331,18 @@ fn least(matcher: &Matcher) -> usize {
             Op::GreaterThan | Op::GreaterOrEqual | Op::LessThan | Op::LessOrEqual => 50,
             _ => 20,
         };
-        texts + c.values.len() * each
+        // The attribute is written into the rule of every value, and the numbers above
+        // include short names only. Without this, a small request could make gigabytes.
+        let copies = match c.operator {
+            Op::InSegment | Op::NotInSegment => 0,
+            Op::OneOf | Op::NotOneOf | Op::Exists | Op::NotExists => 1,
+            Op::Before | Op::After => 20 * c.values.len(),
+            Op::GreaterThan | Op::GreaterOrEqual | Op::LessThan | Op::LessOrEqual => {
+                2 * c.values.len()
+            }
+            _ => c.values.len(),
+        };
+        texts + c.values.len() * each + copies * c.attribute.len().saturating_sub(16)
     };
     matcher.conditions.iter().map(of_condition).sum()
 }
@@ -836,5 +847,23 @@ mod tests {
         assert_eq!(observable(&compile(&before).unwrap()), baseline);
         before.flags[0].config.off_variant = Some("off".into());
         assert_ne!(observable(&compile(&before).unwrap()), baseline);
+    }
+
+    #[test]
+    fn long_names_of_attributes_count_for_every_value() {
+        let matcher = |attribute: &str, operator, values: usize| Matcher {
+            mode: MatchMode::All,
+            conditions: vec![Condition {
+                attribute: attribute.into(),
+                operator,
+                values: vec![json!(1); values],
+            }],
+        };
+        // Small to send, but gigabytes as a rule.
+        let long = "a".repeat(60_000);
+        assert!(fits([&matcher(&long, Operator::GreaterThan, 30_000)]).is_err());
+        assert!(fits([&matcher(&long, Operator::Contains, 100)]).is_err());
+        assert!(fits([&matcher(&long, Operator::OneOf, 100)]).is_ok());
+        assert!(fits([&matcher("country", Operator::GreaterThan, 10_000)]).is_ok());
     }
 }
