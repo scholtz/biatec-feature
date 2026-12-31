@@ -150,8 +150,8 @@ fn names(table: Table, rows: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// A time of the program, which is in UTC, in the form that streaming inserts document:
-/// `2027-01-31 12:00:00.5`, without `T` and offset.
+/// A time of the program, which is in UTC, as `2027-01-31 12:00:00.5`: streaming inserts
+/// document a space and no offset. The fraction is part of the canonical form of SQL.
 fn written(at: &str) -> String {
     at.trim_end_matches("+00:00").replacen('T', " ", 1)
 }
