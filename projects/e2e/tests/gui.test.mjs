@@ -554,6 +554,7 @@ test('the operator oversees the organizations of the installation', async () => 
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Oversight', exact: true }).click();
   await page.getByRole('heading', { name: 'Oversight', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Alerts', exact: true }).waitFor();
   const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Details' }) }).filter({ hasText: 'default' });
   await row.getByRole('button', { name: 'Details' }).click();
   await page.getByRole('heading', { name: 'default', exact: true }).waitFor();

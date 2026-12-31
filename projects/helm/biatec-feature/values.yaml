@@ -83,6 +83,8 @@ mail:
   provider: none   # none, smtp or sendgrid
   from: ""         # for example noreply@example.com
   fromName: ""
+  alertsTo: ""          # where alerts about the installation are sent
+  alertsLanguage: en
 
 # Address of the edges for applications, shown in the examples of the GUI.
 # {environment} is replaced: https://{environment}.flags.example.com

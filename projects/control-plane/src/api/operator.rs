@@ -5,13 +5,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::App;
-use crate::auth::{OPERATOR, Principal};
+use crate::auth::{OPERATOR, Permission, Principal};
 use crate::billing::{self, CURRENCY, Period, Prices};
-use crate::db::{Activity, AuditFilter, AuditRecord, InvoiceRecord, Timestamp};
+use crate::db::{Activity, AlertRecord, AuditFilter, AuditRecord, InvoiceRecord, Timestamp};
 use crate::error::{Error, Result};
 use crate::messages::Message;
 
@@ -295,6 +297,29 @@ pub async fn audit(
         limit: PAGE,
     };
     Ok(Json(app.db.audit(&filter).await?))
+}
+
+pub async fn alerts(
+    State(app): State<App>,
+    principal: Principal,
+) -> Result<Json<Vec<AlertRecord>>> {
+    principal.require_operator()?;
+    Ok(Json(app.db.alerts(PAGE).await?))
+}
+
+pub async fn acknowledge(
+    State(app): State<App>,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    principal.require_operator()?;
+    let mut tx = app.db.begin().await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    if !tx.acknowledge_alert(id, &principal.name).await? {
+        return Err(Error::NotFound(Message::ItemNotFound));
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Who did what lately, in every organization.

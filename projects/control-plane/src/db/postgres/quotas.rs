@@ -59,6 +59,7 @@ impl Locks for Session {
             Task::Setup => 0x6269_6174_6563,
             Task::CreateOrganization => 0x6f72_6773,
             Task::Invoicing => 0x696e_766f,
+            Task::Alerts => 0x616c_7274,
         };
         sqlx::query("select pg_advisory_xact_lock($1)").bind(number).execute(&mut *self.0).await?;
         Ok(())

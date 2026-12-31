@@ -256,7 +256,9 @@
           "default": "none"
         },
         "from": { "type": "string", "description": "Address of the sender", "default": "" },
-        "fromName": { "type": "string", "description": "Name of the sender", "default": "" }
+        "fromName": { "type": "string", "description": "Name of the sender", "default": "" },
+        "alertsTo": { "type": "string", "description": "Where alerts about the installation are sent. Needs a provider", "default": "" },
+        "alertsLanguage": { "type": "string", "description": "Language of the alerts by e-mail", "default": "en" }
       }
     },
     "signUp": {

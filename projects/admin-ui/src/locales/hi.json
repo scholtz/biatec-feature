@@ -735,5 +735,19 @@
   "oversight.activity": "हाल की गतिविधि",
   "action.organization.delete": "संगठन हटाया गया",
   "action.organization.block": "संगठन अवरुद्ध किया गया",
-  "action.organization.allow": "संगठन को अनुमति दी गई"
+  "action.organization.allow": "संगठन को अनुमति दी गई",
+  "alerts.title": "चेतावनियाँ",
+  "alerts.acknowledge": "पावती दें",
+  "alerts.acknowledged": "पावती दी गई",
+  "alerts.none": "किसी चीज़ पर ध्यान देने की ज़रूरत नहीं।",
+  "action.alert.raise": "चेतावनी जारी हुई",
+  "alerts.organizations_created": "एक व्यक्ति ने बहुत से संगठन बनाए",
+  "alerts.request_spike": "एक दिन में असामान्य रूप से अधिक अनुरोध",
+  "alerts.over_free": "बिलिंग विवरण के बिना निःशुल्क सीमा पार हुई",
+  "alerts.evaluations_stopped": "मूल्यांकन अस्वीकार किए जा रहे हैं",
+  "alerts.invoice_overdue": "चालान की नियत तिथि निकल गई",
+  "alerts.edge_error": "एक edge त्रुटि बता रहा है",
+  "alerts.edges_offline": "कोई edge ऑनलाइन नहीं है",
+  "alerts.webhook_disabled": "विफलताओं के बाद Webhook बंद किया गया",
+  "alerts.sign_up_nearly_full": "साइन-अप लगभग भर चुका है"
 }

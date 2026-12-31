@@ -62,6 +62,8 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(24 * 3600);
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
+    /// Alerts about the installation, which only the organization of the operator has.
+    Alert,
     /// Sign-ins, which only the organization of the operator has in its log.
     Auth,
     ChangeRequest,

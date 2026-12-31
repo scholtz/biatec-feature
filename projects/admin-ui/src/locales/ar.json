@@ -755,5 +755,19 @@
   "oversight.activity": "أحدث النشاطات",
   "action.organization.delete": "تم حذف المؤسسة",
   "action.organization.block": "تم حظر المؤسسة",
-  "action.organization.allow": "تم السماح للمؤسسة"
+  "action.organization.allow": "تم السماح للمؤسسة",
+  "alerts.title": "التنبيهات",
+  "alerts.acknowledge": "تأكيد الاطلاع",
+  "alerts.acknowledged": "تم الاطلاع",
+  "alerts.none": "لا شيء يستدعي الانتباه.",
+  "action.alert.raise": "تم إصدار تنبيه",
+  "alerts.organizations_created": "أنشأ شخص واحد مؤسسات كثيرة",
+  "alerts.request_spike": "عدد غير معتاد من الطلبات في يوم",
+  "alerts.over_free": "تم تجاوز الطلبات المجانية دون بيانات فوترة",
+  "alerts.evaluations_stopped": "التقييمات مرفوضة",
+  "alerts.invoice_overdue": "فاتورة متأخرة السداد",
+  "alerts.edge_error": "إحدى العقد الطرفية تبلغ عن خطأ",
+  "alerts.edges_offline": "لا توجد عقدة طرفية متصلة",
+  "alerts.webhook_disabled": "تم إيقاف Webhook بعد إخفاقات",
+  "alerts.sign_up_nearly_full": "التسجيل أوشك على الامتلاء"
 }

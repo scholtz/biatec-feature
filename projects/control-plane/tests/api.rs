@@ -69,6 +69,7 @@ fn configuration(id_claim: IdClaim) -> Config {
         webhook_targets: Default::default(),
         billing: None,
         mail: None,
+        alerts: None,
         auth: AuthConfig {
             cookie_secure: true,
             sign_up: true,
@@ -3382,6 +3383,89 @@ async fn the_operator_oversees_all_organizations() {
     }
 }
 
+/// Each thing that needs the operator's attention is noted once, told by e-mail and in the
+/// operator's log, and can be acknowledged by the operator only.
+#[tokio::test]
+async fn the_operator_is_alerted_once() {
+    let (mut test, operator) = Test::new().await;
+    let settings = Arc::new(billed());
+    test.app.billing = Some(settings.clone());
+    test.router = api::router(test.app.clone());
+    let acme = stranger(&test, &operator, "acme").await;
+    for key in ["acme-two", "acme-three"] {
+        test.ok(&acme, "POST", "/organizations", json!({"key": key, "name": key})).await;
+    }
+    test.ok(&acme, "POST", "/auth/organization", json!({"organization": "acme"})).await;
+    let hook = json!({"name": "ci", "url": "https://hooks.example.com/x"});
+    let hook = test.ok(&acme, "POST", "/webhooks", hook).await;
+    let off = format!("/webhooks/{}", hook["id"].as_str().unwrap());
+    test.ok(&acme, "PATCH", &off, json!({"enabled": false})).await;
+    // As the sender leaves one that it gave up on.
+    test.direct.run("update webhooks set failing_since = created_at").await.unwrap();
+    let edge = json!({"environment": "development", "name": "edge"});
+    let edge = test.ok(&operator, "POST", "/edge-keys", edge).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let batch = ReportEventsRequest {
+        batch_id: uuid::Uuid::new_v4().to_string(),
+        requests: vec![RequestCount { project: "acme.web".into(), count: 20_000 }],
+        ..Default::default()
+    };
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", edge.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
+
+    let watcher = |now: i64| biatec_control_plane::alerts::Watcher {
+        db: test.app.db.clone(),
+        settings: Some(settings.clone()),
+        auth: test.app.auth.clone(),
+        mailer: test.mail.clone(),
+        clock: Arc::new(At(now * 1000)),
+        mail: Some(biatec_control_plane::config::AlertMail {
+            address: "ops@example.com".into(),
+            language: "sk".into(),
+        }),
+        offline: Default::default(),
+    };
+    let now = SystemClock.unix();
+    let sent = test.mail.sent().len();
+    assert!(watcher(now).check().await.unwrap() >= 3);
+    assert_eq!(watcher(now).check().await.unwrap(), 0);
+    assert_eq!(test.mail.sent().len(), sent + 1);
+    let mail = test.mail.sent().pop().unwrap();
+    assert_eq!(mail.to, "ops@example.com");
+    assert!(mail.subject.contains("upozornenia"), "{}", mail.subject);
+
+    let none = json!({});
+    let alerts = test.ok(&operator, "GET", "/operator/alerts", none.clone()).await;
+    let of = |alerts: &Value, kind: &str| {
+        let all = alerts.as_array().unwrap();
+        all.iter().find(|a| a["kind"] == kind).cloned().unwrap_or_else(|| panic!("{alerts}"))
+    };
+    assert_eq!(of(&alerts, "organizations_created")["subject"], "acme (local)");
+    assert_eq!(of(&alerts, "organizations_created")["amount"], 3);
+    assert_eq!(of(&alerts, "over_free")["subject"], "acme");
+    let subject = of(&alerts, "webhook_disabled")["subject"].clone();
+    assert!(subject.as_str().unwrap().starts_with("acme/ci ("), "{subject}");
+    // The day after, yesterday's requests are unusual.
+    assert!(watcher(now + 86_400).check().await.unwrap() > 0);
+    let alerts = test.ok(&operator, "GET", "/operator/alerts", none.clone()).await;
+    assert_eq!(of(&alerts, "request_spike")["amount"], 20_000);
+    let log = test.ok(&operator, "GET", "/operator/activity", none.clone()).await;
+    assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "alert.raise"), "{log}");
+
+    let id = of(&alerts, "over_free")["id"].as_str().unwrap().to_owned();
+    let acknowledge = format!("/operator/alerts/{id}/acknowledge");
+    test.fails(&acme, "GET", "/operator/alerts", none.clone(), "forbidden").await;
+    test.fails(&acme, "POST", &acknowledge, none.clone(), "forbidden").await;
+    test.ok(&operator, "POST", &acknowledge, none.clone()).await;
+    test.fails(&operator, "POST", &acknowledge, none.clone(), "not_found").await;
+    let alerts = test.ok(&operator, "GET", "/operator/alerts", none).await;
+    let last = alerts.as_array().unwrap().last().unwrap().clone();
+    assert_eq!((last["id"].as_str(), last["acknowledged_by"].is_string()), (Some(&*id), true));
+}
+
 /// The hosted service stores a limited number of events for each project.
 #[tokio::test]
 async fn events_of_a_project_have_a_daily_limit() {
@@ -4024,6 +4108,9 @@ async fn a_webhook_that_does_not_work_is_turned_off() {
     assert_eq!(enabled().await, json!(false));
     let waiting = "select count(*) from webhook_deliveries where next_at is not null";
     assert_eq!(test.direct.number(waiting).await, 0);
+    // Also with nothing else waiting it says when it failed, for the operator's alert.
+    let since = test.ok(&acme, "GET", "/webhooks", json!({})).await[0]["failing_since"].clone();
+    assert!(since.is_string(), "{since}");
     let log = test.ok(&acme, "GET", "/audit?limit=1", json!({})).await;
     assert_eq!(
         (&log[0]["action"], &log[0]["actor"]),

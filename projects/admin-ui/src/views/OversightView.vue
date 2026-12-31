@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { get } from '../api';
+import { get, request } from '../api';
 import type { AuditEntry } from '../api';
 import { attempt } from '../state';
 import PersonBadge from '../components/PersonBadge.vue';
-import { actionLabel, language, number, t, time } from '../i18n';
+import { actionLabel, isMessage, language, number, t, time } from '../i18n';
 
 interface Usage { requests: number; free: number; billable: number; unbilled: number }
 interface Row extends Usage {
@@ -80,7 +80,26 @@ function older() {
   });
 }
 
+interface Alert { id: string; kind: string; subject: string; period: string; amount: number; raised_at: string; acknowledged_at: string | null; acknowledged_by: string | null }
+const alerts = ref<Alert[]>();
+const loadAlerts = () => attempt(async () => (alerts.value = await get<Alert[]>('/operator/alerts')));
+function acknowledge(alert: Alert) {
+  void once(async () => {
+    await request('POST', `/operator/alerts/${alert.id}/acknowledge`);
+    await loadAlerts();
+  });
+}
+const kind = (name: string) => {
+  const key = `alerts.${name}`;
+  return isMessage(key) ? t(key) : name;
+};
+const about = (a: Alert) => {
+  const amount = a.kind === 'invoice_overdue' ? money(a.amount) : a.amount ? number(a.amount) : '';
+  return [a.subject, a.period, amount].filter(Boolean).join(' · ');
+};
+
 onMounted(() => {
+  void loadAlerts();
   load();
   older();
 });
@@ -108,6 +127,17 @@ const tiles = computed(() => {
 
 <template>
   <div><h1>{{ t('oversight.title') }}</h1><p class="muted">{{ t('oversight.hint') }}</p></div>
+  <section v-if="alerts" class="panel pad stack" :aria-label="t('alerts.title')">
+    <h2>{{ t('alerts.title') }}</h2>
+    <p v-if="!alerts.length" class="muted">{{ t('alerts.none') }}</p>
+    <ul class="alerts">
+      <li v-for="a in alerts" :key="a.id" :class="{ muted: a.acknowledged_at }">
+        <span><strong>{{ kind(a.kind) }}</strong> <span class="mono">{{ about(a) }}</span> <span class="muted small">{{ time(a.raised_at) }}</span></span>
+        <span v-if="a.acknowledged_at" class="small">{{ t('alerts.acknowledged') }}: {{ a.acknowledged_by }}</span>
+        <button v-else :disabled="busy" @click="acknowledge(a)">{{ t('alerts.acknowledge') }}</button>
+      </li>
+    </ul>
+  </section>
   <label class="month">{{ t('billing.period') }}<input v-model="period" type="month" min="2000-01" required @change="load" /></label>
   <template v-if="overview">
     <dl class="tiles">
@@ -216,6 +246,8 @@ const tiles = computed(() => {
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; }
 .tiles dd { margin: 0; font-size: 1.6rem; font-weight: 700; }
 .small { font-size: 0.8rem; }
+.alerts { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.alerts li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .actor { display: flex; align-items: center; gap: 9px; }
 .actor .badge { width: 22px; height: 22px; font-size: 0.6rem; }
 </style>
