@@ -96,7 +96,8 @@ impl Warehouse for ClickHouse {
                 columns.join(", "),
                 vec!["NULL"; columns.len()].join(", ")
             );
-            let answer = self.send(&[("query", &query)], String::new()).await?;
+            let parameters = [("query", query.as_str()), ("insert_null_as_default", "1")];
+            let answer = self.send(&parameters, String::new()).await?;
             if !answer.status().is_success() {
                 // No such column, or a name that it does not know.
                 let code = answer.headers().get("x-clickhouse-exception-code");

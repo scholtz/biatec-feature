@@ -222,10 +222,11 @@ pub async fn save(
         }),
         ..Default::default()
     };
-    // Another place has nothing yet: it starts as a new one does. But not while sending fails
-    // or before anything was sent, when a correction must not lose the days that wait.
+    // Another place has nothing yet: it starts as a new one does. But not while days still
+    // wait, as after failures, which a correction must not lose.
+    let last = billing::day(billing::today(&*app.clock).saturating_sub(time::Duration::days(1)));
     let moved = before.as_ref().is_some_and(|w| {
-        if w.exported_through.is_empty() || !w.problem.is_empty() {
+        if w.exported_through < last {
             return false;
         }
         let (old, new) = (destination(&w.settings), destination(&settings));

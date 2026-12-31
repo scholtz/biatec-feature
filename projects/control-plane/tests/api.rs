@@ -4407,10 +4407,16 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     // A correction while sending fails keeps the days that wait.
     let mut moved = settings_again(&url);
     moved["database"] = "elsewhere".into();
-    test.ok(&operator, "PUT", path, moved.clone()).await;
-    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
-    assert_eq!(listed[0]["exported_through"], yesterday.as_str());
-    test.ok(&operator, "PUT", path, settings_again(&url)).await;
+    // Also a second one, after the first has cleared what went wrong.
+    let waiting = "update warehouses set exported_through = '2000-01-01'";
+    test.direct.run(waiting).await.unwrap();
+    for settings in [moved.clone(), settings_again(&url)] {
+        test.ok(&operator, "PUT", path, settings).await;
+        let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+        assert_eq!(listed[0]["exported_through"], "2000-01-01");
+    }
+    let restored = format!("update warehouses set exported_through = '{yesterday}'");
+    test.direct.run(&restored).await.unwrap();
     exporter(fake(), 2).export().await.unwrap();
     assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));
     // Another place than one that works starts anew, the same place keeps what was sent.
