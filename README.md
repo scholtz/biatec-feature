@@ -20,6 +20,18 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 
 [Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 
+## One container
+
+For a small installation: the GUI, the control plane, one edge and PostgreSQL in one image, with one volume.
+
+```sh
+docker run -d --name biatec-feature --restart unless-stopped -p 8080:8080 -p 8016:8016 \
+  -v feature-data:/data ghcr.io/scholtz/biatec-feature/all-in-one:<version>
+docker logs biatec-feature    # the password of the user admin, printed once
+```
+
+Sign in at <http://localhost:8080>. OFREP is at `http://localhost:8016`, for the environment development. It is one instance without high availability, and you have to back up the volume: read [the details](docs/OPERATIONS.md#one-container) before you depend on it.
+
 ## Try it
 
 ```sh
