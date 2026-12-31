@@ -487,6 +487,10 @@ evaluation_service! {
 }
 
 #[cfg(test)]
+#[path = "flagd_conformance.rs"]
+mod conformance;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::events::tests::Stopped;
