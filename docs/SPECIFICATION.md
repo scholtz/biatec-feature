@@ -335,6 +335,17 @@ An administrator of an organization (`organization_manage`) can have its data se
 - **Delivery**: a day that fails is noted and sent again three hours later, or in the next round, within 10 minutes, after the settings are saved. Nothing is sent while a table is missing. A batch has the same token each time, which ClickHouse uses to leave out what it has; without new data in between, nothing arrives twice. BigQuery does that for about a minute only, so there each row has a `row_id` from what it is about, and the views of the tables show the latest of each. Metric events have nothing but their content, so equal ones are numbered within a batch. The unit is the hashed targeting key, as stored.
 - **Safety**: the address is checked like that of a webhook: `https://` and public addresses, except for the operator's own organization with `WEBHOOK_PRIVATE_NETWORK`. The password or key is stored, as it signs in, and is never returned; the password of ClickHouse has to be entered again when the address or user changes. BigQuery is signed in to with the key file of a service account, of which only the e-mail address, the key and the project are used: the hosts are always those of Google. The program is tested against a stand-in that follows the documentation of Google, not against the service itself. Blocked organizations send nothing.
 
+### 4.18 Flags from a Git repository
+
+An environment of a project can follow **one flag file in flagd JSON format** at an `https` address, such as the raw file of GitHub or GitLab. It is not a repository layout: the control plane reads exactly this file and clones nothing. In the GUI it is under **Git** in a project; in the API under `/projects/{project}/git-sources`.
+
+- **Reading**: about every minute, with one replica at a time for each source (a lease, as for warehouses). The optional token is sent as `Authorization: Bearer`, the request has `Accept: application/vnd.github.raw+json, application/json, */*`. The address is checked like that of a webhook: `https://` and public addresses, except for the operator's own organization with `WEBHOOK_PRIVATE_NETWORK`. Redirects are not followed, the answer may take 15 seconds and have 1 MiB, and nothing that the other side writes is repeated, apart from the keys of flags, which have a limited form. The token is never returned, and a new address needs it again.
+- **Applying**: only when the content of the file has changed, so a change by hand, such as a kill switch, stays until the file changes. **Apply now** (`POST .../sync`) applies it again. One transaction, by the same code as a change by hand (4.5): missing flags are created, switched off in the other environments; state, default variant and targeting of existing flags in this environment follow the file, replacing rules that were set here; flags that the source applied before and that have left the file are switched off here. Nothing else about an existing flag changes: not its variants, metadata or description, and nothing in other environments.
+- **What is skipped** is listed with the source: a key that is not a flag key, a definition that is not valid (also a `state` other than `ENABLED` or `DISABLED`), variants that differ from those of the flag, an archived flag, a flag whose split a running experiment fixes, a flag that is too large, and a new flag when the author may not create flags in the project. The other flags follow the file. A skipped flag is tried again when the file changes or with **Apply now**. A file that is not a flagd definition, or that would exceed a limit of the organization, changes nothing, and is tried again.
+- **Rights**: setting up and removing a source needs the right to manage the project and to change flags in the environment. Like a scheduled change, each reading applies only while the person or token that set it up still has both; creating flags also needs the right to change flags in the whole project. The audit log shows the actor as `<name> (git source)`. Limits of the organization, the daily number of changes, and running experiments apply; a blocked organization is not read. An organization that is stopped for its free requests can still change flags, as by hand.
+- **Protected environments** cannot have a source. A source of an environment that becomes protected, through the environment or the approvals of the organization, stops applying.
+- **Removing** a source leaves the flags as they are. It goes with its project, environment and organization.
+
 ### 4.15 Billing
 
 The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.
@@ -352,7 +363,7 @@ A month is priced as it was configured when it began, so a change of prices appl
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
-- **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored except for those that sign webhooks and the passwords of data warehouses, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
+- **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored except for those that sign webhooks, the passwords of data warehouses and the tokens of flag files, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
 - **Observability**: `/livez`, `/readyz`, Prometheus `/metrics`, structured JSON logs.
 - **Languages**: the GUI, the website and the error messages of the management API exist in 17 languages: Arabic, Chinese (simplified), Czech, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Slovak, Spanish and Turkish. The API follows `Accept-Language`; error codes do not change. Logs, the actions in the audit log, the API description and messages of the edge stay English. The suggested title of a change request is in the language of the person who proposes it. The person can change it, and it is stored as written, also in the audit log.
 - **Compatibility**: PostgreSQL 15+, MySQL 8.4 or SQL Server 2022, Kubernetes 1.30+.
@@ -378,6 +389,7 @@ This table is the source of truth for claims on the website.
 |---|:---:|:---:|
 | Projects, environments, flags, variants, rules, segments, splits | ✔ | |
 | Custom JsonLogic, flagd import | ✔ | |
+| Flags that follow a flagd file in Git | ✔ | |
 | OFREP including SSE; flagd sync and RPC | ✔ | |
 | Edge with disk cache, peer bootstrap, chaining | ✔ | |
 | Local, LDAP/AD and OIDC sign-in; scoped roles; API tokens | ✔ | |

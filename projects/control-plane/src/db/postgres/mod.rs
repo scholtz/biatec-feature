@@ -8,6 +8,7 @@ mod catalog;
 mod experiments;
 mod feedback;
 mod flags;
+mod git_sources;
 mod groups;
 mod housekeeping;
 mod installation;

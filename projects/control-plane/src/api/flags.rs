@@ -289,6 +289,84 @@ pub async fn import_flagd(
     Ok(created(out))
 }
 
+fn metadata_of(object: &Value) -> Map<String, Value> {
+    let mut metadata = object["metadata"].as_object().cloned().unwrap_or_default();
+    // The edge adds the name of the project itself.
+    metadata.remove("flagSetId");
+    metadata
+}
+
+fn usable(with_metadata: bool, name: &str, value: &Value) -> bool {
+    with_metadata && validate_metadata(&[(name.to_owned(), value.clone())].into()).is_ok()
+}
+
+/// Metadata of the whole document applies to every flag in it. Also returns what cannot be
+/// used, under the flag `*`.
+pub(crate) fn shared_metadata(
+    definition: &Value,
+    with_metadata: bool,
+) -> (Map<String, Value>, BTreeSet<(String, String)>) {
+    let mut ignored = BTreeSet::new();
+    let mut shared = metadata_of(definition);
+    shared.retain(|name, value| {
+        let keep = usable(with_metadata, name, value);
+        if !keep {
+            ignored.insert(("*".to_owned(), name.clone()));
+        }
+        keep
+    });
+    (shared, ignored)
+}
+
+/// One flag of a flagd definition, for one environment.
+pub(crate) struct FlagdFlag {
+    pub flag_type: FlagType,
+    pub variants: BTreeMap<String, Value>,
+    pub metadata: BTreeMap<String, Value>,
+    pub config: FlagConfig,
+    /// Names of metadata that cannot be used.
+    pub ignored: Vec<String>,
+}
+
+/// `budget` bounds what the references to `$evaluators` expand to, over all flags.
+pub(crate) fn read_flagd(
+    flag: &Value,
+    evaluators: &Map<String, Value>,
+    budget: &mut usize,
+    shared: &Map<String, Value>,
+    with_metadata: bool,
+) -> std::result::Result<FlagdFlag, Message> {
+    let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
+        .map_err(|e| Message::InvalidJson { detail: e.to_string().into() })?;
+    let flag_type = variants.values().next().and_then(FlagType::of);
+    let flag_type = flag_type.ok_or(Message::UnknownVariantType)?;
+    let targeting = flag.get("targeting").filter(|t| t.as_object().is_some_and(|t| !t.is_empty()));
+    let custom = targeting
+        .map(|t| biatec_engine::inline_references(t, evaluators, budget))
+        .transpose()
+        .map_err(Message::from)?;
+    // The metadata of the flag itself wins.
+    let own = metadata_of(flag);
+    let inherited = shared.clone().into_iter().filter(|(name, _)| !own.contains_key(name));
+    let (mut metadata, mut ignored) = (BTreeMap::new(), Vec::new());
+    for (name, value) in own.clone().into_iter().chain(inherited) {
+        metadata.insert(name.clone(), value.clone());
+        // Alone, or together with the others.
+        if !usable(with_metadata, &name, &value) || validate_metadata(&metadata).is_err() {
+            metadata.remove(&name);
+            ignored.push(name);
+        }
+    }
+    let config = FlagConfig {
+        enabled: flag["state"] == "ENABLED",
+        off_variant: None,
+        rules: vec![],
+        fallthrough: Serve::Variant { variant: flag["defaultVariant"].as_str().map(str::to_owned) },
+        custom,
+    };
+    Ok(FlagdFlag { flag_type, variants, metadata, config, ignored })
+}
+
 /// Bytes in all flags of an import. Metadata of disabled flags are not in a
 /// snapshot, but would be in the way when somebody switches the flags on.
 const MAX_IMPORTED_METADATA: usize = MAX_DEFINITION_BYTES / 4;
@@ -323,75 +401,29 @@ async fn import_flags(
     }
     let mut imported = Vec::new();
     let mut created = Vec::new();
-    let mut ignored = BTreeSet::new();
-    let usable = |name: &String, value: &Value| {
-        with_metadata && validate_metadata(&[(name.clone(), value.clone())].into()).is_ok()
-    };
-    // The edge adds the name of the project itself.
-    let metadata_of = |object: &Value| {
-        let mut metadata = object["metadata"].as_object().cloned().unwrap_or_default();
-        metadata.remove("flagSetId");
-        metadata
-    };
-    // Metadata of the whole document applies to every flag in it.
-    let mut shared = metadata_of(&body.definition);
-    shared.retain(|name, value| {
-        let keep = usable(name, value);
-        if !keep {
-            ignored.insert(("*", name.clone()));
-        }
-        keep
-    });
+    let (shared, mut ignored) = shared_metadata(&body.definition, with_metadata);
     let mut size = 0;
     for (key, flag) in flags {
-        let variants: BTreeMap<String, Value> = serde_json::from_value(flag["variants"].clone())
-            .map_err(|e| invalid(key, Message::InvalidJson { detail: e.to_string().into() }))?;
-        let flag_type = variants.values().next().and_then(FlagType::of);
-        let flag_type = flag_type.ok_or_else(|| invalid(key, Message::UnknownVariantType))?;
-        let targeting =
-            flag.get("targeting").filter(|t| t.as_object().is_some_and(|t| !t.is_empty()));
-        let custom = targeting
-            .map(|t| biatec_engine::inline_references(t, evaluators, &mut budget))
-            .transpose()
-            .map_err(|e| invalid(key, e.into()))?;
-        // The metadata of the flag itself wins.
-        let own = metadata_of(flag);
-        let inherited = shared.clone().into_iter().filter(|(name, _)| !own.contains_key(name));
-        let mut metadata = BTreeMap::new();
-        for (name, value) in own.clone().into_iter().chain(inherited) {
-            metadata.insert(name.clone(), value.clone());
-            // Alone, or together with the others.
-            if !usable(&name, &value) || validate_metadata(&metadata).is_err() {
-                metadata.remove(&name);
-                ignored.insert((key, name));
-            }
-        }
-        size += json!(metadata).to_string().len();
+        let read = read_flagd(flag, evaluators, &mut budget, &shared, with_metadata)
+            .map_err(|problem| invalid(key, problem))?;
+        ignored.extend(read.ignored.into_iter().map(|name| (key.clone(), name)));
+        size += json!(read.metadata).to_string().len();
         if with_metadata && size > MAX_IMPORTED_METADATA {
             let (size, limit) = (size.to_string().into(), MAX_IMPORTED_METADATA.to_string().into());
             return Err(Error::Invalid(Message::DefinitionTooLarge { size, limit }));
         }
-        let config = FlagConfig {
-            enabled: flag["state"] == "ENABLED",
-            off_variant: None,
-            rules: vec![],
-            fallthrough: Serve::Variant {
-                variant: flag["defaultVariant"].as_str().map(str::to_owned),
-            },
-            custom,
-        };
         let new = NewFlag {
             key: key.clone(),
-            flag_type,
+            flag_type: read.flag_type,
             kind: FlagKind::Release,
             description: "Imported from flagd".into(),
             owner: String::new(),
             tags: vec![],
-            variants,
-            metadata,
+            variants: read.variants,
+            metadata: read.metadata,
             client_visible: false,
         };
-        let configs = environments.iter().map(|e| (e.to_string(), config.clone())).collect();
+        let configs = environments.iter().map(|e| (e.to_string(), read.config.clone())).collect();
         created.push((new, configs));
         imported.push(key);
     }

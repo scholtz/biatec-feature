@@ -8,11 +8,12 @@ use std::time::Duration;
 use biatec_control_plane::auth::OPERATOR;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::db::{
-    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, GroupKey, GroupToProvision,
-    KnownIdentity, NewCustomRole, NewDelivery, NewEdgeKey, NewEnvironment, NewExposure,
-    NewIdentity, NewMetric, NewProject, NewRequest, NewRequests, NewRole, NewSchedule, NewSdkKey,
-    NewSession, NewSnapshot, NewToken, NewUsage, NewUser, NewWebhook, Outdated, Published, Task,
-    Terms, Timestamp, Transaction, UserKey, UserToProvision, WebhookSettings,
+    Attempt, AuditFilter, Claim, Database, EdgeStatus, Error, GitSourceApplied, GitSourceSettings,
+    GroupKey, GroupToProvision, KnownIdentity, NewCustomRole, NewDelivery, NewEdgeKey,
+    NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRequests,
+    NewRole, NewSchedule, NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser,
+    NewWebhook, Outdated, Published, Task, Terms, Timestamp, Transaction, UserKey, UserToProvision,
+    WebhookSettings,
 };
 use biatec_control_plane::events;
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
@@ -2071,4 +2072,104 @@ async fn an_exposure_is_exported_again_when_it_becomes_multiple() {
     let before = direct.dump(&columns).await;
     report("changed", "on").await;
     assert_eq!(direct.dump(&columns).await, before);
+}
+
+async fn follow(db: &dyn Database, project: &str, environment: &str, url: &str) {
+    let mut tx = db.begin().await.unwrap();
+    let source = GitSourceSettings {
+        id: Uuid::new_v4(),
+        project,
+        environment,
+        url,
+        // Kept exactly, spaces and letters of all scripts.
+        token: "t ",
+        author_id: "user:x",
+        author: "Zoë ",
+    };
+    tx.save_git_source(&source).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_flag_file_is_read_by_one_at_a_time_and_goes_with_what_it_belongs_to() {
+    let (db, _own) = prepared().await;
+    follow(&*db, "a", "development", "https://example.com/a.json").await;
+    let listed = db.git_sources("a").await.unwrap();
+    let source = &listed[0];
+    assert_eq!((&*source.token, &*source.author, &*source.organization), ("t ", "Zoë ", OPERATOR));
+    assert_eq!((&*source.content_hash, &*source.managed, &*source.flag_problems), ("", "[]", "[]"));
+    let id = source.id;
+
+    assert_eq!(db.due_git_sources(100, 10).await.unwrap().len(), 1);
+    assert!(db.claim_git_source(id, "one", 100, 200).await.unwrap());
+    assert!(!db.claim_git_source(id, "two", 150, 250).await.unwrap());
+    assert!(db.due_git_sources(150, 10).await.unwrap().is_empty());
+    // Only the holder says how it went.
+    db.settle_git_source(id, "two", "timeout", 150, 160).await.unwrap();
+    db.settle_git_source(id, "one", "status_404", 151, 161).await.unwrap();
+    let source = db.git_sources("a").await.unwrap().remove(0);
+    assert_eq!((&*source.problem, source.checked_at, source.applied_at), ("status_404", 151, 0));
+    assert!(db.due_git_sources(160, 10).await.unwrap().is_empty());
+
+    assert!(db.claim_git_source(id, "one", 161, 300).await.unwrap());
+    let mut tx = db.begin().await.unwrap();
+    assert!(!tx.hold_git_source(id, "two").await.unwrap());
+    assert!(tx.hold_git_source(id, "one").await.unwrap());
+    let applied = GitSourceApplied {
+        content_hash: "abc",
+        managed: r#"["f"]"#,
+        flag_problems: "[]",
+        now: 170,
+        next: 230,
+    };
+    tx.applied_git_source(id, "one", &applied).await.unwrap();
+    tx.commit().await.unwrap();
+    let source = db.git_sources("a").await.unwrap().remove(0);
+    assert_eq!((&*source.content_hash, &*source.problem, source.applied_at), ("abc", "", 170));
+    assert!(db.due_git_sources(229, 10).await.unwrap().is_empty());
+
+    // A change of the settings takes the right away, forgets what was applied, but not which
+    // flags there are.
+    assert!(db.claim_git_source(id, "one", 230, 400).await.unwrap());
+    follow(&*db, "a", "development", "https://example.com/b.json").await;
+    let mut tx = db.begin().await.unwrap();
+    assert!(!tx.hold_git_source(id, "one").await.unwrap());
+    let source = tx.git_source("a", "development").await.unwrap().unwrap();
+    assert_eq!((source.id, &*source.content_hash, &*source.managed), (id, "", r#"["f"]"#));
+    assert!(tx.reset_git_source("a", "development").await.unwrap());
+    assert!(!tx.reset_git_source("a", "production").await.unwrap());
+    assert!(!tx.delete_git_source("b", "development").await.unwrap());
+    tx.commit().await.unwrap();
+
+    // With the project, the environment and the organization.
+    follow(&*db, "b", "production", "https://example.com/c.json").await;
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_environment("development").await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.git_sources("a").await.unwrap().is_empty());
+    assert_eq!(db.git_sources("b").await.unwrap().len(), 1);
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_project("b").await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.due_git_sources(i64::MAX, 10).await.unwrap().is_empty());
+
+    let person = Uuid::new_v4();
+    let mut tx = db.begin().await.unwrap();
+    let user = NewUser { id: person, username: "acme", display_name: "", password_hash: "x" };
+    tx.insert_user(&user).await.unwrap();
+    tx.insert_organization("acme", "Acme", false, person).await.unwrap();
+    let project = NewProject { organization: "acme", ..project("acme.web") };
+    tx.insert_project(&project).await.unwrap();
+    tx.commit().await.unwrap();
+    follow(&*db, "acme.web", "production", "https://example.com/d.json").await;
+    let due = db.due_git_sources(0, 10).await.unwrap();
+    assert_eq!(due.iter().map(|s| &*s.organization).collect::<Vec<_>>(), ["acme"]);
+    let mut tx = db.begin().await.unwrap();
+    assert!(tx.set_blocked("acme", true).await.unwrap());
+    tx.commit().await.unwrap();
+    assert!(db.due_git_sources(0, 10).await.unwrap().is_empty());
+    let mut tx = db.begin().await.unwrap();
+    tx.delete_organization("acme").await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.git_sources("acme.web").await.unwrap().is_empty());
 }

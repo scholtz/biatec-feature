@@ -10,6 +10,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod git_source;
 pub mod grpc;
 pub mod hub;
 pub mod internal;
@@ -42,6 +43,8 @@ pub struct App {
     pub webhook_targets: webhooks::Targets,
     pub mailer: Arc<dyn mail::Mailer>,
     pub warehouses: Arc<dyn warehouse::Connect>,
+    /// Reads the flag files that environments follow.
+    pub files: Arc<dyn git_source::Files>,
     /// `None` when the service is free, as on a self-hosted installation.
     pub billing: Option<Arc<billing::Settings>>,
 }

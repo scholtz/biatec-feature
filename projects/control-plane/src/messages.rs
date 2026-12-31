@@ -138,6 +138,10 @@ messages! {
     FeedbackLimit { limit },
     NotInOrganization,
     WebhookUrlInvalid,
+    GitSourceUrl,
+    GitSourceToken,
+    GitSourceTokenAgain,
+    GitSourceProtected,
     WebhookDisabled,
     // Projects and environments
     InvalidKey,

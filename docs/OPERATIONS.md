@@ -258,6 +258,24 @@ If your cluster or cloud has services on public addresses that trust the control
 
 The secrets of webhooks are readable in the database and its backups, because they sign each message. Whoever has one can imitate Biatec Feature towards that receiver, and nothing else.
 
+### Flags from a Git repository
+
+An environment can follow one flag file in flagd JSON format (**Git** in a project; specification 4.18). Give the `https` address of the file itself, for example:
+
+| Where | Address | Token |
+|---|---|---|
+| GitHub, public | `https://raw.githubusercontent.com/<owner>/<repository>/<branch>/flags.json` | none |
+| GitHub, private | `https://api.github.com/repos/<owner>/<repository>/contents/flags.json?ref=<branch>` | a fine-grained token that may only read the contents of this repository |
+| GitLab | `https://gitlab.com/api/v4/projects/<id>/repository/files/flags.json/raw?ref=<branch>` | a project access token with `read_repository` |
+
+```json
+{"flags": {"new-checkout": {"state": "ENABLED", "variants": {"on": true, "off": false}, "defaultVariant": "on"}}}
+```
+
+The control plane reads the file about every minute over the network, without a proxy for public addresses, so it needs outgoing HTTPS to the server. A server in your own network is reached only by the organization of the operator, with `WEBHOOK_PRIVATE_NETWORK`. The token is stored in the database as it is, so give it no more than read access. GitHub allows only 60 requests an hour without a token and from one address to its API (`api.github.com`), so use a token there.
+
+The status of each environment shows when the file was last read and applied, why it could not be read, and which flags did not follow it.
+
 ### Scheduled changes
 
 Every replica applies what is due, every 10 seconds, and takes a project's lock for each change, so that no change is applied twice. Nothing has to be switched on. The times come from the database. A change that cannot be applied, because the flag was changed meanwhile or a limit was reached, is marked as failed and shown in the list with its reason. When all replicas are down, what is due is applied when the first one starts again: the steps of a rollout that are due then follow each other at once. See [section 4.12 of the specification](SPECIFICATION.md#412-scheduled-changes-and-rollouts).

@@ -331,6 +331,28 @@ pub async fn execute(
     finish(tx, project, before, approval, within_limits).await
 }
 
+/// Creates and configures flags for a source that applies a whole file, compiling and
+/// publishing once. Protected environments stay as they are.
+pub async fn apply_file(
+    tx: &mut dyn Transaction,
+    actor: &str,
+    project: &str,
+    created: Vec<(NewFlag, Vec<(String, FlagConfig)>)>,
+    changes: Vec<Change>,
+) -> Result<()> {
+    lock_project(tx, project).await?;
+    let before = load(tx, project).await?;
+    // Turning off has to work whatever the size.
+    let within_limits = !created.is_empty() || !turns_off(tx, project, &changes).await?;
+    for (flag, configs) in created {
+        insert_flag(tx, actor, project, flag, configs).await?;
+    }
+    for change in changes {
+        apply(tx, actor, project, change).await?;
+    }
+    finish(tx, project, before, Approval::Missing, within_limits).await
+}
+
 /// Environments do not wait for projects: one can be added, moved or protected
 /// between the two states.
 fn changes_protected(before: &Project, after: &Project) -> bool {

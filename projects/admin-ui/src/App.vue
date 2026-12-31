@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bot, Boxes, Receipt, Braces, ChartColumnBig, Gauge, Mail, MessageSquare, DatabaseZap, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
+import { Bot, Boxes, Receipt, Braces, ChartColumnBig, Gauge, Mail, MessageSquare, DatabaseZap, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitBranch, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
@@ -35,6 +35,7 @@ const links = computed(() =>
     ...(own.experiments ? [{ path: 'experiments', label: t('experiments.title'), icon: FlaskConical }] : []),
     { path: 'change-requests', label: t('requests.title'), icon: GitPullRequest },
     { path: 'schedules', label: t('schedules.title'), icon: CalendarClock },
+    ...(permits('project_manage', project.value) ? [{ path: 'git', label: t('git.title'), icon: GitBranch }] : []),
     { path: 'connect', label: t('connect.title'), icon: Plug },
     { path: 'audit', label: t('audit.history'), icon: History },
   ].map((link) => ({ ...link, to: `/projects/${project.value}/${link.path}` })),

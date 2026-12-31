@@ -18,6 +18,7 @@ use biatec_control_plane::db::{
     UserToProvision, WarehouseRecord, WarehouseSettings,
 };
 use biatec_control_plane::error::Error;
+use biatec_control_plane::git_source::{Files, SIZE, Syncer, Unread};
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::schedule::Scheduler;
@@ -107,6 +108,9 @@ impl Test {
             webhook_targets: config.webhook_targets,
             warehouses: Arc::new(biatec_control_plane::warehouse::Http {
                 google: Default::default(),
+                targets: config.webhook_targets,
+            }),
+            files: Arc::new(biatec_control_plane::git_source::Http {
                 targets: config.webhook_targets,
             }),
             billing: None,
@@ -1910,6 +1914,9 @@ async fn furnish(test: &Test, user: &User, project: &str) -> Vec<(&'static str, 
     let token = id(test.ok(user, "POST", "/tokens", token).await);
     let invitation = json!({"role": "viewer", "project": project});
     let invitation = id(test.ok(user, "POST", "/invitations", invitation).await);
+    let source = json!({"url": "https://example.com/secret-flags.json", "token": "secret-token"});
+    let path = format!("{base}/git-sources/development");
+    test.ok(user, "PUT", &path, source).await;
     let webhook = json!({"name": "secret-webhook", "url": "https://example.com"});
     let webhook = id(test.ok(user, "POST", "/webhooks", webhook).await);
     test.ok(user, "POST", &format!("/webhooks/{webhook}/test"), json!({})).await;
@@ -1976,6 +1983,9 @@ fn body_of(method: &str, path: &str) -> Value {
         ("post", "/feedback") => json!({"message": "hello"}),
         ("put", "/warehouses/{kind}") => {
             json!({"url": "https://example.com", "database": "d", "username": "u", "password": "p"})
+        }
+        ("put", "/projects/{project}/git-sources/{environment}") => {
+            json!({"url": "https://example.com/flags.json"})
         }
         ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
         ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
@@ -5770,4 +5780,378 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
         test.served("production", json!({"targetingKey": "u"})).await.1.as_deref(),
         Some("on")
     );
+}
+
+/// A server with one flag file, and what was asked of it.
+#[derive(Default)]
+struct Repository {
+    /// The status and the body of the answer.
+    answer: std::sync::Mutex<(u16, String)>,
+    /// The `Authorization` header of every request.
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl Repository {
+    async fn start() -> (Arc<Self>, String) {
+        use axum::extract::State;
+        use axum::http::{HeaderMap, header};
+        let repository = Arc::new(Self::default());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let file = |State(repository): State<Arc<Self>>, headers: HeaderMap| async move {
+            assert!(headers[header::ACCEPT].to_str().unwrap().contains("vnd.github.raw"));
+            let token = headers.get(header::AUTHORIZATION);
+            let token = token.map_or("", |t| t.to_str().unwrap()).to_owned();
+            repository.asked.lock().unwrap().push(token);
+            let (status, body) = repository.answer.lock().unwrap().clone();
+            let status = StatusCode::from_u16(status).unwrap();
+            (status, [(header::LOCATION, "/elsewhere.json")], body)
+        };
+        let router = axum::Router::new()
+            .route("/flags.json", axum::routing::get(file))
+            .route("/elsewhere.json", axum::routing::get(file))
+            .with_state(repository.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (repository, format!("{address}/flags.json"))
+    }
+
+    fn serves(&self, status: u16, body: impl ToString) {
+        *self.answer.lock().unwrap() = (status, body.to_string());
+    }
+
+    fn requests(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+}
+
+fn boolean(enabled: bool, variant: &str) -> Value {
+    json!({"state": if enabled { "ENABLED" } else { "DISABLED" },
+        "variants": {"on": true, "off": false}, "defaultVariant": variant})
+}
+
+const SOURCE: &str = "/projects/shop/git-sources/development";
+
+impl Test {
+    /// The operator may also reach the server of the test.
+    async fn with_repository() -> (Self, User, Arc<Repository>, String) {
+        let _ = biatec_control_plane::tls_provider().install_default();
+        let (mut test, admin) = Self::new().await;
+        test.app.webhook_targets = Targets { private: true };
+        test.app.files =
+            Arc::new(biatec_control_plane::git_source::Http { targets: test.app.webhook_targets });
+        test.router = api::router(test.app.clone());
+        test.shop(&admin).await;
+        let (repository, url) = Repository::start().await;
+        (test, admin, repository, url)
+    }
+
+    fn syncer(&self) -> Syncer {
+        Syncer {
+            db: self.app.db.clone(),
+            clock: self.app.clock.clone(),
+            files: self.app.files.clone(),
+        }
+    }
+
+    /// As a minute later.
+    async fn look_again(&self) {
+        self.direct.run("update git_sources set lease_until = 0").await.unwrap();
+        self.syncer().sync_due().await.unwrap();
+    }
+
+    async fn source(&self, user: &User) -> Value {
+        let list = self.ok(user, "GET", "/projects/shop/git-sources", json!({})).await;
+        list[0].clone()
+    }
+
+    async fn flag(&self, user: &User, key: &str) -> Value {
+        self.ok(user, "GET", &format!("/projects/shop/flags/{key}"), json!({})).await
+    }
+
+    /// Whether the flag is on there.
+    async fn is_on(&self, user: &User, key: &str, environment: &str) -> bool {
+        let flag = self.flag(user, key).await;
+        flag["environments"][environment]["config"]["enabled"] == true
+    }
+}
+
+#[tokio::test]
+async fn an_environment_follows_a_flag_file() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    let mut targeted = boolean(true, "off");
+    targeted["targeting"] = json!({"if": [{"$ref": "staff"}, "on"]});
+    let file = json!({"$evaluators": {"staff": {"==": [{"var": "staff"}, true]}},
+        "metadata": {"team": "shop"},
+        "flags": {"checkout": targeted, "banner": boolean(true, "on")}});
+    repository.serves(200, &file);
+    let source = json!({"url": url, "token": "secret-token"});
+    test.ok(&admin, "PUT", SOURCE, source).await;
+    let production = test.last_snapshot("shop", "production").await.unwrap().revision;
+    test.syncer().sync_due().await.unwrap();
+
+    assert_eq!(repository.asked.lock().unwrap()[0], "Bearer secret-token");
+    let shown = test.source(&admin).await;
+    assert_eq!((&shown["problem"], &shown["flag_problems"]), (&json!(""), &json!([])), "{shown}");
+    assert!(shown["applied_at"].is_string() && shown["has_token"] == true, "{shown}");
+    assert!(!shown.to_string().contains("secret-token"), "{shown}");
+    let staff = test.served("development", json!({"staff": true})).await;
+    assert_eq!(staff.1.as_deref(), Some("on"));
+    let others = test.served("development", json!({})).await;
+    assert_eq!(others.1.as_deref(), Some("off"));
+    let banner = test.flag(&admin, "banner").await;
+    assert_eq!(banner["metadata"]["team"], "shop");
+    assert!(test.is_on(&admin, "banner", "development").await);
+    assert!(!test.is_on(&admin, "banner", "production").await);
+    // Nothing that others see has changed: the flags of production are as before.
+    assert!(!test.is_on(&admin, "checkout", "production").await);
+    // Only the new flag is in the snapshot of production, switched off.
+    let after = test.last_snapshot("shop", "production").await.unwrap().revision;
+    assert_eq!(after, production + 1);
+    let log = test.ok(&admin, "GET", "/audit", json!({})).await.to_string();
+    assert!(log.contains("git_source.apply") && log.contains("(git source)"), "{log}");
+    assert!(!log.contains("secret-token"), "{log}");
+
+    // A kill switch stays while the file does not change.
+    let kill = "/projects/shop/flags/banner/environments/development/kill";
+    test.ok(&admin, "POST", kill, json!({})).await;
+    test.look_again().await;
+    assert_eq!(repository.requests(), 2);
+    assert!(!test.is_on(&admin, "banner", "development").await);
+    // Not before the next minute, and not after a new start of the same settings either.
+    test.syncer().sync_due().await.unwrap();
+    assert_eq!(repository.requests(), 2);
+    // Sync now applies it again.
+    let shown = test.ok(&admin, "POST", &format!("{SOURCE}/sync"), json!({})).await;
+    assert_eq!(shown["problem"], "", "{shown}");
+    assert!(test.is_on(&admin, "banner", "development").await);
+
+    // A flag that was made by hand is not touched, and one that has left the file is
+    // switched off.
+    let flag = json!({"key": "manual", "type": "boolean"});
+    test.ok(&admin, "POST", "/projects/shop/flags", flag).await;
+    let manual = "/projects/shop/flags/manual/environments/development?version=0";
+    test.ok(&admin, "PUT", manual, on()).await;
+    let checkout = test.flag(&admin, "checkout").await;
+    repository.serves(200, json!({"flags": {"checkout": boolean(true, "on")}}));
+    test.look_again().await;
+    assert!(!test.is_on(&admin, "banner", "development").await);
+    assert!(test.is_on(&admin, "manual", "development").await);
+    let changed = test.flag(&admin, "checkout").await;
+    // Only this environment, and nothing of the flag itself.
+    assert_eq!(changed["version"], checkout["version"]);
+    for environment in ["staging", "production"] {
+        assert_eq!(changed["environments"][environment], checkout["environments"][environment]);
+    }
+    assert_eq!(test.served("development", json!({})).await.1.as_deref(), Some("on"));
+}
+
+#[tokio::test]
+async fn flags_that_cannot_follow_the_file_are_reported() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    for key in ["old", "tested"] {
+        let flag = json!({"key": key, "type": "boolean"});
+        test.ok(&admin, "POST", "/projects/shop/flags", flag).await;
+    }
+    let path = "/projects/shop/flags/old?version=1";
+    test.ok(&admin, "PATCH", path, json!({"archived": true})).await;
+    let split = json!({"split": [{"variant": "on", "weight": 50_000},
+        {"variant": "off", "weight": 50_000}]});
+    let path = "/projects/shop/flags/tested/environments/development?version=0";
+    test.ok(&admin, "PUT", path, json!({"enabled": true, "fallthrough": split})).await;
+    let experiment = json!({"key": "e", "name": "e", "environment": "development",
+        "flag": "tested", "control_variant": "off",
+        "metrics": [{"event": "buy", "kind": "conversion"}]});
+    test.ok(&admin, "POST", "/projects/shop/experiments", experiment).await;
+    let start = "/projects/shop/experiments/e/start";
+    test.ok(&admin, "POST", start, json!({})).await;
+
+    let mut broken = boolean(true, "on");
+    broken["targeting"] = json!({"no-such-operator": []});
+    let mut typo = boolean(true, "on");
+    typo["state"] = "ENABELD".into();
+    let file = json!({"flags": {
+        "checkout": {"state": "ENABLED", "variants": {"on": true, "off": false, "maybe": true},
+            "defaultVariant": "on"},
+        "old": boolean(true, "on"),
+        "tested": boolean(true, "on"),
+        "broken": broken,
+        "typo": typo,
+        "not a key": boolean(true, "on"),
+        "fine": boolean(true, "on"),
+    }});
+    repository.serves(200, &file);
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url})).await;
+    test.syncer().sync_due().await.unwrap();
+    let shown = test.source(&admin).await;
+    assert_eq!(
+        shown["flag_problems"],
+        json!([{"flag": "", "code": "key"}, {"flag": "broken", "code": "invalid"},
+            {"flag": "checkout", "code": "variants"}, {"flag": "old", "code": "archived"},
+            {"flag": "tested", "code": "experiment"}, {"flag": "typo", "code": "invalid"}]),
+        "{shown}"
+    );
+    // The others follow.
+    assert!(test.is_on(&admin, "fine", "development").await);
+    assert!(!test.is_on(&admin, "checkout", "development").await);
+    assert_eq!(test.flag(&admin, "checkout").await["variants"], json!({"on": true, "off": false}));
+    assert_eq!(repository.asked.lock().unwrap()[0], "");
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_or_understood_changes_nothing() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    repository.serves(200, "no JSON, but a secret of the other side");
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url, "token": "t"})).await;
+    let revision = test.served("development", json!({})).await.0;
+    test.syncer().sync_due().await.unwrap();
+    let shown = test.source(&admin).await;
+    assert_eq!(shown["problem"], "format", "{shown}");
+    assert!(!shown.to_string().contains("other side"), "{shown}");
+    for (status, body, problem) in [
+        (200, r#"{"flags": []}"#.to_owned(), "format"),
+        (404, "no".to_owned(), "status_404"),
+        // Not followed, so that the token goes nowhere else.
+        (302, String::new(), "status_302"),
+        (200, " ".repeat(SIZE + 1), "too_large"),
+    ] {
+        repository.serves(status, body);
+        test.look_again().await;
+        assert_eq!(test.source(&admin).await["problem"], problem);
+    }
+    assert_eq!(repository.requests(), 5);
+    assert_eq!(test.served("development", json!({})).await.0, revision);
+
+    // The token is only for the address that it was entered for.
+    let other = json!({"url": format!("{url}?ref=main")});
+    test.fails(&admin, "PUT", SOURCE, other, "invalid").await;
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url})).await;
+    assert_eq!(test.source(&admin).await["has_token"], true);
+    let other = json!({"url": format!("{url}?ref=main"), "token": ""});
+    test.ok(&admin, "PUT", SOURCE, other).await;
+    assert_eq!(test.source(&admin).await["has_token"], false);
+    for token in ["two words", "line\nbreak"] {
+        test.fails(&admin, "PUT", SOURCE, json!({"url": url, "token": token}), "invalid").await;
+    }
+
+    // Others than the operator reach only public addresses, with TLS.
+    let acme = stranger(&test, &admin, "acme").await;
+    let path = "/projects/acme.web/git-sources/development";
+    for url in [
+        url.as_str(),
+        "http://example.com/flags.json",
+        "https://127.0.0.1/flags.json",
+        "https://[::1]/flags.json",
+        "https://169.254.169.254/latest",
+        "https://user:password@example.com/flags.json",
+        "https://example.com/flags.json#part",
+        "file:///etc/passwd",
+    ] {
+        test.fails(&acme, "PUT", path, json!({"url": url}), "invalid").await;
+    }
+    // A name is checked when it is used.
+    let name = url.replace("http://127.0.0.1", "https://localhost");
+    test.ok(&acme, "PUT", path, json!({"url": name})).await;
+    let shown = test.ok(&acme, "POST", &format!("{path}/sync"), json!({})).await;
+    assert_eq!(shown["problem"], "address", "{shown}");
+    assert_eq!(repository.requests(), 5);
+
+    test.ok(&admin, "DELETE", SOURCE, json!({})).await;
+    test.fails(&admin, "DELETE", SOURCE, json!({}), "not_found").await;
+    test.fails(&admin, "POST", &format!("{SOURCE}/sync"), json!({}), "not_found").await;
+}
+
+#[tokio::test]
+async fn a_protected_environment_follows_no_file() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    repository.serves(200, json!({"flags": {"checkout": boolean(true, "on")}}));
+    let path = "/projects/shop/git-sources/production";
+    test.fails(&admin, "PUT", path, json!({"url": url}), "conflict").await;
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url})).await;
+    test.ok(&admin, "PATCH", "/environments/development", json!({"protected": true})).await;
+    test.syncer().sync_due().await.unwrap();
+    assert_eq!(test.source(&admin).await["problem"], "protected");
+    assert!(!test.is_on(&admin, "checkout", "development").await);
+    // The token is not even sent.
+    assert_eq!(repository.requests(), 0);
+    test.ok(&admin, "PATCH", "/environments/development", json!({"protected": false})).await;
+    test.look_again().await;
+    assert_eq!(test.source(&admin).await["problem"], "");
+    assert!(test.is_on(&admin, "checkout", "development").await);
+}
+
+/// A source does not outlast the rights of whoever set it up.
+#[tokio::test]
+async fn a_file_is_applied_only_while_its_author_may() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    repository.serves(200, json!({"flags": {"checkout": boolean(true, "on")}}));
+    let source = json!({"url": url});
+    // Changing flags is not enough, and neither is it in another environment.
+    let eva = test.user(&admin, "eva", "editor", json!({"project": "shop"})).await;
+    test.fails(&eva, "PUT", SOURCE, source.clone(), "forbidden").await;
+    let scope = json!({"project": "shop", "environment": "staging"});
+    let sam = test.user(&admin, "sam", "admin", scope).await;
+    test.fails(&sam, "PUT", SOURCE, source.clone(), "forbidden").await;
+    test.fails(&sam, "POST", &format!("{SOURCE}/sync"), json!({}), "forbidden").await;
+
+    let ann = test.user(&admin, "ann", "admin", json!({"project": "shop"})).await;
+    test.ok(&ann, "PUT", SOURCE, source.clone()).await;
+    let users = test.ok(&admin, "GET", "/users", Value::Null).await;
+    let id = users.as_array().unwrap().iter().find(|u| u["username"] == "ann").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    test.ok(&admin, "PATCH", &format!("/users/{id}"), json!({"disabled": true})).await;
+    test.syncer().sync_due().await.unwrap();
+    assert_eq!(test.source(&admin).await["problem"], "author");
+    assert!(!test.is_on(&admin, "checkout", "development").await);
+    assert_eq!(repository.requests(), 0);
+    // Somebody who may takes it over.
+    test.ok(&admin, "PUT", SOURCE, source).await;
+    test.syncer().sync_due().await.unwrap();
+    assert!(test.is_on(&admin, "checkout", "development").await);
+}
+
+/// What one organization may use also bounds what a file makes of it.
+#[tokio::test]
+async fn a_file_keeps_to_the_limits_of_the_organization() {
+    struct Given(std::sync::Mutex<String>);
+    #[async_trait]
+    impl Files for Given {
+        async fn get(&self, _: &str, _: &str, _: &str) -> Result<Vec<u8>, Unread> {
+            Ok(self.0.lock().unwrap().clone().into_bytes())
+        }
+    }
+    let (mut test, operator) = Test::new().await;
+    let flags: serde_json::Map<String, Value> =
+        (0..201).map(|i| (format!("f{i}"), boolean(true, "on"))).collect();
+    let file = Arc::new(Given(json!({ "flags": flags }).to_string().into()));
+    test.app.files = file.clone();
+    test.router = api::router(test.app.clone());
+    let acme = stranger(&test, &operator, "acme").await;
+    let base = "/projects/acme.web";
+    let path = format!("{base}/git-sources/development");
+    let source = json!({"url": "https://example.com/flags.json"});
+    test.ok(&acme, "PUT", &path, source).await;
+    let sync = format!("{path}/sync");
+    let shown = test.ok(&acme, "POST", &sync, json!({})).await;
+    assert_eq!(shown["problem"], "limit", "{shown}");
+    let flags = format!("{base}/flags");
+    assert_eq!(test.ok(&acme, "GET", &flags, json!({})).await, json!([]));
+    // All or nothing: 200 flags and one that is there already are too many.
+    test.ok(&acme, "POST", &flags, json!({"key": "own", "type": "boolean"})).await;
+    let mut all: serde_json::Map<String, Value> =
+        (0..200).map(|i| (format!("f{i}"), boolean(true, "on"))).collect();
+    *file.0.lock().unwrap() = json!({ "flags": all }).to_string();
+    let shown = test.ok(&acme, "POST", &sync, json!({})).await;
+    assert_eq!(shown["problem"], "limit", "{shown}");
+    assert_eq!(test.ok(&acme, "GET", &flags, json!({})).await.as_array().unwrap().len(), 1);
+    all.retain(|key, _| key == "f0");
+    *file.0.lock().unwrap() = json!({ "flags": all }).to_string();
+    let shown = test.ok(&acme, "POST", &sync, json!({})).await;
+    assert_eq!(shown["problem"], "", "{shown}");
+    // A blocked organization changes nothing.
+    let block = json!({"blocked": true});
+    test.ok(&operator, "PATCH", "/all-organizations/acme", block).await;
+    test.direct.run("update git_sources set content_hash = '', lease_until = 0").await.unwrap();
+    assert!(test.app.db.due_git_sources(i64::MAX, 10).await.unwrap().is_empty());
 }

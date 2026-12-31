@@ -23,6 +23,17 @@ export interface Project {
   running_experiments: number;
 }
 
+export interface GitSource {
+  environment: string;
+  url: string;
+  has_token: boolean;
+  created_by: string;
+  checked_at: string | null;
+  applied_at: string | null;
+  problem: string;
+  flag_problems: { flag: string; code: string }[];
+}
+
 export interface Condition {
   attribute: string;
   operator: string;
