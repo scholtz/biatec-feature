@@ -30,10 +30,33 @@ impl Smtp {
 
 fn failure(error: SmtpError) -> MailError {
     // The text of the server says why, and holds no secret of ours.
+    let answer = std::error::Error::source(&error).map(ToString::to_string).unwrap_or_default();
+    let said = error.to_string();
     match error.is_permanent() {
-        true => MailError::Refused(error.to_string()),
-        false => MailError::Unavailable(error.to_string()),
+        _ if about_the_receiver(&answer) => MailError::Recipient(said),
+        true => MailError::Refused(said),
+        false => MailError::Unavailable(said),
     }
+}
+
+/// By the enhanced status code of RFC 3463 that starts the answer. Only codes that relays do
+/// not also use for the sender or for themselves. Anything else counts against the provider.
+fn about_the_receiver(answer: &str) -> bool {
+    matches!(
+        answer.split_whitespace().next(),
+        Some(
+            "5.1.1"
+                | "5.1.2"
+                | "5.1.3"
+                | "5.1.6"
+                | "5.1.10"
+                | "5.2.1"
+                | "4.1.1"
+                | "4.1.2"
+                | "4.2.0"
+                | "4.2.2"
+        )
+    )
 }
 
 #[async_trait]
@@ -60,5 +83,25 @@ impl Mailer for Smtp {
             )
             .map_err(|error| MailError::Refused(error.to_string()))?;
         self.transport.send(message).await.map(|_| ()).map_err(failure)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusals_of_one_receiver_are_told_apart() {
+        for answer in ["5.1.1 no such user", "4.2.0 greylisted", "4.2.2 mailbox full"] {
+            assert!(about_the_receiver(answer), "{answer}");
+        }
+        for answer in [
+            "5.7.1 Client host [5.2.14.3] blocked",
+            "5.2.252 SendAsDenied",
+            "5.1.7 bad sender",
+            "no such user",
+        ] {
+            assert!(!about_the_receiver(answer), "{answer}");
+        }
     }
 }

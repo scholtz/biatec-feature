@@ -193,7 +193,8 @@ routes! {
         "Tell the operator of the hosted service something. For signed-in people",
         feedback::FeedbackText;
     get "/all-feedback" feedback::all, private,
-        "What people told, those not done first. For the operator";
+        "What people told, those not done first. Filter: limit, 200 without it. For the \
+        operator";
     patch "/all-feedback/{id}" feedback::change, private,
         "Set whether feedback is done. For the operator", feedback::FeedbackChange;
     get "/warehouses" warehouses::list, private,

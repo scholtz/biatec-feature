@@ -11,7 +11,7 @@ use serde_json::Value;
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::auth::OPERATOR;
+use crate::auth::{FAILURE_MINUTES, MAX_FAILURES, OPERATOR};
 use crate::billing::{self, Period, Settings};
 use crate::change::{AuditEntry, audit};
 use crate::config::{AlertMail, AuthConfig};
@@ -27,6 +27,33 @@ const SPIKE_REQUESTS: i64 = 10_000;
 const SPIKE_TIMES: i64 = 5;
 /// The longest subject that the databases index.
 const SUBJECT: usize = 400;
+
+/// Messages in a row that did not leave before the operator is told.
+const MAIL_FAILURES: u32 = 3;
+
+/// How much of the list is searched: those that nobody acknowledged come first.
+const RECENT: i64 = 1000;
+
+#[derive(Default)]
+struct Found(Vec<NewAlert>);
+
+impl Found {
+    fn add(&mut self, kind: &'static str, subject: &str, period: &str, amount: i64) {
+        self.0.push(NewAlert {
+            id: Uuid::new_v4(),
+            kind,
+            subject: cut(subject),
+            period: period.to_owned(),
+            amount,
+        });
+    }
+}
+
+fn log_failed<T>(what: &str, result: Result<T, impl std::fmt::Display>) {
+    if let Err(error) = result {
+        warn!(%error, what, "alerts are not checked");
+    }
+}
 
 pub struct Watcher {
     pub db: Arc<dyn Database>,
@@ -54,36 +81,56 @@ impl Watcher {
 
     /// Looks once, and returns how many alerts are new.
     pub async fn check(&self) -> Result<usize> {
-        self.db.forget_old_alerts().await?;
-        self.db.forget_old_feedback().await?;
-        let found = self.find().await?;
+        log_failed("old alerts", self.db.forget_old_alerts().await);
+        log_failed("old feedback", self.db.forget_old_feedback().await);
+        let found = self.find().await;
         let new = self.raise(found).await?;
         self.send(&new).await;
         Ok(new.len())
     }
 
-    async fn find(&self) -> Result<Vec<NewAlert>> {
-        let mut found = Vec::new();
-        let mut add = |kind, subject: &str, period: &str, amount| {
-            found.push(NewAlert {
-                id: Uuid::new_v4(),
-                kind,
-                subject: cut(subject),
-                period: period.to_owned(),
-                amount,
-            });
-        };
-        let today = billing::today(&*self.clock);
-        let month = Period::of(today);
-        let (first, end) = (billing::day(month.first_day()), billing::day(month.end()));
-        let shown = month.to_string();
-        let organizations = self.db.all_organizations().await?;
+    /// Every kind is looked for on its own: one that fails does not stop the others.
+    async fn find(&self) -> Vec<NewAlert> {
+        let mut found = Found::default();
+        log_failed("organization creators", self.creators(&mut found).await);
+        log_failed("request spikes", self.spikes(&mut found).await);
+        log_failed("usage", self.usage(&mut found).await);
+        log_failed("invoices", self.invoices(&mut found).await);
+        log_failed("edges", self.edges(&mut found).await);
+        log_failed("webhooks", self.webhooks(&mut found).await);
+        log_failed("sign-up", self.sign_up(&mut found).await);
+        log_failed("failed sign-ins", self.sign_ins(&mut found).await);
+        let failed = self.mailer.failures();
+        if failed >= MAIL_FAILURES {
+            found.add("mail_failing", OPERATOR, &self.day(0), i64::from(failed));
+        }
+        found.0
+    }
 
+    /// The day this many days ago.
+    fn day(&self, back: i64) -> String {
+        billing::day(billing::today(&*self.clock).saturating_sub(time::Duration::days(back)))
+    }
+
+    fn month(&self) -> Period {
+        Period::of(billing::today(&*self.clock))
+    }
+
+    async fn creators(&self, found: &mut Found) -> Result<()> {
+        let month = self.month();
+        let first = billing::day(month.first_day());
+        let shown = month.to_string();
         for creator in self.db.organization_creators(&first, MANY_ORGANIZATIONS).await? {
             let person = format!("{} ({})", creator.username, creator.provider);
-            add("organizations_created", &person, &shown, creator.created);
+            found.add("organizations_created", &person, &shown, creator.created);
         }
+        Ok(())
+    }
 
+    async fn spikes(&self, found: &mut Found) -> Result<()> {
+        let organizations = self.db.all_organizations().await?;
+        // Read once: midnight can pass between the questions.
+        let today = billing::today(&*self.clock);
         let day = |back: i64| billing::day(today.saturating_sub(time::Duration::days(back)));
         let yesterday = self.db.requests_by_organization(&day(1), &day(0)).await?;
         let week: BTreeMap<String, i64> = self
@@ -99,11 +146,19 @@ impl Watcher {
             if existing.contains(row.organization.as_str())
                 && row.count > SPIKE_REQUESTS.max(usual.saturating_mul(SPIKE_TIMES))
             {
-                add("request_spike", &row.organization, &day(1), row.count);
+                found.add("request_spike", &row.organization, &day(1), row.count);
             }
         }
+        Ok(())
+    }
 
+    async fn usage(&self, found: &mut Found) -> Result<()> {
         if let Some(settings) = &self.settings {
+            let month = self.month();
+            let (first, end) = (billing::day(month.first_day()), billing::day(month.end()));
+            let shown = month.to_string();
+            let organizations = self.db.all_organizations().await?;
+            let existing: BTreeSet<&str> = organizations.iter().map(|o| o.key.as_str()).collect();
             let free = billing::prices_of(&*self.db, settings, month).await?.free;
             let stopped: BTreeSet<String> = self
                 .db
@@ -120,12 +175,19 @@ impl Watcher {
                     && row.count > free
                     && self.db.account(name).await?.is_none()
                 {
-                    add("over_free", name, &shown, row.count);
+                    found.add("over_free", name, &shown, row.count);
                 }
             }
             for organization in &stopped {
-                add("evaluations_stopped", organization, &shown, 0);
+                found.add("evaluations_stopped", organization, &shown, 0);
             }
+        }
+        Ok(())
+    }
+
+    async fn invoices(&self, found: &mut Found) -> Result<()> {
+        if self.settings.is_some() {
+            let today = self.day(0);
             let invoices = self.db.all_invoices().await?;
             let credited: BTreeSet<i64> =
                 invoices.iter().map(|i| i.corrects).filter(|n| *n != 0).collect();
@@ -133,21 +195,25 @@ impl Watcher {
                 if invoice.corrects == 0
                     && invoice.paid_on.is_empty()
                     && !credited.contains(&invoice.number)
-                    && invoice.due_on < day(0)
+                    && invoice.due_on < today
                 {
                     let number = invoice.number.to_string();
-                    add("invoice_overdue", &number, "", invoice.amount_cents);
+                    found.add("invoice_overdue", &number, "", invoice.amount_cents);
                 }
             }
         }
+        Ok(())
+    }
 
-        // An environment whose edges all stopped calling.
+    /// An environment whose edges all stopped calling, and edges that report an error.
+    async fn edges(&self, found: &mut Found) -> Result<()> {
+        let day = |back: i64| self.day(back);
         let mut environments: BTreeMap<String, bool> = BTreeMap::new();
         for edge in self.db.edges().await? {
             *environments.entry(edge.environment.clone()).or_default() |= edge.online;
             if edge.online && !edge.last_error.is_empty() {
                 let subject = format!("{}/{}", edge.environment, edge.instance_id);
-                add("edge_error", &subject, &day(0), 0);
+                found.add("edge_error", &subject, &day(0), 0);
             }
         }
         let offline: BTreeSet<String> =
@@ -157,10 +223,14 @@ impl Watcher {
             offline.clone(),
         );
         for environment in offline.intersection(&before) {
-            add("edges_offline", environment, &day(0), 0);
+            found.add("edges_offline", environment, &day(0), 0);
         }
+        Ok(())
+    }
 
-        // Turned off because its deliveries kept failing.
+    /// Turned off because its deliveries kept failing.
+    async fn webhooks(&self, found: &mut Found) -> Result<()> {
+        let organizations = self.db.all_organizations().await?;
         for organization in &organizations {
             for webhook in self.db.webhooks(&organization.key).await? {
                 if let (false, Some(since)) = (webhook.enabled, webhook.failing_since) {
@@ -169,17 +239,47 @@ impl Watcher {
                     // Names of webhooks need not differ.
                     let id = webhook.id.simple().to_string();
                     let subject = format!("{}/{} ({})", organization.key, webhook.name, &id[24..]);
-                    add("webhook_disabled", &subject, since, 0);
+                    found.add("webhook_disabled", &subject, since, 0);
                 }
             }
         }
+        Ok(())
+    }
 
+    async fn sign_up(&self, found: &mut Found) -> Result<()> {
+        let organizations = self.db.all_organizations().await?;
         let count = i64::try_from(organizations.len()).unwrap_or(i64::MAX);
         let most = self.auth.max_organizations;
         if self.auth.sign_up && count.saturating_mul(5) >= most.saturating_mul(4) {
-            add("sign_up_nearly_full", OPERATOR, &shown, count);
+            found.add("sign_up_nearly_full", OPERATOR, &self.month().to_string(), count);
         }
-        Ok(found)
+        Ok(())
+    }
+
+    /// Accounts that are refused for a while, after too many wrong passwords. Their names are
+    /// not told: somebody may have typed a password in that field.
+    async fn sign_ins(&self, found: &mut Found) -> Result<()> {
+        let locked = self.db.locked_sign_ins(FAILURE_MINUTES, MAX_FAILURES).await?;
+        if locked > 0 {
+            // A far larger attack later in the day is told again.
+            let tiers = [OPERATOR, "10+", "100+"];
+            let tier = match locked {
+                100.. => 2,
+                10.. => 1,
+                _ => 0,
+            };
+            let today = self.day(0);
+            // Not a smaller one once a larger one was told, while the attack ends.
+            let told = self.db.alerts(RECENT).await?.into_iter().any(|a| {
+                a.kind == "sign_in_failures"
+                    && a.period == today
+                    && tiers[tier + 1..].contains(&a.subject.as_str())
+            });
+            if !told {
+                found.add("sign_in_failures", tiers[tier], &today, locked);
+            }
+        }
+        Ok(())
     }
 
     /// Stores those that are new, each with an entry in the log of the operator, which is

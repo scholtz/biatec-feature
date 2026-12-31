@@ -104,7 +104,15 @@ const about = (a: Alert) => {
 
 interface Told { id: string; organization: string; name: string; page: string; message: string; status: 'new' | 'done'; created_at: string }
 const feedback = ref<Told[]>();
-const loadFeedback = () => attempt(async () => (feedback.value = await getNew<Told>('/all-feedback')));
+/** The server lists this many at first. */
+const PAGE = 200;
+const listed = ref(PAGE);
+const feedbackUpTo = async (limit: number) => {
+  feedback.value = await getNew<Told>(`/all-feedback?limit=${limit}`);
+  listed.value = limit;
+};
+const loadFeedback = () => attempt(() => feedbackUpTo(listed.value));
+const moreFeedback = () => once(() => feedbackUpTo(listed.value + PAGE));
 function mark(told: Told) {
   void once(async () => {
     try {
@@ -168,6 +176,7 @@ const tiles = computed(() => {
         <button :disabled="busy" @click="mark(x)">{{ x.status === 'new' ? t('feedback.done') : t('feedback.reopen') }}</button>
       </li>
     </ul>
+    <div v-if="feedback.length >= listed"><button :disabled="busy" @click="moreFeedback">{{ t('feedback.older') }}</button></div>
   </section>
   <label class="month">{{ t('billing.period') }}<input v-model="period" type="month" min="2000-01" required @change="load" /></label>
   <template v-if="overview">

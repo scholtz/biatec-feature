@@ -320,8 +320,10 @@ Every ten minutes each replica looks for these, and each is noted only once for 
 | Edges offline | an environment has edges and none is online at two checks in a row | environment and day |
 | Webhook turned off | after failures | webhook and day |
 | Sign-up nearly full | sign-up is on and 80% of `MAX_ORGANIZATIONS` exist | month |
+| Accounts locked | sign-in names are refused for a while after too many wrong passwords; the names are not told | day, and again from 10 and 100 names |
+| E-mail not delivered | 3 messages in a row did not leave within an hour of each other, as the replica saw it; refused receivers do not count | day |
 
-A new alert is listed under **Oversight** until and after somebody acknowledges it, is an entry `alert.raise` in the audit log of the operator, so webhooks of the operator hear of it, and, with `ALERT_EMAIL`, is sent by e-mail, several in one message. Failures to send e-mail and failed sign-ins raise no alert.
+A new alert is listed under **Oversight** until and after somebody acknowledges it, is an entry `alert.raise` in the audit log of the operator, so webhooks of the operator hear of it, and, with `ALERT_EMAIL`, is sent by e-mail, several in one message.
 
 Where others sign up (`SIGN_UP=true`), signed-in people send **feedback** from the GUI: up to 2,000 characters and 5 messages in 24 hours. The operator reads it under Oversight, as plain text, and marks it done; it is deleted after 400 days.
 

@@ -34,6 +34,9 @@ pub trait Accounts: Send + Sync {
 
     async fn sign_in_failed(&self, username: &str) -> Result<()>;
 
+    /// How many names had at least `failures` failed sign-ins within the last `minutes`.
+    async fn locked_sign_ins(&self, minutes: i32, failures: i64) -> Result<i64>;
+
     /// The id and the hash of the password.
     async fn local_account(&self, username: &str) -> Result<Option<(Uuid, Option<String>)>>;
 

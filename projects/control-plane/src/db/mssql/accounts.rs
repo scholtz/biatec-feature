@@ -77,6 +77,13 @@ impl Accounts for SqlServer {
         count.bind(Text(username)).bind(minutes).one(&mut self.connection().await?).await
     }
 
+    async fn locked_sign_ins(&self, minutes: i32, failures: i64) -> Result<i64> {
+        let count = sql("select count_big(*) from (select username_hash from login_failures
+             where at > dateadd(minute, -@P1, sysutcdatetime())
+             group by username_hash having count_big(*) >= @P2) as locked");
+        count.bind(minutes).bind(failures).one(&mut self.connection().await?).await
+    }
+
     async fn sign_in_failed(&self, username: &str) -> Result<()> {
         let query = sql("insert into login_failures (username) values (@P1)");
         query.bind(Text(username)).run(&mut self.connection().await?).await?;

@@ -50,8 +50,8 @@ pub const ORGANIZATION_HEADER: &str = "x-biatec-organization";
 /// self-hosted installation.
 pub const OPERATOR: &str = "default";
 const SESSION_HOURS: i32 = 12;
-const MAX_FAILURES: i64 = 10;
-const FAILURE_MINUTES: i32 = 15;
+pub(crate) const MAX_FAILURES: i64 = 10;
+pub(crate) const FAILURE_MINUTES: i32 = 15;
 /// Characters. Longer than an email address or the name of a directory entry, and short
 /// enough for the index of every database.
 pub const LONGEST_NAME: usize = 400;

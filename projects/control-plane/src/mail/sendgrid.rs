@@ -67,6 +67,8 @@ impl Mailer for SendGrid {
         // Limits and failures of the service pass, a wrong key or message does not.
         match status.as_u16() {
             429 | 500..=599 => Err(MailError::Unavailable(format!("{status}: {said}"))),
+            // The message itself, and of it only the receiver changes from one to the next.
+            400 => Err(MailError::Recipient(format!("{status}: {said}"))),
             _ => Err(MailError::Refused(format!("{status}: {said}"))),
         }
     }

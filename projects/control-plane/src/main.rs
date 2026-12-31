@@ -86,7 +86,7 @@ async fn main() -> Result<()> {
             google: Default::default(),
             targets: config.webhook_targets,
         }),
-        mailer: mail::build(config.mail).context("MAIL_PROVIDER")?,
+        mailer: Arc::new(mail::Watched::new(mail::build(config.mail).context("MAIL_PROVIDER")?)),
         billing: config.billing.map(Arc::new),
     };
     let enforcer =

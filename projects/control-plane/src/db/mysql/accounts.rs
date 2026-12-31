@@ -84,6 +84,15 @@ impl Accounts for MySql {
         Ok(count.bind(username).bind(minutes).fetch_one(&self.pool).await?)
     }
 
+    async fn locked_sign_ins(&self, minutes: i32, failures: i64) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count(*) from (select username from login_failures
+                 where at > now(6) - interval ? minute
+                 group by username having count(*) >= ?) as locked",
+        );
+        Ok(count.bind(minutes).bind(failures).fetch_one(&self.pool).await?)
+    }
+
     async fn sign_in_failed(&self, username: &str) -> Result<()> {
         sqlx::query("insert into login_failures (username) values (?)")
             .bind(username)

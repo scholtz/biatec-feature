@@ -83,6 +83,15 @@ impl Accounts for Postgres {
         Ok(count.bind(username).bind(minutes).fetch_one(&self.pool).await?)
     }
 
+    async fn locked_sign_ins(&self, minutes: i32, failures: i64) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count(*) from (select username from login_failures
+                 where at > now() - make_interval(mins => $1)
+                 group by username having count(*) >= $2) as locked",
+        );
+        Ok(count.bind(minutes).bind(failures).fetch_one(&self.pool).await?)
+    }
+
     async fn sign_in_failed(&self, username: &str) -> Result<()> {
         sqlx::query("insert into login_failures (username) values ($1)")
             .bind(username)
