@@ -47,8 +47,10 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
 
 CREATE OR REPLACE VIEW my_dataset.biatec_exposures_once AS
 SELECT * FROM my_dataset.biatec_exposures
--- By the row alone: a late report can move the first exposure to an earlier day.
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
+-- By the row alone: a late report can move the first exposure to an earlier day. A unit that
+-- was ever seen with two variants stays so, also when it is seen anew after its row here
+-- was removed with age.
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY multiple DESC, `at`, sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_events_once AS
 SELECT * FROM my_dataset.biatec_events
