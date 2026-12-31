@@ -17,6 +17,7 @@ mod error;
 mod experiments;
 mod feedback;
 mod flags;
+mod git_sources;
 mod groups;
 mod housekeeping;
 mod installation;
@@ -68,6 +69,9 @@ pub use experiments::{
 };
 pub use feedback::{Feedback, FeedbackChanges, FeedbackRecord, NewFeedback};
 pub use flags::{FlagRecord, Flags, SegmentRecord, StoredConfig};
+pub use git_sources::{
+    GitSourceApplied, GitSourceChanges, GitSourceRecord, GitSourceSettings, GitSources,
+};
 pub use groups::{
     GroupKey, GroupProvisioning, GroupToProvision, ProvisionedGroup, ProvisionedGroups,
     ProvisionedMember,
@@ -115,6 +119,7 @@ pub trait Database:
     + Billing
     + Catalog
     + Feedback
+    + GitSources
     + Housekeeping
     + MailTemplates
     + Metering
@@ -153,6 +158,7 @@ pub trait Transaction:
     + Experiments
     + FeedbackChanges
     + Flags
+    + GitSourceChanges
     + GroupProvisioning
     + Keys
     + Organizations

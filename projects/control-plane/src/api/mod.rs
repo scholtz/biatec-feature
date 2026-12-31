@@ -8,7 +8,8 @@ mod billing;
 mod experiments;
 mod feedback;
 mod flags;
-pub(crate) use flags::scope;
+mod git_sources;
+pub(crate) use flags::{FlagdFlag, read_flagd, scope, shared_metadata};
 mod installation;
 mod mail;
 mod mcp;
@@ -269,6 +270,15 @@ routes! {
     post "/projects/{project}/import/flagd" flags::import_flagd, private,
         "Import flags from a flagd definition", flags::FlagdImport;
 
+    get "/projects/{project}/git-sources" git_sources::list, private,
+        "Flag files that environments of the project follow";
+    put "/projects/{project}/git-sources/{environment}" git_sources::save, private,
+        "Let an environment follow a flag file", git_sources::NewGitSource;
+    delete "/projects/{project}/git-sources/{environment}" git_sources::delete, private,
+        "Stop following a flag file. Flags stay as they are";
+    post "/projects/{project}/git-sources/{environment}/sync" git_sources::sync, private,
+        "Read and apply the flag file now, also when it has not changed";
+
     get "/projects/{project}/segments" flags::segments, private, "List segments";
     put "/projects/{project}/segments/{segment}" flags::save_segment, private,
         "Create or replace a segment. Query: version, 0 to create", Segment;
@@ -402,7 +412,7 @@ pub fn document() -> Value {
         let mut operation = json!({
             "summary": route.summary,
             "tags": [route.path.split('/').rfind(|p| !p.starts_with('{') && !p.is_empty()
-                && !["approve", "reject", "start", "stop", "kill", "test"].contains(p))],
+                && !["approve", "reject", "start", "stop", "kill", "test", "sync"].contains(p))],
             "parameters": parameters,
             "responses": {
                 "2XX": { "description": "Success" },

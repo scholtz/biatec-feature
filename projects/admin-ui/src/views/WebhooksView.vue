@@ -39,6 +39,7 @@ const labels = computed((): Record<string, string> => ({
   organization: t('organization.title'),
   alert: t('alerts.title'),
   warehouse: t('export.title'),
+  git_source: t('git.title'),
 }));
 const stored = computed(() => (editing.value === 'new' ? null : editing.value));
 const label = (event: string) => labels.value[event] ?? event;

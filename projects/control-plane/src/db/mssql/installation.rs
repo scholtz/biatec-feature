@@ -79,6 +79,7 @@ impl Environments for Session {
             "delete from flag_configs where environment = @P1",
             "delete from sdk_keys where environment = @P1",
             "delete from snapshots where environment = @P1",
+            "delete from git_sources where environment = @P1",
             "delete from edges where environment = @P1",
         ] {
             sql(query).bind(key).run(&mut self.db).await?;

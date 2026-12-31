@@ -11,6 +11,7 @@ use biatec_control_plane::{
     api,
     billing::{Enforcer, Issuer},
     config::{Config, ProviderConfig, signer_from_env},
+    git_source::{self, Syncer},
     grpc::SyncApi,
     hub::Hub,
     internal, logging, mail,
@@ -86,6 +87,7 @@ async fn main() -> Result<()> {
             google: Default::default(),
             targets: config.webhook_targets,
         }),
+        files: Arc::new(git_source::Http { targets: config.webhook_targets }),
         mailer: Arc::new(mail::Watched::new(mail::build(config.mail).context("MAIL_PROVIDER")?)),
         billing: config.billing.map(Arc::new),
     };
@@ -109,6 +111,8 @@ async fn main() -> Result<()> {
     let exporter =
         Exporter { db: db.clone(), connect: app.warehouses.clone(), clock: app.clock.clone() };
     background.spawn(Arc::new(exporter).run());
+    let syncer = Syncer { db: db.clone(), clock: app.clock.clone(), files: app.files.clone() };
+    background.spawn(Arc::new(syncer).run());
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {
         let stop = stop.clone();
