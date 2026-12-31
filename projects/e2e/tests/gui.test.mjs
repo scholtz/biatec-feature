@@ -548,4 +548,17 @@ test('every language, with errors of the server', async () => {
   await page.evaluate(() => localStorage.removeItem('biatec-language'));
 });
 
+test('the operator oversees the organizations of the installation', async () => {
+  // The test before may have left the size of a phone, where the links are behind a menu.
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Oversight', exact: true }).click();
+  await page.getByRole('heading', { name: 'Oversight', exact: true }).waitFor();
+  const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Details' }) }).filter({ hasText: 'default' });
+  await row.getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('heading', { name: 'default', exact: true }).waitFor();
+  await page.getByText('Role assigned').first().waitFor();
+  await picture('oversight');
+});
+
 test('the browser reported no errors', () => assert.deepEqual(problems, []));
