@@ -282,7 +282,7 @@ The Helm releases have the names of the charts. If the website is already instal
 
 **What the deployment prepares.** `scripts/prepare.sh` makes what is missing in the namespace. It replaces only the two values that come from the GitHub environment:
 
-- PostgreSQL from `deploy/database.yaml` with the password `DATABASE_PASSWORD`, and a dump every night on a second volume (the last 14 stay). Both volumes are in the cluster: copy the dumps elsewhere before you depend on the data.
+- PostgreSQL from `deploy/database.yaml` with the password `DATABASE_PASSWORD`, and a dump every night on a second volume (the last 14 stay). Both volumes are in the cluster: copy the dumps elsewhere before you depend on the data. The image is pinned by version and digest: for a security release of PostgreSQL, change both in `deploy/database.yaml`.
 - The secret `biatec-feature` with `DATABASE_URL` and the password of the user `admin`. Read it with `kubectl -n <namespace> get secret biatec-feature -o jsonpath='{.data.BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d`. To use a database of your own, put its address into `DATABASE_URL`, before the first deployment or later: the deployment then leaves the database alone, and does not remove one that it has installed.
 - A key for every edge, in a secret with the name of the release. It signs in as `admin` for that, so once you have changed that password in the GUI, create the key of a new edge there.
 
