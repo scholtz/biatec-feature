@@ -27,6 +27,7 @@ pub trait Webhooks: Subscribers {
     async fn update_webhook(&mut self, id: Uuid, webhook: &WebhookSettings<'_>) -> Result<()>;
     /// Also deletes its deliveries.
     async fn delete_webhook(&mut self, id: Uuid) -> Result<()>;
+    /// Turns it off after failures: `failing_since` stays, or says when.
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()>;
     /// Does not send what is waiting. A change that has not ended yet can still add more.
     async fn drop_deliveries(&mut self, webhook: Uuid) -> Result<()>;

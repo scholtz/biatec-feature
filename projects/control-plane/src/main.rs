@@ -98,6 +98,7 @@ async fn main() -> Result<()> {
         mailer: app.mailer.clone(),
         clock: app.clock.clone(),
         mail: config.alerts.clone(),
+        offline: Default::default(),
     };
     background.spawn(Arc::new(watcher).run());
     let stop = shutdown_signal();

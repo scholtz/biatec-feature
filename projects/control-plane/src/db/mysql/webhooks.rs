@@ -94,7 +94,10 @@ impl Webhooks for Session {
     }
 
     async fn disable_webhook(&mut self, id: Uuid) -> Result<()> {
-        let query = sqlx::query("update webhooks set enabled = false, lease = null where id = ?");
+        let query = sqlx::query(
+            "update webhooks set enabled = false, lease = null,
+             failing_since = coalesce(failing_since, current_timestamp(6)) where id = ?",
+        );
         query.bind(id).execute(&mut *self.0).await?;
         Ok(())
     }

@@ -3,7 +3,7 @@
 //! address in `ALERT_EMAIL`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use biatec_proto::clock::Clock;
@@ -35,6 +35,10 @@ pub struct Watcher {
     pub mailer: Arc<dyn Mailer>,
     pub clock: Arc<dyn Clock>,
     pub mail: Option<AlertMail>,
+    /// Environments without an online edge at the last check. An alert is raised when they
+    /// still have none at the next one: after an outage of the control plane or its database
+    /// the edges need a moment to report again.
+    pub offline: Mutex<BTreeSet<String>>,
 }
 
 impl Watcher {
@@ -145,10 +149,14 @@ impl Watcher {
                 add("edge_error", &subject, &day(0), 0);
             }
         }
-        for (environment, online) in environments {
-            if !online {
-                add("edges_offline", &environment, &day(0), 0);
-            }
+        let offline: BTreeSet<String> =
+            environments.into_iter().filter(|(_, online)| !online).map(|(name, _)| name).collect();
+        let before = std::mem::replace(
+            &mut *self.offline.lock().unwrap_or_else(PoisonError::into_inner),
+            offline.clone(),
+        );
+        for environment in offline.intersection(&before) {
+            add("edges_offline", environment, &day(0), 0);
         }
 
         // Turned off because its deliveries kept failing.

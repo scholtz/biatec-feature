@@ -3426,6 +3426,7 @@ async fn the_operator_is_alerted_once() {
             address: "ops@example.com".into(),
             language: "sk".into(),
         }),
+        offline: Default::default(),
     };
     let now = SystemClock.unix();
     let sent = test.mail.sent().len();
@@ -4106,6 +4107,9 @@ async fn a_webhook_that_does_not_work_is_turned_off() {
     assert_eq!(enabled().await, json!(false));
     let waiting = "select count(*) from webhook_deliveries where next_at is not null";
     assert_eq!(test.direct.number(waiting).await, 0);
+    // Also with nothing else waiting it says when it failed, for the operator's alert.
+    let since = test.ok(&acme, "GET", "/webhooks", json!({})).await[0]["failing_since"].clone();
+    assert!(since.is_string(), "{since}");
     let log = test.ok(&acme, "GET", "/audit?limit=1", json!({})).await;
     assert_eq!(
         (&log[0]["action"], &log[0]["actor"]),

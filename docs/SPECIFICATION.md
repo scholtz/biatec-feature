@@ -317,7 +317,7 @@ Every ten minutes one replica at a time looks for these, and notes each once for
 | Evaluations refused | an organization is stopped | organization and month |
 | Invoice overdue | unpaid after the due day, without a credit note | invoice |
 | Edge error | an online edge reports an error | edge and day |
-| Edges offline | an environment has edges and none is online | environment and day |
+| Edges offline | an environment has edges and none is online at two checks in a row | environment and day |
 | Webhook turned off | after failures | webhook and day |
 | Sign-up nearly full | sign-up is on and 80% of `MAX_ORGANIZATIONS` exist | month |
 
