@@ -89,7 +89,8 @@ impl GitSourceChanges for Session {
              using (select @P2 as project, @P3 as environment) as s
              on t.project = s.project and t.environment = s.environment
              when matched then update set url = @P4, token = @P5, author_id = @P6, author = @P7,
-                 content_hash = '', problem = '', lease_until = 0, holder = ''
+                 content_hash = case when t.url = @P4 then t.content_hash else '' end,
+                 problem = '', lease_until = 0, holder = ''
              when not matched then insert (id, project, environment, url, token, author_id, author)
                  values (@P1, @P2, @P3, @P4, @P5, @P6, @P7);")
         .bind(source.id)

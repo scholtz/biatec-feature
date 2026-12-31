@@ -340,6 +340,10 @@ pub(crate) fn read_flagd(
         .map_err(|e| Message::InvalidJson { detail: e.to_string().into() })?;
     let flag_type = variants.values().next().and_then(FlagType::of);
     let flag_type = flag_type.ok_or(Message::UnknownVariantType)?;
+    // Taken for no targeting, a mistake here would give everyone the default variant.
+    if flag.get("targeting").is_some_and(|t| !t.is_null() && !t.is_object()) {
+        return Err(Message::InvalidJson { detail: "targeting is not an object".into() });
+    }
     let targeting = flag.get("targeting").filter(|t| t.as_object().is_some_and(|t| !t.is_empty()));
     let custom = targeting
         .map(|t| biatec_engine::inline_references(t, evaluators, budget))

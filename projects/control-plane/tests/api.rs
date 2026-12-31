@@ -5925,6 +5925,13 @@ async fn an_environment_follows_a_flag_file() {
     assert_eq!(shown["problem"], "", "{shown}");
     assert!(test.is_on(&admin, "banner", "development").await);
 
+    // Saving again, such as for a new token, keeps what was changed by hand.
+    test.ok(&admin, "POST", kill, json!({})).await;
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url, "token": "another-token"})).await;
+    test.look_again().await;
+    assert!(!test.is_on(&admin, "banner", "development").await);
+    test.ok(&admin, "POST", &format!("{SOURCE}/sync"), json!({})).await;
+
     // A flag that was made by hand is not touched, and one that has left the file is
     // switched off.
     let flag = json!({"key": "manual", "type": "boolean"});
@@ -5995,6 +6002,22 @@ async fn flags_that_cannot_follow_the_file_are_reported() {
     assert!(!test.is_on(&admin, "checkout", "development").await);
     assert_eq!(test.flag(&admin, "checkout").await["variants"], json!({"on": true, "off": false}));
     assert_eq!(repository.asked.lock().unwrap()[0], "");
+
+    // The file can switch off a flag under an experiment. A targeting that is no rule is not
+    // taken for none.
+    let mut listed = boolean(true, "on");
+    listed["targeting"] = json!([true]);
+    let file = json!({"flags": {"tested": boolean(false, "on"), "fine": listed}});
+    repository.serves(200, &file);
+    test.look_again().await;
+    assert!(!test.is_on(&admin, "tested", "development").await);
+    assert!(test.is_on(&admin, "fine", "development").await);
+    let shown = test.source(&admin).await;
+    assert_eq!(
+        shown["flag_problems"],
+        json!([{"flag": "fine", "code": "invalid"}, {"flag": "tested", "code": "experiment"}]),
+        "{shown}"
+    );
 }
 
 #[tokio::test]

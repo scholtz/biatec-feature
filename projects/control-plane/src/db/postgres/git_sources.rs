@@ -72,7 +72,9 @@ impl GitSourceChanges for Session {
              values ($1, $2, $3, $4, $5, $6, $7)
              on conflict (project, environment) do update set url = excluded.url,
                  token = excluded.token, author_id = excluded.author_id, author = excluded.author,
-                 content_hash = '', problem = '', lease_until = 0, holder = ''",
+                 content_hash = case when git_sources.url = excluded.url
+                     then git_sources.content_hash else '' end,
+                 problem = '', lease_until = 0, holder = ''",
         );
         let insert = insert.bind(source.id).bind(source.project).bind(source.environment);
         let insert = insert.bind(source.url).bind(source.token);

@@ -206,6 +206,10 @@ pub async fn sync(
     };
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
+    // The other requests of the organization go on while the file is fetched.
+    if let Some(turn) = &principal.turn {
+        turn.leave();
+    }
     let syncer = Syncer { db: app.db.clone(), clock: app.clock.clone(), files: app.files.clone() };
     syncer.sync(&source).await?;
     let sources = app.db.git_sources(&project).await?;

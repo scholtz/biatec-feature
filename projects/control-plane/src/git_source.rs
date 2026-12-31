@@ -348,6 +348,15 @@ async fn plan(
             && (current.fallthrough != read.config.fallthrough || read.config.custom.is_some())
             && tx.running_with(project, key, Some(environment)).await?.is_some();
         if locked {
+            // Switching off stays possible, as by hand.
+            if !read.config.enabled && current.enabled {
+                let mut config = current;
+                config.enabled = false;
+                let (flag, environment) = (key.clone(), environment.to_owned());
+                let change = Change::FlagConfig { flag, environment, config, version };
+                plan.changes.push(change);
+                plan.managed.insert(key.clone());
+            }
             problem(key, "experiment");
             continue;
         }

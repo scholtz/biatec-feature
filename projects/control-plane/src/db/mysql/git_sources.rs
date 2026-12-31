@@ -71,9 +71,11 @@ impl GitSourceChanges for Session {
             "insert into git_sources (id, project, environment, url, token, author_id, author,
                  managed, flag_problems)
              values (?, ?, ?, ?, ?, ?, ?, '[]', '[]')
-             as new on duplicate key update url = new.url, token = new.token,
+             as new on duplicate key update
+                 content_hash = if(git_sources.url = new.url, git_sources.content_hash, ''),
+                 url = new.url, token = new.token,
                  author_id = new.author_id, author = new.author,
-                 content_hash = '', problem = '', lease_until = 0, holder = ''",
+                 problem = '', lease_until = 0, holder = ''",
         );
         let insert = insert.bind(source.id).bind(source.project).bind(source.environment);
         let insert = insert.bind(source.url).bind(source.token);
