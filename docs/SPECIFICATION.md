@@ -305,6 +305,24 @@ The control plane sends messages by e-mail, for now invitations: an administrato
 - The link points to `PUBLIC_URL` and carries the secret after `#`, so it is in no server log.
 - Every message ends with a line that the organization cannot change: who sent it, and that the text is the organization's. A new organization sends no mail in its first 24 hours. An organization sends at most 20 messages a day (the operator's own organization has no limit), counted in the audit log as `mail`.
 
+### 4.16 Oversight and alerts
+
+Every ten minutes one replica at a time looks for these, and notes each once for its subject and period, for 400 days:
+
+| Alert | When | Once per |
+|---|---|---|
+| Many organizations | a person created 3 or more in the month | person and month |
+| Request spike | yesterday more than 10,000 requests and more than 5 times the average of the 7 days before | organization and day |
+| Free requests passed | billing is on and there are no billing details | organization and month |
+| Evaluations refused | an organization is stopped | organization and month |
+| Invoice overdue | unpaid after the due day, without a credit note | invoice |
+| Edge error | an online edge reports an error | edge and day |
+| Edges offline | an environment has edges and none is online | environment and day |
+| Webhook turned off | after failures | webhook and day |
+| Sign-up nearly full | sign-up is on and 80% of `MAX_ORGANIZATIONS` exist | month |
+
+A new alert is listed under **Oversight** until and after somebody acknowledges it, is an entry `alert.raise` in the audit log of the operator, so webhooks of the operator hear of it, and, with `ALERT_EMAIL`, is sent by e-mail, several in one message. Failures to send e-mail and failed sign-ins raise no alert.
+
 ### 4.15 Billing
 
 The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.

@@ -6,7 +6,9 @@ use axum::Router;
 use biatec_control_plane::auth::{Providers, github::Github, ldap::Ldap, oidc::Oidc};
 use biatec_control_plane::db::{self, Database};
 use biatec_control_plane::{
-    App, api,
+    App,
+    alerts::Watcher,
+    api,
     billing::{Enforcer, Issuer},
     config::{Config, ProviderConfig, signer_from_env},
     grpc::SyncApi,
@@ -89,6 +91,15 @@ async fn main() -> Result<()> {
         let issuer = Issuer { db: db.clone(), settings, clock: app.clock.clone() };
         background.spawn(Arc::new(issuer).run());
     }
+    let watcher = Watcher {
+        db: db.clone(),
+        settings: app.billing.clone(),
+        auth: app.auth.clone(),
+        mailer: app.mailer.clone(),
+        clock: app.clock.clone(),
+        mail: config.alerts.clone(),
+    };
+    background.spawn(Arc::new(watcher).run());
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {
         let stop = stop.clone();

@@ -735,5 +735,19 @@
   "oversight.activity": "Recent activity",
   "action.organization.delete": "Organization deleted",
   "action.organization.block": "Organization blocked",
-  "action.organization.allow": "Organization allowed"
+  "action.organization.allow": "Organization allowed",
+  "alerts.title": "Alerts",
+  "alerts.acknowledge": "Acknowledge",
+  "alerts.acknowledged": "Acknowledged",
+  "alerts.none": "Nothing needs attention.",
+  "action.alert.raise": "Alert raised",
+  "alerts.organizations_created": "One person created many organizations",
+  "alerts.request_spike": "Unusually many requests in a day",
+  "alerts.over_free": "Free requests passed without billing details",
+  "alerts.evaluations_stopped": "Evaluations refused",
+  "alerts.invoice_overdue": "Invoice overdue",
+  "alerts.edge_error": "An edge reports an error",
+  "alerts.edges_offline": "No edge is online",
+  "alerts.webhook_disabled": "Webhook turned off after failures",
+  "alerts.sign_up_nearly_full": "Sign-up is nearly full"
 }

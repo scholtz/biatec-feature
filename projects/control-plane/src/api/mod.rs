@@ -187,6 +187,10 @@ routes! {
     get "/operator/overview" operator::overview, private,
         "Requests of a month that were free and billed, by organization, and what was \
          invoiced and paid. Filter: period, such as 2027-01. For the operator";
+    get "/operator/alerts" operator::alerts, private,
+        "What needs attention, those that nobody acknowledged first. For the operator";
+    post "/operator/alerts/{id}/acknowledge" operator::acknowledge, private,
+        "Note that an alert was seen. For the operator";
     get "/operator/activity" operator::activity, private,
         "Who did what lately in all organizations. Filter: before. For the operator";
 

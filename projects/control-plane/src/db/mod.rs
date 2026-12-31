@@ -9,6 +9,7 @@
 
 mod access;
 mod accounts;
+mod alerts;
 mod billing;
 mod catalog;
 mod driver;
@@ -46,6 +47,7 @@ pub use access::{
     Access, NewInvitation, NewRole, NewToken, OpenInvitation, RoleRecord, StoredToken,
 };
 pub use accounts::{Accounts, GrantRecord, NewIdentity, SessionHolder, TokenHolder};
+pub use alerts::{AlertChanges, AlertRecord, Alerts, Creator, NewAlert};
 use async_trait::async_trait;
 pub use billing::{
     AccountRecord, Billing, BillingChanges, Counted, DayRequests, InvoiceRecord, NewInvoice, Stop,
@@ -102,6 +104,7 @@ pub use webhooks::{
 #[async_trait]
 pub trait Database:
     Accounts
+    + Alerts
     + Billing
     + Catalog
     + Housekeeping
@@ -133,6 +136,7 @@ pub trait UnitOfWork: Send {
 pub trait Transaction:
     UnitOfWork
     + Access
+    + AlertChanges
     + AuditLog
     + BillingChanges
     + ChangeRequests

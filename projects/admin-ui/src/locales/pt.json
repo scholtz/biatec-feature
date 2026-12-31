@@ -735,5 +735,19 @@
   "oversight.activity": "Atividade recente",
   "action.organization.delete": "Organização eliminada",
   "action.organization.block": "Organização bloqueada",
-  "action.organization.allow": "Organização permitida"
+  "action.organization.allow": "Organização permitida",
+  "alerts.title": "Alertas",
+  "alerts.acknowledge": "Confirmar",
+  "alerts.acknowledged": "Confirmado",
+  "alerts.none": "Nada precisa de atenção.",
+  "action.alert.raise": "Alerta criado",
+  "alerts.organizations_created": "Uma pessoa criou muitas organizações",
+  "alerts.request_spike": "Número invulgar de pedidos num dia",
+  "alerts.over_free": "Quota gratuita ultrapassada sem dados de faturação",
+  "alerts.evaluations_stopped": "Avaliações recusadas",
+  "alerts.invoice_overdue": "Fatura em atraso",
+  "alerts.edge_error": "Um edge comunica um erro",
+  "alerts.edges_offline": "Nenhum edge está online",
+  "alerts.webhook_disabled": "Webhook desativado após falhas",
+  "alerts.sign_up_nearly_full": "As inscrições estão quase cheias"
 }

@@ -730,5 +730,19 @@
   "oversight.activity": "최근 활동",
   "action.organization.delete": "조직 삭제됨",
   "action.organization.block": "조직 차단됨",
-  "action.organization.allow": "조직 허용됨"
+  "action.organization.allow": "조직 허용됨",
+  "alerts.title": "알림",
+  "alerts.acknowledge": "확인",
+  "alerts.acknowledged": "확인됨",
+  "alerts.none": "주의가 필요한 항목이 없습니다.",
+  "action.alert.raise": "알림 발생",
+  "alerts.organizations_created": "한 사람이 많은 조직을 만들었습니다",
+  "alerts.request_spike": "하루 요청 수가 비정상적으로 많습니다",
+  "alerts.over_free": "청구 정보 없이 무료 한도를 초과했습니다",
+  "alerts.evaluations_stopped": "평가 거부 중",
+  "alerts.invoice_overdue": "연체된 청구서",
+  "alerts.edge_error": "에지가 오류를 보고합니다",
+  "alerts.edges_offline": "온라인 에지가 없습니다",
+  "alerts.webhook_disabled": "실패가 반복되어 Webhook이 꺼졌습니다",
+  "alerts.sign_up_nearly_full": "가입 한도가 거의 찼습니다"
 }

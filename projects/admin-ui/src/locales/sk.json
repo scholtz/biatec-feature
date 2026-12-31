@@ -740,5 +740,19 @@
   "oversight.activity": "Posledná aktivita",
   "action.organization.delete": "Organizácia vymazaná",
   "action.organization.block": "Organizácia zablokovaná",
-  "action.organization.allow": "Organizácia povolená"
+  "action.organization.allow": "Organizácia povolená",
+  "alerts.title": "Upozornenia",
+  "alerts.acknowledge": "Potvrdiť",
+  "alerts.acknowledged": "Potvrdené",
+  "alerts.none": "Nič nevyžaduje pozornosť.",
+  "action.alert.raise": "Vzniklo upozornenie",
+  "alerts.organizations_created": "Jedna osoba vytvorila veľa organizácií",
+  "alerts.request_spike": "Nezvyčajne veľa požiadaviek za deň",
+  "alerts.over_free": "Bezplatné požiadavky prekročené bez fakturačných údajov",
+  "alerts.evaluations_stopped": "Vyhodnocovanie odmietané",
+  "alerts.invoice_overdue": "Faktúra po splatnosti",
+  "alerts.edge_error": "Edge hlási chybu",
+  "alerts.edges_offline": "Žiadny edge nie je online",
+  "alerts.webhook_disabled": "Webhook po chybách vypnutý",
+  "alerts.sign_up_nearly_full": "Registrácia je takmer plná"
 }

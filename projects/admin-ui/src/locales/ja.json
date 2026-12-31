@@ -730,5 +730,19 @@
   "oversight.activity": "最近の操作",
   "action.organization.delete": "組織を削除しました",
   "action.organization.block": "組織をブロックしました",
-  "action.organization.allow": "組織を許可しました"
+  "action.organization.allow": "組織を許可しました",
+  "alerts.title": "アラート",
+  "alerts.acknowledge": "確認済みにする",
+  "alerts.acknowledged": "確認済み",
+  "alerts.none": "対応が必要なものはありません。",
+  "action.alert.raise": "アラートを発行しました",
+  "alerts.organizations_created": "1 人が多数の組織を作成しました",
+  "alerts.request_spike": "1 日のリクエスト数が異常に多いです",
+  "alerts.over_free": "請求先情報なしで無料枠を超えました",
+  "alerts.evaluations_stopped": "評価を拒否中",
+  "alerts.invoice_overdue": "支払期限を過ぎた請求書",
+  "alerts.edge_error": "エッジがエラーを報告しています",
+  "alerts.edges_offline": "オンラインのエッジがありません",
+  "alerts.webhook_disabled": "失敗が続いたため Webhook を停止しました",
+  "alerts.sign_up_nearly_full": "新規登録の上限が近づいています"
 }

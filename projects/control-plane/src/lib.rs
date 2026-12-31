@@ -1,5 +1,6 @@
 //! Management of flags, and distribution of snapshots to edges.
 
+pub mod alerts;
 pub mod api;
 pub mod auth;
 pub mod billing;

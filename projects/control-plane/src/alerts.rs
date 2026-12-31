@@ -1,0 +1,255 @@
+//! Watches the installation for what its operator should look at, notes each condition once
+//! in a list, and tells of it: through the webhooks of the operator, and by e-mail to the
+//! address in `ALERT_EMAIL`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use biatec_proto::clock::Clock;
+use serde_json::Value;
+use tracing::warn;
+use uuid::Uuid;
+
+use crate::auth::OPERATOR;
+use crate::billing::{self, Period, Settings};
+use crate::change::{AuditEntry, audit};
+use crate::config::{AlertMail, AuthConfig};
+use crate::db::{Database, NewAlert, Task};
+use crate::error::Result;
+use crate::mail::{Mail, Mailer};
+
+const EVERY: Duration = Duration::from_secs(600);
+/// A person who created this many organizations in a month is worth a look.
+const MANY_ORGANIZATIONS: i64 = 3;
+/// A day with more requests than this, and several times the usual, is unusual.
+const SPIKE_REQUESTS: i64 = 10_000;
+const SPIKE_TIMES: i64 = 5;
+/// The longest subject that the databases index.
+const SUBJECT: usize = 400;
+
+pub struct Watcher {
+    pub db: Arc<dyn Database>,
+    pub settings: Option<Arc<Settings>>,
+    pub auth: Arc<AuthConfig>,
+    pub mailer: Arc<dyn Mailer>,
+    pub clock: Arc<dyn Clock>,
+    pub mail: Option<AlertMail>,
+}
+
+impl Watcher {
+    /// Safe to run on every replica. Never returns.
+    pub async fn run(self: Arc<Self>) {
+        loop {
+            if let Err(error) = self.check().await {
+                warn!(%error, "alerts are not checked");
+            }
+            tokio::time::sleep(EVERY).await;
+        }
+    }
+
+    /// Looks once, and returns how many alerts are new.
+    pub async fn check(&self) -> Result<usize> {
+        self.db.forget_old_alerts().await?;
+        let found = self.find().await?;
+        let new = self.raise(found).await?;
+        self.send(&new).await;
+        Ok(new.len())
+    }
+
+    async fn find(&self) -> Result<Vec<NewAlert>> {
+        let mut found = Vec::new();
+        let mut add = |kind, subject: &str, period: &str, amount| {
+            found.push(NewAlert {
+                id: Uuid::new_v4(),
+                kind,
+                subject: subject.chars().take(SUBJECT).collect(),
+                period: period.to_owned(),
+                amount,
+            });
+        };
+        let today = billing::today(&*self.clock);
+        let month = Period::of(today);
+        let (first, end) = (billing::day(month.first_day()), billing::day(month.end()));
+        let shown = month.to_string();
+        let organizations = self.db.all_organizations().await?;
+
+        for creator in self.db.organization_creators(&first, MANY_ORGANIZATIONS).await? {
+            let person = format!("{} ({})", creator.username, creator.provider);
+            add("organizations_created", &person, &shown, creator.created);
+        }
+
+        let day = |back: i64| billing::day(today.saturating_sub(time::Duration::days(back)));
+        let yesterday = self.db.requests_by_organization(&day(1), &day(0)).await?;
+        let week: BTreeMap<String, i64> = self
+            .db
+            .requests_by_organization(&day(8), &day(1))
+            .await?
+            .into_iter()
+            .map(|c| (c.organization, c.count))
+            .collect();
+        let existing: BTreeSet<&str> = organizations.iter().map(|o| o.key.as_str()).collect();
+        for row in yesterday {
+            let usual = week.get(&row.organization).copied().unwrap_or(0) / 7;
+            if existing.contains(row.organization.as_str())
+                && row.count > SPIKE_REQUESTS.max(usual.saturating_mul(SPIKE_TIMES))
+            {
+                add("request_spike", &row.organization, &day(1), row.count);
+            }
+        }
+
+        if let Some(settings) = &self.settings {
+            let free = billing::prices_of(&*self.db, settings, month).await?.free;
+            let stopped: BTreeSet<String> = self
+                .db
+                .stopped()
+                .await?
+                .into_iter()
+                .filter(|s| self.clock.unix() < s.until_at)
+                .map(|s| s.organization)
+                .collect();
+            for row in self.db.requests_by_organization(&first, &end).await? {
+                let name = row.organization.as_str();
+                if name != OPERATOR
+                    && existing.contains(name)
+                    && row.count > free
+                    && self.db.account(name).await?.is_none()
+                {
+                    add("over_free", name, &shown, row.count);
+                }
+            }
+            for organization in &stopped {
+                add("evaluations_stopped", organization, &shown, 0);
+            }
+            let invoices = self.db.all_invoices().await?;
+            let credited: BTreeSet<i64> =
+                invoices.iter().map(|i| i.corrects).filter(|n| *n != 0).collect();
+            for invoice in &invoices {
+                if invoice.corrects == 0
+                    && invoice.paid_on.is_empty()
+                    && !credited.contains(&invoice.number)
+                    && invoice.due_on < day(0)
+                {
+                    let number = invoice.number.to_string();
+                    add("invoice_overdue", &number, "", invoice.amount_cents);
+                }
+            }
+        }
+
+        // An environment whose edges all stopped calling.
+        let mut environments: BTreeMap<String, bool> = BTreeMap::new();
+        for edge in self.db.edges().await? {
+            *environments.entry(edge.environment.clone()).or_default() |= edge.online;
+            if edge.online && !edge.last_error.is_empty() {
+                let subject = format!("{}/{}", edge.environment, edge.instance_id);
+                add("edge_error", &subject, &day(0), 0);
+            }
+        }
+        for (environment, online) in environments {
+            if !online {
+                add("edges_offline", &environment, &day(0), 0);
+            }
+        }
+
+        // Turned off because its deliveries kept failing.
+        for organization in &organizations {
+            for webhook in self.db.webhooks(&organization.key).await? {
+                if let (false, Some(since)) = (webhook.enabled, webhook.failing_since) {
+                    let since = serde_json::to_value(since).unwrap_or(Value::Null);
+                    let since = since.as_str().and_then(|s| s.get(..10)).unwrap_or_default();
+                    let subject = format!("{}/{}", organization.key, webhook.name);
+                    add("webhook_disabled", &subject, since, 0);
+                }
+            }
+        }
+
+        let count = i64::try_from(organizations.len()).unwrap_or(i64::MAX);
+        let most = self.auth.max_organizations;
+        if self.auth.sign_up && count >= most.saturating_mul(4) / 5 {
+            add("sign_up_nearly_full", OPERATOR, &shown, count);
+        }
+        Ok(found)
+    }
+
+    /// Stores those that are new, each with an entry in the log of the operator, which is
+    /// what its webhooks are told.
+    async fn raise(&self, found: Vec<NewAlert>) -> Result<Vec<NewAlert>> {
+        let mut new = Vec::new();
+        if found.is_empty() {
+            return Ok(new);
+        }
+        let mut tx = self.db.begin().await?;
+        tx.lock_task(Task::Alerts).await?;
+        for alert in found {
+            if tx.insert_alert(&alert).await? {
+                let target = format!("{} {}", alert.kind, alert.subject);
+                let entry = AuditEntry {
+                    organization: Some(OPERATOR),
+                    actor: "system",
+                    action: "alert.raise",
+                    target: &target,
+                    ..Default::default()
+                };
+                audit(&mut *tx, entry).await?;
+                new.push(alert);
+            }
+        }
+        tx.commit().await?;
+        Ok(new)
+    }
+
+    /// One message with all new alerts. The list in the GUI stays when it cannot be sent.
+    async fn send(&self, new: &[NewAlert]) {
+        let Some(to) = &self.mail else {
+            return;
+        };
+        if new.is_empty() || !self.mailer.enabled() {
+            return;
+        }
+        let link = self.auth.public_url.as_ref().map(|url| format!("{url}/oversight"));
+        let mail = message(to, new, link.as_deref());
+        if let Err(error) = self.mailer.send(&mail).await {
+            warn!(kind = error.class(), "the alerts cannot be sent by e-mail");
+        }
+    }
+}
+
+/// By language: `subject`, `intro` and a text for each kind of alert.
+const TEXTS: &str = include_str!("alerts.json");
+
+/// The text in the language, or in English.
+fn text(language: &str, key: &str) -> String {
+    let texts: Value = serde_json::from_str(TEXTS).unwrap_or(Value::Null);
+    let of = |language: &str| texts[language][key].as_str().map(str::to_owned);
+    of(language).or_else(|| of("en")).unwrap_or_else(|| key.to_owned())
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn message(to: &AlertMail, new: &[NewAlert], link: Option<&str>) -> Mail {
+    let language = to.language.as_str();
+    let lines: Vec<String> = new
+        .iter()
+        // Names come from customers: without line breaks and what would become a link.
+        .map(|a| {
+            let subject: String = a
+                .subject
+                .chars()
+                .map(|c| if c.is_control() || c == '.' || c == ':' { ' ' } else { c })
+                .collect();
+            format!("- {}: {subject}", text(language, a.kind))
+        })
+        .collect();
+    let mut body = format!("{}\n\n{}\n", text(language, "intro"), lines.join("\n"));
+    if let Some(link) = link {
+        body.push_str(&format!("\n{link}\n"));
+    }
+    Mail {
+        to: to.address.clone(),
+        subject: text(language, "subject").replace("{count}", &new.len().to_string()),
+        html: format!("<pre style=\"white-space: pre-wrap\">{}</pre>", escape(&body)),
+        text: body,
+    }
+}
