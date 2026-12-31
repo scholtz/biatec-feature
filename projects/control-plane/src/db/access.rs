@@ -37,6 +37,10 @@ pub trait Access: RoleDefinitions + Send {
     async fn delete_role(&mut self, id: Uuid) -> Result<()>;
 
     async fn insert_token(&mut self, token: &NewToken<'_>) -> Result<()>;
+    /// Whether it still works: not revoked, not expired, and its organization not blocked.
+    /// Locks nothing.
+    async fn token_is_live(&mut self, organization: &str, id: Uuid) -> Result<bool>;
+
     /// Locks it. `Error::NotFound` when it does not exist.
     async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken>;
     async fn delete_token(&mut self, id: Uuid) -> Result<()>;

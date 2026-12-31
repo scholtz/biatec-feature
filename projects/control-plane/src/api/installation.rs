@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{OPERATOR, Permission, Principal, Role, hint, secret};
+use crate::auth::{Permission, Principal, Role, hint, secret};
 use crate::change::{AuditEntry, audit};
 use crate::db::{
     AuditFilter, AuditRecord, EdgeKeyRecord, EdgeRecord, EnvironmentRecord, EnvironmentSummary,
@@ -62,8 +62,6 @@ pub async fn create_environment(
         return Err(Error::Invalid(Message::InvalidKey));
     }
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, OPERATOR, None).await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let environment = EnvironmentToInsert {
         key: &body.key,
         name: &body.name,
@@ -81,6 +79,7 @@ pub async fn create_environment(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    principal.recheck(&mut *tx, Role::Admin, None, None).await?;
     tx.commit().await?;
     // One by one, so that no organization waits for the projects of the others. It can
     // take longer than the caller waits.
@@ -105,8 +104,6 @@ pub async fn update_environment(
 ) -> Result<Json<EnvironmentRecord>> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, OPERATOR, None).await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let before = tx.environment(&key).await?;
     tx.update_environment(&key, body.name.as_deref(), body.protected, body.position).await?;
     let after = tx.environment(&key).await?;
@@ -120,6 +117,7 @@ pub async fn update_environment(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    principal.recheck(&mut *tx, Role::Admin, None, None).await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -131,8 +129,6 @@ pub async fn delete_environment(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, OPERATOR, None).await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let before = tx.environment(&key).await?;
     if before.protected {
         return Err(Error::Conflict(Message::EnvironmentProtected));
@@ -148,6 +144,7 @@ pub async fn delete_environment(
     };
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
+    principal.recheck(&mut *tx, Role::Admin, None, None).await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
@@ -255,8 +252,6 @@ pub async fn delete_edge_key(
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let mut tx = app.db.begin().await?;
-    limits::lock(&mut *tx, OPERATOR, None).await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let key = tx.edge_key(id).await?;
     tx.delete_edge_key(id).await?;
     let entry = AuditEntry {
@@ -268,6 +263,7 @@ pub async fn delete_edge_key(
     };
     audit(&mut *tx, entry).await?;
     tx.announce().await?;
+    principal.recheck(&mut *tx, Role::Admin, None, None).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

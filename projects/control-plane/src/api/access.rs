@@ -87,6 +87,7 @@ pub async fn create_user(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    principal.recheck(&mut *tx, Role::Admin, None, None).await?;
     tx.commit().await?;
     Ok(created(json!({ "id": id })))
 }

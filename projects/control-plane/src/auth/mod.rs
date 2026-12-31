@@ -285,16 +285,19 @@ impl Principal {
         project: Option<&str>,
         environment: Option<&str>,
     ) -> Result<()> {
-        // A token of a version that did not store the person is what it says, as long as it
-        // is not revoked.
-        if let (Some(token), None) = (self.id.strip_prefix("token:"), &self.person) {
+        // Without a lock of the token, which would let every write with it wait for the one
+        // before, and a change of environments for those of their projects.
+        if let Some(token) = self.id.strip_prefix("token:") {
             let token = token.parse::<Uuid>().map_err(|_| Error::Unauthorized)?;
-            return match tx.token(&self.organization, token).await {
-                Err(crate::db::Error::NotFound) => Err(Error::Unauthorized),
-                other => Ok(other.map(|_| ())?),
-            };
+            if !tx.token_is_live(&self.organization, token).await? {
+                return Err(Error::Unauthorized);
+            }
+            // Of a version that did not store the person: what the token says.
+            if self.person.is_none() {
+                return Ok(());
+            }
         }
-        self.still_permitted(tx, role.permissions(), project, environment).await
+        self.still_holds(tx, role.permissions(), project, environment).await
     }
 
     /// The person still has the role in the scope. Call this with the lock of the
