@@ -129,7 +129,7 @@ impl Catalog for Postgres {
                            and ($7::text[] is null or environment is null or environment = any($7))
                            and ($8 or not (action like 'role_binding.%' or action like 'custom_role.%'
                                or action like 'invitation.%' or action like 'token.%'
-                               or action like 'user.%'))
+                               or action like 'user.%' or action like 'group.%'))
                            and ($4::bigint is null or id < $4)
                          order by id desc limit $5) a) t
              where number = 1 or bytes <= 4194304 order by id desc",

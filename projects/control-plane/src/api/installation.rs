@@ -283,7 +283,7 @@ pub async fn audit_log(
         Some(project) if !principal.permits(Permission::AuditRead, None, None) => {
             principal.require_view(project)?
         }
-        // Without a filter the log shows access changes of everybody.
+        // Without a filter the log shows changes of every project.
         _ => principal.require_permission(Permission::AuditRead, None, None)?,
     }
     // Those who read the log of everything have no environment to keep from.
@@ -307,11 +307,13 @@ pub async fn audit_log(
         environment: query.environment.as_deref(),
         within: within.as_deref(),
         // Who may do what is only for those who manage the members of what is asked for.
-        access: principal.permits(
-            Permission::MembersManage,
-            query.project.as_deref(),
-            query.environment.as_deref(),
-        ),
+        // Who manages all of them also reads about a project that is deleted.
+        access: principal.permits(Permission::MembersManage, None, None)
+            || principal.permits(
+                Permission::MembersManage,
+                query.project.as_deref(),
+                query.environment.as_deref(),
+            ),
         before: query.before,
         limit: query.limit.unwrap_or(50).clamp(1, 200),
     };

@@ -119,7 +119,7 @@ impl Catalog for SqlServer {
                                select value collate Latin1_General_100_BIN2 from openjson(@P7)))
                            and (@P8 = 1 or not (action like 'role_binding.%' or action like 'custom_role.%'
                                or action like 'invitation.%' or action like 'token.%'
-                               or action like 'user.%'))
+                               or action like 'user.%' or action like 'group.%'))
                            and (@P5 is null or id < @P5)
                          order by id desc) a) t
              where number = 1 or bytes <= 4194304 order by id desc option (recompile)")

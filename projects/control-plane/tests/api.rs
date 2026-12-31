@@ -1853,6 +1853,12 @@ async fn only_those_who_manage_members_read_who_may_do_what() {
     assert!(!about(&seen, "role_binding.") && !about(&seen, "token."), "{seen:?}");
     // Also a page of one entry finds the newest that the viewer may see.
     assert_eq!(actions(&viewer, "?project=shop&limit=1").await, ["flag.create"]);
+    // The history of a deleted project keeps them for those who manage everything.
+    let archive = json!({"archived": true});
+    test.ok(&admin, "PATCH", "/projects/shop/flags/checkout?version=1", archive).await;
+    test.ok(&admin, "DELETE", "/projects/shop", json!({})).await;
+    let seen = actions(&admin, "?project=shop").await;
+    assert!(about(&seen, "role_binding.") && about(&seen, "token."), "{seen:?}");
 }
 
 /// Another person with an organization of their own, which has one project.

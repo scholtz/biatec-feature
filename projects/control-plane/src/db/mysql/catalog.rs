@@ -128,7 +128,7 @@ impl Catalog for MySql {
                                or environment member of (cast(? as json)))
                            and (? or not (action like 'role_binding.%' or action like 'custom_role.%'
                                or action like 'invitation.%' or action like 'token.%'
-                               or action like 'user.%'))
+                               or action like 'user.%' or action like 'group.%'))
                            and (? is null or id < ?)
                          order by id desc limit ?) a) t
              where number = 1 or bytes <= 4194304 order by id desc",
