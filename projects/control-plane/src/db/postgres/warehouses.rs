@@ -81,7 +81,7 @@ impl Warehouses for Postgres {
         limit: i64,
     ) -> Result<Vec<ExportedExposure>> {
         let rows = sqlx::query_as(
-            "select e.project, e.environment, e.key as experiment, e.flag, x.unit, x.variant, x.multiple,
+            "select e.project, e.environment, e.key as experiment, e.id::text as experiment_id, e.flag, x.unit, x.variant, x.multiple,
                  x.first_at as at
              from exposures x
              join experiments e on e.id = x.experiment

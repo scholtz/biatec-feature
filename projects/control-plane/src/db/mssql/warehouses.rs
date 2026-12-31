@@ -67,7 +67,7 @@ impl Warehouses for SqlServer {
         offset: i64,
         limit: i64,
     ) -> Result<Vec<ExportedExposure>> {
-        sql("select e.project, e.environment, e.[key] as experiment, e.flag, x.unit, x.variant, x.multiple,
+        sql("select e.project, e.environment, e.[key] as experiment, lower(convert(varchar(36), e.id)) as experiment_id, e.flag, x.unit, x.variant, x.multiple,
                  x.first_at as at
              from exposures x
              join experiments e on e.id = x.experiment

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS biatec_exposures (
     project String,
     environment String,
     experiment String,
+    -- Another experiment can get the key of a deleted one, never its id.
+    experiment_id String,
     flag String,
     unit String,
     variant String,
@@ -39,7 +41,7 @@ SETTINGS non_replicated_deduplication_window = 10000;
 -- One row for each unit of an experiment.
 CREATE VIEW IF NOT EXISTS biatec_exposures_once AS
 SELECT t.project AS project, t.environment AS environment, t.experiment AS experiment,
-    t.flag AS flag, t.unit AS unit, argMin(t.variant, t.at) AS variant,
+    t.experiment_id AS experiment_id, t.flag AS flag, t.unit AS unit, argMin(t.variant, t.at) AS variant,
     max(t.multiple) AS multiple, min(t.at) AS at
 FROM biatec_exposures AS t
-GROUP BY t.project, t.environment, t.experiment, t.flag, t.unit;
+GROUP BY t.project, t.environment, t.experiment, t.experiment_id, t.flag, t.unit;

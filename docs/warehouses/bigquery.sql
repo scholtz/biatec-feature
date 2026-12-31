@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_exposures (
     project STRING,
     environment STRING,
     experiment STRING,
+    -- Another experiment can get the key of a deleted one, never its id.
+    experiment_id STRING,
     flag STRING,
     unit STRING,
     variant STRING,
@@ -45,7 +47,8 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
 
 CREATE OR REPLACE VIEW my_dataset.biatec_exposures_once AS
 SELECT * FROM my_dataset.biatec_exposures
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(`at`), row_id ORDER BY sent_at DESC) = 1;
+-- By the row alone: a late report can move the first exposure to an earlier day.
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_events_once AS
 SELECT * FROM my_dataset.biatec_events

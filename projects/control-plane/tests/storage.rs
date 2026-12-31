@@ -2061,9 +2061,8 @@ async fn an_exposure_is_exported_again_when_it_becomes_multiple() {
     // Not to a warehouse that never got that day.
     assert_eq!(units("1970-01-03", &today).await, []);
     // A later report does not move the day.
-    let before =
-        direct.number("select count(*) from exposures where multiple_since > '2000-01-01'").await;
+    let columns = [("exposures", "1 = 1".to_owned())];
+    let before = direct.dump(&columns).await;
     report("changed", "on").await;
-    assert_eq!(before, 1);
-    assert_eq!(units("1970-01-01", &today).await.len(), 1);
+    assert_eq!(direct.dump(&columns).await, before);
 }

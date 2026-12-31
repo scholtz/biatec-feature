@@ -107,6 +107,8 @@ pub struct ExportedExposure {
     pub project: String,
     pub environment: String,
     pub experiment: String,
+    /// Another experiment can get the key of a deleted one, never its id.
+    pub experiment_id: String,
     pub flag: String,
     pub unit: String,
     pub variant: String,
