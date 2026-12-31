@@ -43,6 +43,10 @@ case $action in
     ours=true url=
     if exists secret biatec-feature; then
       url=$(k get secret biatec-feature -o jsonpath='{.data.DATABASE_URL}' | base64 -d)
+      if [ -z "$url" ]; then
+        echo "The secret biatec-feature in $namespace has no DATABASE_URL. Add it, or delete the secret if nothing is installed yet. See docs/OPERATIONS.md, \"Our own deployment\"." >&2
+        exit 1
+      fi
       [[ $url == *@biatec-feature-database/* ]] || ours=false
     fi
     if [ "$ours" = true ]; then
