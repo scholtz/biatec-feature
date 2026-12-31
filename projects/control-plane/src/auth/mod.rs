@@ -276,6 +276,27 @@ impl Principal {
         }
     }
 
+    /// For a change that the caller was allowed when the request arrived: they may have lost
+    /// the role since. Call it in the transaction of the change.
+    pub async fn recheck(
+        &self,
+        tx: &mut dyn Access,
+        role: Role,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        // A token of a version that did not store the person is what it says, as long as it
+        // is not revoked.
+        if let (Some(token), None) = (self.id.strip_prefix("token:"), &self.person) {
+            let token = token.parse::<Uuid>().map_err(|_| Error::Unauthorized)?;
+            return match tx.token(&self.organization, token).await {
+                Err(crate::db::Error::NotFound) => Err(Error::Unauthorized),
+                other => Ok(other.map(|_| ())?),
+            };
+        }
+        self.still_permitted(tx, role.permissions(), project, environment).await
+    }
+
     /// The person still has the role in the scope. Call this with the lock of the
     /// organization before something outlasts their rights, like a token. The lock keeps others
     /// from changing roles, so what is committed is what counts.
