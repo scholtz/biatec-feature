@@ -27,4 +27,4 @@ signUp:
   enabled: false
   termsUrl: https://stage.feature.biatec.io/terms
   privacyUrl: https://stage.feature.biatec.io/privacy
-publicEdgeUrl: "https://{environment}.staging.flags.features.biatec.io"
+publicEdgeUrl: "https://{environment}.flags.stage.feature.biatec.io"

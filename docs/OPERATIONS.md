@@ -266,19 +266,30 @@ The GitHub environments `Stage` and `Production` have these settings:
 |---|---|
 | Secret `KUBE_CONFIG` (required) | base64 of a kubeconfig (`base64 -w0 kubeconfig`). Ours holds no credential: it fetches the OIDC token of the running job, which the cluster accepts for this repository only. For a cluster without OIDC, use a service account that is limited to the namespace; it also needs `pods/portforward` for the tests |
 | Variable `NAMESPACE` | default: `biatec-feature-staging` or `biatec-feature-production`. Ours: `biatec-feature-website` for `Production`. The namespace has to exist, and each stage needs its own |
-| Variable `DEPLOY_CHARTS` | default: `biatec-feature-website`. Set it for the repository, not for one environment, so that staging tests everything that production gets. All charts: `biatec-feature biatec-feature-edge biatec-feature-website` |
+| Variable `DEPLOY_CHARTS` | default: all charts. To deploy only some of them, for example `biatec-feature-website`, set it for the repository, not for one environment, so that staging tests everything that production gets |
+| Secret `OAUTH_CLIENT_SECRET` | the client secret of the OAuth app at GitHub of this stage. Every deployment writes it as `GITHUB_CLIENT_SECRET` into the secret `biatec-feature` |
 
 The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
 
 `DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage, and the long name for it means the same.
 
-Before you add the control plane and the edges to `DEPLOY_CHARTS`:
+**Hostnames** are set in `deploy/environments` and nowhere else. Our cluster accepts every name at or below `feature.biatec.io` from this repository, and a wildcard DNS record covers them, so a new one needs only a change of these files. The certificate comes by itself. A name outside of this domain needs a DNS record and an entry in `platform/tenants.yml` of the repository `scholtz-infra/infra`; without the entry the deployment fails with `denied request: an Ingress of this namespace may only name the hosts`.
 
-1. Create the secrets `biatec-feature` and `biatec-feature-edge` in the namespace, and one with the name of the release for every other edge. The edge keys come from the GUI, so install the chart `biatec-feature` first, create the keys, and store them.
-2. For the hosted service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `GITHUB_CLIENT_SECRET` in `biatec-feature`. Each stage needs its own app: the callback addresses are `https://app.feature.biatec.io/api/v1/auth/github/callback` and `https://stage.app.feature.biatec.io/api/v1/auth/github/callback`, and they change when the host changes. Then set `service.live` in `projects/website/src/site.ts`: the guide for the service appears on the website only then. Read the terms and the privacy notice in `LegalPage.vue` before. If you run a service of your own, they are not yours: write your own and set `signUp.termsUrl` and `signUp.privacyUrl`.
+**What the deployment prepares.** `scripts/prepare.sh` makes what is missing in the namespace and never replaces what is there:
+
+- PostgreSQL from `deploy/database.yaml` with a password of its own, and a dump every night on a second volume (the last 14 stay). Both volumes are in the cluster: copy the dumps elsewhere before you depend on the data.
+- The secret `biatec-feature` with `DATABASE_URL` and the password of the user `admin`. Read it with `kubectl -n <namespace> get secret biatec-feature -o jsonpath='{.data.BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d`. To use a database of your own, create this secret before the first deployment; then no database is installed.
+- A key for every edge, in a secret with the name of the release. It signs in as `admin` for that, so once you have changed that password in the GUI, create the key of a new edge there.
+
+To restore a dump, stop the control plane (`kubectl scale deployment biatec-feature-control-plane --replicas 0`), run `pg_restore --clean --if-exists -d feature` in a pod that has the volume `biatec-feature-database-dumps`, and start it again.
+
+Before you open the service to everybody:
+
+1. Create a second administrator, see [Several organizations](#several-organizations).
+2. For the hosted service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `OAUTH_CLIENT_SECRET` in the GitHub environment of the stage. Each stage needs its own app: the callback addresses are `https://app.feature.biatec.io/api/v1/auth/github/callback` and `https://stage.app.feature.biatec.io/api/v1/auth/github/callback`, and they change when the host changes. Then set `service.live` in `projects/website/src/site.ts`: the guide for the service appears on the website only then. Read the terms and the privacy notice in `LegalPage.vue` before. If you run a service of your own, they are not yours: write your own and set `signUp.termsUrl` and `signUp.privacyUrl`.
 3. To charge for the service, configure the `BILLING_` settings of section "Billing" before you set `service.live`: the website and the terms name prices and a stop after the free requests.
 4. Harden what anybody can sign up for: create a `SIGNING_KEY` and give every edge release `environment` and `trustedKeys` (section "Signed flag data"), and set `networkPolicy.metricsFrom` to the namespace of your monitoring for the control plane and in the values of every edge release, because the metrics of the edges name the projects of all organizations.
-5. Check the host names and the ingress class in `deploy/environments`, and create the DNS records.
+5. Decide where the dumps of the database go outside of the cluster.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:
 

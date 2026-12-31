@@ -108,12 +108,24 @@ done
 
 for chart in $order; do
   [ -n "${images[$chart]:-}" ] || continue
+  # What the chart expects in the namespace: a database, and secrets. Only what is missing is made.
+  case $chart in
+    biatec-feature) bash scripts/prepare.sh database "$namespace" ;;
+    biatec-feature-edge) bash scripts/prepare.sh edge "$namespace" "$chart" "$stage" ;;
+    biatec-feature-edge-*) bash scripts/prepare.sh edge "$namespace" "$chart" "${chart#biatec-feature-edge-}" ;;
+  esac
   # --atomic returns to the previous version when the new one does not get ready.
   helm upgrade --install "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" \
     -f "$settings/$chart.yaml" --set "${images[$chart]}" --atomic --timeout 5m
   bash scripts/smoke.sh "$chart" "$namespace"
 done
 
+for chart in $charts; do
+  case $chart in
+    biatec-feature) bash scripts/smoke.sh public-gui "$namespace" "https://$(host "$stage" "$chart")" ;;
+    biatec-feature-edge*) bash scripts/smoke.sh public-edge "$namespace" "https://$(host "$stage" "$chart")" ;;
+  esac
+done
 if [ -n "${images[biatec-feature-website]:-}" ]; then
   bash scripts/smoke.sh public-website "$namespace" "https://$(host "$stage" biatec-feature-website)"
 fi

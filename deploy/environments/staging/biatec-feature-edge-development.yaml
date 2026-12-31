@@ -11,6 +11,6 @@ streamsPerProject: 5000
 ingress:
   enabled: true
   className: cilium
-  host: development.staging.flags.features.biatec.io
+  host: development.flags.stage.feature.biatec.io
   tlsSecret: biatec-feature-edge-development-tls
   annotations: { cert-manager.io/cluster-issuer: letsencrypt }
