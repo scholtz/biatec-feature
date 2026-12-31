@@ -31,6 +31,9 @@ const SUBJECT: usize = 400;
 /// Messages in a row that did not leave before the operator is told.
 const MAIL_FAILURES: u32 = 3;
 
+/// Enough of the list to hold everything of one day.
+const RECENT: i64 = 1000;
+
 #[derive(Default)]
 struct Found(Vec<NewAlert>);
 
@@ -126,7 +129,9 @@ impl Watcher {
 
     async fn spikes(&self, found: &mut Found) -> Result<()> {
         let organizations = self.db.all_organizations().await?;
-        let day = |back: i64| self.day(back);
+        // Read once: midnight can pass between the questions.
+        let today = billing::today(&*self.clock);
+        let day = |back: i64| billing::day(today.saturating_sub(time::Duration::days(back)));
         let yesterday = self.db.requests_by_organization(&day(1), &day(0)).await?;
         let week: BTreeMap<String, i64> = self
             .db
@@ -257,12 +262,22 @@ impl Watcher {
         let locked = self.db.locked_sign_ins(FAILURE_MINUTES, MAX_FAILURES).await?;
         if locked > 0 {
             // A far larger attack later in the day is told again.
-            let subject = match locked {
-                100.. => "100+",
-                10.. => "10+",
-                _ => OPERATOR,
+            let tiers = [OPERATOR, "10+", "100+"];
+            let tier = match locked {
+                100.. => 2,
+                10.. => 1,
+                _ => 0,
             };
-            found.add("sign_in_failures", subject, &self.day(0), locked);
+            let today = self.day(0);
+            // Not a smaller one once a larger one was told, while the attack ends.
+            let told = self.db.alerts(RECENT).await?.into_iter().any(|a| {
+                a.kind == "sign_in_failures"
+                    && a.period == today
+                    && tiers[tier + 1..].contains(&a.subject.as_str())
+            });
+            if !told {
+                found.add("sign_in_failures", tiers[tier], &today, locked);
+            }
         }
         Ok(())
     }
