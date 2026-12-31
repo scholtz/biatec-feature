@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS biatec_exposures (
     flag String,
     unit String,
     variant String,
+    -- Whether the unit had seen another variant when its row was sent. That can happen
+    -- later, and the row is not sent again.
     multiple Bool,
     at DateTime64(6, 'UTC')
 ) ENGINE = MergeTree ORDER BY (project, experiment, at)

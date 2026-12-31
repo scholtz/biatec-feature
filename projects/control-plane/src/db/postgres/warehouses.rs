@@ -11,40 +11,55 @@ use crate::db::{
 impl Warehouses for Postgres {
     async fn warehouses(&self) -> Result<Vec<WarehouseRecord>> {
         let rows = sqlx::query_as(
-            "select id, organization, kind, settings, secret, exported_through, problem
+            "select id, organization, kind, settings, secret, first_day, exported_through,
+             problem
              from warehouses order by organization, kind",
         );
         Ok(rows.fetch_all(&self.pool).await?)
     }
 
-    async fn claim_warehouse(&self, id: Uuid, now: i64, until: i64) -> Result<bool> {
+    async fn claim_warehouse(&self, id: Uuid, holder: &str, now: i64, until: i64) -> Result<bool> {
         let claim = sqlx::query(
-            "update warehouses set lease_until = $1 where id = $2 and lease_until <= $3",
+            "update warehouses set lease_until = $1, holder = $4 where id = $2 and lease_until <= $3",
         );
-        Ok(claim.bind(until).bind(id).bind(now).execute(&self.pool).await?.rows_affected() == 1)
+        Ok(claim
+            .bind(until)
+            .bind(id)
+            .bind(now)
+            .bind(holder)
+            .execute(&self.pool)
+            .await?
+            .rows_affected()
+            == 1)
     }
 
-    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool> {
+    async fn hold_warehouse(
+        &self,
+        id: Uuid,
+        holder: &str,
+        until: i64,
+        through: &str,
+    ) -> Result<bool> {
         let hold = sqlx::query(
             "update warehouses set exported_through = $1, lease_until = $2
-             where id = $3 and lease_until = $4",
+             where id = $3 and holder = $4",
         );
-        let hold = hold.bind(through).bind(until).bind(id).bind(held);
+        let hold = hold.bind(through).bind(until).bind(id).bind(holder);
         Ok(hold.execute(&self.pool).await?.rows_affected() == 1)
     }
 
     async fn settle_warehouse(
         &self,
         id: Uuid,
-        held: i64,
+        holder: &str,
         through: &str,
         problem: &str,
     ) -> Result<()> {
         let update = sqlx::query(
-            "update warehouses set exported_through = $1, problem = $2, lease_until = 0
-             where id = $3 and lease_until = $4",
+            "update warehouses set exported_through = $1, problem = $2, lease_until = 0, holder = ''
+             where id = $3 and holder = $4",
         );
-        update.bind(through).bind(problem).bind(id).bind(held).execute(&self.pool).await?;
+        update.bind(through).bind(problem).bind(id).bind(holder).execute(&self.pool).await?;
         Ok(())
     }
 
@@ -106,13 +121,18 @@ impl Warehouses for Postgres {
 impl WarehouseChanges for Session {
     async fn save_warehouse(&mut self, warehouse: &WarehouseSettings<'_>) -> Result<()> {
         let insert = sqlx::query(
-            "insert into warehouses (id, organization, kind, settings, secret)
-             values ($1, $2, $3, $4, $5)
+            "insert into warehouses (id, organization, kind, settings, secret, first_day)
+             values ($1, $2, $3, $4, $5, $6)
              on conflict (organization, kind) do update set settings = excluded.settings,
-                 secret = excluded.secret, problem = '', lease_until = 0",
+                 secret = excluded.secret, problem = '', lease_until = 0, holder = ''",
         );
         let insert = insert.bind(warehouse.id).bind(warehouse.organization).bind(warehouse.kind);
-        insert.bind(warehouse.settings).bind(warehouse.secret).execute(&mut *self.0).await?;
+        insert
+            .bind(warehouse.settings)
+            .bind(warehouse.secret)
+            .bind(warehouse.first_day)
+            .execute(&mut *self.0)
+            .await?;
         Ok(())
     }
 

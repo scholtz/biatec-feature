@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::Body;
 use crate::App;
 use crate::auth::{Permission, Principal};
+use crate::billing;
 use crate::change::{AuditEntry, audit};
 use crate::db::{WarehouseRecord, WarehouseSettings};
 use crate::error::{Error, Result};
@@ -107,6 +108,9 @@ pub async fn save(
         }
         _ => return Err(invalid("password")),
     };
+    // A new one starts with the last day that is over.
+    let yesterday = billing::today(&*app.clock).saturating_sub(time::Duration::days(1));
+    let first_day = billing::day(yesterday);
     let mut tx = app.db.begin().await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let entry = AuditEntry {
@@ -122,6 +126,7 @@ pub async fn save(
         kind: &kind,
         settings: &settings,
         secret: &secret,
+        first_day: &first_day,
     };
     tx.save_warehouse(&warehouse).await?;
     audit(&mut *tx, entry).await?;

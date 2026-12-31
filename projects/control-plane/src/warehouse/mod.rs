@@ -12,9 +12,10 @@ use biatec_proto::clock::Clock;
 use biatec_proto::sha256;
 use serde_json::Value;
 use time::{Date, Month};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-use tokio::time::Instant;
 use tracing::warn;
+use uuid::Uuid;
 
 pub use self::clickhouse::ClickHouse;
 use crate::billing;
@@ -29,10 +30,8 @@ const LEASE: i64 = 3600;
 const SETTLE: i64 = 3600;
 /// Most days that one round sends to one warehouse.
 const DAYS: usize = 30;
-/// After this long, a warehouse gets no further day in the same round.
-const TURN: Duration = Duration::from_secs(120);
-/// Warehouses that are sent to at the same time.
-const SIMULTANEOUS: usize = 8;
+/// Reads of rows at the same time, so that sending leaves the database to others.
+static READS: Semaphore = Semaphore::const_new(4);
 /// Rows in one request.
 pub const BATCH: i64 = 500;
 
@@ -122,6 +121,7 @@ pub struct Exporter {
 /// The right to send for one warehouse, and how far that got.
 struct Claim {
     warehouse: WarehouseRecord,
+    holder: String,
     until: i64,
     through: String,
 }
@@ -137,14 +137,25 @@ impl Exporter {
     /// Safe to run on every replica. Never returns.
     pub async fn run(self: Arc<Self>) {
         loop {
-            if let Err(error) = self.export().await {
-                warn!(%error, "nothing is sent to data warehouses");
+            // A round does not wait for the one before, so that a slow warehouse delays only
+            // itself. Its claim keeps it from being sent to twice.
+            match self.start().await {
+                Ok(mut sending) => sending.detach_all(),
+                Err(error) => warn!(%error, "nothing is sent to data warehouses"),
             }
             tokio::time::sleep(EVERY).await;
         }
     }
 
+    /// Sends what is due, and waits until that is done.
     pub async fn export(&self) -> Result<()> {
+        let mut sending = self.start().await?;
+        while sending.join_next().await.is_some() {}
+        Ok(())
+    }
+
+    /// One task for each warehouse.
+    async fn start(&self) -> Result<JoinSet<()>> {
         let blocked: Vec<String> = self
             .db
             .all_organizations()
@@ -153,14 +164,10 @@ impl Exporter {
             .filter(|o| o.blocked)
             .map(|o| o.key)
             .collect();
-        // Several at once, so that a slow one does not keep the others waiting.
         let mut sending = JoinSet::new();
         for warehouse in self.db.warehouses().await? {
             if blocked.contains(&warehouse.organization) {
                 continue;
-            }
-            while sending.len() >= SIMULTANEOUS {
-                sending.join_next().await;
             }
             let exporter = self.clone();
             sending.spawn(async move {
@@ -169,19 +176,18 @@ impl Exporter {
                 }
             });
         }
-        while sending.join_next().await.is_some() {}
-        Ok(())
+        Ok(sending)
     }
 
-    /// The days that are finished and not sent. A new warehouse starts with the last one.
-    fn due(&self, through: &str) -> Vec<Date> {
+    /// The days that are finished and not sent.
+    fn due(&self, warehouse: &WarehouseRecord) -> Vec<Date> {
         let now = self.clock.unix();
         let today = billing::today(&*self.clock);
         let back = if now.rem_euclid(86_400) >= SETTLE { 1 } else { 2 };
         let last = today.saturating_sub(time::Duration::days(back));
-        let mut day = match date(through) {
+        let mut day = match date(&warehouse.exported_through) {
             Some(sent) => sent.next_day(),
-            None => Some(last),
+            None => date(&warehouse.first_day),
         };
         let mut due = Vec::new();
         while let Some(next) = day.filter(|d| *d <= last && due.len() < DAYS) {
@@ -194,8 +200,9 @@ impl Exporter {
     async fn send(&self, warehouse: &WarehouseRecord) -> Result<()> {
         let now = self.clock.unix();
         let until = now + LEASE;
-        if self.due(&warehouse.exported_through).is_empty()
-            || !self.db.claim_warehouse(warehouse.id, now, until).await?
+        let holder = Uuid::new_v4().to_string();
+        if self.due(warehouse).is_empty()
+            || !self.db.claim_warehouse(warehouse.id, &holder, now, until).await?
         {
             return Ok(());
         }
@@ -204,22 +211,17 @@ impl Exporter {
         let Some(warehouse) = current.into_iter().find(|w| w.id == warehouse.id) else {
             return Ok(());
         };
-        let due = self.due(&warehouse.exported_through);
-        // A new warehouse keeps its first day, also when sending it fails until tomorrow.
-        let mut through = warehouse.exported_through.clone();
-        if through.is_empty() {
-            let before = due.first().and_then(|day| day.previous_day());
-            through = before.map(billing::day).unwrap_or_default();
-        }
-        let mut claim = Claim { warehouse, until, through };
+        let due = self.due(&warehouse);
+        let through = warehouse.exported_through.clone();
+        let mut claim = Claim { warehouse, holder, until, through };
         let (problem, failure) = match self.send_days(&mut claim, due).await {
             Ok(()) => (String::new(), None),
             Err(Ok(Stop::Revoked)) => return Ok(()),
             Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
             Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
         };
-        let Claim { warehouse, until, through } = claim;
-        self.db.settle_warehouse(warehouse.id, until, &through, &problem).await?;
+        let Claim { warehouse, holder, through, .. } = claim;
+        self.db.settle_warehouse(warehouse.id, &holder, &through, &problem).await?;
         failure.map_or(Ok(()), Err)
     }
 
@@ -229,14 +231,10 @@ impl Exporter {
         claim: &mut Claim,
         days: Vec<Date>,
     ) -> std::result::Result<(), Result<Stop>> {
-        let started = Instant::now();
         for day in days {
             let day = billing::day(day);
             self.send_day(claim, &day).await?;
             claim.through = day;
-            if started.elapsed() >= TURN {
-                break;
-            }
         }
         Ok(())
     }
@@ -255,14 +253,16 @@ impl Exporter {
                 // changed or deleted. Also saves the days that are done.
                 let until = (self.clock.unix() + LEASE).max(claim.until + 1);
                 let id = claim.warehouse.id;
-                let held = self.db.hold_warehouse(id, claim.until, until, &claim.through).await;
+                let held = self.db.hold_warehouse(id, &claim.holder, until, &claim.through).await;
                 if !held.map_err(|error| Err(error.into()))? {
                     return Err(Ok(Stop::Revoked));
                 }
                 claim.until = until;
 
                 let organization = &claim.warehouse.organization;
+                let reading = READS.acquire().await;
                 let rows = self.page(organization, table, day, offset).await.map_err(Err)?;
+                drop(reading);
                 if rows.is_empty() {
                     break;
                 }

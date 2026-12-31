@@ -11,39 +11,46 @@ use crate::db::{
 #[async_trait]
 impl Warehouses for SqlServer {
     async fn warehouses(&self) -> Result<Vec<WarehouseRecord>> {
-        sql("select id, organization, kind, settings, secret, exported_through, problem
+        sql("select id, organization, kind, settings, secret, first_day, exported_through,
+             problem
              from warehouses order by organization, kind")
         .all(&mut self.connection().await?)
         .await
     }
 
-    async fn claim_warehouse(&self, id: Uuid, now: i64, until: i64) -> Result<bool> {
-        let claim = sql("update warehouses set lease_until = @P1
+    async fn claim_warehouse(&self, id: Uuid, holder: &str, now: i64, until: i64) -> Result<bool> {
+        let claim = sql("update warehouses set lease_until = @P1, holder = @P4
              where id = @P2 and lease_until <= @P3");
-        let claim = claim.bind(until).bind(id).bind(now);
+        let claim = claim.bind(until).bind(id).bind(now).bind(holder);
         Ok(claim.run(&mut self.connection().await?).await? == 1)
     }
 
-    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool> {
+    async fn hold_warehouse(
+        &self,
+        id: Uuid,
+        holder: &str,
+        until: i64,
+        through: &str,
+    ) -> Result<bool> {
         let hold = sql("update warehouses set exported_through = @P1, lease_until = @P2
-             where id = @P3 and lease_until = @P4");
-        let hold = hold.bind(through).bind(until).bind(id).bind(held);
+             where id = @P3 and holder = @P4");
+        let hold = hold.bind(through).bind(until).bind(id).bind(holder);
         Ok(hold.run(&mut self.connection().await?).await? == 1)
     }
 
     async fn settle_warehouse(
         &self,
         id: Uuid,
-        held: i64,
+        holder: &str,
         through: &str,
         problem: &str,
     ) -> Result<()> {
-        sql("update warehouses set exported_through = @P1, problem = @P2, lease_until = 0
-             where id = @P3 and lease_until = @P4")
+        sql("update warehouses set exported_through = @P1, problem = @P2, lease_until = 0, holder = ''
+             where id = @P3 and holder = @P4")
         .bind(through)
         .bind(Text(problem))
         .bind(id)
-        .bind(held)
+        .bind(holder)
         .run(&mut self.connection().await?)
         .await?;
         Ok(())
@@ -118,14 +125,15 @@ impl WarehouseChanges for Session {
         sql("merge warehouses with (holdlock) as t
              using (select @P2 as organization, @P3 as kind) as s
              on t.organization = s.organization and t.kind = s.kind
-             when matched then update set settings = @P4, secret = @P5, problem = '', lease_until = 0
-             when not matched then insert (id, organization, kind, settings, secret)
-                 values (@P1, @P2, @P3, @P4, @P5);")
+             when matched then update set settings = @P4, secret = @P5, problem = '', lease_until = 0, holder = ''
+             when not matched then insert (id, organization, kind, settings, secret, first_day)
+                 values (@P1, @P2, @P3, @P4, @P5, @P6);")
         .bind(warehouse.id)
         .bind(warehouse.organization)
         .bind(warehouse.kind)
         .bind(Text(warehouse.settings))
         .bind(Text(warehouse.secret))
+        .bind(warehouse.first_day)
         .run(&mut self.db)
         .await?;
         Ok(())

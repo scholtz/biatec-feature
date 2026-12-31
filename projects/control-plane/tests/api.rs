@@ -3563,6 +3563,7 @@ impl Warehouse for FakeWarehouse {
                     kind: "clickhouse",
                     settings: "{}",
                     secret: "another",
+                    first_day: "2027-01-01",
                 };
                 tx.save_warehouse(&changed).await.unwrap();
             }
@@ -3702,6 +3703,12 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     sent.rows.lock().unwrap().clear();
     sent.refuse.store(true, Ordering::SeqCst);
     exporter(fake(), 1).export().await.unwrap();
+    // The refused day is not shown as sent: only the empty one before it.
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    let yesterday = biatec_control_plane::billing::day(
+        biatec_control_plane::billing::today(&SystemClock).previous_day().unwrap(),
+    );
+    assert_eq!(listed[0]["exported_through"], yesterday.as_str());
     sent.refuse.store(false, Ordering::SeqCst);
     exporter(fake(), 2).export().await.unwrap();
     assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));

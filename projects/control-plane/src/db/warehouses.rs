@@ -10,20 +10,27 @@ pub trait Warehouses: Send + Sync {
     /// By organization and kind.
     async fn warehouses(&self) -> Result<Vec<WarehouseRecord>>;
 
-    /// Takes the right to send until `until`. False while another has it.
-    async fn claim_warehouse(&self, id: Uuid, now: i64, until: i64) -> Result<bool>;
+    /// Takes the right to send until `until`, under a name that nobody else uses. False while
+    /// another has it.
+    async fn claim_warehouse(&self, id: Uuid, holder: &str, now: i64, until: i64) -> Result<bool>;
 
-    /// Saves the day up to which everything is sent, and keeps the right taken until `held`
-    /// until the later `until`. False when that right is gone: the warehouse was changed or
+    /// Saves the day up to which everything is sent, and keeps the right of `holder` until
+    /// the later `until`. False when that right is gone: the warehouse was changed or
     /// deleted, or another has taken it over.
-    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool>;
+    async fn hold_warehouse(
+        &self,
+        id: Uuid,
+        holder: &str,
+        until: i64,
+        through: &str,
+    ) -> Result<bool>;
 
     /// The day up to which everything is sent, and what went wrong last, else empty. Also
-    /// gives back the right to send. Does nothing when the right taken until `held` is gone.
+    /// gives back the right to send. Does nothing when `holder` has lost that right.
     async fn settle_warehouse(
         &self,
         id: Uuid,
-        held: i64,
+        holder: &str,
         through: &str,
         problem: &str,
     ) -> Result<()>;
@@ -75,6 +82,8 @@ pub struct WarehouseSettings<'a> {
     /// JSON without secrets.
     pub settings: &'a str,
     pub secret: &'a str,
+    /// For a new one only: the day that sending starts with.
+    pub first_day: &'a str,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +93,7 @@ pub struct WarehouseRecord {
     pub kind: String,
     pub settings: String,
     pub secret: String,
+    pub first_day: String,
     pub exported_through: String,
     pub problem: String,
 }
