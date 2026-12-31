@@ -5925,6 +5925,15 @@ async fn an_environment_follows_a_flag_file() {
     assert_eq!(shown["problem"], "", "{shown}");
     assert!(test.is_on(&admin, "banner", "development").await);
 
+    // One that fails does not make the next reading apply the unchanged file.
+    test.ok(&admin, "POST", kill, json!({})).await;
+    repository.serves(503, "later");
+    let shown = test.ok(&admin, "POST", &format!("{SOURCE}/sync"), json!({})).await;
+    assert_eq!(shown["problem"], "status_503", "{shown}");
+    repository.serves(200, &file);
+    test.look_again().await;
+    assert!(!test.is_on(&admin, "banner", "development").await);
+
     // Saving again, such as for a new token, keeps what was changed by hand.
     test.ok(&admin, "POST", kill, json!({})).await;
     test.ok(&admin, "PUT", SOURCE, json!({"url": url, "token": "another-token"})).await;

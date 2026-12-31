@@ -476,7 +476,7 @@ impl Syncer {
             }
             let (syncer, organization) = (self.clone(), source.organization.clone());
             let task = reading.spawn(async move {
-                if let Err(error) = syncer.sync(&source).await {
+                if let Err(error) = syncer.sync(&source, false).await {
                     let (project, environment) = (&source.project, &source.environment);
                     warn!(%error, %project, %environment, "flag file not applied");
                 }
@@ -487,13 +487,14 @@ impl Syncer {
     }
 
     /// Reads one source and applies its file, unless another replica is at it.
-    pub async fn sync(&self, source: &GitSourceRecord) -> Result<()> {
+    /// With `again`, also a file that has not changed is applied, this once.
+    pub async fn sync(&self, source: &GitSourceRecord, again: bool) -> Result<()> {
         let now = self.clock.unix();
         let holder = Uuid::new_v4().to_string();
         if !self.db.claim_git_source(source.id, &holder, now, now + LEASE).await? {
             return Ok(());
         }
-        let result = self.look(source, &holder).await;
+        let result = self.look(source, &holder, again).await;
         if result.is_err() {
             self.settle(source.id, &holder, "internal", AGAIN).await?;
         }
@@ -505,7 +506,7 @@ impl Syncer {
         Ok(self.db.settle_git_source(id, holder, problem, now, now + wait).await?)
     }
 
-    async fn look(&self, source: &GitSourceRecord, holder: &str) -> Result<()> {
+    async fn look(&self, source: &GitSourceRecord, holder: &str, again: bool) -> Result<()> {
         // What was claimed, not what was listed: it may have changed meanwhile.
         let mut tx = self.db.begin().await?;
         let Some(source) = tx.git_source(&source.project, &source.environment).await? else {
@@ -530,7 +531,7 @@ impl Syncer {
             }
         };
         let hash = hex(&sha256(&file));
-        if hash == source.content_hash {
+        if !again && hash == source.content_hash {
             return self.settle(source.id, holder, "", EVERY).await;
         }
         let Some(definition) = definition(&file) else {

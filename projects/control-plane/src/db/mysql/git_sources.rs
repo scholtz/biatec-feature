@@ -91,7 +91,7 @@ impl GitSourceChanges for Session {
 
     async fn reset_git_source(&mut self, project: &str, environment: &str) -> Result<bool> {
         let reset = sqlx::query(
-            "update git_sources set content_hash = '', lease_until = 0, holder = ''
+            "update git_sources set lease_until = 0, holder = ''
              where project = ? and environment = ?",
         );
         let reset = reset.bind(project).bind(environment);

@@ -112,7 +112,7 @@ impl GitSourceChanges for Session {
     }
 
     async fn reset_git_source(&mut self, project: &str, environment: &str) -> Result<bool> {
-        let reset = sql("update git_sources set content_hash = '', lease_until = 0, holder = ''
+        let reset = sql("update git_sources set lease_until = 0, holder = ''
              where project = @P1 and environment = @P2");
         let reset = reset.bind(project).bind(environment);
         Ok(reset.run(&mut self.db).await? > 0)
