@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhooks",
   "status.webhooks.note": "D’autres systèmes sont informés de chaque modification par des messages signés.",
   "status.warehouse.name": "Analyse dans un entrepôt de données, et CUPED",
-  "status.warehouse.note": "CUPED est utilisé. Un entrepôt de données peut lire les expositions et ajouter des événements via l'API, mais l'analyse elle-même tourne dans Biatec Feature.",
+  "status.warehouse.note": "CUPED est utilisé. Les données sont envoyées chaque jour à ClickHouse ou BigQuery, et l'API permet de lire les expositions et d'ajouter des événements, mais l'analyse elle-même s'exécute dans Biatec Feature.",
 
   "compare.title": "Biatec Feature comparé à d’autres produits OpenFeature",
   "compare.description": "Les mêmes vérifications OpenFeature sur huit produits de feature flags que vous pouvez héberger vous-même, et ce que nous voulons améliorer au vu des résultats.",
@@ -279,7 +279,7 @@
   "compare.improve": "Ce que nous voulons améliorer",
   "compare.improveText": "Les tests et la documentation des autres produits montrent où Biatec Feature est en retard. Les points sont classés du plus utile au moins utile. Il n’y a pas encore de dates.",
   "compare.improve.warehouse.title": "Des expériences sur vos propres données.",
-  "compare.improve.warehouse.text": "GrowthBook analyse les expériences dans votre entrepôt de données. Biatec Feature les analyse lui-même, et un entrepôt peut seulement lire les expositions et ajouter des événements via l'API.",
+  "compare.improve.warehouse.text": "GrowthBook analyse les expériences dans votre entrepôt de données. Biatec Feature les analyse lui-même et envoie les données à votre ClickHouse ou BigQuery pour vos propres requêtes.",
   "compare.improve.git.title": "Des flags dans Git.",
   "compare.improve.git.text": "Flipt et GO Feature Flag peuvent lire les flags depuis un dépôt Git. Biatec Feature peut seulement importer des fichiers de flags flagd.",
   "compare.improve.size.title": "Une installation plus légère.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "si vous ne voulez pas exploiter de serveurs. C’est un service hébergé.",
   "compare.notHosted": "Biatec Feature n’a pas de version hébergée.",
   "compare.growthbook.title": "Choisissez GrowthBook",
-  "compare.growthbook.text": "si vos expériences doivent être analysées dans votre entrepôt de données. Biatec Feature les analyse lui-même, et un entrepôt peut seulement lire les expositions et ajouter des événements.",
+  "compare.growthbook.text": "si vos expériences doivent être analysées dans votre entrepôt de données. Biatec Feature les analyse lui-même et ne fait qu'y envoyer les données.",
   "compare.flipt.title": "Choisissez Flipt",
   "compare.flipt.text": "si vos flags doivent se trouver dans un dépôt Git et que vous voulez quand même une interface graphique.",
   "compare.flagd.title": "Choisissez flagd seul",
@@ -501,7 +501,7 @@
     "## {#history} Ce que les unités ont fait avant",
     "Si une unité a des événements de la métrique dans les 14 jours avant sa première exposition, le résultat est ajusté avec CUPED : la différence reste la même en moyenne et l'intervalle est plus étroit. Les métriques sont collectées dès la création du brouillon ; créez donc l'expérience quelques jours avant le départ.",
     "## {#warehouse} Votre entrepôt de données",
-    "L'analyse tourne dans Biatec Feature, et un entrepôt de données peut participer via l'API. `…/experiments/…/exposures` liste les unités avec leur variante, et `…/experiments/…/metrics` ajoute des événements avec `targeting_key` ou `unit`, y compris d'avant le départ. Une unité correspond aux 16 premiers octets du SHA-256 du nom du projet, d'un caractère NUL et de la targeting key, en texte hexadécimal. Une requête contient jusqu'à 1 000 événements, et la limite quotidienne d'événements s'applique.",
+    "L'analyse tourne dans Biatec Feature, et un entrepôt de données peut participer via l'API. `…/experiments/…/exposures` liste les unités avec leur variante, et `…/experiments/…/metrics` ajoute des événements avec `targeting_key` ou `unit`, y compris d'avant le départ. Une unité correspond aux 16 premiers octets du SHA-256 du nom du projet, d'un caractère NUL et de la targeting key, en texte hexadécimal. Une requête contient jusqu'à 1 000 événements, et la limite quotidienne d'événements s'applique. Un administrateur peut aussi faire envoyer chaque jour les expositions, les événements et les nombres d'évaluations à ClickHouse ou Google BigQuery, sous **Export des données** dans l'interface d'administration.",
     "!experiment| Une expérience avec un résultat clair"
   ],
 

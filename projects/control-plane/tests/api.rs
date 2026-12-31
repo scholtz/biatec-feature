@@ -106,6 +106,7 @@ impl Test {
             clock: Arc::new(SystemClock),
             webhook_targets: config.webhook_targets,
             warehouses: Arc::new(biatec_control_plane::warehouse::Http {
+                google: Default::default(),
                 targets: config.webhook_targets,
             }),
             billing: None,
@@ -3607,8 +3608,10 @@ fn settings_again(url: &str) -> Value {
 async fn the_data_of_a_day_reaches_the_warehouse() {
     let (mut test, operator) = Test::new().await;
     test.app.webhook_targets = Targets { private: true };
-    test.app.warehouses =
-        Arc::new(biatec_control_plane::warehouse::Http { targets: test.app.webhook_targets });
+    test.app.warehouses = Arc::new(biatec_control_plane::warehouse::Http {
+        google: Default::default(),
+        targets: test.app.webhook_targets,
+    });
     test.router = api::router(test.app.clone());
     test.ok(&operator, "POST", "/projects", json!({"key": "web", "name": "Web"})).await;
     furnish(&test, &operator, "web").await;
@@ -3686,8 +3689,11 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
     assert!(listed[0]["problem"].as_str().unwrap().contains("403"), "{listed}");
     sent.refuse.store(false, Ordering::SeqCst);
+    // Not at once, but some hours later.
     exporter(fake(), 1).export().await.unwrap();
-    exporter(fake(), 1).export().await.unwrap();
+    assert!(sent.rows.lock().unwrap().is_empty());
+    exporter(fake(), 2).export().await.unwrap();
+    exporter(fake(), 2).export().await.unwrap();
     let rows = sent.rows.lock().unwrap().clone();
     let of = |table: Table| {
         rows.iter().filter(|r| r.0 == table).map(|r| r.2.clone()).collect::<Vec<_>>()
@@ -3776,7 +3782,10 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         }
         test.ok(&operator, "POST", test_path, none.clone()).await;
         let real = || {
-            Arc::new(biatec_control_plane::warehouse::Http { targets: Targets { private: true } })
+            Arc::new(biatec_control_plane::warehouse::Http {
+                google: Default::default(),
+                targets: Targets { private: true },
+            })
         };
         // Entered again it starts anew, and the same batches arrive twice.
         for _ in 0..2 {
@@ -3793,6 +3802,177 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     }
     test.ok(&operator, "DELETE", path, none.clone()).await;
     test.fails(&operator, "DELETE", path, none, "not_found").await;
+}
+
+/// What the fake Google was asked, and what it answers to inserts.
+#[derive(Default)]
+struct FakeGoogle {
+    tokens: std::sync::atomic::AtomicUsize,
+    inserted: std::sync::Mutex<Vec<(String, Value)>>,
+    refuse_rows: std::sync::atomic::AtomicBool,
+}
+
+/// Answers as the documentation of Google says, and nothing else.
+async fn fake_google(public_key: Vec<u8>) -> (Arc<FakeGoogle>, String) {
+    use axum::extract::{Path, State};
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post};
+    let fake = Arc::new(FakeGoogle::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let audience = format!("{address}/token");
+    let signed_in =
+        move |State(fake): State<Arc<FakeGoogle>>,
+              axum::Form(form): axum::Form<std::collections::HashMap<String, String>>| {
+            let (audience, public_key) = (audience.clone(), public_key.clone());
+            async move {
+                assert_eq!(form["grant_type"], "urn:ietf:params:oauth:grant-type:jwt-bearer");
+                let mut rules = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+                rules.set_audience(&[audience]);
+                rules.set_issuer(&["export@acme.iam.gserviceaccount.com"]);
+                let key = jsonwebtoken::DecodingKey::from_rsa_pem(&public_key).unwrap();
+                let claims = jsonwebtoken::decode::<Value>(&form["assertion"], &key, &rules);
+                let claims = claims.unwrap().claims;
+                assert_eq!(claims["scope"], "https://www.googleapis.com/auth/bigquery");
+                let lasts = claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap();
+                assert!(lasts <= 3600);
+                fake.tokens.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"access_token": "granted", "expires_in": 3600,
+                "token_type": "Bearer"}))
+            }
+        };
+    let bearer = |headers: &HeaderMap| assert_eq!(headers["authorization"], "Bearer granted");
+    let looked = move |headers: HeaderMap, Path((project, table)): Path<(String, String)>| async move {
+        bearer(&headers);
+        assert_eq!(project, "acme-data");
+        match table.starts_with("biatec_") {
+            true => StatusCode::OK,
+            false => StatusCode::NOT_FOUND,
+        }
+    };
+    let insert = move |State(fake): State<Arc<FakeGoogle>>,
+                       headers: HeaderMap,
+                       Path((_, table)): Path<(String, String)>,
+                       axum::Json(body): axum::Json<Value>| async move {
+        bearer(&headers);
+        if fake.refuse_rows.load(Ordering::SeqCst) {
+            return axum::Json(json!({"insertErrors": [{"index": 0, "errors": []}]}));
+        }
+        let rows = body["rows"].as_array().unwrap();
+        let mut inserted = fake.inserted.lock().unwrap();
+        inserted.extend(rows.iter().map(|row| (table.clone(), row.clone())));
+        axum::Json(json!({"kind": "bigquery#tableDataInsertAllResponse"}))
+    };
+    let tables = "/bigquery/v2/projects/{project}/datasets/analytics/tables/{table}";
+    let router = axum::Router::new()
+        .route("/token", post(signed_in))
+        .route(tables, get(looked))
+        .route(&format!("{tables}/insertAll"), post(insert))
+        .with_state(fake.clone());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (fake, address)
+}
+
+/// The fake has the formats of the documentation. The program never met the real service.
+#[tokio::test]
+async fn the_data_of_a_day_reaches_bigquery() {
+    use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
+    let private = rsa::RsaPrivateKey::new(&mut rand_of_rsa::thread_rng(), 2048).unwrap();
+    let public = private.to_public_key().to_public_key_pem(LineEnding::LF).unwrap();
+    let private = private.to_pkcs8_pem(LineEnding::LF).unwrap().to_string();
+    let _ = biatec_control_plane::tls_provider().install_default();
+    let (fake, address) = fake_google(public.into_bytes()).await;
+    let google = biatec_control_plane::warehouse::Google {
+        api: address.clone(),
+        token: format!("{address}/token"),
+    };
+    let (mut test, operator) = Test::new().await;
+    let http =
+        Arc::new(biatec_control_plane::warehouse::Http { targets: Targets::default(), google });
+    test.app.warehouses = http.clone();
+    test.router = api::router(test.app.clone());
+    test.ok(&operator, "POST", "/projects", json!({"key": "web", "name": "Web"})).await;
+    furnish(&test, &operator, "web").await;
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let mut batch =
+        ReportEventsRequest { batch_id: uuid::Uuid::new_v4().to_string(), ..Default::default() };
+    let now = SystemClock.unix_ms();
+    batch.metrics.push(MetricEvent {
+        project: "web".into(),
+        name: "buy".into(),
+        unit: "u1".into(),
+        value: 2.5,
+        timestamp_ms: now,
+    });
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
+
+    // Addresses that a key file names are not used.
+    let file = json!({"type": "service_account", "project_id": "acme-data",
+        "client_email": "export@acme.iam.gserviceaccount.com", "private_key": private,
+        "token_uri": "https://evil.example.com/token"})
+    .to_string();
+    let path = "/warehouses/bigquery";
+    let none = json!({});
+    for (body, field) in [
+        (json!({"dataset": "analytics"}), "key"),
+        (json!({"key": file, "dataset": "analytics", "url": "https://x"}), "url"),
+        (json!({"dataset": "analytics", "key": "{}"}), "key"),
+        (json!({"key": file}), "dataset"),
+        (json!({"key": file, "dataset": "analytics", "project": "../x"}), "project"),
+        (json!({"key": file, "dataset": "a/b"}), "dataset"),
+    ] {
+        let (_, refused) = test.call(&operator, "PUT", path, body).await;
+        assert_eq!(refused["error"]["code"], "invalid", "{refused}");
+        assert!(refused.to_string().contains(field), "{refused}");
+    }
+    test.ok(&operator, "PUT", path, json!({"key": file, "dataset": "analytics"})).await;
+    // Without the key it stays.
+    let kept = json!({"dataset": "analytics"});
+    test.ok(&operator, "PUT", path, kept).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["settings"]["project"], "acme-data");
+    assert_eq!(listed[0]["settings"]["key_project"], "acme-data");
+    let log = test.ok(&operator, "GET", "/audit", none.clone()).await;
+    for shown in [listed.to_string(), log.to_string()] {
+        assert!(!shown.contains("PRIVATE KEY"), "{shown}");
+    }
+    let check = "/warehouses/bigquery/test";
+    test.ok(&operator, "POST", check, none.clone()).await;
+
+    let exporter = Exporter {
+        db: test.app.db.clone(),
+        connect: http,
+        clock: Arc::new(At((now / 86_400_000 + 1) * 86_400_000 + 7_200_000)),
+    };
+    // Refused rows come with the status of success.
+    fake.refuse_rows.store(true, Ordering::SeqCst);
+    exporter.export().await.unwrap();
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert!(listed[0]["problem"].as_str().unwrap().contains("rows"), "{listed}");
+    fake.refuse_rows.store(false, Ordering::SeqCst);
+    let tokens = fake.tokens.load(Ordering::SeqCst);
+    let later = Exporter {
+        clock: Arc::new(At((now / 86_400_000 + 1) * 86_400_000 + 20 * 3_600_000)),
+        ..exporter
+    };
+    later.export().await.unwrap();
+    let listed = test.ok(&operator, "GET", "/warehouses", none).await;
+    assert_eq!(listed[0]["problem"], "", "{listed}");
+    // Signed in once for the day.
+    assert_eq!(fake.tokens.load(Ordering::SeqCst), tokens + 1);
+    let inserted = fake.inserted.lock().unwrap().clone();
+    assert_eq!(inserted.len(), 1, "{inserted:?}");
+    let (table, row) = &inserted[0];
+    assert_eq!((table.as_str(), &row["json"]["value"]), ("biatec_events", &json!(2.5)));
+    assert_eq!(row["json"]["row_id"].as_str().unwrap().len(), 32);
+    assert!(row["json"]["sent_at"].is_i64());
+    assert_eq!(row["insertId"].as_str().unwrap().len(), 32);
 }
 
 /// The hosted service stores a limited number of events for each project.

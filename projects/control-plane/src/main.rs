@@ -82,7 +82,10 @@ async fn main() -> Result<()> {
         turns: Default::default(),
         clock,
         webhook_targets: config.webhook_targets,
-        warehouses: Arc::new(warehouse::Http { targets: config.webhook_targets }),
+        warehouses: Arc::new(warehouse::Http {
+            google: Default::default(),
+            targets: config.webhook_targets,
+        }),
         mailer: mail::build(config.mail).context("MAIL_PROVIDER")?,
         billing: config.billing.map(Arc::new),
     };

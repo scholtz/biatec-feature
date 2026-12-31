@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhook",
   "status.webhooks.note": "通过签名消息将每次更改通知给其他系统。",
   "status.warehouse.name": "在数据仓库中分析，以及 CUPED",
-  "status.warehouse.note": "使用 CUPED。数据仓库可以通过 API 读取曝光并添加事件，但分析本身在 Biatec Feature 中运行。",
+  "status.warehouse.note": "使用 CUPED。数据每天发送到 ClickHouse 或 BigQuery，API 可读取曝光并添加事件，但分析本身在 Biatec Feature 中运行。",
 
   "compare.title": "Biatec Feature 与其他 OpenFeature 产品的对比",
   "compare.description": "对八款可自行托管的功能标志产品运行相同的 OpenFeature 检查，并根据结果说明我们希望改进的地方。",
@@ -279,7 +279,7 @@
   "compare.improve": "我们希望改进的地方",
   "compare.improveText": "测试结果和其他产品的文档表明了 Biatec Feature 的不足之处。以下按预计帮助从大到小排列，目前没有具体日期。",
   "compare.improve.warehouse.title": "基于您自有数据的实验。",
-  "compare.improve.warehouse.text": "GrowthBook 在您的数据仓库中分析实验。Biatec Feature 自行分析，仓库只能通过 API 读取曝光并添加事件。",
+  "compare.improve.warehouse.text": "GrowthBook 在您的数据仓库中分析实验。Biatec Feature 自行分析，并将数据发送到您的 ClickHouse 或 BigQuery，供您自行查询。",
   "compare.improve.git.title": "在 Git 中管理标志。",
   "compare.improve.git.text": "Flipt 和 GO Feature Flag 可以从 Git 仓库读取标志。Biatec Feature 只能导入 flagd 的标志文件。",
   "compare.improve.size.title": "更小的安装规模。",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "适用于您不想自己运行服务器的情况。它是一项托管服务。",
   "compare.notHosted": "Biatec Feature 没有托管版本。",
   "compare.growthbook.title": "选择 GrowthBook",
-  "compare.growthbook.text": "如果您的实验应在您的数据仓库中分析。Biatec Feature 自行分析，仓库只能读取曝光并添加事件。",
+  "compare.growthbook.text": "如果您的实验需要在您的数据仓库中分析。Biatec Feature 自行分析，只把数据发送过去。",
   "compare.flipt.title": "选择 Flipt",
   "compare.flipt.text": "适用于您希望将标志保存在 Git 仓库中，同时仍要使用 GUI 的情况。",
   "compare.flagd.title": "单独使用 flagd",
@@ -501,7 +501,7 @@
     "## {#history} 单位此前的行为",
     "如果某个单位在首次曝光前 14 天内有该指标的事件，结果会用 CUPED 调整：差值平均不变，区间更窄。指标从创建草稿时起收集，因此请在开始前几天创建实验。",
     "## {#warehouse} 您的数据仓库",
-    "分析在 Biatec Feature 中运行，数据仓库可以通过 API 参与。`…/experiments/…/exposures` 列出单位及其变体，`…/experiments/…/metrics` 添加带有 `targeting_key` 或 `unit` 的事件，包括开始之前的事件。单位是项目名、NUL 字符和 targeting key 的 SHA-256 的前 16 字节，以十六进制文本表示。一个请求最多 1,000 个事件，并适用每日事件上限。",
+    "分析在 Biatec Feature 中运行，数据仓库可以通过 API 参与。`…/experiments/…/exposures` 列出单位及其变体，`…/experiments/…/metrics` 添加带有 `targeting_key` 或 `unit` 的事件，包括开始之前的事件。单位是项目名、NUL 字符和 targeting key 的 SHA-256 的前 16 字节，以十六进制文本表示。一个请求最多 1,000 个事件，并适用每日事件上限。管理员还可以让曝光、事件和评估次数每天发送到 ClickHouse 或 Google BigQuery，位置在管理界面的**数据导出**。",
     "!experiment| 一个结果明确的实验"
   ],
 

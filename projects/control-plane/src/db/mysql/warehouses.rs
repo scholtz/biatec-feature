@@ -55,12 +55,20 @@ impl Warehouses for MySql {
         holder: &str,
         through: &str,
         problem: &str,
+        retry_at: i64,
     ) -> Result<()> {
         let update = sqlx::query(
-            "update warehouses set exported_through = ?, problem = ?, lease_until = 0, holder = ''
+            "update warehouses set exported_through = ?, problem = ?, lease_until = ?, holder = ''
              where id = ? and holder = ?",
         );
-        update.bind(through).bind(problem).bind(id).bind(holder).execute(&self.pool).await?;
+        update
+            .bind(through)
+            .bind(problem)
+            .bind(retry_at)
+            .bind(id)
+            .bind(holder)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

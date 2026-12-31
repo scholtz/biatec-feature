@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhook",
   "status.webhooks.note": "署名付きメッセージで、すべての変更を他のシステムに伝えます。",
   "status.warehouse.name": "データウェアハウスでの分析とCUPED",
-  "status.warehouse.note": "CUPEDを使用します。データウェアハウスはAPIで表示を読み取りイベントを追加できますが、分析自体はBiatec Featureで行われます。",
+  "status.warehouse.note": "CUPEDを使用します。データは毎日ClickHouseまたはBigQueryへ送られ、APIで表示の読み取りとイベントの追加ができますが、分析自体はBiatec Featureで実行されます。",
 
   "compare.title": "Biatec FeatureとほかのOpenFeature対応製品の比較",
   "compare.description": "自社でホストできる8つのフィーチャーフラグ製品に同じOpenFeatureのチェックを実行した結果と、それを踏まえて改善したい点を紹介します。",
@@ -279,7 +279,7 @@
   "compare.improve": "改善したい点",
   "compare.improveText": "テストとほかの製品のドキュメントから、Biatec Featureが後れを取っている点がわかります。効果が大きいと考えられる順に並べています。時期は未定です。",
   "compare.improve.warehouse.title": "自社データでの実験。",
-  "compare.improve.warehouse.text": "GrowthBookはデータウェアハウスで実験を分析します。Biatec Featureは自分で分析し、ウェアハウスはAPIで表示を読み取りイベントを追加することしかできません。",
+  "compare.improve.warehouse.text": "GrowthBookはデータウェアハウスで実験を分析します。Biatec Featureは自分で分析し、独自のクエリ用にデータをClickHouseまたはBigQueryへ送ります。",
   "compare.improve.git.title": "Gitでのフラグ管理。",
   "compare.improve.git.text": "FliptとGO Feature Flagは、Gitリポジトリからフラグを読み込めます。Biatec Featureでできるのは、flagdのフラグファイルのインポートだけです。",
   "compare.improve.size.title": "より小さな構成。",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "サーバーを運用したくない場合に適しています。LaunchDarklyはホスト型サービスです。",
   "compare.notHosted": "Biatec Featureにホスト版はありません。",
   "compare.growthbook.title": "GrowthBookを選ぶ場合",
-  "compare.growthbook.text": "実験をデータウェアハウスで分析したい場合。Biatec Featureは自分で分析し、ウェアハウスは表示を読み取りイベントを追加することしかできません。",
+  "compare.growthbook.text": "実験をデータウェアハウスで分析したい場合。Biatec Featureは自分で分析し、ウェアハウスへはデータを送るだけです。",
   "compare.flipt.title": "Fliptを選ぶ場合",
   "compare.flipt.text": "フラグをGitリポジトリで管理しながら、GUIも使いたい場合に適しています。",
   "compare.flagd.title": "flagdを単独で選ぶ場合",
@@ -501,7 +501,7 @@
     "## {#history} ユニットが以前に行ったこと",
     "ユニットに最初の表示の前の14日間の指標イベントがあれば、結果はCUPEDで調整されます。差は平均して変わらず、区間は狭くなります。指標は下書きの作成から収集されるため、開始の数日前に実験を作成してください。",
     "## {#warehouse} データウェアハウス",
-    "分析はBiatec Featureで行われ、データウェアハウスはAPIから参加できます。`…/experiments/…/exposures` はユニットとバリアントを一覧し、`…/experiments/…/metrics` は `targeting_key` または `unit` を持つイベントを、開始前のものも含めて追加します。ユニットは、プロジェクト名、NUL文字、ターゲティングキーのSHA-256の先頭16バイトを16進数テキストにしたものです。1リクエストは最大1,000イベントで、1日あたりのイベント上限が適用されます。",
+    "分析はBiatec Featureで行われ、データウェアハウスはAPIから参加できます。`…/experiments/…/exposures` はユニットとバリアントを一覧し、`…/experiments/…/metrics` は `targeting_key` または `unit` を持つイベントを、開始前のものも含めて追加します。ユニットは、プロジェクト名、NUL文字、ターゲティングキーのSHA-256の先頭16バイトを16進数テキストにしたものです。1リクエストは最大1,000イベントで、1日あたりのイベント上限が適用されます。管理者は、表示、イベント、評価回数を毎日ClickHouseまたはGoogle BigQueryへ送るようにも設定できます（管理画面の**データのエクスポート**）。",
     "!experiment| 明確な結果が出た実験"
   ],
 

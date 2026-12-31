@@ -48,6 +48,9 @@ uuid.workspace = true
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 futures.workspace = true
+# To make a key for the fake Google of the tests.
+rand_of_rsa = { package = "rand", version = "0.8" }
+rsa = "0.9"
 
 [lints]
 workspace = true

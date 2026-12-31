@@ -1,6 +1,7 @@
 //! Sends the data of organizations to their data warehouses, once for each finished day.
 //! The rest of the program knows only `Warehouse`, with one implementation per product.
 
+mod bigquery;
 mod clickhouse;
 
 use std::fmt::Write;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use biatec_proto::clock::Clock;
 use biatec_proto::sha256;
+use reqwest::Response;
 use serde_json::Value;
 use time::{Date, Month};
 use tokio::sync::Semaphore;
@@ -17,6 +19,7 @@ use tokio::task::JoinSet;
 use tracing::warn;
 use uuid::Uuid;
 
+pub use self::bigquery::{BigQuery, Google};
 pub use self::clickhouse::ClickHouse;
 use crate::billing;
 use crate::db::{Database, WarehouseRecord};
@@ -32,10 +35,13 @@ const SETTLE: i64 = 3600;
 const DAYS: usize = 30;
 /// Reads of rows at the same time, so that sending leaves the database to others.
 static READS: Semaphore = Semaphore::const_new(4);
+/// Seconds until a warehouse that failed is tried again, so that the tables before the one
+/// that fails are not sent over and over. Saving its settings tries in the next round.
+const RETRY: i64 = 3 * 3600;
 /// Rows in one request.
 pub const BATCH: i64 = 500;
 
-pub const KINDS: &[&str] = &["clickhouse"];
+pub const KINDS: &[&str] = &["clickhouse", "bigquery"];
 
 /// The tables that the customer creates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,8 +72,10 @@ pub enum WarehouseError {
     Unreachable,
     #[error("the warehouse refused the request with status {0}")]
     Refused(u16),
-    #[error("the table {0} does not exist")]
+    #[error("the table {0} does not exist there, or the database or dataset is wrong")]
     MissingTable(&'static str),
+    #[error("the warehouse did not accept the rows")]
+    Rows,
     #[error("the data cannot be read at the moment")]
     Internal,
 }
@@ -97,6 +105,8 @@ pub trait Connect: Send + Sync {
 /// Reaches warehouses over HTTP, with the same limits on addresses as webhooks.
 pub struct Http {
     pub targets: Targets,
+    /// Where BigQuery is.
+    pub google: Google,
 }
 
 impl Connect for Http {
@@ -106,9 +116,28 @@ impl Connect for Http {
     ) -> std::result::Result<Box<dyn Warehouse>, WarehouseError> {
         match warehouse.kind.as_str() {
             "clickhouse" => Ok(Box::new(ClickHouse::open(self.targets, warehouse)?)),
+            "bigquery" => Ok(Box::new(BigQuery::open(&self.google, warehouse)?)),
             _ => Err(WarehouseError::Settings),
         }
     }
+}
+
+/// The start of an answer: however long the other side makes it, no more than `limit` bytes
+/// and one more, which tells that it was longer.
+async fn start_of(
+    mut answer: Response,
+    limit: usize,
+) -> std::result::Result<Vec<u8>, WarehouseError> {
+    let mut start = Vec::new();
+    while start.len() <= limit {
+        match answer.chunk().await.map_err(|_| WarehouseError::Unreachable)? {
+            Some(chunk) => {
+                start.extend_from_slice(&chunk[..chunk.len().min(limit + 1 - start.len())]);
+            }
+            None => break,
+        }
+    }
+    Ok(start)
 }
 
 #[derive(Clone)]
@@ -210,7 +239,7 @@ impl Exporter {
             Err(error) => {
                 let through = &warehouse.exported_through;
                 let problem = WarehouseError::Internal.to_string();
-                self.db.settle_warehouse(warehouse.id, &holder, through, &problem).await?;
+                self.db.settle_warehouse(warehouse.id, &holder, through, &problem, 0).await?;
                 return Err(error.into());
             }
         };
@@ -227,8 +256,13 @@ impl Exporter {
             Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
             Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
         };
+        // Only a warehouse that failed waits: a failure of this program's own is tried next round.
+        let retry_at = match problem.is_empty() || failure.is_some() {
+            true => 0,
+            false => self.clock.unix() + RETRY,
+        };
         let Claim { warehouse, holder, through, .. } = claim;
-        self.db.settle_warehouse(warehouse.id, &holder, &through, &problem).await?;
+        self.db.settle_warehouse(warehouse.id, &holder, &through, &problem, retry_at).await?;
         failure.map_or(Ok(()), Err)
     }
 
@@ -238,9 +272,13 @@ impl Exporter {
         claim: &mut Claim,
         days: Vec<Date>,
     ) -> std::result::Result<(), Result<Stop>> {
+        // Nothing is sent while a table is missing, which would have to be sent again.
+        let failed = |error| Ok(Stop::Failed(error));
+        let target = self.connect.open(&claim.warehouse).map_err(failed)?;
+        target.check().await.map_err(failed)?;
         for day in days {
             let day = billing::day(day);
-            self.send_day(claim, &day).await?;
+            self.send_day(target.as_ref(), claim, &day).await?;
             claim.through = day;
         }
         Ok(())
@@ -248,11 +286,11 @@ impl Exporter {
 
     async fn send_day(
         &self,
+        target: &dyn Warehouse,
         claim: &mut Claim,
         day: &str,
     ) -> std::result::Result<(), Result<Stop>> {
         let failed = |error| Ok(Stop::Failed(error));
-        let target = self.connect.open(&claim.warehouse).map_err(failed)?;
         for table in Table::ALL {
             let mut offset = 0;
             loop {
@@ -275,13 +313,7 @@ impl Exporter {
                 let organization = &claim.warehouse.organization;
                 // The same for the same rows, also when the warehouse is deleted and entered
                 // again. Rows that differ, such as late ones, are not taken for the same.
-                let content: String = sha256(Value::from(rows.clone()).to_string()).iter().fold(
-                    String::new(),
-                    |mut hex, byte| {
-                        let _ = write!(hex, "{byte:02x}");
-                        hex
-                    },
-                );
+                let content = hex(&sha256(Value::from(rows.clone()).to_string()));
                 let kind = &claim.warehouse.kind;
                 let name = table.name();
                 let token = format!("{organization}:{kind}:{day}:{name}:{offset}:{content}");
@@ -311,6 +343,13 @@ impl Exporter {
             }
         })
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }
 
 fn values<T: serde::Serialize>(rows: &[T]) -> Vec<Value> {

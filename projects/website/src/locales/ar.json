@@ -215,7 +215,7 @@
   "status.webhooks.name": "خطافات الويب (webhooks)",
   "status.webhooks.note": "تعلم الأنظمة الأخرى بكل تغيير عبر رسائل موقّعة.",
   "status.warehouse.name": "التحليل في مستودع بيانات، وCUPED",
-  "status.warehouse.note": "يُستخدم CUPED. يمكن لمستودع بيانات قراءة حالات التعرّض وإضافة أحداث عبر الواجهة البرمجية، لكن التحليل نفسه يعمل في Biatec Feature.",
+  "status.warehouse.note": "يُستخدم CUPED. تُرسل البيانات يوميًا إلى ClickHouse أو BigQuery، وتتيح واجهة API قراءة حالات التعرّض وإضافة الأحداث، لكن التحليل نفسه يجري في Biatec Feature.",
 
   "compare.title": "مقارنة Biatec Feature بمنتجات OpenFeature الأخرى",
   "compare.description": "فحوص OpenFeature نفسها على ثمانية منتجات لعلامات الميزات يمكنك استضافتها بنفسك، وما نريد تحسينه بناءً على النتائج.",
@@ -279,7 +279,7 @@
   "compare.improve": "ما نريد تحسينه",
   "compare.improveText": "تبيّن الاختبارات وتوثيق المنتجات الأخرى أين تتأخر منصة Biatec Feature. رتّبنا النقاط بدءًا بالأكثر فائدة. ولا توجد مواعيد بعد.",
   "compare.improve.warehouse.title": "تجارب على بياناتك الخاصة.",
-  "compare.improve.warehouse.text": "يحلّل GrowthBook التجارب في مستودع بياناتك. أما Biatec Feature فيحلّلها بنفسه، ولا يستطيع المستودع إلا قراءة حالات التعرّض وإضافة أحداث عبر الواجهة البرمجية.",
+  "compare.improve.warehouse.text": "يحلّل GrowthBook التجارب في مستودع بياناتك. أما Biatec Feature فيحلّلها بنفسه، ويرسل البيانات إلى ClickHouse أو BigQuery لديك لاستعلاماتك الخاصة.",
   "compare.improve.git.title": "العلامات في Git.",
   "compare.improve.git.text": "يمكن لكل من Flipt وGO Feature Flag قراءة العلامات من مستودع Git. أما Biatec Feature فلا يمكنها سوى استيراد ملفات العلامات الخاصة بـ flagd.",
   "compare.improve.size.title": "تثبيت أصغر.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "إذا كنت لا تريد تشغيل خوادم. فهو خدمة مستضافة.",
   "compare.notHosted": "لا تتوفر نسخة مستضافة من Biatec Feature.",
   "compare.growthbook.title": "اختر GrowthBook",
-  "compare.growthbook.text": "إذا كان يجب تحليل تجاربك في مستودع بياناتك. يحلّلها Biatec Feature بنفسه، ولا يستطيع المستودع إلا قراءة حالات التعرّض وإضافة أحداث.",
+  "compare.growthbook.text": "إذا كنت تريد تحليل تجاربك في مستودع بياناتك. يحلّلها Biatec Feature بنفسه، ولا يفعل سوى إرسال البيانات إليه.",
   "compare.flipt.title": "اختر Flipt",
   "compare.flipt.text": "إذا كنت تريد حفظ علاماتك في مستودع Git مع توفر واجهة رسومية لها.",
   "compare.flagd.title": "اختر flagd وحده",
@@ -501,7 +501,7 @@
     "## {#history} ما فعلته الوحدات من قبل",
     "إذا كانت لوحدة أحداث للمقياس في الأيام الـ14 قبل أول تعرّض لها، يُعدَّل النتيجة بطريقة CUPED: يبقى الفرق كما هو في المتوسط ويصبح المجال أضيق. تُجمع المقاييس منذ إنشاء المسودة، لذا أنشئ التجربة قبل البدء بأيام.",
     "## {#warehouse} مستودع بياناتك",
-    "يعمل التحليل في Biatec Feature، ويمكن لمستودع بيانات المشاركة عبر الواجهة البرمجية. يسرد `…/experiments/…/exposures` الوحدات مع صيغتها، ويضيف `…/experiments/…/metrics` أحداثًا مع `targeting_key` أو `unit`، حتى من قبل البدء. الوحدة هي أول 16 بايتًا من SHA-256 لاسم المشروع ثم محرف NUL ثم targeting key، كنص سداسي عشري. يضم الطلب حتى 1000 حدث، ويسري الحد اليومي للأحداث.",
+    "يعمل التحليل في Biatec Feature، ويمكن لمستودع بيانات المشاركة عبر الواجهة البرمجية. يسرد `…/experiments/…/exposures` الوحدات مع صيغتها، ويضيف `…/experiments/…/metrics` أحداثًا مع `targeting_key` أو `unit`، حتى من قبل البدء. الوحدة هي أول 16 بايتًا من SHA-256 لاسم المشروع ثم محرف NUL ثم targeting key، كنص سداسي عشري. يضم الطلب حتى 1000 حدث، ويسري الحد اليومي للأحداث. يمكن للمسؤول أيضًا إرسال حالات التعرّض والأحداث وأعداد التقييمات يوميًا إلى ClickHouse أو Google BigQuery، من **تصدير البيانات** في واجهة الإدارة.",
     "!experiment| تجربة ذات نتيجة واضحة"
   ],
 

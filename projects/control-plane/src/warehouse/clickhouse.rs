@@ -10,7 +10,7 @@ use reqwest::{Client, Response, Url, redirect};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Table, Warehouse, WarehouseError};
+use super::{Table, Warehouse, WarehouseError, start_of};
 use crate::db::WarehouseRecord;
 use crate::webhooks::{Public, Targets};
 
@@ -73,26 +73,13 @@ impl ClickHouse {
     }
 }
 
-/// The answer to a short question. However long the other side makes it, only its start is
-/// kept. What an insert answers is not read at all.
-async fn short(mut answer: Response) -> Result<String, WarehouseError> {
-    let mut text = Vec::new();
-    while text.len() <= 100 {
-        match answer.chunk().await.map_err(|_| WarehouseError::Unreachable)? {
-            Some(chunk) => text.extend_from_slice(&chunk[..chunk.len().min(101)]),
-            None => break,
-        }
-    }
-    Ok(String::from_utf8_lossy(&text).into_owned())
-}
-
 #[async_trait]
 impl Warehouse for ClickHouse {
     async fn check(&self) -> Result<(), WarehouseError> {
         for table in Table::ALL {
-            let query = format!("EXISTS TABLE {}", table.name());
+            let query = format!("EXISTS TABLE {} FORMAT TabSeparated", table.name());
             let answer = self.run(&[("query", &query)], String::new()).await?;
-            if short(answer).await?.trim() != "1" {
+            if start_of(answer, 100).await?.trim_ascii() != b"1" {
                 return Err(WarehouseError::MissingTable(table.name()));
             }
         }
@@ -128,6 +115,6 @@ mod tests {
     #[tokio::test]
     async fn only_the_start_of_a_long_answer_is_kept() {
         let long = axum::http::Response::new(vec![b'1'; 1_000_000]);
-        assert_eq!(short(Response::from(long)).await.unwrap().len(), 101);
+        assert_eq!(start_of(Response::from(long), 100).await.unwrap().len(), 101);
     }
 }

@@ -55,12 +55,20 @@ impl Warehouses for Postgres {
         holder: &str,
         through: &str,
         problem: &str,
+        retry_at: i64,
     ) -> Result<()> {
         let update = sqlx::query(
-            "update warehouses set exported_through = $1, problem = $2, lease_until = 0, holder = ''
+            "update warehouses set exported_through = $1, problem = $2, lease_until = $5, holder = ''
              where id = $3 and holder = $4",
         );
-        update.bind(through).bind(problem).bind(id).bind(holder).execute(&self.pool).await?;
+        update
+            .bind(through)
+            .bind(problem)
+            .bind(id)
+            .bind(holder)
+            .bind(retry_at)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

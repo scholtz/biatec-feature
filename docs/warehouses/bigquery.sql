@@ -1,0 +1,56 @@
+-- The tables that Biatec Feature sends to. Replace `my_dataset` with the dataset that you
+-- enter, and give the service account the right to read the metadata of these three tables and
+-- to add rows to them (the role BigQuery Data Editor, on the dataset only).
+--
+-- BigQuery leaves out a batch that is sent a second time for about a minute only. When a day
+-- fails and is sent again later, rows arrive twice. They have the same `row_id`: query the
+-- views, which show the latest of each.
+
+CREATE TABLE IF NOT EXISTS my_dataset.biatec_exposures (
+    row_id STRING,
+    sent_at TIMESTAMP,
+    project STRING,
+    environment STRING,
+    experiment STRING,
+    flag STRING,
+    unit STRING,
+    variant STRING,
+    -- Whether the unit had seen another variant when its row was sent. That can happen
+    -- later, and the row is not sent again.
+    multiple BOOL,
+    `at` TIMESTAMP
+) PARTITION BY DATE(`at`);
+
+CREATE TABLE IF NOT EXISTS my_dataset.biatec_events (
+    row_id STRING,
+    sent_at TIMESTAMP,
+    project STRING,
+    environment STRING,
+    name STRING,
+    unit STRING,
+    value FLOAT64,
+    `at` TIMESTAMP
+) PARTITION BY DATE(`at`);
+
+CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
+    row_id STRING,
+    sent_at TIMESTAMP,
+    project STRING,
+    environment STRING,
+    flag STRING,
+    variant STRING,
+    day DATE,
+    count INT64
+) PARTITION BY day;
+
+CREATE OR REPLACE VIEW my_dataset.biatec_exposures_once AS
+SELECT * FROM my_dataset.biatec_exposures
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(`at`), row_id ORDER BY sent_at DESC) = 1;
+
+CREATE OR REPLACE VIEW my_dataset.biatec_events_once AS
+SELECT * FROM my_dataset.biatec_events
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(`at`), row_id ORDER BY sent_at DESC) = 1;
+
+CREATE OR REPLACE VIEW my_dataset.biatec_evaluations_once AS
+SELECT * FROM my_dataset.biatec_evaluations
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY day, row_id ORDER BY sent_at DESC) = 1;
