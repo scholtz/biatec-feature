@@ -2229,8 +2229,10 @@ async fn no_route_reaches_another_organization() {
                 for (_, id) in &ids {
                     assert!(!answer.to_string().contains(id), "{request}: {answer}");
                 }
-                assert_eq!(before, test.everything("acme").await, "{request} changed data");
             }
+            // Once for all of them: reading everything takes long with some engines.
+            let request = format!("{} {path}", route.method);
+            assert_eq!(before, test.everything("acme").await, "{request} changed data");
         }
     }
     assert_eq!(test.direct.number("select count(*) from environments").await, 3);
@@ -4126,6 +4128,8 @@ async fn alerts_about_edges_and_webhooks_wait_for_their_condition() {
     assert_eq!(test.alerted("edge_error").await, found(&[("production/back", 0)]));
     // One that goes silent now is told at the look after the next.
     silent("back").await;
+    // Still calling, however long the test has taken.
+    edge("staging", "alive", "").await;
     watcher.check().await.unwrap();
     assert_eq!(test.alerted("edges_offline").await, found(&[("development", 0)]));
     watcher.check().await.unwrap();
