@@ -3446,7 +3446,8 @@ async fn the_operator_is_alerted_once() {
     assert_eq!(of(&alerts, "organizations_created")["subject"], "acme (local)");
     assert_eq!(of(&alerts, "organizations_created")["amount"], 3);
     assert_eq!(of(&alerts, "over_free")["subject"], "acme");
-    assert_eq!(of(&alerts, "webhook_disabled")["subject"], "acme/ci");
+    let subject = of(&alerts, "webhook_disabled")["subject"].clone();
+    assert!(subject.as_str().unwrap().starts_with("acme/ci ("), "{subject}");
     // The day after, yesterday's requests are unusual.
     assert!(watcher(now + 86_400).check().await.unwrap() > 0);
     let alerts = test.ok(&operator, "GET", "/operator/alerts", none.clone()).await;

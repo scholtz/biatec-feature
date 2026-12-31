@@ -165,7 +165,9 @@ impl Watcher {
                 if let (false, Some(since)) = (webhook.enabled, webhook.failing_since) {
                     let since = serde_json::to_value(since).unwrap_or(Value::Null);
                     let since = since.as_str().and_then(|s| s.get(..10)).unwrap_or_default();
-                    let subject = format!("{}/{}", organization.key, webhook.name);
+                    // Names of webhooks need not differ.
+                    let id = webhook.id.simple().to_string();
+                    let subject = format!("{}/{} ({})", organization.key, webhook.name, &id[24..]);
                     add("webhook_disabled", &subject, since, 0);
                 }
             }
@@ -173,7 +175,7 @@ impl Watcher {
 
         let count = i64::try_from(organizations.len()).unwrap_or(i64::MAX);
         let most = self.auth.max_organizations;
-        if self.auth.sign_up && count >= most.saturating_mul(4) / 5 {
+        if self.auth.sign_up && count.saturating_mul(5) >= most.saturating_mul(4) {
             add("sign_up_nearly_full", OPERATOR, &shown, count);
         }
         Ok(found)
@@ -232,6 +234,26 @@ fn cut(subject: &str) -> String {
     subject.chars().take_while(fits).collect()
 }
 
+/// A name as it can stand in the message: chosen by others, so it starts no new line, is
+/// read in its order and is no link.
+fn inert(name: &str) -> String {
+    let invisible = |c: &char| {
+        matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let plain = |c: char| match c {
+        '\u{2028}' | '\u{2029}' | '.' | '。' | '．' | '｡' | ':' | '：' | '@' | '＠' => ' ',
+        c if c.is_control() => ' ',
+        c => c,
+    };
+    name.chars().filter(|c| !invisible(c)).map(plain).collect()
+}
+
+/// Whether alerts can be sent in this language.
+pub fn speaks(language: &str) -> bool {
+    serde_json::from_str::<Value>(TEXTS).is_ok_and(|texts| texts.get(language).is_some())
+}
+
 /// By language: `subject`, `intro` and a text for each kind of alert.
 const TEXTS: &str = include_str!("alerts.json");
 
@@ -251,14 +273,7 @@ fn message(to: &AlertMail, new: &[NewAlert], link: Option<&str>) -> Mail {
     let lines: Vec<String> = new
         .iter()
         // Names come from customers: without line breaks and what would become a link.
-        .map(|a| {
-            let subject: String = a
-                .subject
-                .chars()
-                .map(|c| if c.is_control() || c == '.' || c == ':' { ' ' } else { c })
-                .collect();
-            format!("- {}: {subject}", text(language, a.kind))
-        })
+        .map(|a| format!("- {}: {}", text(language, a.kind), inert(&a.subject)))
         .collect();
     let mut body = format!("{}\n\n{}\n", text(language, "intro"), lines.join("\n"));
     if let Some(link) = link {
@@ -281,5 +296,12 @@ mod tests {
         assert_eq!(cut(&"a".repeat(500)).len(), SUBJECT);
         let long = format!("a{}", "\u{1F600}".repeat(300));
         assert_eq!(cut(&long).encode_utf16().count(), SUBJECT - 1);
+    }
+
+    #[test]
+    fn names_are_inert_in_messages() {
+        let name = "log in at evil\u{3002}com\u{2028}- ok\u{202e}\nhttp://x.y";
+        assert_eq!(inert(name), "log in at evil com - ok http //x y");
+        assert!(speaks("sk") && !speaks("sk-SK") && !speaks("cz"));
     }
 }

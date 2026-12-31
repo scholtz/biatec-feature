@@ -307,7 +307,7 @@ The control plane sends messages by e-mail, for now invitations: an administrato
 
 ### 4.16 Oversight and alerts
 
-Every ten minutes one replica at a time looks for these, and notes each once for its subject and period, for 400 days:
+Every ten minutes each replica looks for these, and each is noted only once for its subject and period, for 400 days:
 
 | Alert | When | Once per |
 |---|---|---|

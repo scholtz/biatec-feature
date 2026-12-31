@@ -213,6 +213,9 @@ fn alerts(env: &Vars) -> Result<Option<AlertMail>> {
     }
     let address = crate::mail::valid_address(&address).context("ALERT_EMAIL")?.to_owned();
     let language = env.var("ALERT_LANGUAGE").unwrap_or_else(|| "en".into());
+    if !crate::alerts::speaks(&language) {
+        bail!("ALERT_LANGUAGE is not a language of the program, such as en or sk: {language}");
+    }
     Ok(Some(AlertMail { address, language }))
 }
 
