@@ -558,7 +558,15 @@ test('the operator oversees the organizations of the installation', async () => 
   const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Details' }) }).filter({ hasText: 'default' });
   await row.getByRole('button', { name: 'Details' }).click();
   await page.getByRole('heading', { name: 'default', exact: true }).waitFor();
-  await page.getByText('Role assigned').first().waitFor();
+  // The log begins with the newest entries, and the tests that run at the same time add many.
+  const details = page.locator('section').filter({ has: page.getByRole('heading', { name: 'default', exact: true }) });
+  const assigned = details.getByText('Role assigned').first();
+  for (let pages = 0; pages < 20 && !(await assigned.isVisible()); pages += 1) {
+    const older = page.waitForResponse((response) => response.url().includes('/audit?before='));
+    await details.getByRole('button', { name: 'Load older entries' }).click();
+    await older;
+  }
+  await assigned.waitFor();
   await picture('oversight');
 });
 
