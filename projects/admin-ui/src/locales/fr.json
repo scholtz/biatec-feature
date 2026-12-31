@@ -719,5 +719,19 @@
   "action.organization.invoice_credit": "Avoir émis",
   "billing.confirmPaid": "Marquer la facture {number} de {amount} comme payée ? Cette action est irréversible.",
   "billing.from": "Compté à partir du {date}.",
-  "billing.deleteNote": "Les coordonnées de facturation, les factures et les décomptes de requêtes sont conservés tant que la facturation et la loi l’exigent."
+  "billing.deleteNote": "Les coordonnées de facturation, les factures et les décomptes de requêtes sont conservés tant que la facturation et la loi l’exigent.",
+  "oversight.title": "Supervision",
+  "oversight.hint": "Toutes les organisations de cette installation : leur utilisation et leur facturation, qui peut faire quoi et ce qui a été fait.",
+  "oversight.free": "Gratuites",
+  "oversight.billable": "Facturables",
+  "oversight.unbilled": "Non facturées",
+  "oversight.unbilledHint": "Non facturées : requêtes au-delà du quota gratuit d’organisations sans coordonnées de facturation, ou antérieures à l’acceptation des conditions.",
+  "oversight.organizations": "Organisations",
+  "oversight.admins": "Administrateurs",
+  "oversight.blocked": "Bloquée",
+  "oversight.stopped": "Évaluations refusées",
+  "oversight.billed": "Facturé",
+  "oversight.outstanding": "Restant dû",
+  "oversight.activity": "Activité récente",
+  "action.organization.delete": "Organisation supprimée"
 }

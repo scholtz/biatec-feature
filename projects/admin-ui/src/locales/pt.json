@@ -719,5 +719,19 @@
   "action.organization.invoice_credit": "Nota de crédito emitida",
   "billing.confirmPaid": "Marcar a fatura {number} de {amount} como paga? Não é possível anular.",
   "billing.from": "Contado desde {date}.",
-  "billing.deleteNote": "Os dados de faturação, as faturas e as contagens de pedidos mantêm-se enquanto a faturação e a lei o exigirem."
+  "billing.deleteNote": "Os dados de faturação, as faturas e as contagens de pedidos mantêm-se enquanto a faturação e a lei o exigirem.",
+  "oversight.title": "Supervisão",
+  "oversight.hint": "Todas as organizações desta instalação: quanto são usadas e faturadas, quem pode fazer o quê e o que foi feito.",
+  "oversight.free": "Gratuitos",
+  "oversight.billable": "Faturáveis",
+  "oversight.unbilled": "Não faturados",
+  "oversight.unbilledHint": "Não faturados: pedidos acima da quota gratuita de organizações sem dados de faturação, ou anteriores à aceitação das condições.",
+  "oversight.organizations": "Organizações",
+  "oversight.admins": "Administradores",
+  "oversight.blocked": "Bloqueada",
+  "oversight.stopped": "Avaliações recusadas",
+  "oversight.billed": "Faturado",
+  "oversight.outstanding": "Em dívida",
+  "oversight.activity": "Atividade recente",
+  "action.organization.delete": "Organização eliminada"
 }

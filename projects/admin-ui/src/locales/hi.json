@@ -719,5 +719,19 @@
   "action.organization.invoice_credit": "क्रेडिट नोट जारी किया गया",
   "billing.confirmPaid": "{amount} के बिल {number} को भुगतान हुआ चिह्नित करें? इसे वापस नहीं लिया जा सकता।",
   "billing.from": "{date} से गिना जाता है।",
-  "billing.deleteNote": "बिलिंग विवरण, बिल और अनुरोधों की गिनती तब तक रहते हैं जब तक बिलिंग और कानून को उनकी ज़रूरत हो।"
+  "billing.deleteNote": "बिलिंग विवरण, बिल और अनुरोधों की गिनती तब तक रहते हैं जब तक बिलिंग और कानून को उनकी ज़रूरत हो।",
+  "oversight.title": "निगरानी",
+  "oversight.hint": "इस इंस्टॉलेशन के सभी संगठन: उनका कितना उपयोग और बिल होता है, कौन क्या कर सकता है, और क्या किया गया।",
+  "oversight.free": "निःशुल्क",
+  "oversight.billable": "बिल योग्य",
+  "oversight.unbilled": "बिल नहीं किए गए",
+  "oversight.unbilledHint": "बिल नहीं किए गए: बिलिंग विवरण के बिना संगठनों के निःशुल्क सीमा से ऊपर के अनुरोध, या शर्तें स्वीकार करने से पहले के अनुरोध।",
+  "oversight.organizations": "संगठन",
+  "oversight.admins": "व्यवस्थापक",
+  "oversight.blocked": "अवरुद्ध",
+  "oversight.stopped": "मूल्यांकन अस्वीकार किए जा रहे हैं",
+  "oversight.billed": "बिल की गई राशि",
+  "oversight.outstanding": "बकाया",
+  "oversight.activity": "हाल की गतिविधि",
+  "action.organization.delete": "संगठन हटाया गया"
 }

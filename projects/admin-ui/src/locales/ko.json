@@ -714,5 +714,19 @@
   "action.organization.invoice_credit": "대변 전표를 발행함",
   "billing.confirmPaid": "청구서 {number}({amount})을(를) 납부됨으로 표시할까요? 되돌릴 수 없습니다.",
   "billing.from": "{date}부터 집계합니다.",
-  "billing.deleteNote": "청구 정보, 청구서, 요청 수 기록은 청구와 법률에 필요한 기간 동안 보관됩니다."
+  "billing.deleteNote": "청구 정보, 청구서, 요청 수 기록은 청구와 법률에 필요한 기간 동안 보관됩니다.",
+  "oversight.title": "감독",
+  "oversight.hint": "이 설치의 모든 조직: 사용량과 청구액, 누가 무엇을 할 수 있는지, 무엇이 수행되었는지 보여 줍니다.",
+  "oversight.free": "무료",
+  "oversight.billable": "청구 대상",
+  "oversight.unbilled": "미청구",
+  "oversight.unbilledHint": "미청구: 청구 정보가 없는 조직의 무료 한도 초과 요청 또는 약관 동의 전의 요청입니다.",
+  "oversight.organizations": "조직",
+  "oversight.admins": "관리자",
+  "oversight.blocked": "차단됨",
+  "oversight.stopped": "평가 거부 중",
+  "oversight.billed": "청구액",
+  "oversight.outstanding": "미수금",
+  "oversight.activity": "최근 활동",
+  "action.organization.delete": "조직 삭제됨"
 }

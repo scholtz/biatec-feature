@@ -719,5 +719,19 @@
   "action.organization.invoice_credit": "Nota di credito emessa",
   "billing.confirmPaid": "Segnare come pagata la fattura {number} di {amount}? L’operazione non si può annullare.",
   "billing.from": "Conteggio dal {date}.",
-  "billing.deleteNote": "Dati di fatturazione, fatture e conteggi delle richieste restano finché lo richiedono la fatturazione e la legge."
+  "billing.deleteNote": "Dati di fatturazione, fatture e conteggi delle richieste restano finché lo richiedono la fatturazione e la legge.",
+  "oversight.title": "Supervisione",
+  "oversight.hint": "Tutte le organizzazioni di questa installazione: quanto sono usate e fatturate, chi può fare cosa e cosa è stato fatto.",
+  "oversight.free": "Gratuite",
+  "oversight.billable": "Fatturabili",
+  "oversight.unbilled": "Non fatturate",
+  "oversight.unbilledHint": "Non fatturate: richieste oltre la quota gratuita di organizzazioni senza dati di fatturazione, o precedenti all’accettazione delle condizioni.",
+  "oversight.organizations": "Organizzazioni",
+  "oversight.admins": "Amministratori",
+  "oversight.blocked": "Bloccata",
+  "oversight.stopped": "Valutazioni rifiutate",
+  "oversight.billed": "Fatturato",
+  "oversight.outstanding": "Da incassare",
+  "oversight.activity": "Attività recente",
+  "action.organization.delete": "Organizzazione eliminata"
 }

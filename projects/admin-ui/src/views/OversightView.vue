@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { get } from '../api';
+import type { AuditEntry } from '../api';
+import { attempt } from '../state';
+import PersonBadge from '../components/PersonBadge.vue';
+import { actionLabel, language, number, t, time } from '../i18n';
+
+interface Usage { requests: number; free: number; billable: number; unbilled: number }
+interface Row extends Usage {
+  key: string; name: string; deleted: boolean; blocked: boolean; stopped: boolean;
+  created_at: string | null; created_by: string | null;
+  projects: number; members: number; admins: number; estimate_cents: number;
+}
+interface Month { period: string; invoices: number; billed_cents: number; paid_cents: number; outstanding_cents: number; overdue_cents: number }
+interface Overview {
+  period: string; billing: boolean; totals: Usage; estimate_cents: number;
+  organizations: Row[]; invoiced: Month[];
+}
+interface Access {
+  members: { id: string; username: string; display_name: string; disabled: boolean }[];
+  role_bindings: { id: string; username: string | null; group_name: string | null; role: string; project: string | null; environment: string | null }[];
+  tokens: { id: string; name: string; role: string; project: string | null; environment: string | null; created_by: string }[];
+  invitations: { id: string; role: string; project: string | null; created_by: string; expires_at: string }[];
+}
+type Activity = AuditEntry & { organization: string };
+
+const period = ref(new Date().toISOString().slice(0, 7));
+const overview = ref<Overview>();
+const load = () => attempt(async () => (overview.value = await get<Overview>(`/operator/overview?period=${period.value}`)));
+
+const opened = ref<{ key: string; access: Access; log: AuditEntry[] }>();
+async function open(key: string) {
+  if (opened.value?.key === key) {
+    opened.value = undefined;
+    return;
+  }
+  await attempt(async () => {
+    const path = `/all-organizations/${encodeURIComponent(key)}`;
+    const [access, log] = await Promise.all([get<Access>(path), get<AuditEntry[]>(`${path}/audit`)]);
+    opened.value = { key, access, log };
+  });
+}
+
+const activity = ref<Activity[]>([]);
+const more = ref(true);
+async function older() {
+  await attempt(async () => {
+    const last = activity.value.at(-1);
+    const page = await get<Activity[]>(`/operator/activity${last ? `?before=${last.id}` : ''}`);
+    activity.value.push(...page);
+    more.value = page.length > 0;
+  });
+}
+
+onMounted(() => {
+  void load();
+  void older();
+});
+
+const money = (cents: number) => number(cents / 100, { style: 'currency', currency: 'EUR' });
+const month = (text: string) => new Date(`${text}-01`).toLocaleDateString(language.value, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const scope = (x: { project: string | null; environment?: string | null }) =>
+  [x.project, x.environment].filter(Boolean).join(' / ') || t('common.allProjects');
+const tiles = computed(() => {
+  const o = overview.value;
+  if (!o) return [];
+  return [
+    { label: t('billing.requests'), value: number(o.totals.requests) },
+    { label: t('oversight.free'), value: number(o.totals.free) },
+    ...(o.billing
+      ? [
+          { label: t('oversight.billable'), value: number(o.totals.billable) },
+          { label: t('oversight.unbilled'), value: number(o.totals.unbilled) },
+          { label: t('billing.amount'), value: money(o.estimate_cents) },
+        ]
+      : []),
+  ];
+});
+</script>
+
+<template>
+  <div><h1>{{ t('oversight.title') }}</h1><p class="muted">{{ t('oversight.hint') }}</p></div>
+  <label class="month">{{ t('billing.period') }}<input v-model="period" type="month" min="2000-01" required @change="period && load()" /></label>
+  <template v-if="overview">
+    <dl class="tiles">
+      <div v-for="x in tiles" :key="x.label" class="panel pad"><dt class="muted">{{ x.label }}</dt><dd>{{ x.value }}</dd></div>
+    </dl>
+    <p v-if="overview.billing" class="hint">{{ t('oversight.unbilledHint') }}</p>
+
+    <h2>{{ t('oversight.organizations') }}</h2>
+    <div class="panel scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>{{ t('organization.title') }}</th><th>{{ t('usage.members') }}</th><th>{{ t('oversight.admins') }}</th><th>{{ t('usage.projects') }}</th>
+            <th>{{ t('billing.requests') }}</th><th>{{ t('oversight.free') }}</th>
+            <template v-if="overview.billing"><th>{{ t('oversight.billable') }}</th><th>{{ t('oversight.unbilled') }}</th><th>{{ t('billing.amount') }}</th></template>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(o, i) in overview.organizations" :key="o.key || i">
+            <td>
+              <strong>{{ o.name || t('common.deleted') }}</strong> <span class="mono muted">{{ o.key }}</span>
+              <span v-if="o.deleted" class="tag">{{ t('common.deleted') }}</span>
+              <span v-if="o.blocked" class="tag bad">{{ t('oversight.blocked') }}</span>
+              <span v-if="o.stopped" class="tag bad">{{ t('oversight.stopped') }}</span>
+              <div v-if="o.created_at" class="muted small">{{ time(o.created_at) }} · {{ o.created_by }}</div>
+            </td>
+            <td>{{ number(o.members) }}</td><td>{{ number(o.admins) }}</td><td>{{ number(o.projects) }}</td>
+            <td>{{ number(o.requests) }}</td><td>{{ number(o.free) }}</td>
+            <template v-if="overview.billing"><td>{{ number(o.billable) }}</td><td>{{ number(o.unbilled) }}</td><td>{{ money(o.estimate_cents) }}</td></template>
+            <td class="actions"><button v-if="!o.deleted" class="quiet" :aria-expanded="opened?.key === o.key" @click="open(o.key)">{{ t('audit.details') }}</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <section v-if="opened" class="panel pad stack" aria-live="polite">
+      <h2>{{ opened.key }}</h2>
+      <h3>{{ t('access.roles') }}</h3>
+      <ul>
+        <li v-for="b in opened.access.role_bindings" :key="b.id">
+          <span class="mono">{{ b.username ?? b.group_name }}</span> <span v-if="!b.username" class="tag">{{ t('access.group') }}</span> — {{ b.role }} ({{ scope(b) }})
+        </li>
+      </ul>
+      <h3>{{ t('usage.members') }}</h3>
+      <ul>
+        <li v-for="m in opened.access.members" :key="m.id">{{ m.display_name }} <span class="mono muted">{{ m.username }}</span> <span v-if="m.disabled" class="tag">{{ t('access.disabled') }}</span></li>
+      </ul>
+      <template v-if="opened.access.tokens.length">
+        <h3>{{ t('usage.tokens') }}</h3>
+        <ul><li v-for="x in opened.access.tokens" :key="x.id"><span class="mono">{{ x.name }}</span> — {{ x.role }} ({{ scope(x) }}) · {{ x.created_by }}</li></ul>
+      </template>
+      <template v-if="opened.access.invitations.length">
+        <h3>{{ t('usage.invitations') }}</h3>
+        <ul><li v-for="x in opened.access.invitations" :key="x.id">{{ x.role }} ({{ scope(x) }}) · {{ x.created_by }} · {{ time(x.expires_at) }}</li></ul>
+      </template>
+      <h3>{{ t('audit.title') }}</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>{{ t('common.time') }}</th><th>{{ t('common.who') }}</th><th>{{ t('audit.what') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="x in opened.log" :key="x.id"><td>{{ time(x.at) }}</td><td>{{ x.actor }}</td><td><span class="tag" :title="x.action">{{ actionLabel(x.action) }}</span> <span class="mono">{{ x.target }}</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <template v-if="overview.invoiced.length">
+      <h2>{{ t('billing.invoices') }}</h2>
+      <div class="panel scroll">
+        <table>
+          <thead>
+            <tr><th>{{ t('billing.period') }}</th><th>{{ t('billing.invoices') }}</th><th>{{ t('oversight.billed') }}</th><th>{{ t('billing.paid') }}</th><th>{{ t('oversight.outstanding') }}</th><th>{{ t('billing.overdue') }}</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in overview.invoiced" :key="m.period">
+              <td>{{ month(m.period) }}</td><td>{{ number(m.invoices) }}</td><td>{{ money(m.billed_cents) }}</td><td>{{ money(m.paid_cents) }}</td><td>{{ money(m.outstanding_cents) }}</td><td>{{ money(m.overdue_cents) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+  </template>
+
+  <h2>{{ t('oversight.activity') }}</h2>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>{{ t('common.time') }}</th><th>{{ t('organization.title') }}</th><th>{{ t('common.who') }}</th><th>{{ t('audit.what') }}</th><th>{{ t('common.where') }}</th></tr></thead>
+      <tbody>
+        <tr v-for="x in activity" :key="x.id">
+          <td>{{ time(x.at) }}</td><td class="mono">{{ x.organization }}</td>
+          <td><span class="actor"><PersonBadge :name="x.actor" />{{ x.actor }}</span></td>
+          <td><span class="tag" :title="x.action">{{ actionLabel(x.action) }}</span> <span class="mono">{{ x.target }}</span></td>
+          <td>{{ [x.project, x.environment].filter(Boolean).join(' / ') }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p v-if="!activity.length && !more" class="empty">{{ t('audit.empty') }}</p>
+  </div>
+  <div v-if="more && activity.length"><button @click="older">{{ t('audit.older') }}</button></div>
+</template>
+
+<style scoped>
+.month { display: grid; gap: 4px; justify-self: start; max-width: 220px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; }
+.tiles dd { margin: 0; font-size: 1.6rem; font-weight: 700; }
+.small { font-size: 0.8rem; }
+.actor { display: flex; align-items: center; gap: 9px; }
+.actor .badge { width: 22px; height: 22px; font-size: 0.6rem; }
+</style>

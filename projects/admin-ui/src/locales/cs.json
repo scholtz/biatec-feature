@@ -724,5 +724,19 @@
   "action.organization.invoice_credit": "Vystaven dobropis",
   "billing.confirmPaid": "Označit fakturu {number} na {amount} jako zaplacenou? Nelze to vrátit zpět.",
   "billing.from": "Počítá se od {date}.",
-  "billing.deleteNote": "Fakturační údaje, faktury a počty požadavků zůstávají tak dlouho, jak to vyžaduje fakturace a zákon."
+  "billing.deleteNote": "Fakturační údaje, faktury a počty požadavků zůstávají tak dlouho, jak to vyžaduje fakturace a zákon.",
+  "oversight.title": "Dohled",
+  "oversight.hint": "Všechny organizace této instalace: jak moc se používají a fakturují, kdo smí co dělat a co se udělalo.",
+  "oversight.free": "Zdarma",
+  "oversight.billable": "K fakturaci",
+  "oversight.unbilled": "Nefakturováno",
+  "oversight.unbilledHint": "Nefakturováno: požadavky nad bezplatný limit od organizací bez fakturačních údajů nebo z doby před přijetím podmínek.",
+  "oversight.organizations": "Organizace",
+  "oversight.admins": "Správci",
+  "oversight.blocked": "Zablokovaná",
+  "oversight.stopped": "Vyhodnocování odmítáno",
+  "oversight.billed": "Fakturováno",
+  "oversight.outstanding": "Neuhrazeno",
+  "oversight.activity": "Poslední aktivita",
+  "action.organization.delete": "Organizace smazána"
 }

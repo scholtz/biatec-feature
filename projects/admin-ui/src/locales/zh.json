@@ -714,5 +714,19 @@
   "action.organization.invoice_credit": "已开具贷项通知单",
   "billing.confirmPaid": "将账单 {number}（{amount}）标记为已支付？此操作无法撤销。",
   "billing.from": "自 {date} 起计算。",
-  "billing.deleteNote": "开票信息、账单和请求计数会按账单和法律要求的期限保留。"
+  "billing.deleteNote": "开票信息、账单和请求计数会按账单和法律要求的期限保留。",
+  "oversight.title": "监督",
+  "oversight.hint": "此安装中的所有组织：使用量和计费情况、谁可以做什么以及做过什么。",
+  "oversight.free": "免费",
+  "oversight.billable": "应计费",
+  "oversight.unbilled": "未计费",
+  "oversight.unbilledHint": "未计费：没有账单信息的组织超出免费额度的请求，或在接受条款之前发出的请求。",
+  "oversight.organizations": "组织",
+  "oversight.admins": "管理员",
+  "oversight.blocked": "已封禁",
+  "oversight.stopped": "评估请求被拒绝",
+  "oversight.billed": "已开票金额",
+  "oversight.outstanding": "未付金额",
+  "oversight.activity": "最近活动",
+  "action.organization.delete": "组织已删除"
 }

@@ -739,5 +739,19 @@
   "action.organization.invoice_credit": "صدر إشعار دائن",
   "billing.confirmPaid": "هل تريد وضع علامة مدفوعة على الفاتورة {number} بمبلغ {amount}؟ لا يمكن التراجع عن ذلك.",
   "billing.from": "يُحتسب ابتداءً من {date}.",
-  "billing.deleteNote": "تبقى بيانات الفوترة والفواتير وأعداد الطلبات ما دامت الفوترة والقانون يقتضيانها."
+  "billing.deleteNote": "تبقى بيانات الفوترة والفواتير وأعداد الطلبات ما دامت الفوترة والقانون يقتضيانها.",
+  "oversight.title": "الإشراف",
+  "oversight.hint": "جميع المؤسسات في هذا التثبيت: مقدار استخدامها وفوترتها، ومن يُسمح له بماذا، وما الذي تم.",
+  "oversight.free": "مجاني",
+  "oversight.billable": "قابل للفوترة",
+  "oversight.unbilled": "غير مفوتر",
+  "oversight.unbilledHint": "غير مفوتر: الطلبات التي تتجاوز الحصة المجانية من مؤسسات بلا بيانات فوترة، أو التي أُجريت قبل قبول الشروط.",
+  "oversight.organizations": "المؤسسات",
+  "oversight.admins": "المسؤولون",
+  "oversight.blocked": "محظورة",
+  "oversight.stopped": "التقييمات مرفوضة",
+  "oversight.billed": "المبلغ المفوتر",
+  "oversight.outstanding": "المبلغ المستحق",
+  "oversight.activity": "أحدث النشاطات",
+  "action.organization.delete": "تم حذف المؤسسة"
 }

@@ -724,5 +724,19 @@
   "action.organization.invoice_credit": "Wystawiono fakturę korygującą",
   "billing.confirmPaid": "Oznaczyć fakturę {number} na {amount} jako opłaconą? Nie można tego cofnąć.",
   "billing.from": "Liczone od {date}.",
-  "billing.deleteNote": "Dane do faktury, faktury i liczniki żądań są przechowywane tak długo, jak wymagają tego rozliczenia i prawo."
+  "billing.deleteNote": "Dane do faktury, faktury i liczniki żądań są przechowywane tak długo, jak wymagają tego rozliczenia i prawo.",
+  "oversight.title": "Nadzór",
+  "oversight.hint": "Wszystkie organizacje tej instalacji: jak bardzo są używane i fakturowane, kto co może i co zrobiono.",
+  "oversight.free": "Bezpłatne",
+  "oversight.billable": "Do zafakturowania",
+  "oversight.unbilled": "Niefakturowane",
+  "oversight.unbilledHint": "Niefakturowane: żądania ponad bezpłatny limit od organizacji bez danych do faktury lub sprzed zaakceptowania warunków.",
+  "oversight.organizations": "Organizacje",
+  "oversight.admins": "Administratorzy",
+  "oversight.blocked": "Zablokowana",
+  "oversight.stopped": "Ewaluacje odrzucane",
+  "oversight.billed": "Zafakturowano",
+  "oversight.outstanding": "Należności",
+  "oversight.activity": "Ostatnia aktywność",
+  "action.organization.delete": "Organizacja usunięta"
 }
