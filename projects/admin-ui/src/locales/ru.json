@@ -754,5 +754,13 @@
   "alerts.edge_error": "Edge сообщает об ошибке",
   "alerts.edges_offline": "Ни один edge не в сети",
   "alerts.webhook_disabled": "Webhook отключён после ошибок",
-  "alerts.sign_up_nearly_full": "Регистрация почти заполнена"
+  "alerts.sign_up_nearly_full": "Регистрация почти заполнена",
+  "feedback.title": "Отзывы",
+  "feedback.message": "Ваше сообщение",
+  "feedback.hint": "Его прочтёт оператор сервиса вместе с вашим именем и организацией. Не пишите пароли и ключи.",
+  "feedback.send": "Отправить",
+  "feedback.thanks": "Спасибо за отзыв",
+  "feedback.done": "Отметить как обработанное",
+  "feedback.reopen": "Открыть снова",
+  "feedback.none": "Отзывов пока нет."
 }

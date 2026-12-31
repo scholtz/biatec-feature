@@ -749,5 +749,13 @@
   "alerts.edge_error": "Um edge comunica um erro",
   "alerts.edges_offline": "Nenhum edge está online",
   "alerts.webhook_disabled": "Webhook desativado após falhas",
-  "alerts.sign_up_nearly_full": "As inscrições estão quase cheias"
+  "alerts.sign_up_nearly_full": "As inscrições estão quase cheias",
+  "feedback.title": "Comentários",
+  "feedback.message": "A sua mensagem",
+  "feedback.hint": "É lida pelo operador do serviço, com o seu nome e organização. Não escreva palavras-passe nem chaves.",
+  "feedback.send": "Enviar",
+  "feedback.thanks": "Obrigado pelo seu comentário",
+  "feedback.done": "Marcar como tratado",
+  "feedback.reopen": "Reabrir",
+  "feedback.none": "Ainda não há comentários."
 }

@@ -1,6 +1,6 @@
 {
   "en": {
-    "subject": "Biatec Feature: {count} new alerts",
+    "subject": "Biatec Feature: new alerts ({count})",
     "intro": "These things in your installation need attention.",
     "organizations_created": "One person created many organizations",
     "request_spike": "Unusually many requests in a day",

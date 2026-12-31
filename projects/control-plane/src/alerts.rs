@@ -55,6 +55,7 @@ impl Watcher {
     /// Looks once, and returns how many alerts are new.
     pub async fn check(&self) -> Result<usize> {
         self.db.forget_old_alerts().await?;
+        self.db.forget_old_feedback().await?;
         let found = self.find().await?;
         let new = self.raise(found).await?;
         self.send(&new).await;
@@ -238,7 +239,7 @@ fn cut(subject: &str) -> String {
 /// read in its order and is no link.
 fn inert(name: &str) -> String {
     let invisible = |c: &char| {
-        matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
     let plain = |c: char| match c {

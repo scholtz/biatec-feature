@@ -126,5 +126,7 @@
   "BillingCountry": "only customers in these countries can be billed: {countries}",
   "InvalidBillingField": "'{field}' is missing, too long or not valid",
   "InvoiceClosed": "this invoice is paid or corrected already, or is a credit note",
-  "ScheduleAuthorLostRight": "the author of the change may no longer make it"
+  "ScheduleAuthorLostRight": "the author of the change may no longer make it",
+  "FeedbackInvalid": "a message has 1 to 2000 characters",
+  "FeedbackLimit": "you can send {limit} messages in 24 hours"
 }

@@ -126,5 +126,7 @@
   "BillingCountry": "rozliczać można tylko klientów z tych krajów: {countries}",
   "InvalidBillingField": "brak pola '{field}', jest za długie lub nieprawidłowe",
   "InvoiceClosed": "ta faktura jest już opłacona lub skorygowana albo jest fakturą korygującą",
-  "ScheduleAuthorLostRight": "autor zmiany nie może jej już wykonać"
+  "ScheduleAuthorLostRight": "autor zmiany nie może jej już wykonać",
+  "FeedbackInvalid": "wiadomość ma od 1 do 2000 znaków",
+  "FeedbackLimit": "w ciągu 24 godzin można wysłać {limit} wiadomości"
 }

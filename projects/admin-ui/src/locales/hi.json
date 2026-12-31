@@ -749,5 +749,13 @@
   "alerts.edge_error": "एक edge त्रुटि बता रहा है",
   "alerts.edges_offline": "कोई edge ऑनलाइन नहीं है",
   "alerts.webhook_disabled": "विफलताओं के बाद Webhook बंद किया गया",
-  "alerts.sign_up_nearly_full": "साइन-अप लगभग भर चुका है"
+  "alerts.sign_up_nearly_full": "साइन-अप लगभग भर चुका है",
+  "feedback.title": "प्रतिक्रिया",
+  "feedback.message": "आपका संदेश",
+  "feedback.hint": "इसे सेवा का संचालक आपके नाम और संगठन के साथ पढ़ता है। पासवर्ड या कुंजियाँ न लिखें।",
+  "feedback.send": "भेजें",
+  "feedback.thanks": "आपकी प्रतिक्रिया के लिए धन्यवाद",
+  "feedback.done": "पूर्ण चिह्नित करें",
+  "feedback.reopen": "फिर से खोलें",
+  "feedback.none": "अभी कोई प्रतिक्रिया नहीं।"
 }

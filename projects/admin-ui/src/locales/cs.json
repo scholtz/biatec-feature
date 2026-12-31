@@ -754,5 +754,13 @@
   "alerts.edge_error": "Edge hlásí chybu",
   "alerts.edges_offline": "Žádný edge není online",
   "alerts.webhook_disabled": "Webhook po chybách vypnut",
-  "alerts.sign_up_nearly_full": "Registrace je téměř plná"
+  "alerts.sign_up_nearly_full": "Registrace je téměř plná",
+  "feedback.title": "Zpětná vazba",
+  "feedback.message": "Vaše zpráva",
+  "feedback.hint": "Přečte ji provozovatel služby spolu s vaším jménem a organizací. Nepište hesla ani klíče.",
+  "feedback.send": "Odeslat",
+  "feedback.thanks": "Děkujeme za zpětnou vazbu",
+  "feedback.done": "Označit jako vyřízené",
+  "feedback.reopen": "Znovu otevřít",
+  "feedback.none": "Zatím žádná zpětná vazba."
 }

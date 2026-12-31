@@ -999,6 +999,11 @@ async fn own_flags_and_openapi() {
         let name = part.split('"').next().unwrap();
         assert!(document["components"]["schemas"][name].is_object(), "{name}");
     }
+    // Two types of the same name get a number, and generated clients would see a type
+    // that they know change its meaning.
+    for name in document["components"]["schemas"].as_object().unwrap().keys() {
+        assert!(!name.ends_with(|c: char| c.is_ascii_digit()), "{name}");
+    }
 }
 
 #[tokio::test]
@@ -1962,6 +1967,8 @@ fn body_of(method: &str, path: &str) -> Value {
         ("post", "/invitations") => json!({"role": "admin", "project": "acme.web"}),
         ("post", "/webhooks") => json!({"name": "x", "url": "https://example.com"}),
         ("patch", "/webhooks/{id}") => json!({"enabled": false}),
+        ("patch", "/all-feedback/{id}") => json!({"status": "done"}),
+        ("post", "/feedback") => json!({"message": "hello"}),
         ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
         ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
         ("patch", "/all-organizations/{organization}") => json!({"blocked": true}),
@@ -3464,6 +3471,51 @@ async fn the_operator_is_alerted_once() {
     let alerts = test.ok(&operator, "GET", "/operator/alerts", none).await;
     let last = alerts.as_array().unwrap().last().unwrap().clone();
     assert_eq!((last["id"].as_str(), last["acknowledged_by"].is_string()), (Some(&*id), true));
+}
+
+/// People tell the operator, who alone reads it; a day has a limit.
+#[tokio::test]
+async fn feedback_reaches_the_operator() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let none = json!({});
+    let told = json!({"message": " <b>Great</b>\nthank you ", "page": "/usage"});
+    for _ in 0..5 {
+        test.ok(&acme, "POST", "/feedback", told.clone()).await;
+    }
+    test.fails(&acme, "POST", "/feedback", told.clone(), "conflict").await;
+    for wrong in ["  ".to_owned(), "a".repeat(2001), "a\u{0}b".to_owned()] {
+        test.fails(&operator, "POST", "/feedback", json!({"message": wrong}), "invalid").await;
+    }
+    let token = json!({"name": "ci", "role": "admin"});
+    let token = test.ok(&acme, "POST", "/tokens", token).await;
+    let token = User(token["token"].as_str().unwrap().into());
+    test.fails(&token, "POST", "/feedback", told, "forbidden").await;
+    let nobody = json!({"username": "nobody", "password": PASSWORD});
+    test.ok(&operator, "POST", "/users", nobody).await;
+    let nobody = test.login("nobody").await;
+    test.ok(&nobody, "POST", "/feedback", json!({"message": "how do I start?"})).await;
+    let newest = test.ok(&operator, "GET", "/all-feedback", none.clone()).await;
+    assert_eq!(newest[0]["organization"], "", "{newest}");
+
+    test.fails(&acme, "GET", "/all-feedback", none.clone(), "forbidden").await;
+    let all = test.ok(&operator, "GET", "/all-feedback", none.clone()).await;
+    let all_of_acme = all.as_array().unwrap().iter().filter(|f| f["name"] == "acme (local)");
+    let first = all_of_acme.clone().next().unwrap().clone();
+    assert_eq!(all.as_array().unwrap().len(), 6);
+    assert_eq!(
+        (&first["message"], &first["organization"], &first["name"], &first["status"]),
+        (&json!("<b>Great</b>\nthank you"), &json!("acme"), &json!("acme (local)"), &json!("new"))
+    );
+    let path = format!("/all-feedback/{}", first["id"].as_str().unwrap());
+    let done = json!({"status": "done"});
+    test.fails(&acme, "PATCH", &path, done.clone(), "forbidden").await;
+    test.ok(&operator, "PATCH", &path, done.clone()).await;
+    let missing = "/all-feedback/00000000-0000-0000-0000-000000000000";
+    test.fails(&operator, "PATCH", missing, done, "not_found").await;
+    let all = test.ok(&operator, "GET", "/all-feedback", none).await;
+    let last = all.as_array().unwrap().last().unwrap();
+    assert_eq!((&last["id"], &last["status"]), (&first["id"], &json!("done")));
 }
 
 /// The hosted service stores a limited number of events for each project.

@@ -749,5 +749,13 @@
   "alerts.edge_error": "An edge reports an error",
   "alerts.edges_offline": "No edge is online",
   "alerts.webhook_disabled": "Webhook turned off after failures",
-  "alerts.sign_up_nearly_full": "Sign-up is nearly full"
+  "alerts.sign_up_nearly_full": "Sign-up is nearly full",
+  "feedback.title": "Feedback",
+  "feedback.message": "Your message",
+  "feedback.hint": "The operator of the service reads it, with your name and organization. Do not write passwords or keys.",
+  "feedback.send": "Send",
+  "feedback.thanks": "Thank you for your feedback",
+  "feedback.done": "Mark as done",
+  "feedback.reopen": "Open again",
+  "feedback.none": "No feedback yet."
 }

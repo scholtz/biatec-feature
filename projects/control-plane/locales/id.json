@@ -126,5 +126,7 @@
   "BillingCountry": "hanya pelanggan di negara berikut yang dapat ditagih: {countries}",
   "InvalidBillingField": "'{field}' kosong, terlalu panjang, atau tidak valid",
   "InvoiceClosed": "faktur ini sudah dibayar atau dikoreksi, atau merupakan nota kredit",
-  "ScheduleAuthorLostRight": "pembuat perubahan tidak lagi boleh melakukannya"
+  "ScheduleAuthorLostRight": "pembuat perubahan tidak lagi boleh melakukannya",
+  "FeedbackInvalid": "pesan berisi 1 sampai 2000 karakter",
+  "FeedbackLimit": "Anda dapat mengirim {limit} pesan dalam 24 jam"
 }

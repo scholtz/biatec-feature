@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { get, request } from '../api';
 import type { AuditEntry } from '../api';
-import { attempt } from '../state';
+import { attempt, getNew, state } from '../state';
 import PersonBadge from '../components/PersonBadge.vue';
 import { actionLabel, isMessage, language, number, t, time } from '../i18n';
 
@@ -85,8 +85,12 @@ const alerts = ref<Alert[]>();
 const loadAlerts = () => attempt(async () => (alerts.value = await get<Alert[]>('/operator/alerts')));
 function acknowledge(alert: Alert) {
   void once(async () => {
-    await request('POST', `/operator/alerts/${alert.id}/acknowledge`);
-    await loadAlerts();
+    // Also when somebody else was first, the list is the present one afterwards.
+    try {
+      await request('POST', `/operator/alerts/${alert.id}/acknowledge`);
+    } finally {
+      await loadAlerts();
+    }
   });
 }
 const kind = (name: string) => {
@@ -98,7 +102,21 @@ const about = (a: Alert) => {
   return [a.subject, a.period, amount].filter(Boolean).join(' · ');
 };
 
+interface Told { id: string; organization: string; name: string; page: string; message: string; status: 'new' | 'done'; created_at: string }
+const feedback = ref<Told[]>();
+const loadFeedback = () => attempt(async () => (feedback.value = await getNew<Told>('/all-feedback')));
+function mark(told: Told) {
+  void once(async () => {
+    try {
+      await request('PATCH', `/all-feedback/${told.id}`, { status: told.status === 'new' ? 'done' : 'new' });
+    } finally {
+      await loadFeedback();
+    }
+  });
+}
+
 onMounted(() => {
+  void loadFeedback();
   void loadAlerts();
   load();
   older();
@@ -135,6 +153,19 @@ const tiles = computed(() => {
         <span><strong>{{ kind(a.kind) }}</strong> <span class="mono">{{ about(a) }}</span> <span class="muted small">{{ time(a.raised_at) }}</span></span>
         <span v-if="a.acknowledged_at" class="small">{{ t('alerts.acknowledged') }}: {{ a.acknowledged_by }}</span>
         <button v-else :disabled="busy" @click="acknowledge(a)">{{ t('alerts.acknowledge') }}</button>
+      </li>
+    </ul>
+  </section>
+  <section v-if="feedback && (feedback.length || state.methods?.sign_up)" class="panel pad stack" :aria-label="t('feedback.title')">
+    <h2>{{ t('feedback.title') }}</h2>
+    <p v-if="!feedback.length" class="muted">{{ t('feedback.none') }}</p>
+    <ul class="alerts">
+      <li v-for="x in feedback" :key="x.id" :class="{ muted: x.status === 'done' }">
+        <div class="told">
+          <span class="small muted">{{ time(x.created_at) }} · {{ x.name }} · <span class="mono">{{ x.organization || '–' }}</span> · <span class="mono">{{ x.page }}</span></span>
+          <p dir="auto">{{ x.message }}</p>
+        </div>
+        <button :disabled="busy" @click="mark(x)">{{ x.status === 'new' ? t('feedback.done') : t('feedback.reopen') }}</button>
       </li>
     </ul>
   </section>
@@ -247,6 +278,8 @@ const tiles = computed(() => {
 .tiles dd { margin: 0; font-size: 1.6rem; font-weight: 700; }
 .small { font-size: 0.8rem; }
 .alerts { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.told { min-width: 0; flex: 1; }
+.told p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .alerts li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .actor { display: flex; align-items: center; gap: 9px; }
 .actor .badge { width: 22px; height: 22px; font-size: 0.6rem; }

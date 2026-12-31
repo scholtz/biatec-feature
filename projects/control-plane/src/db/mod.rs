@@ -15,6 +15,7 @@ mod catalog;
 mod driver;
 mod error;
 mod experiments;
+mod feedback;
 mod flags;
 mod groups;
 mod housekeeping;
@@ -64,6 +65,7 @@ pub use experiments::{
     ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Results,
     VariantTotals,
 };
+pub use feedback::{Feedback, FeedbackChanges, FeedbackRecord, NewFeedback};
 pub use flags::{FlagRecord, Flags, SegmentRecord, StoredConfig};
 pub use groups::{
     GroupKey, GroupProvisioning, GroupToProvision, ProvisionedGroup, ProvisionedGroups,
@@ -107,6 +109,7 @@ pub trait Database:
     + Alerts
     + Billing
     + Catalog
+    + Feedback
     + Housekeeping
     + MailTemplates
     + Metering
@@ -142,6 +145,7 @@ pub trait Transaction:
     + ChangeRequests
     + Environments
     + Experiments
+    + FeedbackChanges
     + Flags
     + GroupProvisioning
     + Keys

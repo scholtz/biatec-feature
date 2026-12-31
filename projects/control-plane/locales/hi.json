@@ -126,5 +126,7 @@
   "BillingCountry": "बिल केवल इन देशों के ग्राहकों को दिया जा सकता है: {countries}",
   "InvalidBillingField": "'{field}' नहीं भरा गया, बहुत लंबा है या मान्य नहीं है",
   "InvoiceClosed": "यह बिल पहले ही चुकाया या सुधारा जा चुका है, या यह क्रेडिट नोट है",
-  "ScheduleAuthorLostRight": "बदलाव के लेखक को अब इसे करने की अनुमति नहीं है"
+  "ScheduleAuthorLostRight": "बदलाव के लेखक को अब इसे करने की अनुमति नहीं है",
+  "FeedbackInvalid": "संदेश में 1 से 2000 वर्ण होते हैं",
+  "FeedbackLimit": "आप 24 घंटे में {limit} संदेश भेज सकते हैं"
 }

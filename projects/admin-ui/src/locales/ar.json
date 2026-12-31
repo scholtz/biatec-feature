@@ -769,5 +769,13 @@
   "alerts.edge_error": "إحدى العقد الطرفية تبلغ عن خطأ",
   "alerts.edges_offline": "لا توجد عقدة طرفية متصلة",
   "alerts.webhook_disabled": "تم إيقاف Webhook بعد إخفاقات",
-  "alerts.sign_up_nearly_full": "التسجيل أوشك على الامتلاء"
+  "alerts.sign_up_nearly_full": "التسجيل أوشك على الامتلاء",
+  "feedback.title": "الملاحظات",
+  "feedback.message": "رسالتك",
+  "feedback.hint": "يقرأها مشغّل الخدمة مع اسمك ومؤسستك. لا تكتب كلمات مرور أو مفاتيح.",
+  "feedback.send": "إرسال",
+  "feedback.thanks": "شكرًا على ملاحظاتك",
+  "feedback.done": "وضع علامة منجز",
+  "feedback.reopen": "إعادة الفتح",
+  "feedback.none": "لا توجد ملاحظات بعد."
 }

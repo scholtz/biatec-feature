@@ -54,6 +54,7 @@ macro_rules! records {
                 json { variants, metadata };
             FlagState { flag, environment, enabled, version };
             FlagSummary { last_evaluated } flatten { flag };
+            FeedbackRecord { id, organization, name, page, message, status, created_at };
             GrantRecord { role, project, environment };
             InvitationRecord { id, organization, role, project, created_by,
                 created_at, expires_at };

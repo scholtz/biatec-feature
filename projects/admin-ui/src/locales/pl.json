@@ -754,5 +754,13 @@
   "alerts.edge_error": "Edge zgłasza błąd",
   "alerts.edges_offline": "Żaden edge nie jest online",
   "alerts.webhook_disabled": "Webhook wyłączony po błędach",
-  "alerts.sign_up_nearly_full": "Rejestracja jest prawie pełna"
+  "alerts.sign_up_nearly_full": "Rejestracja jest prawie pełna",
+  "feedback.title": "Opinie",
+  "feedback.message": "Twoja wiadomość",
+  "feedback.hint": "Czyta ją operator usługi, wraz z Twoim imieniem i organizacją. Nie wpisuj haseł ani kluczy.",
+  "feedback.send": "Wyślij",
+  "feedback.thanks": "Dziękujemy za opinię",
+  "feedback.done": "Oznacz jako załatwione",
+  "feedback.reopen": "Otwórz ponownie",
+  "feedback.none": "Nie ma jeszcze opinii."
 }
