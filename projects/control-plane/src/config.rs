@@ -37,6 +37,15 @@ pub struct Config {
     pub mail: Option<MailConfig>,
     /// `BILLING_IBAN` and the settings of `billing`. `None` bills nobody.
     pub billing: Option<billing::Settings>,
+    /// `ALERT_EMAIL`: where alerts about the installation go, besides the list in the GUI.
+    pub alerts: Option<AlertMail>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AlertMail {
+    pub address: String,
+    /// `ALERT_LANGUAGE`, `en` without it.
+    pub language: String,
 }
 
 /// The providers that people sign in with, besides the local accounts.
@@ -192,6 +201,22 @@ pub fn signer_from_env() -> Result<Option<Signer>> {
 
 fn signer(env: &Vars) -> Result<Option<Signer>> {
     env.var("SIGNING_KEY").map(|key| key.parse()).transpose().context("SIGNING_KEY")
+}
+
+/// `ALERT_EMAIL` needs a `MAIL_PROVIDER`.
+fn alerts(env: &Vars) -> Result<Option<AlertMail>> {
+    let Some(address) = env.var("ALERT_EMAIL") else {
+        return Ok(None);
+    };
+    if mail(env)?.is_none() {
+        bail!("ALERT_EMAIL needs MAIL_PROVIDER");
+    }
+    let address = crate::mail::valid_address(&address).context("ALERT_EMAIL")?.to_owned();
+    let language = env.var("ALERT_LANGUAGE").unwrap_or_else(|| "en".into());
+    if !crate::alerts::speaks(&language) {
+        bail!("ALERT_LANGUAGE is not a language of the program, such as en or sk: {language}");
+    }
+    Ok(Some(AlertMail { address, language }))
 }
 
 /// `MAIL_PROVIDER=smtp` needs `SMTP_URL`, `sendgrid` needs `SENDGRID_API_KEY`. Both need
@@ -463,6 +488,7 @@ impl Config {
             providers: ProviderConfig { ldap, oidc, github },
             mail: mail(env)?,
             billing: billing(env)?,
+            alerts: alerts(env)?,
         })
     }
 }

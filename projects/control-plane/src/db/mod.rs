@@ -9,11 +9,13 @@
 
 mod access;
 mod accounts;
+mod alerts;
 mod billing;
 mod catalog;
 mod driver;
 mod error;
 mod experiments;
+mod feedback;
 mod flags;
 mod groups;
 mod housekeeping;
@@ -46,6 +48,7 @@ pub use access::{
     Access, NewInvitation, NewRole, NewToken, OpenInvitation, RoleRecord, StoredToken,
 };
 pub use accounts::{Accounts, GrantRecord, NewIdentity, SessionHolder, TokenHolder};
+pub use alerts::{AlertChanges, AlertRecord, Alerts, Creator, NewAlert};
 use async_trait::async_trait;
 pub use billing::{
     AccountRecord, Billing, BillingChanges, Counted, DayRequests, InvoiceRecord, NewInvoice, Stop,
@@ -62,6 +65,7 @@ pub use experiments::{
     ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Results,
     VariantTotals,
 };
+pub use feedback::{Feedback, FeedbackChanges, FeedbackRecord, NewFeedback};
 pub use flags::{FlagRecord, Flags, SegmentRecord, StoredConfig};
 pub use groups::{
     GroupKey, GroupProvisioning, GroupToProvision, ProvisionedGroup, ProvisionedGroups,
@@ -102,8 +106,10 @@ pub use webhooks::{
 #[async_trait]
 pub trait Database:
     Accounts
+    + Alerts
     + Billing
     + Catalog
+    + Feedback
     + Housekeeping
     + MailTemplates
     + Metering
@@ -133,11 +139,13 @@ pub trait UnitOfWork: Send {
 pub trait Transaction:
     UnitOfWork
     + Access
+    + AlertChanges
     + AuditLog
     + BillingChanges
     + ChangeRequests
     + Environments
     + Experiments
+    + FeedbackChanges
     + Flags
     + GroupProvisioning
     + Keys

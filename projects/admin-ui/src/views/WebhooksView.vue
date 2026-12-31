@@ -18,7 +18,7 @@ const busy = ref(false);
 const form = reactive({ name: '', url: '', allEvents: true, events: [] as string[], allProjects: true, projects: [] as string[] });
 
 /** Kinds of changes that only the organization of the operator has. */
-const operatorOnly = ['auth', 'edge_key', 'environment', 'group', 'user'];
+const operatorOnly = ['alert', 'auth', 'edge_key', 'environment', 'group', 'user'];
 const labels = computed((): Record<string, string> => ({
   flag: t('flags.title'),
   segment: t('segments.title'),
@@ -37,6 +37,7 @@ const labels = computed((): Record<string, string> => ({
   auth: t('webhooks.signIns'),
   webhook: t('webhooks.title'),
   organization: t('organization.title'),
+  alert: t('alerts.title'),
 }));
 const stored = computed(() => (editing.value === 'new' ? null : editing.value));
 const label = (event: string) => labels.value[event] ?? event;

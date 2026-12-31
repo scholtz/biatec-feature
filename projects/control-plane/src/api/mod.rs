@@ -6,6 +6,7 @@
 mod access;
 mod billing;
 mod experiments;
+mod feedback;
 mod flags;
 pub(crate) use flags::scope;
 mod installation;
@@ -187,6 +188,17 @@ routes! {
     get "/operator/overview" operator::overview, private,
         "Requests of a month that were free and billed, by organization, and what was \
          invoiced and paid. Filter: period, such as 2027-01. For the operator";
+    post "/feedback" feedback::send, private,
+        "Tell the operator of the hosted service something. For signed-in people",
+        feedback::FeedbackText;
+    get "/all-feedback" feedback::all, private,
+        "What people told, those not done first. For the operator";
+    patch "/all-feedback/{id}" feedback::change, private,
+        "Set whether feedback is done. For the operator", feedback::FeedbackChange;
+    get "/operator/alerts" operator::alerts, private,
+        "What needs attention, those that nobody acknowledged first. For the operator";
+    post "/operator/alerts/{id}/acknowledge" operator::acknowledge, private,
+        "Note that an alert was seen. For the operator";
     get "/operator/activity" operator::activity, private,
         "Who did what lately in all organizations. Filter: before. For the operator";
 

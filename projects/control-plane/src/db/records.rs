@@ -7,6 +7,9 @@
 macro_rules! records {
     ($record:ident) => {
         $record! {
+            AlertRecord { id, kind, subject, period, amount, raised_at, acknowledged_at,
+                acknowledged_by };
+            Creator { username, provider, created };
             AccountRecord { id, organization, former, company, street, city, postal_code, country,
                 registration_id, tax_id, vat_id, email, accepted_on, accepted_by };
             ActiveConfig { flag, environment } json { config };
@@ -51,6 +54,7 @@ macro_rules! records {
                 json { variants, metadata };
             FlagState { flag, environment, enabled, version };
             FlagSummary { last_evaluated } flatten { flag };
+            FeedbackRecord { id, organization, name, page, message, status, created_at };
             GrantRecord { role, project, environment };
             InvitationRecord { id, organization, role, project, created_by,
                 created_at, expires_at };

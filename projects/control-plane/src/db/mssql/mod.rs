@@ -2,11 +2,13 @@
 
 mod access;
 mod accounts;
+mod alerts;
 mod billing;
 mod catalog;
 mod connection;
 mod errors;
 mod experiments;
+mod feedback;
 mod flags;
 mod groups;
 mod housekeeping;

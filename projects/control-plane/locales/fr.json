@@ -126,5 +126,7 @@
   "BillingCountry": "seuls les clients de ces pays peuvent être facturés : {countries}",
   "InvalidBillingField": "'{field}' est manquant, trop long ou non valide",
   "InvoiceClosed": "cette facture est déjà payée ou corrigée, ou c’est un avoir",
-  "ScheduleAuthorLostRight": "l’auteur de la modification n’a plus le droit de la faire"
+  "ScheduleAuthorLostRight": "l’auteur de la modification n’a plus le droit de la faire",
+  "FeedbackInvalid": "un message compte de 1 à 2000 caractères",
+  "FeedbackLimit": "vous pouvez envoyer {limit} messages en 24 heures"
 }

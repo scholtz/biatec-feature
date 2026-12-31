@@ -554,11 +554,24 @@ test('the operator oversees the organizations of the installation', async () => 
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Oversight', exact: true }).click();
   await page.getByRole('heading', { name: 'Oversight', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Alerts', exact: true }).waitFor();
   const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Details' }) }).filter({ hasText: 'default' });
   await row.getByRole('button', { name: 'Details' }).click();
   await page.getByRole('heading', { name: 'default', exact: true }).waitFor();
   await page.getByText('Role assigned').first().waitFor();
   await picture('oversight');
+});
+
+test('feedback reaches the operator', async () => {
+  const text = unique('the-list-is-slow');
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+  await page.getByLabel('Your message').fill(text);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByText('Thank you for your feedback').waitFor();
+  await page.getByRole('link', { name: 'Oversight', exact: true }).click();
+  await page.getByRole('listitem').filter({ hasText: text }).getByRole('button', { name: 'Mark as done' }).click();
+  await page.getByRole('listitem').filter({ hasText: text }).getByRole('button', { name: 'Open again' }).waitFor();
 });
 
 test('the browser reported no errors', () => assert.deepEqual(problems, []));

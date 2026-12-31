@@ -168,6 +168,10 @@ Invitations can be sent by e-mail. Set `MAIL_PROVIDER` to `smtp` or `sendgrid` (
 
 Keep the URL or the key in the secret, in the Helm chart in `existingSecret`. Texts of the messages are changed by administrators of each organization, in the GUI under "E-mail messages".
 
+### Alerts
+
+The control plane checks every ten minutes for what the operator should look at, and lists it under "Oversight" in the GUI (see [section 4.16 of the specification](SPECIFICATION.md#416-oversight-and-alerts)). Set `ALERT_EMAIL` (Helm: `mail.alertsTo`) to also get new alerts by e-mail, in `ALERT_LANGUAGE` (`mail.alertsLanguage`, default `en`). A webhook of the organization `default` that receives the changes of kind `alert` gets them too. A message that cannot be sent is not tried again; the list in the GUI has it.
+
 ### Billing
 
 Only for who runs the hosted service. A self-hosted installation is free and needs none of this: without `BILLING_IBAN` nobody is billed and the API offers no billing. Your own organization, `default`, never pays. See [section 4.15 of the specification](SPECIFICATION.md#415-billing).

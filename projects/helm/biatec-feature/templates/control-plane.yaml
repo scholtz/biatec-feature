@@ -72,10 +72,17 @@ spec:
             - { name: PUBLIC_EDGE_URL, value: {{ .Values.publicEdgeUrl | quote }} }
             - { name: WEBHOOK_PRIVATE_NETWORK, value: {{ .Values.webhooks.privateNetwork | quote }} }
             - { name: MAIL_PROVIDER, value: {{ .Values.mail.provider | quote }} }
+            {{- if and .Values.mail.alertsTo (eq .Values.mail.provider "none") }}
+            {{- fail "mail.alertsTo needs mail.provider" }}
+            {{- end }}
             {{- if ne .Values.mail.provider "none" }}
             {{- $_ := required "ingress.host is required for mail, the links in the messages point to it" .Values.ingress.host }}
             - { name: MAIL_FROM, value: {{ required "mail.from is required" .Values.mail.from | quote }} }
             - { name: MAIL_FROM_NAME, value: {{ .Values.mail.fromName | quote }} }
+            {{- with .Values.mail.alertsTo }}
+            - { name: ALERT_EMAIL, value: {{ . | quote }} }
+            - { name: ALERT_LANGUAGE, value: {{ $.Values.mail.alertsLanguage | quote }} }
+            {{- end }}
             {{- end }}
             {{- with .Values.controlPlane.extraEnv }}
             {{- toYaml . | nindent 12 }}

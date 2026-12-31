@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bot, Boxes, Receipt, Braces, ChartColumnBig, Gauge, Mail, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
+import { Bot, Boxes, Receipt, Braces, ChartColumnBig, Gauge, Mail, MessageSquare, KeyRound, Building2, FlaskConical, Flag, FolderKanban, GitPullRequest, History, CalendarClock, LogOut, Plug, ScrollText, Server, UsersRound, Webhook } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request } from './api';
@@ -10,11 +10,13 @@ import PersonBadge from './components/PersonBadge.vue';
 import LanguageSelect from './components/LanguageSelect.vue';
 import SponsorLink from './components/SponsorLink.vue';
 import ProposalDialog from './components/ProposalDialog.vue';
+import FeedbackDialog from './components/FeedbackDialog.vue';
 import { t } from './i18n';
 
 const route = useRoute();
 const router = useRouter();
 const open = ref(false);
+const telling = ref(false);
 watch(() => route.fullPath, () => (open.value = false));
 // What cannot be loaded is tried again on the billing page, which says why.
 // A load that failed is tried again on the next page.
@@ -96,6 +98,7 @@ async function logout() {
         <div class="me">
           <span class="person"><PersonBadge :name="state.me?.name ?? ''" />{{ state.me?.name }}</span>
           <LanguageSelect />
+          <button v-if="state.methods?.sign_up" @click="telling = true"><MessageSquare :size="15" />{{ t('feedback.title') }}</button>
           <button @click="logout"><LogOut :size="15" />{{ t('nav.signOut') }}</button>
           <SponsorLink />
         </div>
@@ -110,6 +113,7 @@ async function logout() {
     </main>
   </div>
   <ProposalDialog />
+  <FeedbackDialog v-if="telling" @close="telling = false" />
   <div class="toasts" role="status">
     <div v-for="toast in toasts" :key="toast.id" :class="{ error: toast.error }">
       {{ toast.text }}

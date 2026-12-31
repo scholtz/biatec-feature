@@ -91,6 +91,7 @@ const privacy = [
   '- The time of your last sign-in, your roles, and a log of the changes that you make. Members of the same organization see them.',
   '- We, who run the service, can see the members, roles, names of API tokens, open invitations and log of every organization, to help you, to keep the service secure and to bill it (Article 6(1)(f) GDPR). Who created or deleted an organization, and when, also stays in our own log, to deal with abuse and disputes.',
   '- Technically necessary cookies: one keeps you signed in, one protects the sign-in. Your language is stored in your browser. There is no tracking and no advertising.',
+  '- Feedback that you send to us from the service: your message, your name, your organization and the page you were on. We keep it for up to 400 days.',
   '- Logs of the servers, as for this website.',
   'We need this data to provide the service that you ask for (Article 6(1)(b) GDPR), and the logs to keep it secure (Article 6(1)(f) GDPR). Without it you cannot sign in. We make no automated decisions about you.',
   '## {#billing} Billing data',
