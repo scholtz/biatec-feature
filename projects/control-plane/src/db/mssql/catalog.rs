@@ -105,6 +105,15 @@ impl Catalog for SqlServer {
         rows.all(&mut self.connection().await?).await
     }
 
+    async fn recent_activity(&self, before: Option<i64>, limit: i64) -> Result<Vec<Activity>> {
+        sql("select top (@P2) id, at, organization, actor, action, project, environment, target
+             from audit where (@P1 is null or id < @P1) order by id desc option (recompile)")
+        .bind(before)
+        .bind(limit)
+        .all(&mut self.connection().await?)
+        .await
+    }
+
     async fn audit(&self, filter: &AuditFilter<'_>) -> Result<Vec<AuditRecord>> {
         // The plan depends on which filters there are.
         sql("select id, at, actor, action, project, environment, target, before, after,

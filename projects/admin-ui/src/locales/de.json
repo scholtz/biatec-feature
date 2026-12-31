@@ -719,5 +719,21 @@
   "action.organization.invoice_credit": "Gutschrift ausgestellt",
   "billing.confirmPaid": "Rechnung {number} über {amount} als bezahlt markieren? Das lässt sich nicht rückgängig machen.",
   "billing.from": "Gezählt ab {date}.",
-  "billing.deleteNote": "Rechnungsangaben, Rechnungen und die Zählungen der Anfragen bleiben so lange erhalten, wie Abrechnung und Gesetz es verlangen."
+  "billing.deleteNote": "Rechnungsangaben, Rechnungen und die Zählungen der Anfragen bleiben so lange erhalten, wie Abrechnung und Gesetz es verlangen.",
+  "oversight.title": "Aufsicht",
+  "oversight.hint": "Alle Organisationen dieser Installation: wie viel sie genutzt und abgerechnet werden, wer was darf und was getan wurde.",
+  "oversight.free": "Kostenlos",
+  "oversight.billable": "Abrechenbar",
+  "oversight.unbilled": "Nicht abgerechnet",
+  "oversight.unbilledHint": "Nicht abgerechnet: Anfragen über dem Freikontingent von Organisationen ohne Rechnungsdaten oder aus der Zeit vor der Annahme der Bedingungen. Ebenso Beträge, die für eine Rechnung zu klein sind.",
+  "oversight.organizations": "Organisationen",
+  "oversight.admins": "Administratoren",
+  "oversight.blocked": "Gesperrt",
+  "oversight.stopped": "Auswertungen abgelehnt",
+  "oversight.billed": "Berechnet",
+  "oversight.outstanding": "Offen",
+  "oversight.activity": "Letzte Aktivitäten",
+  "action.organization.delete": "Organisation gelöscht",
+  "action.organization.block": "Organisation gesperrt",
+  "action.organization.allow": "Organisation freigegeben"
 }

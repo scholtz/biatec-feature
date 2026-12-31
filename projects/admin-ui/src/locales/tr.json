@@ -719,5 +719,21 @@
   "action.organization.invoice_credit": "İade faturası düzenlendi",
   "billing.confirmPaid": "{amount} tutarındaki {number} numaralı fatura ödendi olarak işaretlensin mi? Bu işlem geri alınamaz.",
   "billing.from": "{date} tarihinden itibaren sayılır.",
-  "billing.deleteNote": "Fatura bilgileri, faturalar ve istek sayıları, faturalandırmanın ve yasanın gerektirdiği süre boyunca saklanır."
+  "billing.deleteNote": "Fatura bilgileri, faturalar ve istek sayıları, faturalandırmanın ve yasanın gerektirdiği süre boyunca saklanır.",
+  "oversight.title": "Gözetim",
+  "oversight.hint": "Bu kurulumdaki tüm kuruluşlar: ne kadar kullanıldıkları ve faturalandırıldıkları, kimin ne yapabildiği ve neler yapıldığı.",
+  "oversight.free": "Ücretsiz",
+  "oversight.billable": "Faturalanacak",
+  "oversight.unbilled": "Faturalanmayan",
+  "oversight.unbilledHint": "Faturalanmayan: fatura bilgisi olmayan kuruluşların ücretsiz kotayı aşan istekleri veya koşullar kabul edilmeden önce yapılan istekler. Faturalanamayacak kadar küçük tutarlar da buna dahildir.",
+  "oversight.organizations": "Kuruluşlar",
+  "oversight.admins": "Yöneticiler",
+  "oversight.blocked": "Engellendi",
+  "oversight.stopped": "Değerlendirmeler reddediliyor",
+  "oversight.billed": "Faturalanan",
+  "oversight.outstanding": "Ödenmemiş",
+  "oversight.activity": "Son etkinlikler",
+  "action.organization.delete": "Kuruluş silindi",
+  "action.organization.block": "Kuruluş engellendi",
+  "action.organization.allow": "Kuruluşa izin verildi"
 }

@@ -724,5 +724,21 @@
   "action.organization.invoice_credit": "Vystavený dobropis",
   "billing.confirmPaid": "Označiť faktúru {number} na {amount} ako zaplatenú? Nedá sa to vrátiť späť.",
   "billing.from": "Počíta sa od {date}.",
-  "billing.deleteNote": "Fakturačné údaje, faktúry a počty požiadaviek zostávajú tak dlho, ako to vyžaduje fakturácia a zákon."
+  "billing.deleteNote": "Fakturačné údaje, faktúry a počty požiadaviek zostávajú tak dlho, ako to vyžaduje fakturácia a zákon.",
+  "oversight.title": "Dohľad",
+  "oversight.hint": "Všetky organizácie tejto inštalácie: ako veľmi sa používajú a fakturujú, kto smie čo robiť a čo sa urobilo.",
+  "oversight.free": "Zadarmo",
+  "oversight.billable": "Na fakturáciu",
+  "oversight.unbilled": "Nefakturované",
+  "oversight.unbilledHint": "Nefakturované: požiadavky nad bezplatný limit od organizácií bez fakturačných údajov alebo z obdobia pred prijatím podmienok. A tiež sumy príliš malé na vystavenie faktúry.",
+  "oversight.organizations": "Organizácie",
+  "oversight.admins": "Správcovia",
+  "oversight.blocked": "Zablokovaná",
+  "oversight.stopped": "Vyhodnocovanie odmietané",
+  "oversight.billed": "Fakturované",
+  "oversight.outstanding": "Neuhradené",
+  "oversight.activity": "Posledná aktivita",
+  "action.organization.delete": "Organizácia vymazaná",
+  "action.organization.block": "Organizácia zablokovaná",
+  "action.organization.allow": "Organizácia povolená"
 }

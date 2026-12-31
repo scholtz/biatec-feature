@@ -719,5 +719,21 @@
   "action.organization.invoice_credit": "Factura rectificativa emitida",
   "billing.confirmPaid": "¿Marcar como pagada la factura {number} de {amount}? No se puede deshacer.",
   "billing.from": "Se cuenta desde el {date}.",
-  "billing.deleteNote": "Los datos de facturación, las facturas y los recuentos de solicitudes se conservan mientras la facturación y la ley lo exijan."
+  "billing.deleteNote": "Los datos de facturación, las facturas y los recuentos de solicitudes se conservan mientras la facturación y la ley lo exijan.",
+  "oversight.title": "Supervisión",
+  "oversight.hint": "Todas las organizaciones de esta instalación: cuánto se usan y se facturan, quién puede hacer qué y qué se ha hecho.",
+  "oversight.free": "Gratuitas",
+  "oversight.billable": "Facturables",
+  "oversight.unbilled": "No facturadas",
+  "oversight.unbilledHint": "No facturadas: solicitudes por encima del cupo gratuito de organizaciones sin datos de facturación, o anteriores a la aceptación de las condiciones. También los importes demasiado pequeños para facturarse.",
+  "oversight.organizations": "Organizaciones",
+  "oversight.admins": "Administradores",
+  "oversight.blocked": "Bloqueada",
+  "oversight.stopped": "Evaluaciones rechazadas",
+  "oversight.billed": "Facturado",
+  "oversight.outstanding": "Pendiente",
+  "oversight.activity": "Actividad reciente",
+  "action.organization.delete": "Organización eliminada",
+  "action.organization.block": "Organización bloqueada",
+  "action.organization.allow": "Organización permitida"
 }

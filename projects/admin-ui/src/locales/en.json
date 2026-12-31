@@ -719,5 +719,21 @@
   "action.organization.invoice_credit": "Credit note issued",
   "billing.confirmPaid": "Mark invoice {number} of {amount} as paid? This cannot be undone.",
   "billing.from": "Counted from {date}.",
-  "billing.deleteNote": "Billing details, invoices and counts of requests stay as long as billing and the law need them."
+  "billing.deleteNote": "Billing details, invoices and counts of requests stay as long as billing and the law need them.",
+  "oversight.title": "Oversight",
+  "oversight.hint": "All organizations of this installation: how much they are used and billed, who may do what, and what was done.",
+  "oversight.free": "Free",
+  "oversight.billable": "Billable",
+  "oversight.unbilled": "Not billed",
+  "oversight.unbilledHint": "Not billed: requests over the free allowance from organizations without billing details, or made before the terms were accepted. Also amounts too small to be invoiced.",
+  "oversight.organizations": "Organizations",
+  "oversight.admins": "Administrators",
+  "oversight.blocked": "Blocked",
+  "oversight.stopped": "Evaluations refused",
+  "oversight.billed": "Billed",
+  "oversight.outstanding": "Outstanding",
+  "oversight.activity": "Recent activity",
+  "action.organization.delete": "Organization deleted",
+  "action.organization.block": "Organization blocked",
+  "action.organization.allow": "Organization allowed"
 }

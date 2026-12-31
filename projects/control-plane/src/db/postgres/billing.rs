@@ -4,7 +4,8 @@ use uuid::Uuid;
 
 use super::{Postgres, Session};
 use crate::db::{
-    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result, Stop,
+    AccountRecord, Billing, BillingChanges, Counted, DayRequests, InvoiceRecord, NewInvoice,
+    Result, Stop,
 };
 
 #[async_trait]
@@ -34,6 +35,14 @@ impl Billing for Postgres {
              where organization = $1 and day >= $2::date and day < $3::date",
         );
         Ok(sum.bind(organization).bind(from).bind(to).fetch_one(&self.pool).await?)
+    }
+
+    async fn requests_by_organization(&self, from: &str, to: &str) -> Result<Vec<Counted>> {
+        let rows = sqlx::query_as(
+            "select organization, sum(count)::bigint as count from api_requests
+             where day >= $1::date and day < $2::date group by organization order by organization",
+        );
+        Ok(rows.bind(from).bind(to).fetch_all(&self.pool).await?)
     }
 
     async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>> {

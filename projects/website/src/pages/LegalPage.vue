@@ -9,7 +9,7 @@ const props = defineProps<{ path: string }>();
 const who = `${company.name}, ${company.address}. ${company.register}`;
 const contact = `[GitHub issues](${company.contact})`;
 const opening = service.live ? [] : ['The service is not open yet. What these texts say about it applies from the day it opens.'];
-const version = 'Version of 29 December 2026.';
+const version = 'Version of 31 December 2026.';
 
 const terms = [
   '# Terms of use',
@@ -89,6 +89,7 @@ const privacy = [
   '## {#account} Data of your account in the service',
   '- From GitHub: the number of your account, your login name and your public name. We ask for no more, so we do not see your e-mail address or your repositories.',
   '- The time of your last sign-in, your roles, and a log of the changes that you make. Members of the same organization see them.',
+  '- We, who run the service, can see the members, roles, names of API tokens, open invitations and log of every organization, to help you, to keep the service secure and to bill it (Article 6(1)(f) GDPR). Who created or deleted an organization, and when, also stays in our own log, to deal with abuse and disputes.',
   '- Technically necessary cookies: one keeps you signed in, one protects the sign-in. Your language is stored in your browser. There is no tracking and no advertising.',
   '- Logs of the servers, as for this website.',
   'We need this data to provide the service that you ask for (Article 6(1)(b) GDPR), and the logs to keep it secure (Article 6(1)(f) GDPR). Without it you cannot sign in. We make no automated decisions about you.',
@@ -102,7 +103,7 @@ const privacy = [
   '- For experiments, we store the targeting key, the variant and the metrics that you send. Send a random identifier as the targeting key, not a name or an e-mail address.',
   '## {#time} How long',
   '- Data of experiments: 90 days. Counts of evaluations: 400 days.',
-  '- An organization with everything in it, also its log: until an administrator deletes it, or we delete it because it is [blocked](/terms#rules). Then it is gone at once from the running system, except for [billing data](#billing) and the number of API requests of each project and day, which stays for 400 days, events of its experiments within an hour, and from backups when they expire.',
+  '- An organization with everything in it, also its log: until an administrator deletes it, or we delete it because it is [blocked](/terms#rules). Then it is gone at once from the running system, except for [billing data](#billing), our [record of its creation and deletion](#account), and the number of API requests of each project and day, which stays for 400 days, events of its experiments within an hour, and from backups when they expire.',
   '- An account without an organization: 30 days after the last sign-in. We keep a blocked account for as long as the block is needed to protect the service.',
   '## {#others} Who else receives data',
   'GitHub, a company in the USA, learns that you sign in with it. If you pay for the service, our bank and our accountant receive what they need. The provider of our servers processes the data on our behalf. We do not sell data and do not give it to anybody else, unless the law requires it.',

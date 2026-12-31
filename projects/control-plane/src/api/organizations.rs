@@ -111,6 +111,9 @@ pub async fn create(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    if body.key != OPERATOR && principal.require_operator().is_err() {
+        note_for_operator(&mut *tx, &principal.name, "organization.create", &body.key).await?;
+    }
     enter(&mut *tx, &headers, &body.key).await?;
     tx.commit().await?;
     Ok(created(row))
@@ -191,9 +194,29 @@ pub async fn delete(
     lock_everything(&mut *tx, &principal.organization).await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     erase(&mut *tx, &principal.organization).await?;
+    note_for_operator(&mut *tx, &principal.name, "organization.delete", &principal.organization)
+        .await?;
     tx.commit().await?;
     erase_soon(&app.db);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What a customer did with a whole organization stays with the operator, also when the
+/// organization and its log are gone.
+async fn note_for_operator(
+    tx: &mut dyn Transaction,
+    actor: &str,
+    action: &str,
+    organization: &str,
+) -> Result<()> {
+    let entry = AuditEntry {
+        organization: Some(OPERATOR),
+        actor,
+        action,
+        target: organization,
+        ..Default::default()
+    };
+    audit(tx, entry).await
 }
 
 /// In the order of `limits::lock`.

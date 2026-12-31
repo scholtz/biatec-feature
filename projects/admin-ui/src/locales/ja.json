@@ -714,5 +714,21 @@
   "action.organization.invoice_credit": "クレジットノートを発行しました",
   "billing.confirmPaid": "請求書 {number}（{amount}）を支払済みにしますか？元に戻すことはできません。",
   "billing.from": "{date} からの集計です。",
-  "billing.deleteNote": "請求先情報、請求書、リクエスト数の記録は、請求と法令で必要な期間保存されます。"
+  "billing.deleteNote": "請求先情報、請求書、リクエスト数の記録は、請求と法令で必要な期間保存されます。",
+  "oversight.title": "監督",
+  "oversight.hint": "このインストールのすべての組織：利用量と請求額、誰が何をできるか、何が行われたか。",
+  "oversight.free": "無料",
+  "oversight.billable": "請求対象",
+  "oversight.unbilled": "未請求",
+  "oversight.unbilledHint": "未請求：請求先情報のない組織による無料枠を超えたリクエスト、または規約に同意する前のリクエストです。請求書を発行するには少なすぎる金額も含みます。",
+  "oversight.organizations": "組織",
+  "oversight.admins": "管理者",
+  "oversight.blocked": "ブロック中",
+  "oversight.stopped": "評価を拒否中",
+  "oversight.billed": "請求額",
+  "oversight.outstanding": "未払い額",
+  "oversight.activity": "最近の操作",
+  "action.organization.delete": "組織を削除しました",
+  "action.organization.block": "組織をブロックしました",
+  "action.organization.allow": "組織を許可しました"
 }
