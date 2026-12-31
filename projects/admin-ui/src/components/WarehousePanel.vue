@@ -5,8 +5,7 @@ import { attempt } from '../state';
 import { day, t } from '../i18n';
 import type { Stored, Warehouse } from '../warehouses';
 
-const props = defineProps<{ warehouse: Warehouse; stored?: Stored }>();
-const emit = defineEmits<{ changed: [] }>();
+const props = defineProps<{ warehouse: Warehouse; stored?: Stored; reload: () => Promise<unknown> }>();
 
 const form = reactive<Record<string, string>>({});
 const reset = () => {
@@ -32,22 +31,25 @@ async function run(action: () => Promise<unknown>, message: string) {
 const save = () =>
   run(async () => {
     // A secret that is left empty stays as it is stored, and an optional field is left out.
+    const newSecret = props.warehouse.fields.some((f) => f.secret && form[f.name]);
     const body = Object.fromEntries(
       props.warehouse.fields
         .filter((f) => form[f.name] || (!f.optional && !(f.secret && props.stored)))
+        // With a new secret, an optional field that was not touched comes from the secret.
+        .filter((f) => !(f.optional && newSecret && form[f.name] === props.stored?.settings?.[f.name]))
         .map((f) => [f.name, f.secret ? form[f.name] : form[f.name]!.trim()]),
     );
     await request('PUT', path, body);
-    // Also when nothing else changed, so that the secret does not stay in the form.
-    for (const field of props.warehouse.fields) if (field.secret) form[field.name] = '';
-    emit('changed');
+    await props.reload();
+    // Also when the server stored the same as before, only written another way.
+    reset();
   }, t('common.saved'));
 const test = () => run(() => request('POST', `${path}/test`), t('export.works'));
 function remove() {
   if (!confirm(t('export.confirmStop'))) return;
   void run(async () => {
     await request('DELETE', path);
-    emit('changed');
+    await props.reload();
   }, t('common.removed'));
 }
 </script>

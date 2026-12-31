@@ -3689,8 +3689,11 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
     assert!(listed[0]["problem"].as_str().unwrap().contains("403"), "{listed}");
     sent.refuse.store(false, Ordering::SeqCst);
+    // Not at once, but some hours later.
     exporter(fake(), 1).export().await.unwrap();
-    exporter(fake(), 1).export().await.unwrap();
+    assert!(sent.rows.lock().unwrap().is_empty());
+    exporter(fake(), 2).export().await.unwrap();
+    exporter(fake(), 2).export().await.unwrap();
     let rows = sent.rows.lock().unwrap().clone();
     let of = |table: Table| {
         rows.iter().filter(|r| r.0 == table).map(|r| r.2.clone()).collect::<Vec<_>>()
@@ -3953,7 +3956,11 @@ async fn the_data_of_a_day_reaches_bigquery() {
     assert!(listed[0]["problem"].as_str().unwrap().contains("rows"), "{listed}");
     fake.refuse_rows.store(false, Ordering::SeqCst);
     let tokens = fake.tokens.load(Ordering::SeqCst);
-    exporter.export().await.unwrap();
+    let later = Exporter {
+        clock: Arc::new(At((now / 86_400_000 + 1) * 86_400_000 + 20 * 3_600_000)),
+        ..exporter
+    };
+    later.export().await.unwrap();
     let listed = test.ok(&operator, "GET", "/warehouses", none).await;
     assert_eq!(listed[0]["problem"], "", "{listed}");
     // Signed in once for the day.

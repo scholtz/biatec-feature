@@ -209,7 +209,7 @@ pub async fn save(
         before: before.as_ref().map(|w| destination(&w.settings)),
         after: Some({
             let mut after = destination(&settings);
-            after["password_changed"] = before.as_ref().is_none_or(|w| w.secret != secret).into();
+            after["secret_changed"] = before.as_ref().is_none_or(|w| w.secret != secret).into();
             after
         }),
         ..Default::default()

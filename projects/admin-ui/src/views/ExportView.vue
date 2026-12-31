@@ -21,6 +21,6 @@ onMounted(load);
     :key="warehouse.kind"
     :warehouse="warehouse"
     :stored="stored.find((s) => s.kind === warehouse.kind)"
-    @changed="load"
+    :reload="load"
   />
 </template>

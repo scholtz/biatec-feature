@@ -35,6 +35,9 @@ const SETTLE: i64 = 3600;
 const DAYS: usize = 30;
 /// Reads of rows at the same time, so that sending leaves the database to others.
 static READS: Semaphore = Semaphore::const_new(4);
+/// Seconds until a warehouse that failed is tried again, so that the tables before the one
+/// that fails are not sent over and over. Saving its settings tries at once.
+const RETRY: i64 = 3 * 3600;
 /// Rows in one request.
 pub const BATCH: i64 = 500;
 
@@ -236,7 +239,7 @@ impl Exporter {
             Err(error) => {
                 let through = &warehouse.exported_through;
                 let problem = WarehouseError::Internal.to_string();
-                self.db.settle_warehouse(warehouse.id, &holder, through, &problem).await?;
+                self.db.settle_warehouse(warehouse.id, &holder, through, &problem, 0).await?;
                 return Err(error.into());
             }
         };
@@ -253,8 +256,9 @@ impl Exporter {
             Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
             Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
         };
+        let retry_at = if problem.is_empty() { 0 } else { self.clock.unix() + RETRY };
         let Claim { warehouse, holder, through, .. } = claim;
-        self.db.settle_warehouse(warehouse.id, &holder, &through, &problem).await?;
+        self.db.settle_warehouse(warehouse.id, &holder, &through, &problem, retry_at).await?;
         failure.map_or(Ok(()), Err)
     }
 
@@ -264,9 +268,13 @@ impl Exporter {
         claim: &mut Claim,
         days: Vec<Date>,
     ) -> std::result::Result<(), Result<Stop>> {
+        // Nothing is sent while a table is missing, which would have to be sent again.
+        let failed = |error| Ok(Stop::Failed(error));
+        let target = self.connect.open(&claim.warehouse).map_err(failed)?;
+        target.check().await.map_err(failed)?;
         for day in days {
             let day = billing::day(day);
-            self.send_day(claim, &day).await?;
+            self.send_day(target.as_ref(), claim, &day).await?;
             claim.through = day;
         }
         Ok(())
@@ -274,11 +282,11 @@ impl Exporter {
 
     async fn send_day(
         &self,
+        target: &dyn Warehouse,
         claim: &mut Claim,
         day: &str,
     ) -> std::result::Result<(), Result<Stop>> {
         let failed = |error| Ok(Stop::Failed(error));
-        let target = self.connect.open(&claim.warehouse).map_err(failed)?;
         for table in Table::ALL {
             let mut offset = 0;
             loop {

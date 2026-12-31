@@ -45,12 +45,12 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
 
 CREATE OR REPLACE VIEW my_dataset.biatec_exposures_once AS
 SELECT * FROM my_dataset.biatec_exposures
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(`at`), row_id ORDER BY sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_events_once AS
 SELECT * FROM my_dataset.biatec_events
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(`at`), row_id ORDER BY sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_evaluations_once AS
 SELECT * FROM my_dataset.biatec_evaluations
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY sent_at DESC) = 1;
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY day, row_id ORDER BY sent_at DESC) = 1;

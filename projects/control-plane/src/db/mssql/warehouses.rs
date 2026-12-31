@@ -45,13 +45,15 @@ impl Warehouses for SqlServer {
         holder: &str,
         through: &str,
         problem: &str,
+        retry_at: i64,
     ) -> Result<()> {
-        sql("update warehouses set exported_through = @P1, problem = @P2, lease_until = 0, holder = ''
+        sql("update warehouses set exported_through = @P1, problem = @P2, lease_until = @P5, holder = ''
              where id = @P3 and holder = @P4")
         .bind(through)
         .bind(Text(problem))
         .bind(id)
         .bind(holder)
+        .bind(retry_at)
         .run(&mut self.connection().await?)
         .await?;
         Ok(())

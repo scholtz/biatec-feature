@@ -133,7 +133,8 @@ impl BigQuery {
 /// content, so equal ones are numbered.
 fn names(table: Table, rows: &[Value]) -> Vec<String> {
     let fields: &[&str] = match table {
-        Table::Exposures => &["project", "environment", "experiment", "unit", "at"],
+        // Not `at`: a late event can move the first exposure.
+        Table::Exposures => &["project", "environment", "experiment", "unit"],
         Table::Events => &["project", "environment", "name", "unit", "value", "at"],
         Table::Evaluations => &["project", "environment", "flag", "variant", "day"],
     };

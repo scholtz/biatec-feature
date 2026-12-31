@@ -26,13 +26,15 @@ pub trait Warehouses: Send + Sync {
     ) -> Result<bool>;
 
     /// The day up to which everything is sent, and what went wrong last, else empty. Also
-    /// gives back the right to send. Does nothing when `holder` has lost that right.
+    /// gives back the right to send, which nobody can take before `retry_at`. Does nothing
+    /// when `holder` has lost that right.
     async fn settle_warehouse(
         &self,
         id: Uuid,
         holder: &str,
         through: &str,
         problem: &str,
+        retry_at: i64,
     ) -> Result<()>;
 
     /// Experiment exposures that happened on the day, in the order of a fixed key.
