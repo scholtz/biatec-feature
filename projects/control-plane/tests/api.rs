@@ -953,6 +953,117 @@ async fn experiment_from_start_to_result() {
     test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=1"), split(60_000)).await;
 }
 
+/// With what the units did before the experiment, the results say something else than
+/// without it, with numbers that can be checked by hand.
+///
+/// There are 200 units in each group. A quarter of a group has each combination of the
+/// history x (two values, 10 apart) and of e (0 or 1). What a unit does is x + e, and 0.5
+/// more with `on`. The groups differ in their history: the mean of x is 5 with `off` and 3
+/// with `on`. Without CUPED `on` is 1.5 lower. With it, theta is 1, so the outcome minus
+/// theta times the history is e, or e + 0.5: `on` is 0.5 higher.
+#[tokio::test]
+async fn experiment_results_are_adjusted_with_cuped() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let experiments = "/projects/shop/experiments";
+    let mean = |event: &str| json!({"event": event, "kind": "mean"});
+    let experiment = json!({"key": "cta", "name": "Button", "environment": "development",
+        "flag": "checkout", "control_variant": "off",
+        "metrics": [mean("spend"), mean("fresh"), mean("steady")]});
+    test.ok(&admin, "POST", experiments, experiment).await;
+    let split = json!({"enabled": true, "fallthrough": {"split": [
+        {"variant": "on", "weight": 50_000}, {"variant": "off", "weight": 50_000}]}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=0"), split).await;
+    test.ok(&admin, "POST", &format!("{experiments}/cta/start"), json!({})).await;
+    let id = test.experiment(&admin, "shop").await;
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&admin, "POST", "/edge-keys", key).await["key"].as_str().unwrap().to_owned();
+    test.app.hub.refresh().await.unwrap();
+
+    let now: i64 = 4_000_000_000_000;
+    let day = 86_400_000;
+    let mut batch =
+        ReportEventsRequest { batch_id: uuid::Uuid::new_v4().to_string(), ..Default::default() };
+    for n in 0..400u32 {
+        let (unit, on) = (format!("u{n}"), n % 2 == 0);
+        let cell = (n / 2) % 4;
+        let history = if cell < 2 { 0.0 } else { 10.0 } - if on { 2.0 } else { 0.0 };
+        let noise = f64::from(cell % 2);
+        let done = history + noise + if on { 0.5 } else { 0.0 };
+        batch.exposures.push(Exposure {
+            experiment_id: id.clone(),
+            unit: unit.clone(),
+            variant: if on { "on" } else { "off" }.into(),
+            timestamp_ms: now,
+        });
+        let mut event = |name: &str, timestamp_ms, value| {
+            batch.metrics.push(MetricEvent {
+                project: "shop".into(),
+                name: name.into(),
+                unit: unit.clone(),
+                value,
+                timestamp_ms,
+            });
+        };
+        event("spend", now - day, history);
+        event("spend", now, done);
+        // Older than the 14 days that count as history.
+        event("spend", now - 15 * day, f64::from(n) * 1000.0);
+        // Nothing before the experiment.
+        event("fresh", now, done);
+        // The same history for everybody.
+        event("steady", now - day, 3.0);
+        event("steady", now, done);
+    }
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let mut request = tonic::Request::new(batch);
+    request.metadata_mut().insert("authorization", format!("Bearer {key}").parse().unwrap());
+    sync.report_events(request).await.unwrap();
+
+    let results = test.ok(&admin, "GET", &format!("{experiments}/cta/results"), json!({})).await;
+    let number = |value: &Value| value.as_f64().unwrap_or_else(|| panic!("{results}"));
+    let near = |value: &Value, expected: f64| {
+        assert!((number(value) - expected).abs() < 1e-6, "{value} is not {expected}: {results}");
+    };
+    // The half width of the interval of a difference of two groups of 200, in each of which
+    // the mean squared distance from the mean is this. The sample variance is 200/199 of it,
+    // and the variance of the difference twice the sample variance by 200.
+    let half = |variance: f64| 1.959_964 * (2.0 * variance / 199.0).sqrt();
+    let width = |comparison: &Value| {
+        (number(&comparison["interval"][1]) - number(&comparison["interval"][0])) / 2.0
+    };
+
+    let variants = &results["metrics"][0]["variants"];
+    let (off, on) = (&variants[0], &variants[1]);
+    assert_eq!((off["variant"].as_str(), on["variant"].as_str()), (Some("off"), Some("on")));
+    near(&off["mean"], 5.5);
+    near(&on["mean"], 4.0);
+    // A history that adds up to nothing is none: half of `off` has 0.
+    assert_eq!((&off["units_with_history"], &on["units_with_history"]), (&json!(100), &json!(200)));
+    assert_eq!((&off["adjusted"], &off["comparison"]), (&Value::Null, &Value::Null));
+    let plain = &on["comparison"];
+    near(&plain["difference"], -1.5);
+    // The variance of x is 25, that of e 0.25.
+    near(&json!(width(plain)), half(25.25));
+    let adjusted = &on["adjusted"];
+    near(&adjusted["theta"], 1.0);
+    near(&adjusted["correlation"], (25.0f64 / 25.25).sqrt());
+    near(&adjusted["comparison"]["difference"], 0.5);
+    // Relative to what the control did, not to its adjusted mean.
+    near(&adjusted["comparison"]["lift"], 0.5 / 5.5);
+    near(&json!(width(&adjusted["comparison"])), half(0.25));
+    assert_eq!((&on["verdict_basis"], &on["verdict"]), (&json!("cuped"), &json!("better")));
+
+    // Without history, or with the same one for all, there is nothing to adjust with.
+    for (metric, with_history) in [(1, 0), (2, 200)] {
+        let on = &results["metrics"][metric]["variants"][1];
+        assert_eq!(on["units_with_history"], with_history, "{results}");
+        assert_eq!(on["adjusted"], Value::Null, "{results}");
+        assert_eq!(on["verdict_basis"], "plain", "{results}");
+        near(&on["comparison"]["difference"], -1.5);
+    }
+}
+
 /// In seconds. Stands still until a test sets it.
 #[derive(Default)]
 struct Stopped(AtomicI64);
@@ -1998,6 +2109,65 @@ fn body_of(method: &str, path: &str) -> Value {
     }
 }
 
+/// A person who works in the organization of `boss`, and has there only a role of its own
+/// with these permissions.
+async fn only_custom_role(
+    test: &Test,
+    operator: &User,
+    boss: &User,
+    organization: &str,
+    permissions: &[&str],
+) -> User {
+    let name = format!("{organization}-custom");
+    test.ok(operator, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;
+    let user = test.login(&name).await;
+    let invitation = test.ok(boss, "POST", "/invitations", json!({"role": "viewer"})).await;
+    let accept = json!({"invitation": invitation["invitation"]});
+    test.ok(&user, "POST", "/invitations/accept", accept).await;
+    let role = json!({"permissions": permissions});
+    test.ok(boss, "PUT", &format!("/custom-roles/{name}"), role).await;
+    let bindings = test.ok(boss, "GET", "/role-bindings", json!({})).await;
+    let viewer =
+        bindings.as_array().unwrap().iter().find(|b| b["username"] == format!("{name} (local)"));
+    let viewer = viewer.unwrap_or_else(|| panic!("{bindings}"));
+    let binding = json!({"user_id": viewer["user_id"], "custom_role": name});
+    test.ok(boss, "POST", "/role-bindings", binding).await;
+    let path = format!("/role-bindings/{}", viewer["id"].as_str().unwrap());
+    test.ok(boss, "DELETE", &path, json!({})).await;
+    test.ok(&user, "POST", "/auth/organization", json!({"organization": organization})).await;
+    user
+}
+
+const EVERY_PERMISSION: [&str; 8] = [
+    "flags_write",
+    "changes_approve",
+    "project_manage",
+    "members_manage",
+    "tokens_manage",
+    "webhooks_manage",
+    "audit_read",
+    "organization_manage",
+];
+
+/// Who, in an organization of their own, tries to reach another one: its administrator, and
+/// those limited to a project, to an environment and to a role of the organization.
+async fn attackers(test: &Test, operator: &User, evil: &User) -> Vec<(&'static str, User)> {
+    let admin = User(test.token(evil, "admin", json!({})).await);
+    let project = User(test.token(evil, "admin", json!({"project": "evil.web"})).await);
+    let scope = json!({"project": "evil.web", "environment": "development"});
+    let environment = User(test.token(evil, "admin", scope).await);
+    let custom = only_custom_role(test, operator, evil, "evil", &EVERY_PERMISSION).await;
+    let custom_token = User(test.token(&custom, "admin", json!({})).await);
+    vec![
+        ("administrator", evil.clone()),
+        ("token of an administrator", admin),
+        ("token of a project", project),
+        ("token of an environment", environment),
+        ("member with a custom role", custom),
+        ("token of a member with a custom role", custom_token),
+    ]
+}
+
 /// The list of routes is the one of the router. A new route is checked without
 /// a change here, and fails if it accepts or shows anything of another
 /// organization.
@@ -2008,9 +2178,7 @@ async fn no_route_reaches_another_organization() {
     let ids = furnish(&test, &acme, "acme.web").await;
     let evil = stranger(&test, &operator, "evil").await;
     furnish(&test, &evil, "evil.web").await;
-    let evil_token = json!({"name": "ci", "role": "admin"});
-    let evil_token = test.ok(&evil, "POST", "/tokens", evil_token).await;
-    let evil_token = User(evil_token["token"].as_str().unwrap().into());
+    let attackers = attackers(&test, &operator, &evil).await;
     let kept = json!({"permissions": ["audit_read"]});
     test.ok(&acme, "PUT", "/custom-roles/secret-role", kept).await;
     let before = test.everything("acme").await;
@@ -2040,9 +2208,9 @@ async fn no_route_reaches_another_organization() {
                 "/audit" => "?project=acme.web",
                 _ => "?version=1",
             };
-            for user in [&evil, &evil_token] {
+            for (who, user) in &attackers {
                 let body = body_of(route.method, route.path);
-                let request = format!("{} {path}", route.method);
+                let request = format!("{who}: {} {path}", route.method);
                 let method = route.method.to_uppercase();
                 let (status, answer) =
                     test.call(user, &method, &format!("{path}{query}"), body).await;
@@ -2070,6 +2238,201 @@ async fn no_route_reaches_another_organization() {
     let roles = test.ok(&acme, "GET", "/custom-roles", json!({})).await;
     assert_eq!(roles[0]["name"], "secret-role", "{roles}");
     assert_eq!(roles[0]["permissions"], json!(["audit_read"]));
+}
+
+/// SCIM has a router of its own, so its routes are listed here as `api/scim/mod.rs` has
+/// them. It manages the accounts of the installation: no other organization reaches it, and
+/// neither do those of its operator who are limited to a part.
+#[tokio::test]
+async fn scim_is_closed_to_other_organizations() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let evil = stranger(&test, &operator, "evil").await;
+    test.shop(&operator).await;
+    let provider = test.provider(&operator).await;
+    let user = json!({"userName": "secret-person", "externalId": "s1"});
+    let (status, user) = test.scim(&provider, "POST", "/Users", user).await;
+    assert_eq!(status, 201, "{user}");
+    let user = user["id"].as_str().unwrap().to_owned();
+    let group = json!({"displayName": "secret-group", "members": [{"value": user}]});
+    let (status, group) = test.scim(&provider, "POST", "/Groups", group).await;
+    assert_eq!(status, 201, "{group}");
+    let group = group["id"].as_str().unwrap().to_owned();
+    let user_path = format!("/Users/{user}");
+    let group_path = format!("/Groups/{group}");
+    let kept_user = test.scim(&provider, "GET", &user_path, Value::Null).await;
+    let kept_group = test.scim(&provider, "GET", &group_path, Value::Null).await;
+    assert_eq!((kept_user.0, kept_group.0), (200, 200));
+
+    let mut outsiders = attackers(&test, &operator, &evil).await;
+    // The administrator of the other organization, and parts of the operator's.
+    outsiders.push(("token of acme", User(test.token(&acme, "admin", json!({})).await)));
+    let part = test.token(&operator, "admin", json!({"project": "shop"})).await;
+    outsiders.push(("token of a project of the operator", User(part)));
+    let part = json!({"project": "shop", "environment": "development"});
+    let part = test.token(&operator, "admin", part).await;
+    outsiders.push(("token of an environment of the operator", User(part)));
+    let custom =
+        only_custom_role(&test, &operator, &operator, "default", &EVERY_PERMISSION[..7]).await;
+    outsiders.push(("custom role of the operator", custom));
+
+    let change = patch_op(json!([{"op": "replace", "value": {"active": false}}]));
+    let renamed = json!({"userName": "taken", "displayName": "taken"});
+    let routes: [(&str, String, &Value); 17] = [
+        ("GET", "/ServiceProviderConfig".into(), &Value::Null),
+        ("GET", "/ResourceTypes".into(), &Value::Null),
+        ("GET", "/ResourceTypes/User".into(), &Value::Null),
+        ("GET", "/Schemas".into(), &Value::Null),
+        ("GET", "/Schemas/urn:ietf:params:scim:schemas:core:2.0:User".into(), &Value::Null),
+        ("GET", "/Users".into(), &Value::Null),
+        ("POST", "/Users".into(), &renamed),
+        ("GET", user_path.clone(), &Value::Null),
+        ("PUT", user_path.clone(), &renamed),
+        ("PATCH", user_path.clone(), &change),
+        ("DELETE", user_path.clone(), &Value::Null),
+        ("GET", "/Groups".into(), &Value::Null),
+        ("POST", "/Groups".into(), &renamed),
+        ("GET", group_path.clone(), &Value::Null),
+        ("PUT", group_path.clone(), &renamed),
+        ("PATCH", group_path.clone(), &change),
+        ("DELETE", group_path.clone(), &Value::Null),
+    ];
+    let accounts = test.direct.number("select count(*) from users").await;
+    let entries = test.direct.number("select count(*) from audit").await;
+    for (who, outsider) in &outsiders {
+        for (method, path, body) in &routes {
+            let request = format!("{who}: {method} {path}");
+            let path = format!("/scim/v2{path}");
+            let (status, answer) = test.call(outsider, method, &path, (*body).clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{request}: {answer}");
+            assert!(!answer.to_string().contains("secret"), "{request}: {answer}");
+        }
+        // These are not supported, for anybody.
+        for path in ["/Users/.search", "/Groups/.search", "/.search", "/Bulk", "/Me"] {
+            let path = format!("/scim/v2{path}");
+            let (status, answer) = test.call(outsider, "POST", &path, json!({})).await;
+            assert!(!status.is_success(), "{who}: {path}: {answer}");
+            assert!(!answer.to_string().contains("secret"), "{who}: {path}: {answer}");
+        }
+    }
+    assert_eq!(test.direct.number("select count(*) from users").await, accounts);
+    assert_eq!(test.direct.number("select count(*) from audit").await, entries);
+    assert_eq!(test.scim(&provider, "GET", &user_path, Value::Null).await, kept_user);
+    assert_eq!(test.scim(&provider, "GET", &group_path, Value::Null).await, kept_group);
+}
+
+/// The arguments of each tool that name what `furnish` made in the project. A new tool
+/// fails here until it is added.
+fn arguments_of(tool: &str, project: &str) -> Value {
+    let flag = "secret-flag";
+    let environment = "development";
+    // Scheduled changes are at most a year ahead.
+    let ahead = billing::today(&SystemClock).saturating_add(time::Duration::days(30));
+    let at = format!("{}T00:00:00Z", billing::day(ahead));
+    let update = json!({"kind": "flag", "flag": flag, "update": {"owner": "x"}, "version": 1});
+    match tool {
+        "who_am_i" | "list_environments" | "list_projects" => json!({}),
+        "get_audit_log" => json!({"project": project}),
+        "create_project" => json!({"project": {"key": "web", "name": "x"}}),
+        "list_flags"
+        | "list_segments"
+        | "list_change_requests"
+        | "list_scheduled_changes"
+        | "list_experiments" => json!({"project": project}),
+        "get_flag" | "get_flag_usage" => json!({"project": project, "flag": flag}),
+        "create_flag" => {
+            json!({"project": project, "definition": {"key": "planted", "type": "boolean"}})
+        }
+        "update_flag" => {
+            json!({"project": project, "flag": flag, "version": 1, "changes": {"owner": "x"}})
+        }
+        "configure_flag" => json!({"project": project, "flag": flag, "environment": environment,
+            "version": 1, "config": on()}),
+        "turn_off_flag" => {
+            json!({"project": project, "flag": flag, "environment": environment})
+        }
+        "evaluate_flag" => json!({"project": project,
+            "trial": {"flag": flag, "environment": environment, "context": {}}}),
+        "save_segment" => json!({"project": project, "segment": "secret-segment", "version": 1,
+            "definition": {"key": "secret-segment", "name": "taken", "rule": {"match": "all",
+                "conditions": [{"attribute": "a", "operator": "one_of", "values": ["c"]}]}}}),
+        "propose_change" => {
+            json!({"project": project, "proposal": {"title": "x", "changes": [update]}})
+        }
+        "schedule_change" => json!({"project": project, "schedule":
+            {"title": "x", "at": at, "changes": [update]}}),
+        "plan_rollout" => json!({"project": project, "rollout": {"title": "x", "flag": flag,
+            "environment": environment, "to": "on",
+            "steps": [{"percent": 10, "at": at}]}}),
+        "create_experiment" => json!({"project": project, "experiment": {"key": "planted",
+            "name": "x", "environment": environment, "flag": flag, "control_variant": "off",
+            "metrics": [{"event": "buy", "kind": "conversion"}]}}),
+        "start_experiment" | "stop_experiment" | "get_experiment_results" => {
+            json!({"project": project, "experiment": "secret-experiment"})
+        }
+        _ => panic!("add the arguments of the tool {tool}"),
+    }
+}
+
+/// Every tool that the server lists, called by the attackers for what another organization
+/// has. Only tokens open this door, so there are no sessions here.
+#[tokio::test]
+async fn no_tool_of_assistants_reaches_another_organization() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let ids = furnish(&test, &acme, "acme.web").await;
+    let evil = stranger(&test, &operator, "evil").await;
+    furnish(&test, &evil, "evil.web").await;
+    let tokens: Vec<_> = attackers(&test, &operator, &evil)
+        .await
+        .into_iter()
+        .filter(|(_, user)| user.0.starts_with("bft_"))
+        .collect();
+    let owner = test.token(&acme, "admin", json!({})).await;
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let bearer = format!("Bearer {owner}");
+    let (_, listed) = test.mcp(&[("authorization", &bearer)], list).await;
+    let tools: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(tools.len() > 20, "{listed}");
+    let before = test.everything("acme").await;
+    for tool in &tools {
+        // What names no project is about the own organization.
+        let names_one =
+            arguments_of(tool, "acme.web").get("project").is_some() && *tool != "create_project";
+        for (who, token) in &tokens {
+            let request = format!("{who}: {tool}");
+            let arguments = arguments_of(tool, "acme.web");
+            let (failed, answer) = test.tool(&token.0, tool, arguments).await;
+            // The log of the own organization has nothing of a project of another one.
+            if *tool == "get_audit_log" && !failed {
+                assert_eq!(answer, json!([]), "{request}");
+            } else if names_one {
+                // Refused for the organization, not for a mistake in the arguments.
+                let code = answer["error"]["code"].as_str().unwrap_or_default();
+                assert!(
+                    failed && ["not_found", "forbidden"].contains(&code),
+                    "{request}: {answer}"
+                );
+            } else {
+                assert!(!answer.to_string().contains("acme"), "{request}: {answer}");
+            }
+            for (_, id) in &ids {
+                assert!(!answer.to_string().contains(id), "{request}: {answer}");
+            }
+            assert_eq!(before, test.everything("acme").await, "{request} changed data");
+        }
+    }
+    // The same calls by the organization itself: the arguments are understood.
+    for tool in &tools {
+        let (_, answer) = test.tool(&owner, tool, arguments_of(tool, "acme.web")).await;
+        let code = answer["error"]["code"].as_str().unwrap_or_default();
+        assert!(code != "invalid" && !answer.to_string().contains("argument"), "{tool}: {answer}");
+    }
 }
 
 #[tokio::test]
@@ -3529,6 +3892,260 @@ async fn the_operator_is_alerted_once() {
     let alerts = test.ok(&operator, "GET", "/operator/alerts", none).await;
     let last = alerts.as_array().unwrap().last().unwrap().clone();
     assert_eq!((last["id"].as_str(), last["acknowledged_by"].is_string()), (Some(&*id), true));
+}
+
+impl Test {
+    fn watcher(
+        &self,
+        now: i64,
+        settings: Option<Arc<billing::Settings>>,
+        auth: Arc<AuthConfig>,
+    ) -> biatec_control_plane::alerts::Watcher {
+        biatec_control_plane::alerts::Watcher {
+            db: self.app.db.clone(),
+            settings,
+            auth,
+            mailer: self.mail.clone(),
+            clock: Arc::new(At(now * 1000)),
+            mail: None,
+            offline: Default::default(),
+        }
+    }
+
+    /// The subjects and amounts of the alerts of one kind.
+    async fn alerted(&self, kind: &str) -> Vec<(String, i64)> {
+        let all = self.app.db.alerts(1000).await.unwrap();
+        let mut found: Vec<_> =
+            all.into_iter().filter(|a| a.kind == kind).map(|a| (a.subject, a.amount)).collect();
+        found.sort();
+        found
+    }
+}
+
+fn found(expected: &[(&str, i64)]) -> Vec<(String, i64)> {
+    expected.iter().map(|&(subject, amount)| (subject.to_owned(), amount)).collect()
+}
+
+/// Each condition of the alerts, just below and at its limit. The limits are in `alerts.rs`.
+#[tokio::test]
+async fn alerts_are_raised_at_their_limits() {
+    let (test, operator) = Test::new().await;
+    let settings = Arc::new(billed());
+    let auth = test.app.auth.clone();
+    for name in ["a", "b", "c", "d", "e", "f"] {
+        stranger(&test, &operator, &format!("org-{name}")).await;
+    }
+    // Somebody creates two organizations, somebody else three.
+    for (person, count) in [("twice", 2), ("thrice", 3)] {
+        test.ok(&operator, "POST", "/users", json!({"username": person, "password": PASSWORD}))
+            .await;
+        let person_in = test.login(person).await;
+        for n in 0..count {
+            let key = format!("{person}-{n}");
+            let body = json!({"key": key, "name": key});
+            test.ok(&person_in, "POST", "/organizations", body).await;
+        }
+    }
+    // 2030-05-20 12:00 UTC.
+    let now = 1_905_508_800;
+    assert_eq!(billing::day(billing::today(&At(now * 1000))), "2030-05-20");
+
+    let mut requests = vec![
+        // Yesterday, with no requests in the week before.
+        ("org-a", "2030-05-19", 10_000),
+        ("org-b", "2030-05-19", 10_001),
+        // Five times the usual day: the seventh of 21,006 is 3,000.
+        ("org-c", "2030-05-19", 15_000),
+        ("org-d", "2030-05-19", 15_001),
+        // What was before the week does not count as usual.
+        ("org-e", "2030-05-11", 700_000),
+        ("org-e", "2030-05-19", 10_001),
+        // Today is not over.
+        ("org-f", "2030-05-20", 1_000_000),
+        ("ghost", "2030-05-19", 1_000_000),
+        ("default", "2030-05-03", 1_000_000),
+    ];
+    for organization in ["org-c", "org-d"] {
+        requests.push((organization, "2030-05-12", 3_006));
+        for day in 13..19 {
+            let day: &'static str = Box::leak(format!("2030-05-{day}").into_boxed_str());
+            requests.push((organization, day, 3_000));
+        }
+    }
+    for (organization, day, count) in requests {
+        let insert = format!(
+            "insert into api_requests (organization, project, day, count) values \
+             ('{organization}', '{organization}.web', '{day}', {count})"
+        );
+        test.direct.run(&insert).await.unwrap();
+    }
+    // Evaluations stop until a moment: at it they run again.
+    for (organization, until) in [("org-b", now), ("org-c", now + 1)] {
+        let insert = format!(
+            "insert into billing_stops (organization, until_at) values ('{organization}', {until})"
+        );
+        test.direct.run(&insert).await.unwrap();
+    }
+    let document = json!({});
+    let mut tx = test.app.db.begin().await.unwrap();
+    for (number, due_on, corrects) in [
+        (1, "2030-05-19", 0),
+        (2, "2030-05-20", 0),
+        (3, "2030-05-01", 0),
+        (4, "2030-05-01", 0),
+        // A credit note, which corrects the fourth.
+        (5, "2030-05-01", 4),
+    ] {
+        let invoice = invoice_to_pay(number, due_on, corrects, &document);
+        tx.insert_invoice(&invoice).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let paid = "update invoices set paid_on = '2030-05-02' where number = 3";
+    assert_eq!(test.direct.run(paid).await.unwrap(), 1);
+
+    // An installation that bills nothing says nothing about billing.
+    test.watcher(now, None, auth.clone()).check().await.unwrap();
+    for kind in ["over_free", "evaluations_stopped", "invoice_overdue"] {
+        assert_eq!(test.alerted(kind).await, found(&[]), "{kind}");
+    }
+    let spikes = [("org-b", 10_001), ("org-d", 15_001), ("org-e", 10_001)];
+    assert_eq!(test.alerted("request_spike").await, found(&spikes));
+
+    test.watcher(now, Some(settings.clone()), auth.clone()).check().await.unwrap();
+    // Over the free requests of the month, which are 10,000: not at them.
+    let over = [
+        ("org-b", 10_001),
+        ("org-c", 36_006),
+        ("org-d", 36_007),
+        ("org-e", 710_001),
+        ("org-f", 1_000_000),
+    ];
+    assert_eq!(test.alerted("over_free").await, found(&over));
+    assert_eq!(test.alerted("evaluations_stopped").await, found(&[("org-c", 0)]));
+    assert_eq!(test.alerted("invoice_overdue").await, found(&[("1", 100)]));
+
+    // With billing details, using more than is free is what one pays for.
+    test.direct.run("delete from operator_alerts where kind = 'over_free'").await.unwrap();
+    let account = "insert into billing_accounts (id, organization, company, street, city, \
+        postal_code, country, registration_id, tax_id, vat_id, email, accepted_on, accepted_by) \
+        select id, 'org-b', 'x', 'x', 'x', 'x', 'SK', 'x', '', '', 'a@b.example', 'x', 'x' \
+        from invoices where number = 1";
+    assert_eq!(test.direct.run(account).await.unwrap(), 1);
+    test.watcher(now, Some(settings), auth.clone()).check().await.unwrap();
+    assert_eq!(test.alerted("over_free").await, found(&over[1..]));
+
+    // The month in which the organizations were created is the current one.
+    test.watcher(SystemClock.unix(), None, auth.clone()).check().await.unwrap();
+    assert_eq!(test.alerted("organizations_created").await, found(&[("thrice (local)", 3)]));
+
+    // Sign-up is nearly full from four fifths of the limit.
+    let organizations = test.app.db.all_organizations().await.unwrap().len();
+    assert_eq!(organizations, 12);
+    let limit = |max_organizations: i64, sign_up: bool| {
+        Arc::new(AuthConfig {
+            max_organizations,
+            sign_up,
+            ..configuration(IdClaim::default()).auth
+        })
+    };
+    test.direct
+        .run("delete from operator_alerts where kind = 'sign_up_nearly_full'")
+        .await
+        .unwrap();
+    for quiet in [limit(16, true), limit(15, false)] {
+        test.watcher(now, None, quiet).check().await.unwrap();
+        assert_eq!(test.alerted("sign_up_nearly_full").await, found(&[]));
+    }
+    test.watcher(now, None, limit(15, true)).check().await.unwrap();
+    assert_eq!(test.alerted("sign_up_nearly_full").await, found(&[("default", 12)]));
+}
+
+fn invoice_to_pay<'a>(
+    number: i64,
+    due_on: &'a str,
+    corrects: i64,
+    document: &'a Value,
+) -> biatec_control_plane::db::NewInvoice<'a> {
+    biatec_control_plane::db::NewInvoice {
+        id: uuid::Uuid::new_v4(),
+        number,
+        account: uuid::Uuid::new_v4(),
+        organization: "org-a",
+        period: "2030-04",
+        issued_on: "2030-04-05",
+        due_on,
+        requests: 1,
+        amount_cents: 100 * number,
+        corrects,
+        document,
+    }
+}
+
+/// Edges and webhooks: what raises an alert, and what looks alike but does not.
+#[tokio::test]
+async fn alerts_about_edges_and_webhooks_wait_for_their_condition() {
+    let (test, admin) = Test::new().await;
+    let edge = async |environment: &str, instance: &str, last_error: &str| {
+        let status = EdgeStatus {
+            environment: environment.into(),
+            instance: instance.into(),
+            version: "1".into(),
+            revisions: Default::default(),
+            last_error: last_error.into(),
+        };
+        test.app.db.save_status(&status).await.unwrap();
+    };
+    // Longer ago than the 30 seconds in which an edge counts as online.
+    let silent = async |instance: &str| {
+        let before = match database::engine() {
+            database::Engine::Postgres => "now() - interval '1 minute'",
+            database::Engine::MySql => "now(6) - interval 1 minute",
+            database::Engine::SqlServer => "dateadd(minute, -1, sysutcdatetime())",
+        };
+        let update =
+            format!("update edges set seen_at = {before} where instance_id = '{instance}'");
+        assert_eq!(test.direct.run(&update).await.unwrap(), 1);
+    };
+    edge("development", "gone", "old trouble").await;
+    silent("gone").await;
+    edge("staging", "silent", "").await;
+    silent("silent").await;
+    edge("staging", "alive", "").await;
+    edge("production", "back", "").await;
+    silent("back").await;
+
+    let watcher = test.watcher(SystemClock.unix(), None, test.app.auth.clone());
+    watcher.check().await.unwrap();
+    // Not at the first look: after an outage the edges need a moment.
+    assert_eq!(test.alerted("edges_offline").await, found(&[]));
+    // The error of an edge that is gone is history.
+    assert_eq!(test.alerted("edge_error").await, found(&[]));
+    edge("production", "back", "no snapshot").await;
+    watcher.check().await.unwrap();
+    assert_eq!(test.alerted("edges_offline").await, found(&[("development", 0)]));
+    assert_eq!(test.alerted("edge_error").await, found(&[("production/back", 0)]));
+    // One that goes silent now is told at the look after the next.
+    silent("back").await;
+    watcher.check().await.unwrap();
+    assert_eq!(test.alerted("edges_offline").await, found(&[("development", 0)]));
+    watcher.check().await.unwrap();
+    let offline = [("development", 0), ("production", 0)];
+    assert_eq!(test.alerted("edges_offline").await, found(&offline));
+
+    for name in ["by-hand", "still-trying", "given-up"] {
+        let hook = json!({"name": name, "url": "https://hooks.example.com/x"});
+        let hook = test.ok(&admin, "POST", "/webhooks", hook).await;
+        if name != "still-trying" {
+            let path = format!("/webhooks/{}", hook["id"].as_str().unwrap());
+            test.ok(&admin, "PATCH", &path, json!({"enabled": false})).await;
+        }
+    }
+    let failing = "update webhooks set failing_since = created_at where name <> 'by-hand'";
+    assert_eq!(test.direct.run(failing).await.unwrap(), 2);
+    watcher.check().await.unwrap();
+    let disabled = test.alerted("webhook_disabled").await;
+    assert_eq!(disabled.len(), 1, "{disabled:?}");
+    assert!(disabled[0].0.starts_with("default/given-up ("), "{disabled:?}");
 }
 
 /// People tell the operator, who alone reads it; a day has a limit.
