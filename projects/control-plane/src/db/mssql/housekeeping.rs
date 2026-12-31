@@ -90,6 +90,27 @@ impl SqlServer {
         Ok(removed)
     }
 
+    async fn remove_operator_log(&self, days: i32) -> Result<u64> {
+        let ids = sql("select top (1000) id from audit where organization = 'default'
+                 and action in ('organization.create', 'organization.delete')
+                 and at < dateadd(day, -@P1, sysutcdatetime())");
+        let ids: Vec<i64> = ids.bind(days).all(&mut self.connection().await?).await?;
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut session = self.background_session().await?;
+        // A trigger refuses to delete audit entries without this.
+        sql("insert into erasing (organization) values ('default')").run(&mut session.db).await?;
+        let mut removed = 0;
+        for id in ids {
+            removed +=
+                sql("delete from audit where id = @P1").bind(id).run(&mut session.db).await?;
+        }
+        sql("delete from erasing where organization = 'default'").run(&mut session.db).await?;
+        session.db.commit().await?;
+        Ok(removed)
+    }
+
     async fn remove_people(&self, days: i32) -> Result<u64> {
         let people = sql("select id from users u where provider = 'github' and disabled = 0
                  and coalesce(last_login_at, created_at) < dateadd(day, -@P1, sysutcdatetime())
@@ -110,6 +131,7 @@ impl Housekeeping for SqlServer {
     async fn remove(&self, outdated: Outdated) -> Result<u64> {
         let days = outdated.days();
         let query = match outdated {
+            Outdated::OperatorLog => return self.remove_operator_log(days).await,
             Outdated::Sessions => {
                 "delete top (2000) from sessions
                  where expires_at < dateadd(day, -@P1, sysutcdatetime())"

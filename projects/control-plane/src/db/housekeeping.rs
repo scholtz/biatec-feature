@@ -45,10 +45,12 @@ pub enum Outdated {
     Erasures,
     /// Changes that were applied, failed or cancelled.
     Schedules,
+    /// The operator's own note of who created or deleted an organization, and when.
+    OperatorLog,
 }
 
 impl Outdated {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Sessions,
         Self::Flows,
         Self::SignInFailures,
@@ -64,6 +66,7 @@ impl Outdated {
         Self::People,
         Self::Erasures,
         Self::Schedules,
+        Self::OperatorLog,
     ];
 
     /// How many days it is kept, after it was used last or has expired.
@@ -79,6 +82,8 @@ impl Outdated {
             // As long as the daily numbers of a year can be looked at. What an invoice says, it
             // keeps itself.
             Self::Usage | Self::Requests => 400,
+            // The privacy notice names this.
+            Self::OperatorLog => 3 * 365,
         }
     }
 }

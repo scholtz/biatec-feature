@@ -3,10 +3,27 @@ use async_trait::async_trait;
 use super::Postgres;
 use crate::db::{Housekeeping, Outdated, Result};
 
+impl Postgres {
+    async fn remove_operator_log(&self, days: i32) -> Result<u64> {
+        let mut tx = self.pool.begin().await?;
+        // A trigger refuses to delete audit entries without this.
+        sqlx::query("set local biatec.erase = 'on'").execute(&mut *tx).await?;
+        let query = sqlx::query(
+            "delete from audit where organization = 'default'
+                 and action in ('organization.create', 'organization.delete')
+                 and at < now() - make_interval(days => $1)",
+        );
+        let removed = query.bind(days).execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        Ok(removed)
+    }
+}
+
 #[async_trait]
 impl Housekeeping for Postgres {
     async fn remove(&self, outdated: Outdated) -> Result<u64> {
         let query = match outdated {
+            Outdated::OperatorLog => return self.remove_operator_log(outdated.days()).await,
             Outdated::Sessions => {
                 "delete from sessions where expires_at < now() - make_interval(days => $1)"
             }

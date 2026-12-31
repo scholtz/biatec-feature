@@ -1993,3 +1993,27 @@ async fn replicas_take_different_schedules() {
     assert!(tx.due_project().await.unwrap().is_none());
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+async fn old_entries_of_the_operators_log_are_removed() {
+    let (db, direct, _own) = database::create().await;
+    // Old and new, the two actions and another one, the operator and another organization.
+    for (at, action, organization) in [
+        ("2020-01-01 00:00:00", "organization.create", "default"),
+        ("2020-01-01 00:00:00", "organization.delete", "default"),
+        ("2020-01-01 00:00:00", "flag.update", "default"),
+        ("2020-01-01 00:00:00", "organization.create", "other"),
+        ("2099-01-01 00:00:00", "organization.create", "default"),
+    ] {
+        let statement = format!(
+            "insert into audit (at, actor, action, target, organization)
+             values ('{at}', 'x', '{action}', 'x', '{organization}')"
+        );
+        assert_eq!(direct.run(&statement).await, Ok(1));
+    }
+    assert_eq!(db.remove(Outdated::OperatorLog).await.unwrap(), 2);
+    assert_eq!(db.remove(Outdated::OperatorLog).await.unwrap(), 0);
+    assert_eq!(direct.number("select count(*) from audit").await, 3);
+    // Nothing else can be removed, also not right after.
+    assert!(direct.run("delete from audit").await.is_err());
+}

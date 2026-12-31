@@ -36,12 +36,36 @@ impl MySql {
         }
         Ok(removed)
     }
+
+    async fn remove_operator_log(&self, days: i32) -> Result<u64> {
+        // Read first: a delete that finds nothing would still lock the end of the operator's log.
+        let ids = "select id from audit where organization = 'default'
+             and action in ('organization.create', 'organization.delete')
+             and at < now(6) - interval ? day limit 1000";
+        let ids: Vec<i64> = sqlx::query_scalar(ids).bind(days).fetch_all(&self.pool).await?;
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.pool.begin().await?;
+        // A trigger refuses to delete audit entries without this.
+        let allow = "insert into erasing (organization) values ('default')";
+        sqlx::query(allow).execute(&mut *tx).await?;
+        let mut removed = 0;
+        for id in ids {
+            let query = sqlx::query("delete from audit where id = ?");
+            removed += query.bind(id).execute(&mut *tx).await?.rows_affected();
+        }
+        sqlx::query("delete from erasing where organization = 'default'").execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(removed)
+    }
 }
 
 #[async_trait]
 impl Housekeeping for MySql {
     async fn remove(&self, outdated: Outdated) -> Result<u64> {
         let query = match outdated {
+            Outdated::OperatorLog => return self.remove_operator_log(outdated.days()).await,
             Outdated::Sessions => "delete from sessions where expires_at < now(6) - interval ? day",
             Outdated::Flows => "delete from oidc_flows where expires_at < now(6) - interval ? day",
             Outdated::SignInFailures => {
