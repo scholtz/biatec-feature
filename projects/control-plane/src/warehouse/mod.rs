@@ -256,7 +256,11 @@ impl Exporter {
             Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
             Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
         };
-        let retry_at = if problem.is_empty() { 0 } else { self.clock.unix() + RETRY };
+        // Only a warehouse that failed waits: a failure of this program's own is tried next round.
+        let retry_at = match problem.is_empty() || failure.is_some() {
+            true => 0,
+            false => self.clock.unix() + RETRY,
+        };
         let Claim { warehouse, holder, through, .. } = claim;
         self.db.settle_warehouse(warehouse.id, &holder, &through, &problem, retry_at).await?;
         failure.map_or(Ok(()), Err)

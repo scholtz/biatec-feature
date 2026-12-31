@@ -149,14 +149,17 @@ fn bigquery(body: &NewWarehouse, before: Option<&WarehouseRecord>) -> Result<(Va
         Some(_) => return Err(invalid("key")),
         None => None,
     };
-    let (email, secret, project) = match (file, before) {
-        (Some(file), _) => (file.client_email, file.private_key, file.project_id),
+    let (email, secret, project, key_project) = match (file, before) {
+        (Some(file), _) => {
+            (file.client_email, file.private_key, file.project_id.clone(), file.project_id)
+        }
         // It is only ever sent to Google, so it may serve another project or dataset.
         (None, Some(before)) => {
             let settings = destination(&before.settings);
             let email = settings["client_email"].as_str().unwrap_or_default().to_owned();
             let project = settings["project"].as_str().map(str::to_owned);
-            (email, before.secret.clone(), project)
+            let key_project = settings["key_project"].as_str().map(str::to_owned);
+            (email, before.secret.clone(), project, key_project)
         }
         (None, None) => return Err(invalid("key")),
     };
@@ -173,7 +176,9 @@ fn bigquery(body: &NewWarehouse, before: Option<&WarehouseRecord>) -> Result<(Va
         return Err(invalid("project"));
     }
     let dataset = named(body.dataset.as_deref(), "", "dataset")?;
-    let settings = json!({ "project": project, "dataset": dataset, "client_email": email });
+    // The project of the key tells a form whether the other one was chosen by somebody.
+    let settings = json!({ "project": project, "dataset": dataset, "client_email": email,
+        "key_project": key_project });
     Ok((settings, secret))
 }
 

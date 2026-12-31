@@ -31,14 +31,21 @@ async function run(action: () => Promise<unknown>, message: string) {
 const save = () =>
   run(async () => {
     // A secret that is left empty stays as it is stored, and an optional field is left out.
-    const newSecret = props.warehouse.fields.some((f) => f.secret && form[f.name]);
     const body = Object.fromEntries(
       props.warehouse.fields
         .filter((f) => form[f.name] || (!f.optional && !(f.secret && props.stored)))
-        // With a new secret, an optional field that was not touched comes from the secret.
-        .filter((f) => !(f.optional && newSecret && form[f.name] === props.stored?.settings?.[f.name]))
         .map((f) => [f.name, f.secret ? form[f.name] : form[f.name]!.trim()]),
     );
+    // A field that a secret fills in (`key_project` for `project`): a value that came from the old
+    // secret is left to the new one, and an emptied field goes back to it. What somebody chose stays.
+    const settings = props.stored?.settings;
+    const newSecret = props.warehouse.fields.some((f) => f.secret && form[f.name]);
+    for (const field of props.warehouse.fields.filter((f) => f.optional)) {
+      const own = settings?.[`key_${field.name}`];
+      if (!own) continue;
+      if (newSecret && body[field.name] === own && settings?.[field.name] === own) delete body[field.name];
+      else if (!newSecret && !body[field.name]) body[field.name] = own;
+    }
     await request('PUT', path, body);
     await props.reload();
     // Also when the server stored the same as before, only written another way.

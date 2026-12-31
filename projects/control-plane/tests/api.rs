@@ -3937,6 +3937,7 @@ async fn the_data_of_a_day_reaches_bigquery() {
     test.ok(&operator, "PUT", path, kept).await;
     let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
     assert_eq!(listed[0]["settings"]["project"], "acme-data");
+    assert_eq!(listed[0]["settings"]["key_project"], "acme-data");
     let log = test.ok(&operator, "GET", "/audit", none.clone()).await;
     for shown in [listed.to_string(), log.to_string()] {
         assert!(!shown.contains("PRIVATE KEY"), "{shown}");
