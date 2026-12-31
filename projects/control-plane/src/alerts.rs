@@ -256,7 +256,13 @@ impl Watcher {
     async fn sign_ins(&self, found: &mut Found) -> Result<()> {
         let locked = self.db.locked_sign_ins(FAILURE_MINUTES, MAX_FAILURES).await?;
         if locked > 0 {
-            found.add("sign_in_failures", OPERATOR, &self.day(0), locked);
+            // A far larger attack later in the day is told again.
+            let subject = match locked {
+                100.. => "100+",
+                10.. => "10+",
+                _ => OPERATOR,
+            };
+            found.add("sign_in_failures", subject, &self.day(0), locked);
         }
         Ok(())
     }

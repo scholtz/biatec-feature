@@ -107,11 +107,12 @@ const feedback = ref<Told[]>();
 /** The server lists this many at first. */
 const PAGE = 200;
 const listed = ref(PAGE);
-const loadFeedback = () => attempt(async () => (feedback.value = await getNew<Told>(`/all-feedback?limit=${listed.value}`)));
-const moreFeedback = () => {
-  listed.value += PAGE;
-  return loadFeedback();
+const feedbackUpTo = async (limit: number) => {
+  feedback.value = await getNew<Told>(`/all-feedback?limit=${limit}`);
+  listed.value = limit;
 };
+const loadFeedback = () => attempt(() => feedbackUpTo(listed.value));
+const moreFeedback = () => once(() => feedbackUpTo(listed.value + PAGE));
 function mark(told: Told) {
   void once(async () => {
     try {

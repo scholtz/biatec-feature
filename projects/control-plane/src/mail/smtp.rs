@@ -30,7 +30,10 @@ impl Smtp {
 
 fn failure(error: SmtpError) -> MailError {
     // The text of the server says why, and holds no secret of ours.
+    // 550, 551 and 553 are about the mailbox of the receiver.
+    let mailbox = error.status().is_some_and(|code| matches!(u16::from(code), 550 | 551 | 553));
     match error.is_permanent() {
+        true if mailbox => MailError::Recipient(error.to_string()),
         true => MailError::Refused(error.to_string()),
         false => MailError::Unavailable(error.to_string()),
     }

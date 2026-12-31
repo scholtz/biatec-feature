@@ -5,8 +5,8 @@ mod sendgrid;
 mod smtp;
 pub mod templates;
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
@@ -28,6 +28,9 @@ pub enum MailError {
     Address,
     #[error("the provider refused the message: {0}")]
     Refused(String),
+    /// Refused because of this one receiver.
+    #[error("the provider refused the receiver: {0}")]
+    Recipient(String),
     #[error("the provider cannot be reached: {0}")]
     Unavailable(String),
 }
@@ -38,7 +41,7 @@ impl MailError {
     pub fn class(&self) -> &'static str {
         match self {
             Self::Address => "address",
-            Self::Refused(_) => "refused",
+            Self::Refused(_) | Self::Recipient(_) => "refused",
             Self::Unavailable(_) => "unavailable",
         }
     }
@@ -62,12 +65,33 @@ pub trait Mailer: Send + Sync {
 /// Counts the messages that a provider does not take.
 pub struct Watched {
     inner: Arc<dyn Mailer>,
-    failures: AtomicU32,
+    /// How many failed in a row, and when the last one did.
+    failures: Mutex<(u32, Option<Instant>)>,
+}
+
+/// Failures that are further apart than this are not one outage.
+const OUTAGE: Duration = Duration::from_secs(3600);
+/// Longer than this, and a message did not leave. Shorter than any request waits for it, so
+/// that a stalled provider is counted.
+const PATIENCE: Duration = Duration::from_secs(18);
+
+impl Watched {
+    fn count(&self) -> std::sync::MutexGuard<'_, (u32, Option<Instant>)> {
+        self.failures.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Zero when the last failure is long ago.
+fn recent((failed, last): (u32, Option<Instant>)) -> u32 {
+    match last {
+        Some(last) if last.elapsed() < OUTAGE => failed,
+        _ => 0,
+    }
 }
 
 impl Watched {
     pub fn new(inner: Arc<dyn Mailer>) -> Self {
-        Self { inner, failures: AtomicU32::new(0) }
+        Self { inner, failures: Mutex::default() }
     }
 }
 
@@ -78,20 +102,23 @@ impl Mailer for Watched {
     }
 
     async fn send(&self, mail: &Mail) -> Result<(), MailError> {
-        let sent = self.inner.send(mail).await;
+        let sent = tokio::time::timeout(PATIENCE, self.inner.send(mail))
+            .await
+            .unwrap_or_else(|_| Err(MailError::Unavailable("no answer in time".into())));
         match &sent {
-            Ok(()) => self.failures.store(0, Ordering::Relaxed),
+            Ok(()) => *self.count() = (0, None),
             // Of one address, not of the provider.
-            Err(MailError::Address) => {}
+            Err(MailError::Address | MailError::Recipient(_)) => {}
             Err(_) => {
-                self.failures.fetch_add(1, Ordering::Relaxed);
+                let mut count = self.count();
+                *count = (recent(*count).saturating_add(1), Some(Instant::now()));
             }
         }
         sent
     }
 
     fn failures(&self) -> u32 {
-        self.failures.load(Ordering::Relaxed)
+        recent(*self.count())
     }
 }
 
