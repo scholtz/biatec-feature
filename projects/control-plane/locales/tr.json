@@ -126,5 +126,7 @@
   "BillingCountry": "yalnızca şu ülkelerdeki müşterilere fatura kesilebilir: {countries}",
   "InvalidBillingField": "'{field}' eksik, çok uzun veya geçersiz",
   "InvoiceClosed": "bu fatura zaten ödenmiş veya düzeltilmiş ya da bir alacak dekontu",
-  "ScheduleAuthorLostRight": "değişikliği planlayan artık onu yapma yetkisine sahip değil"
+  "ScheduleAuthorLostRight": "değişikliği planlayan artık onu yapma yetkisine sahip değil",
+  "FeedbackInvalid": "bir mesaj 1 ile 2000 karakter arasındadır",
+  "FeedbackLimit": "24 saat içinde {limit} mesaj gönderebilirsiniz"
 }

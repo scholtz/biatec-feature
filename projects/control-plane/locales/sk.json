@@ -126,5 +126,7 @@
   "BillingCountry": "fakturovať možno len zákazníkom v týchto krajinách: {countries}",
   "InvalidBillingField": "'{field}' chýba, je príliš dlhé alebo neplatné",
   "InvoiceClosed": "táto faktúra je už uhradená alebo opravená, alebo je to dobropis",
-  "ScheduleAuthorLostRight": "autor zmeny ju už nesmie urobiť"
+  "ScheduleAuthorLostRight": "autor zmeny ju už nesmie urobiť",
+  "FeedbackInvalid": "správa má 1 až 2000 znakov",
+  "FeedbackLimit": "za 24 hodín môžete poslať {limit} správ"
 }

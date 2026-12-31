@@ -126,5 +126,7 @@
   "BillingCountry": "只能向以下国家/地区的客户开具账单:{countries}",
   "InvalidBillingField": "'{field}' 缺失、过长或无效",
   "InvoiceClosed": "该发票已支付或已更正,或者它是贷记单",
-  "ScheduleAuthorLostRight": "该变更的作者已无权进行此变更"
+  "ScheduleAuthorLostRight": "该变更的作者已无权进行此变更",
+  "FeedbackInvalid": "留言长度为 1 至 2000 个字符",
+  "FeedbackLimit": "24 小时内最多发送 {limit} 条留言"
 }

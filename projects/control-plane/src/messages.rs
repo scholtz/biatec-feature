@@ -132,6 +132,8 @@ messages! {
     LimitReached { limit },
     DailyLimitReached { limit },
     MonthlyOrganizationsReached { limit },
+    FeedbackInvalid,
+    FeedbackLimit { limit },
     NotInOrganization,
     WebhookUrlInvalid,
     WebhookDisabled,

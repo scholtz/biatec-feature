@@ -744,5 +744,13 @@
   "alerts.edge_error": "某个边缘节点报告错误",
   "alerts.edges_offline": "没有在线的边缘节点",
   "alerts.webhook_disabled": "Webhook 因多次失败被关闭",
-  "alerts.sign_up_nearly_full": "注册名额即将用完"
+  "alerts.sign_up_nearly_full": "注册名额即将用完",
+  "feedback.title": "反馈",
+  "feedback.message": "您的留言",
+  "feedback.hint": "服务运营方会看到留言以及您的姓名和组织。请勿填写密码或密钥。",
+  "feedback.send": "发送",
+  "feedback.thanks": "感谢您的反馈",
+  "feedback.done": "标记为已处理",
+  "feedback.reopen": "重新打开",
+  "feedback.none": "暂无反馈。"
 }

@@ -749,5 +749,13 @@
   "alerts.edge_error": "Ein Edge meldet einen Fehler",
   "alerts.edges_offline": "Kein Edge ist online",
   "alerts.webhook_disabled": "Webhook nach Fehlern abgeschaltet",
-  "alerts.sign_up_nearly_full": "Registrierung ist fast voll"
+  "alerts.sign_up_nearly_full": "Registrierung ist fast voll",
+  "feedback.title": "Feedback",
+  "feedback.message": "Ihre Nachricht",
+  "feedback.hint": "Der Betreiber des Dienstes liest sie, mit Ihrem Namen und Ihrer Organisation. Schreiben Sie keine Passwörter oder Schlüssel.",
+  "feedback.send": "Senden",
+  "feedback.thanks": "Danke für Ihr Feedback",
+  "feedback.done": "Als erledigt markieren",
+  "feedback.reopen": "Wieder öffnen",
+  "feedback.none": "Noch kein Feedback."
 }

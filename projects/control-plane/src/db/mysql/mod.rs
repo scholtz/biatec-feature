@@ -6,6 +6,7 @@ mod alerts;
 mod billing;
 mod catalog;
 mod experiments;
+mod feedback;
 mod flags;
 mod groups;
 mod housekeeping;

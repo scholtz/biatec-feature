@@ -323,6 +323,8 @@ Every ten minutes each replica looks for these, and each is noted only once for 
 
 A new alert is listed under **Oversight** until and after somebody acknowledges it, is an entry `alert.raise` in the audit log of the operator, so webhooks of the operator hear of it, and, with `ALERT_EMAIL`, is sent by e-mail, several in one message. Failures to send e-mail and failed sign-ins raise no alert.
 
+Where others sign up (`SIGN_UP=true`), signed-in people send **feedback** from the GUI: up to 2,000 characters and 5 messages in 24 hours. The operator reads it under Oversight, as plain text, and marks it done; it is deleted after 400 days.
+
 ### 4.15 Billing
 
 The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.
