@@ -3972,6 +3972,9 @@ async fn the_data_of_a_day_reaches_bigquery() {
     assert_eq!((table.as_str(), &row["json"]["value"]), ("biatec_events", &json!(2.5)));
     assert_eq!(row["json"]["row_id"].as_str().unwrap().len(), 32);
     assert!(row["json"]["sent_at"].is_i64());
+    // Google documents no `T` and no offset for streaming inserts.
+    let at = row["json"]["at"].as_str().unwrap();
+    assert!(at.len() >= 19 && at.as_bytes()[10] == b' ' && !at.contains('+'), "{at}");
     assert_eq!(row["insertId"].as_str().unwrap().len(), 32);
 }
 

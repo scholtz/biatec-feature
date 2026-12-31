@@ -150,6 +150,12 @@ fn names(table: Table, rows: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// A time of the program, which is in UTC, in the form that streaming inserts document:
+/// `2027-01-31 12:00:00.5`, without `T` and offset.
+fn written(at: &str) -> String {
+    at.trim_end_matches("+00:00").replacen('T', " ", 1)
+}
+
 fn accepted(answer: Response) -> Result<Response, WarehouseError> {
     match answer.status() {
         status if status.is_success() => Ok(answer),
@@ -186,6 +192,10 @@ impl Warehouse for BigQuery {
             .map(|(index, (name, row))| {
                 let mut row = row.clone();
                 if let Some(fields) = row.as_object_mut() {
+                    if let Some(at) = fields.get("at").and_then(Value::as_str) {
+                        let at = written(at);
+                        fields.insert("at".into(), at.into());
+                    }
                     fields.insert("row_id".into(), name.into());
                     fields.insert("sent_at".into(), sent_at.into());
                 }
@@ -212,6 +222,12 @@ impl Warehouse for BigQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_have_the_documented_form() {
+        let time = crate::db::Timestamp::from_unix_micros(1_500_000).to_string();
+        assert_eq!(written(&time), "1970-01-01 00:00:01.5");
+    }
 
     #[test]
     fn a_row_keeps_its_name_when_its_count_changes() {
