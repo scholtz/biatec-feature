@@ -331,7 +331,17 @@ fn least(matcher: &Matcher) -> usize {
             Op::GreaterThan | Op::GreaterOrEqual | Op::LessThan | Op::LessOrEqual => 50,
             _ => 20,
         };
-        texts + c.values.len() * each
+        // The attribute is written into the rule of every value. The numbers above
+        // include short names.
+        let copies = match c.operator {
+            Op::OneOf | Op::NotOneOf | Op::Exists | Op::NotExists => 1,
+            Op::Before | Op::After => 20 * c.values.len(),
+            Op::GreaterThan | Op::GreaterOrEqual | Op::LessThan | Op::LessOrEqual => {
+                2 * c.values.len()
+            }
+            _ => c.values.len(),
+        };
+        texts + c.values.len() * each + copies * c.attribute.len().saturating_sub(16)
     };
     matcher.conditions.iter().map(of_condition).sum()
 }
@@ -357,6 +367,9 @@ pub fn fits<'a>(matchers: impl IntoIterator<Item = &'a Matcher>) -> Result<()> {
         false => Ok(()),
     }
 }
+
+/// Longer names of attributes would make rules of gigabytes from a small request.
+const MAX_ATTRIBUTE_BYTES: usize = 200;
 
 /// `segments` is `None` inside a segment, which cannot refer to others.
 pub fn matcher_logic(
@@ -386,6 +399,10 @@ fn condition_logic(
     let is_segment = matches!(operator, Op::InSegment | Op::NotInSegment);
     if attribute.is_empty() && !is_segment {
         return Err(Message::AttributeRequired);
+    }
+    // Disabled flags are built without the check of the size.
+    if attribute.len() > MAX_ATTRIBUTE_BYTES {
+        return Err(Message::AttributeTooLong { limit: MAX_ATTRIBUTE_BYTES.to_string().into() });
     }
     if values.is_empty() && !matches!(operator, Op::Exists | Op::NotExists) {
         return Err(Message::ValueRequired { attribute: attribute.into() });
@@ -836,5 +853,25 @@ mod tests {
         assert_eq!(observable(&compile(&before).unwrap()), baseline);
         before.flags[0].config.off_variant = Some("off".into());
         assert_ne!(observable(&compile(&before).unwrap()), baseline);
+    }
+
+    #[test]
+    fn long_names_of_attributes_do_not_multiply() {
+        let condition = |attribute: &str, values: usize| Condition {
+            attribute: attribute.into(),
+            operator: Operator::GreaterThan,
+            values: vec![json!(1); values],
+        };
+        let matcher = |attribute: &str, values| Matcher {
+            mode: MatchMode::All,
+            conditions: vec![condition(attribute, values)],
+        };
+        // Small to send, but gigabytes as a rule.
+        let long = "a".repeat(60_000);
+        assert!(fits([&matcher(&long, 30_000)]).is_err());
+        // Also where the size is not checked first.
+        let refused = matcher_logic(&matcher(&long, 1), None);
+        assert!(matches!(refused, Err(Message::AttributeTooLong { .. })));
+        assert!(matcher_logic(&matcher(&"a".repeat(200), 1), None).is_ok());
     }
 }

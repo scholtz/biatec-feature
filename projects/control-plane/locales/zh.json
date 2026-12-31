@@ -100,6 +100,7 @@
   "CustomNeedsVariant": "使用自定义定向时，必须为其他用户指定单个变体，而不能使用分流",
   "ConditionRequired": "至少需要一个条件",
   "AttributeRequired": "条件必须包含属性",
+  "AttributeTooLong": "属性名称最多 {limit} 字节",
   "ValueRequired": "针对 '{attribute}' 的条件必须包含值",
   "ValueNotText": "'{attribute}' 的值必须是文本",
   "ValueNotNumber": "'{attribute}' 的值必须是数字",

@@ -100,6 +100,7 @@
   "CustomNeedsVariant": "vlastní cílení vyžaduje pro všechny ostatní jednu variantu, nikoli rozdělení",
   "ConditionRequired": "vyžaduje se alespoň jedna podmínka",
   "AttributeRequired": "podmínka musí mít atribut",
+  "AttributeTooLong": "název atributu má nejvýše {limit} bajtů",
   "ValueRequired": "podmínka pro '{attribute}' musí mít hodnotu",
   "ValueNotText": "hodnota pro '{attribute}' musí být text",
   "ValueNotNumber": "hodnota pro '{attribute}' musí být číslo",

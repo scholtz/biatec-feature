@@ -100,6 +100,7 @@
   "CustomNeedsVariant": "il targeting personalizzato richiede una sola variante per tutti gli altri, non una ripartizione",
   "ConditionRequired": "è necessaria almeno una condizione",
   "AttributeRequired": "una condizione richiede un attributo",
+  "AttributeTooLong": "il nome di un attributo ha al massimo {limit} byte",
   "ValueRequired": "la condizione su '{attribute}' richiede un valore",
   "ValueNotText": "il valore per '{attribute}' deve essere un testo",
   "ValueNotNumber": "il valore per '{attribute}' deve essere un numero",

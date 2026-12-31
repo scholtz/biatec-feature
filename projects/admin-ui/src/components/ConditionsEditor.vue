@@ -29,7 +29,7 @@ function changed(index: number) {
       <select v-model="matcher.match" class="fit"><option value="all">{{ t('condition.all') }}</option><option value="any">{{ t('condition.any') }}</option></select>
     </label>
     <div v-for="(condition, i) in matcher.conditions" :key="i" class="condition">
-      <input v-if="!isSegmentOperator(condition.operator)" v-model.trim="condition.attribute" :aria-label="t('condition.attribute')" :placeholder="t('condition.attributeExample')" list="context-attributes" required class="mono" />
+      <input v-if="!isSegmentOperator(condition.operator)" v-model.trim="condition.attribute" :aria-label="t('condition.attribute')" :placeholder="t('condition.attributeExample')" list="context-attributes" maxlength="200" required class="mono" />
       <span v-else class="muted user">{{ t('condition.userSubject') }}</span>
       <select v-model="condition.operator" :aria-label="t('condition.operator')" @change="changed(i)">
         <option v-for="value in available" :key="value" :value="value">{{ operatorLabel(value) }}</option>

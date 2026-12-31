@@ -100,6 +100,7 @@
   "CustomNeedsVariant": "własne targetowanie wymaga jednego wariantu dla pozostałych użytkowników, a nie podziału",
   "ConditionRequired": "wymagany jest co najmniej jeden warunek",
   "AttributeRequired": "warunek wymaga atrybutu",
+  "AttributeTooLong": "nazwa atrybutu ma najwyżej {limit} bajtów",
   "ValueRequired": "warunek dotyczący atrybutu '{attribute}' wymaga wartości",
   "ValueNotText": "wartość atrybutu '{attribute}' musi być tekstem",
   "ValueNotNumber": "wartość atrybutu '{attribute}' musi być liczbą",
