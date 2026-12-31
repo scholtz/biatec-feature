@@ -178,7 +178,10 @@ impl Warehouse for BigQuery {
                 .map_err(|_| WarehouseError::Columns(table.name()))?;
             let fields = found["schema"]["fields"].as_array().map(Vec::as_slice);
             let has = |column: &str| {
-                fields.unwrap_or_default().iter().any(|field| field["name"] == column)
+                // BigQuery takes names without regard to case.
+                fields.unwrap_or_default().iter().any(|field| {
+                    field["name"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(column))
+                })
             };
             // And those that name a row and tell when it was sent.
             let columns = table.columns().iter().chain(&["row_id", "sent_at"]);

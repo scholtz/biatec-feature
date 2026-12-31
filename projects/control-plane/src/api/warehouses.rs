@@ -222,8 +222,12 @@ pub async fn save(
         }),
         ..Default::default()
     };
-    // Another place has nothing yet: it starts as a new one does.
+    // Another place has nothing yet: it starts as a new one does. But not while sending fails
+    // or before anything was sent, when a correction must not lose the days that wait.
     let moved = before.as_ref().is_some_and(|w| {
+        if w.exported_through.is_empty() || !w.problem.is_empty() {
+            return false;
+        }
         let (old, new) = (destination(&w.settings), destination(&settings));
         ["url", "database", "project", "dataset"].iter().any(|name| old[*name] != new[*name])
     });

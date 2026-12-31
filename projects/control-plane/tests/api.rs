@@ -4404,18 +4404,24 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     );
     assert_eq!(listed[0]["exported_through"], yesterday.as_str());
     sent.refuse.store(false, Ordering::SeqCst);
-    // Another place starts anew. The same place keeps what was sent.
-    test.ok(&operator, "PUT", path, settings_again(&url)).await;
-    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
-    assert_eq!(listed[0]["exported_through"], yesterday.as_str());
+    // A correction while sending fails keeps the days that wait.
     let mut moved = settings_again(&url);
     moved["database"] = "elsewhere".into();
-    test.ok(&operator, "PUT", path, moved).await;
+    test.ok(&operator, "PUT", path, moved.clone()).await;
     let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
-    assert_eq!((&listed[0]["exported_through"], &listed[0]["problem"]), (&json!(""), &json!("")));
+    assert_eq!(listed[0]["exported_through"], yesterday.as_str());
     test.ok(&operator, "PUT", path, settings_again(&url)).await;
     exporter(fake(), 2).export().await.unwrap();
     assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));
+    // Another place than one that works starts anew, the same place keeps what was sent.
+    let through =
+        test.ok(&operator, "GET", "/warehouses", none.clone()).await[0]["exported_through"].clone();
+    test.ok(&operator, "PUT", path, settings_again(&url)).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["exported_through"], through);
+    test.ok(&operator, "PUT", path, moved).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["exported_through"], "");
 
     // Nothing more goes to a warehouse that is changed, deleted or blocked meanwhile.
     for what in [Meanwhile::Changed, Meanwhile::Blocked, Meanwhile::Deleted] {
@@ -4471,6 +4477,11 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         test.fails(&operator, "POST", test_path, none.clone(), "conflict").await;
         run("ALTER TABLE biatec_events ADD COLUMN value Float64 AFTER unit").await;
         test.ok(&operator, "POST", test_path, none.clone()).await;
+        // Stricter types than those of the documentation do not stop it.
+        run("ALTER TABLE biatec_evaluations MODIFY COLUMN environment Enum8('development' = 1)")
+            .await;
+        test.ok(&operator, "POST", test_path, none.clone()).await;
+        run("ALTER TABLE biatec_evaluations MODIFY COLUMN environment String").await;
         let real = || {
             Arc::new(biatec_control_plane::warehouse::Http {
                 google: Default::default(),
