@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { get, request } from '../api';
 import type { AuditEntry } from '../api';
-import { attempt, state } from '../state';
+import { attempt, getNew, state } from '../state';
 import PersonBadge from '../components/PersonBadge.vue';
 import { actionLabel, isMessage, language, number, t, time } from '../i18n';
 
@@ -104,7 +104,7 @@ const about = (a: Alert) => {
 
 interface Told { id: string; organization: string; name: string; page: string; message: string; status: 'new' | 'done'; created_at: string }
 const feedback = ref<Told[]>();
-const loadFeedback = () => attempt(async () => (feedback.value = await get<Told[]>('/all-feedback')));
+const loadFeedback = () => attempt(async () => (feedback.value = await getNew<Told>('/all-feedback')));
 function mark(told: Told) {
   void once(async () => {
     try {

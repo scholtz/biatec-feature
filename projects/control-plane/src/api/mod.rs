@@ -190,11 +190,11 @@ routes! {
          invoiced and paid. Filter: period, such as 2027-01. For the operator";
     post "/feedback" feedback::send, private,
         "Tell the operator of the hosted service something. For signed-in people",
-        feedback::NewText;
+        feedback::FeedbackText;
     get "/all-feedback" feedback::all, private,
         "What people told, those not done first. For the operator";
     patch "/all-feedback/{id}" feedback::change, private,
-        "Set whether feedback is done. For the operator", feedback::Change;
+        "Set whether feedback is done. For the operator", feedback::FeedbackChange;
     get "/operator/alerts" operator::alerts, private,
         "What needs attention, those that nobody acknowledged first. For the operator";
     post "/operator/alerts/{id}/acknowledge" operator::acknowledge, private,

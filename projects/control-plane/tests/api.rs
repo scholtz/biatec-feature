@@ -999,6 +999,11 @@ async fn own_flags_and_openapi() {
         let name = part.split('"').next().unwrap();
         assert!(document["components"]["schemas"][name].is_object(), "{name}");
     }
+    // Two types of the same name get a number, and generated clients would see a type
+    // that they know change its meaning.
+    for name in document["components"]["schemas"].as_object().unwrap().keys() {
+        assert!(!name.ends_with(|c: char| c.is_ascii_digit()), "{name}");
+    }
 }
 
 #[tokio::test]

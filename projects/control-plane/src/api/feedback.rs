@@ -24,7 +24,7 @@ const LISTED: i64 = 200;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct NewText {
+pub struct FeedbackText {
     message: String,
     /// The page of the GUI that the person was on.
     #[serde(default)]
@@ -34,7 +34,7 @@ pub struct NewText {
 pub async fn send(
     State(app): State<App>,
     principal: Principal,
-    Body(body): Body<NewText>,
+    Body(body): Body<FeedbackText>,
 ) -> Result<StatusCode> {
     // Gathered only where others than the operator sign up.
     if !app.auth.sign_up {
@@ -86,27 +86,27 @@ pub async fn all(
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum Status {
+pub enum FeedbackStatus {
     New,
     Done,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Change {
-    status: Status,
+pub struct FeedbackChange {
+    status: FeedbackStatus,
 }
 
 pub async fn change(
     State(app): State<App>,
     principal: Principal,
     Path(id): Path<Uuid>,
-    Body(body): Body<Change>,
+    Body(body): Body<FeedbackChange>,
 ) -> Result<StatusCode> {
     principal.require_operator()?;
     let status = match body.status {
-        Status::New => "new",
-        Status::Done => "done",
+        FeedbackStatus::New => "new",
+        FeedbackStatus::Done => "done",
     };
     let mut tx = app.db.begin().await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
