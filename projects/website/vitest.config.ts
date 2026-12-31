@@ -1,0 +1,10 @@
+import { defineConfig, mergeConfig } from 'vitest/config';
+import vite from './vite.config.ts';
+
+// Unit tests of the logic. How the pages look is checked in a browser, in projects/e2e.
+export default mergeConfig(vite, defineConfig({
+  test: {
+    include: ['tests/**/*.test.ts'],
+    coverage: { include: ['src/**/*.ts'], reporter: ['text', 'lcovonly'], reportsDirectory: 'coverage' },
+  },
+}));

@@ -111,6 +111,18 @@ jobs:
           sed -i 's|^SF:src/|SF:projects/importer/src/|' lcov.info; exit $status
         working-directory: projects/importer
       - if: ${{ !cancelled() }}
+        run: |
+          # The paths are made complete also when a test fails.
+          status=0; npm ci && npm run coverage || status=$?
+          sed -i 's|^SF:src/|SF:projects/admin-ui/src/|' coverage/lcov.info; exit $status
+        working-directory: projects/admin-ui
+      - if: ${{ !cancelled() }}
+        run: |
+          # The paths are made complete also when a test fails.
+          status=0; npm ci && npm run coverage || status=$?
+          sed -i 's|^SF:src/|SF:projects/website/src/|' coverage/lcov.info; exit $status
+        working-directory: projects/website
+      - if: ${{ !cancelled() }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: projects/terraform-provider/go.mod, cache-dependency-path: projects/terraform-provider/go.sum }
       - if: ${{ !cancelled() }}
@@ -142,6 +154,24 @@ jobs:
           disable_search: true
           files: projects/terraform-provider/coverage.out
           flags: terraform-provider
+          fail_ci_if_error: false
+      - name: Coverage of the admin interface to Codecov
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/admin-ui/coverage/lcov.info
+          flags: admin-ui
+          fail_ci_if_error: false
+      - name: Coverage of the website to Codecov
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/website/coverage/lcov.info
+          flags: website
           fail_ci_if_error: false
       - name: Coverage of the importer to Codecov
         if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') && github.event.pull_request.head.repo.fork != true }}
