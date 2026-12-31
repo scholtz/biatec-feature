@@ -11,6 +11,7 @@ pub(crate) use flags::scope;
 mod installation;
 mod mail;
 mod mcp;
+mod operator;
 mod organizations;
 mod projects;
 mod roles;
@@ -177,6 +178,17 @@ routes! {
     delete "/all-organizations/{organization}" organizations::delete_blocked, private,
         "Delete a blocked organization with everything in it. Its people can then create a new \
          one, unless their accounts are disabled. For the operator";
+
+    get "/all-organizations/{organization}" operator::access, private,
+        "Members, role bindings, tokens, invitations and roles of an organization. For the \
+         operator";
+    get "/all-organizations/{organization}/audit" operator::audit, private,
+        "Audit log of an organization, newest first. Filter: before. For the operator";
+    get "/operator/overview" operator::overview, private,
+        "Requests of a month that were free and billed, by organization, and what was \
+         invoiced and paid. Filter: period, such as 2027-01. For the operator";
+    get "/operator/activity" operator::activity, private,
+        "Who did what lately in all organizations. Filter: before. For the operator";
 
     get "/environments" installation::environments, private, "List environments";
     post "/environments" installation::create_environment, private, "Create an environment",

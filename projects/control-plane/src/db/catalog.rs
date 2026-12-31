@@ -33,6 +33,10 @@ pub trait Catalog: Send + Sync {
     async fn edges(&self) -> Result<Vec<EdgeRecord>>;
     async fn list_edge_keys(&self) -> Result<Vec<EdgeKeyRecord>>;
     /// Newest first. Ends early when the entries are large, but never without one.
+    /// Who did what lately in all organizations, without the values, newest first: entries
+    /// older than the one with the id `before`.
+    async fn recent_activity(&self, before: Option<i64>, limit: i64) -> Result<Vec<Activity>>;
+
     async fn audit(&self, filter: &AuditFilter<'_>) -> Result<Vec<AuditRecord>>;
 
     async fn projects(&self, organization: &str) -> Result<Vec<ProjectSummary>>;
@@ -176,6 +180,18 @@ pub struct AuditFilter<'a> {
     /// Only entries that are older than the one with this id.
     pub before: Option<i64>,
     pub limit: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Activity {
+    pub id: i64,
+    pub at: Timestamp,
+    pub organization: String,
+    pub actor: String,
+    pub action: String,
+    pub project: Option<String>,
+    pub environment: Option<String>,
+    pub target: String,
 }
 
 /// `before` and `after` stay as text: as values they need many times the memory.

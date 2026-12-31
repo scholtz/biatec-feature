@@ -115,6 +115,14 @@ impl Catalog for MySql {
         Ok(rows.fetch_all(&self.pool).await?)
     }
 
+    async fn recent_activity(&self, before: Option<i64>, limit: i64) -> Result<Vec<Activity>> {
+        let rows = sqlx::query_as(
+            "select id, at, organization, actor, action, project, environment, target
+             from audit where (? is null or id < ?) order by id desc limit ?",
+        );
+        Ok(rows.bind(before).bind(before).bind(limit).fetch_all(&self.pool).await?)
+    }
+
     async fn audit(&self, filter: &AuditFilter<'_>) -> Result<Vec<AuditRecord>> {
         let rows = sqlx::query_as(
             "select id, at, actor, action, project, environment, target, `before`, after, organization

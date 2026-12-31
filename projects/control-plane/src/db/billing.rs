@@ -17,6 +17,10 @@ pub trait Billing: Send + Sync {
     /// API requests of the organization from the first day on, before the last one.
     async fn requests_between(&self, organization: &str, from: &str, to: &str) -> Result<i64>;
 
+    /// Requests of every name from the first day on, before the last one, also of
+    /// organizations that are deleted.
+    async fn requests_by_organization(&self, from: &str, to: &str) -> Result<Vec<Counted>>;
+
     /// Requests since the day `from`, by organization and day, in order: only of
     /// organizations that exist and have no billing details.
     async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>>;
@@ -87,6 +91,12 @@ pub struct Stop {
     pub organization: String,
     /// Unix time in seconds.
     pub until_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Counted {
+    pub organization: String,
+    pub count: i64,
 }
 
 #[derive(Debug, Clone)]

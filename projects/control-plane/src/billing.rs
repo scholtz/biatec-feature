@@ -188,6 +188,14 @@ impl Period {
         Self { year: date.year(), month: date.month() }
     }
 
+    /// From `2027-01`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (year, month) = text.split_once('-')?;
+        let month = Month::try_from(month.parse::<u8>().ok()?).ok()?;
+        let period = Self { year: year.parse().ok()?, month };
+        (period.to_string() == text && (2000..9999).contains(&period.year)).then_some(period)
+    }
+
     pub fn previous(self) -> Self {
         let year = if self.month == Month::January { self.year - 1 } else { self.year };
         Self { year, month: self.month.previous() }

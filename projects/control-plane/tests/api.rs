@@ -3273,6 +3273,115 @@ async fn finished_months_are_invoiced_once_and_kept() {
     assert_eq!((&fresh["account"], &fresh["month"]["requests"]), (&Value::Null, &json!(0)));
 }
 
+/// The operator sees what every organization used and is billed, who may do what in it, and
+/// what was done. The numbers agree with the invoices.
+#[tokio::test]
+async fn the_operator_oversees_all_organizations() {
+    let (mut test, operator) = Test::new().await;
+    let settings = Arc::new(billed());
+    test.app.billing = Some(settings.clone());
+    test.router = api::router(test.app.clone());
+    let acme = stranger(&test, &operator, "acme").await;
+    let _bob = stranger(&test, &operator, "bob").await;
+    let carol = stranger(&test, &operator, "carol").await;
+    let edge = json!({"environment": "development", "name": "edge"});
+    let edge = test.ok(&operator, "POST", "/edge-keys", edge).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let requests = ["acme.web", "bob.web", "carol.web"]
+        .map(|project| RequestCount { project: project.into(), count: 1_000_000 });
+    let batch = ReportEventsRequest {
+        batch_id: uuid::Uuid::new_v4().to_string(),
+        requests: requests.into(),
+        ..Default::default()
+    };
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", edge.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
+    let account = json!({"company": "Acme s.r.o.", "street": "Hlavna 1", "city": "Kosice",
+        "postal_code": "040 01", "country": "SK", "registration_id": "87654321",
+        "email": "invoices@acme.example", "accept_terms": true});
+    test.ok(&acme, "PUT", "/billing/account", account.clone()).await;
+    test.ok(&carol, "PUT", "/billing/account", account).await;
+    test.ok(&carol, "DELETE", "/organization", json!({"organization": "carol"})).await;
+
+    let none = json!({});
+    let month = billing::Period::of(billing::today(&SystemClock));
+    let overview = test.ok(&operator, "GET", "/operator/overview", none.clone()).await;
+    assert_eq!(overview["period"], month.to_string());
+    let of = |overview: &Value, key: &str| {
+        let all = overview["organizations"].as_array().unwrap();
+        all.iter().find(|o| o["key"] == key).cloned().unwrap_or_else(|| panic!("{overview}"))
+    };
+    let numbers = |o: &Value| {
+        ["requests", "free", "billable", "unbilled", "estimate_cents"]
+            .map(|field| o[field].as_i64().unwrap())
+    };
+    assert_eq!(numbers(&of(&overview, "acme")), [1_000_000, 10_000, 990_000, 0, 495]);
+    assert_eq!(numbers(&of(&overview, "bob")), [1_000_000, 10_000, 0, 990_000, 0]);
+    let deleted = of(&overview, "carol");
+    assert_eq!((&deleted["deleted"], &deleted["name"]), (&json!(true), &json!("Acme s.r.o.")));
+    assert_eq!(numbers(&deleted), [1_000_000, 10_000, 990_000, 0, 495]);
+    let acme_row = of(&overview, "acme");
+    assert_eq!((&acme_row["members"], &acme_row["admins"]), (&json!(1), &json!(1)));
+    assert_eq!(overview["totals"]["requests"], 3_000_000);
+    assert_eq!(overview["totals"]["billable"], 1_980_000);
+    assert_eq!(overview["estimate_cents"], 990);
+    assert_eq!(overview["invoiced"], json!([]));
+
+    // Once the month is invoiced, the invoices add up to what was shown, and the unpaid
+    // ones are overdue after their due day.
+    let later = month.end().midnight().assume_utc().unix_timestamp() + 4 * 86_400;
+    let clock = Arc::new(At(later * 1000));
+    let issuer = billing::Issuer { db: test.app.db.clone(), settings, clock };
+    issuer.issue_due().await.unwrap();
+    let invoices = test.ok(&operator, "GET", "/all-invoices", none.clone()).await;
+    let first = invoices[0]["id"].as_str().unwrap().to_owned();
+    test.ok(&operator, "POST", &format!("/all-invoices/{first}/paid"), none.clone()).await;
+    test.app.clock = Arc::new(At((later + 30 * 86_400) * 1000));
+    test.router = api::router(test.app.clone());
+    let operator = test.login("admin").await;
+    let path = format!("/operator/overview?period={month}");
+    let overview = test.ok(&operator, "GET", &path, none.clone()).await;
+    let invoiced = json!([{"period": month.to_string(), "invoices": 2, "billed_cents": 990,
+        "paid_cents": 495, "outstanding_cents": 495, "overdue_cents": 495}]);
+    assert_eq!(overview["invoiced"], invoiced);
+    let bad = "/operator/overview?period=2027-13";
+    test.fails(&operator, "GET", bad, none.clone(), "invalid").await;
+
+    let access = test.ok(&operator, "GET", "/all-organizations/acme", none.clone()).await;
+    assert_eq!(access["members"][0]["username"], "acme");
+    assert_eq!(access["role_bindings"][0]["role"], "admin");
+    let log = test.ok(&operator, "GET", "/all-organizations/acme/audit", none.clone()).await;
+    let logged = log.as_array().unwrap();
+    assert!(logged.iter().any(|e| e["action"] == "project.create"), "{log}");
+    let gone = "/all-organizations/carol/audit";
+    test.fails(&operator, "GET", gone, none.clone(), "not_found").await;
+    // What the customers did with whole organizations outlives them.
+    let activity = test.ok(&operator, "GET", "/operator/activity", none.clone()).await;
+    for action in ["organization.create", "organization.delete"] {
+        let found = activity.as_array().unwrap().iter().any(|e| {
+            e["organization"] == "default" && e["action"] == action && e["target"] == "carol"
+        });
+        assert!(found, "{action}: {activity}");
+    }
+    let oldest = activity.as_array().unwrap().last().unwrap()["id"].as_i64().unwrap();
+    let older = format!("/operator/activity?before={oldest}");
+    let older = test.ok(&operator, "GET", &older, none.clone()).await;
+    assert!(older.as_array().unwrap().iter().all(|e| e["id"].as_i64().unwrap() < oldest));
+
+    let acme = test.login("acme").await;
+    for path in [
+        "/operator/overview",
+        "/operator/activity",
+        "/all-organizations/bob",
+        "/all-organizations/bob/audit",
+    ] {
+        test.fails(&acme, "GET", path, none.clone(), "forbidden").await;
+    }
+}
+
 /// The hosted service stores a limited number of events for each project.
 #[tokio::test]
 async fn events_of_a_project_have_a_daily_limit() {

@@ -4,7 +4,8 @@ use uuid::Uuid;
 
 use super::{MySql, Session};
 use crate::db::{
-    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result, Stop,
+    AccountRecord, Billing, BillingChanges, Counted, DayRequests, InvoiceRecord, NewInvoice,
+    Result, Stop,
 };
 
 #[async_trait]
@@ -34,6 +35,14 @@ impl Billing for MySql {
              where organization = ? and day >= ? and day < ?",
         );
         Ok(sum.bind(organization).bind(from).bind(to).fetch_one(&self.pool).await?)
+    }
+
+    async fn requests_by_organization(&self, from: &str, to: &str) -> Result<Vec<Counted>> {
+        let rows = sqlx::query_as(
+            "select organization, cast(sum(count) as signed) as count from api_requests
+             where day >= ? and day < ? group by organization order by organization",
+        );
+        Ok(rows.bind(from).bind(to).fetch_all(&self.pool).await?)
     }
 
     async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>> {

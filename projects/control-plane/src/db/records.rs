@@ -27,6 +27,8 @@ macro_rules! records {
             DueSchedule { id, project, title, series, approved, author_id, person, author } json { changes };
             CustomRoleRecord { name, description, updated_by, updated_at }
                 json { permissions };
+            Activity { id, at, organization, actor, action, project, environment, target };
+            Counted { organization, count };
             DayCount { day, count };
             DayRequests { organization, day, count };
             EdgeCount { environment, online, behind };

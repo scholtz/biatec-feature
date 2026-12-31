@@ -5,7 +5,8 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, SqlServer, sql};
 use crate::db::{
-    AccountRecord, Billing, BillingChanges, DayRequests, InvoiceRecord, NewInvoice, Result, Stop,
+    AccountRecord, Billing, BillingChanges, Counted, DayRequests, InvoiceRecord, NewInvoice,
+    Result, Stop,
 };
 
 #[async_trait]
@@ -34,6 +35,15 @@ impl Billing for SqlServer {
              where organization = @P1 and day >= @P2 and day < @P3");
         let sum = sum.bind(organization).bind(from).bind(to);
         sum.one(&mut self.connection().await?).await
+    }
+
+    async fn requests_by_organization(&self, from: &str, to: &str) -> Result<Vec<Counted>> {
+        sql("select organization, sum(cast(count as bigint)) as count from api_requests
+             where day >= @P1 and day < @P2 group by organization order by organization")
+        .bind(from)
+        .bind(to)
+        .all(&mut self.connection().await?)
+        .await
     }
 
     async fn unaccounted_requests(&self, from: &str) -> Result<Vec<DayRequests>> {
