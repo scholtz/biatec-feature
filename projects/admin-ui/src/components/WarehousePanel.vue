@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue';
+import { request } from '../api';
+import { attempt } from '../state';
+import { day, t } from '../i18n';
+import type { Stored, Warehouse } from '../warehouses';
+
+const props = defineProps<{ warehouse: Warehouse; stored?: Stored }>();
+const emit = defineEmits<{ changed: [] }>();
+
+const form = reactive<Record<string, string>>({});
+const reset = () => {
+  for (const field of props.warehouse.fields) {
+    form[field.name] = field.secret ? '' : (props.stored?.settings?.[field.name] ?? field.initial ?? '');
+  }
+};
+watch(() => props.stored, reset, { immediate: true });
+const busy = ref(false);
+/** The test is of what is saved, so it waits until the form is that. */
+const changed = computed(() =>
+  props.warehouse.fields.some((f) => form[f.name] !== (f.secret ? '' : props.stored?.settings?.[f.name])),
+);
+const path = `/warehouses/${props.warehouse.kind}`;
+
+async function run(action: () => Promise<unknown>, message: string) {
+  if (busy.value) return;
+  busy.value = true;
+  await attempt(action, message);
+  busy.value = false;
+}
+const save = () =>
+  run(async () => {
+    // A secret that is left empty stays as it is stored, and an optional field is left out.
+    const body = Object.fromEntries(
+      props.warehouse.fields
+        .filter((f) => form[f.name] || (!f.optional && !(f.secret && props.stored)))
+        .map((f) => [f.name, form[f.name]]),
+    );
+    await request('PUT', path, body);
+    // Also when nothing else changed, so that the secret does not stay in the form.
+    for (const field of props.warehouse.fields) if (field.secret) form[field.name] = '';
+    emit('changed');
+  }, t('common.saved'));
+const test = () => run(() => request('POST', `${path}/test`), t('export.works'));
+function remove() {
+  if (!confirm(t('export.confirmStop'))) return;
+  void run(async () => {
+    await request('DELETE', path);
+    emit('changed');
+  }, t('common.removed'));
+}
+</script>
+
+<template>
+  <form class="panel pad stack" @submit.prevent="save">
+    <h2>{{ warehouse.title }}</h2>
+    <p class="hint">{{ t('export.tables') }} <span class="mono">biatec_exposures, biatec_events, biatec_evaluations</span></p>
+    <p v-if="stored?.exported_through" role="status">{{ t('export.through', { date: day(stored.exported_through) }) }}</p>
+    <p v-if="stored?.problem" class="note bad" role="status">{{ stored.problem }}</p>
+    <label v-for="field in warehouse.fields" :key="field.name">
+      {{ t(field.label) }}
+      <textarea
+        v-if="field.type === 'textarea'"
+        v-model="form[field.name]"
+        rows="4"
+        maxlength="10000"
+        spellcheck="false"
+        autocomplete="off"
+        :required="!stored"
+        :placeholder="stored ? t('export.unchanged') : ''"
+      />
+      <input
+        v-else
+        v-model="form[field.name]"
+        :type="field.type"
+        :required="!field.optional && !(field.secret && stored)"
+        :pattern="field.pattern"
+        :maxlength="field.secret ? 1000 : 2000"
+        :placeholder="field.secret && stored ? t('export.unchanged') : field.example"
+        :autocomplete="field.secret ? 'new-password' : 'off'"
+      />
+    </label>
+    <div class="spread">
+      <button type="submit" :disabled="busy">{{ t('common.save') }}</button>
+      <span v-if="stored">
+        <button type="button" :disabled="busy || changed" @click="test">{{ t('export.test') }}</button>
+        <button type="button" class="quiet" :disabled="busy" @click="remove">{{ t('export.stop') }}</button>
+      </span>
+    </div>
+  </form>
+</template>

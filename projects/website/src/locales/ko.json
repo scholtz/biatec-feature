@@ -215,7 +215,7 @@
   "status.webhooks.name": "웹훅",
   "status.webhooks.note": "서명된 메시지로 모든 변경을 다른 시스템에 알립니다.",
   "status.warehouse.name": "데이터 웨어하우스에서의 분석 및 CUPED",
-  "status.warehouse.note": "CUPED를 사용합니다. 데이터 웨어하우스는 API로 노출을 읽고 이벤트를 추가할 수 있지만 분석 자체는 Biatec Feature에서 실행됩니다.",
+  "status.warehouse.note": "CUPED를 사용합니다. 데이터는 매일 ClickHouse 또는 BigQuery로 전송되고 API로 노출을 읽고 이벤트를 추가할 수 있지만, 분석 자체는 Biatec Feature에서 실행됩니다.",
 
   "compare.title": "Biatec Feature와 다른 OpenFeature 제품 비교",
   "compare.description": "직접 호스팅할 수 있는 기능 플래그 제품 8개에 동일한 OpenFeature 검사를 실행한 결과와 이를 바탕으로 개선하려는 점을 정리했습니다.",
@@ -279,7 +279,7 @@
   "compare.improve": "개선하려는 점",
   "compare.improveText": "테스트 결과와 다른 제품의 문서를 보면 Biatec Feature가 뒤처진 부분을 알 수 있습니다. 가장 도움이 될 순서대로 정리했습니다. 일정은 아직 정해지지 않았습니다.",
   "compare.improve.warehouse.title": "자체 데이터를 사용하는 실험.",
-  "compare.improve.warehouse.text": "GrowthBook은 데이터 웨어하우스에서 실험을 분석합니다. Biatec Feature는 직접 분석하며 웨어하우스는 API로 노출을 읽고 이벤트를 추가할 수만 있습니다.",
+  "compare.improve.warehouse.text": "GrowthBook은 데이터 웨어하우스에서 실험을 분석합니다. Biatec Feature는 직접 분석하며, 자체 쿼리를 위해 데이터를 ClickHouse 또는 BigQuery로 보냅니다.",
   "compare.improve.git.title": "Git으로 플래그 관리하기.",
   "compare.improve.git.text": "Flipt와 GO Feature Flag는 Git 저장소에서 플래그를 읽을 수 있습니다. Biatec Feature는 flagd의 플래그 파일을 가져올 수만 있습니다.",
   "compare.improve.size.title": "더 작은 설치 구성.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "서버를 직접 운영하고 싶지 않은 경우입니다. LaunchDarkly는 호스팅 서비스입니다.",
   "compare.notHosted": "Biatec Feature에는 호스팅 버전이 없습니다.",
   "compare.growthbook.title": "GrowthBook을 선택하세요",
-  "compare.growthbook.text": "실험을 데이터 웨어하우스에서 분석해야 한다면. Biatec Feature는 직접 분석하며 웨어하우스는 노출을 읽고 이벤트를 추가할 수만 있습니다.",
+  "compare.growthbook.text": "실험을 데이터 웨어하우스에서 분석해야 하는 경우. Biatec Feature는 직접 분석하며 그곳으로는 데이터를 보내기만 합니다.",
   "compare.flipt.title": "Flipt를 선택하세요",
   "compare.flipt.text": "플래그를 Git 저장소에 보관하면서 GUI도 사용하려는 경우입니다.",
   "compare.flagd.title": "flagd만 사용하세요",
@@ -501,7 +501,7 @@
     "## {#history} 단위가 이전에 한 일",
     "단위에 첫 노출 전 14일의 지표 이벤트가 있으면 결과는 CUPED로 보정됩니다. 차이는 평균적으로 그대로이고 구간은 더 좁아집니다. 지표는 초안을 만든 때부터 수집되므로 시작 며칠 전에 실험을 만드세요.",
     "## {#warehouse} 데이터 웨어하우스",
-    "분석은 Biatec Feature에서 실행되며 데이터 웨어하우스는 API로 참여할 수 있습니다. `…/experiments/…/exposures`는 단위와 변형을 나열하고, `…/experiments/…/metrics`는 `targeting_key` 또는 `unit`이 있는 이벤트를 시작 전 것까지 추가합니다. 단위는 프로젝트 이름, NUL 문자, 타기팅 키의 SHA-256 앞 16바이트를 16진수 텍스트로 나타낸 것입니다. 요청당 이벤트는 최대 1,000개이며 일일 이벤트 한도가 적용됩니다.",
+    "분석은 Biatec Feature에서 실행되며 데이터 웨어하우스는 API로 참여할 수 있습니다. `…/experiments/…/exposures`는 단위와 변형을 나열하고, `…/experiments/…/metrics`는 `targeting_key` 또는 `unit`이 있는 이벤트를 시작 전 것까지 추가합니다. 단위는 프로젝트 이름, NUL 문자, 타기팅 키의 SHA-256 앞 16바이트를 16진수 텍스트로 나타낸 것입니다. 요청당 이벤트는 최대 1,000개이며 일일 이벤트 한도가 적용됩니다. 관리자는 노출, 이벤트, 평가 횟수를 매일 ClickHouse 또는 Google BigQuery로 보내도록 설정할 수도 있습니다(관리 화면의 **데이터 내보내기**).",
     "!experiment| 결과가 분명한 실험"
   ],
 

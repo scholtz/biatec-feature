@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhooky",
   "status.webhooks.note": "Iné systémy sa o každej zmene dozvedia z podpísaných správ.",
   "status.warehouse.name": "Analýza v dátovom sklade a CUPED",
-  "status.warehouse.note": "Používa sa CUPED. Dátový sklad môže cez API čítať zobrazenia a pridávať udalosti, samotná analýza však beží v Biatec Feature.",
+  "status.warehouse.note": "Používa sa CUPED. Údaje sa každý deň posielajú do ClickHouse alebo BigQuery a cez API možno čítať zobrazenia a pridávať udalosti, samotná analýza však beží v Biatec Feature.",
 
   "compare.title": "Porovnanie Biatec Feature s inými produktmi pre OpenFeature",
   "compare.description": "Rovnaké testy OpenFeature na ôsmich produktoch na feature flagy, ktoré môžete prevádzkovať sami, a čo chceme podľa výsledkov zlepšiť.",
@@ -279,7 +279,7 @@
   "compare.improve": "Čo chceme zlepšiť",
   "compare.improveText": "Testy a dokumentácia ostatných produktov ukazujú, v čom Biatec Feature zaostáva. Poradie zodpovedá tomu, čo by pomohlo najviac. Termíny zatiaľ nie sú.",
   "compare.improve.warehouse.title": "Experimenty nad vlastnými dátami.",
-  "compare.improve.warehouse.text": "GrowthBook analyzuje experimenty vo vašom dátovom sklade. Biatec Feature ich analyzuje sám a sklad môže cez API len čítať zobrazenia a pridávať udalosti.",
+  "compare.improve.warehouse.text": "GrowthBook analyzuje experimenty vo vašom dátovom sklade. Biatec Feature ich analyzuje sám a údaje posiela do vášho ClickHouse alebo BigQuery pre vaše vlastné dopyty.",
   "compare.improve.git.title": "Flagy v Gite.",
   "compare.improve.git.text": "Flipt a GO Feature Flag dokážu čítať flagy z repozitára Git. Biatec Feature dokáže len importovať súbory s flagmi pre flagd.",
   "compare.improve.size.title": "Menšia inštalácia.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "ak nechcete prevádzkovať servery. Je to hosťovaná služba.",
   "compare.notHosted": "Biatec Feature hosťovanú verziu nemá.",
   "compare.growthbook.title": "Zvoľte GrowthBook,",
-  "compare.growthbook.text": "ak majú byť vaše experimenty analyzované vo vašom dátovom sklade. Biatec Feature ich analyzuje sám a sklad môže len čítať zobrazenia a pridávať udalosti.",
+  "compare.growthbook.text": "ak sa vaše experimenty majú analyzovať vo vašom dátovom sklade. Biatec Feature ich analyzuje sám a údaje tam iba posiela.",
   "compare.flipt.title": "Zvoľte Flipt,",
   "compare.flipt.text": "ak chcete mať flagy v repozitári Git a pritom používať GUI.",
   "compare.flagd.title": "Zvoľte samotný flagd,",
@@ -501,7 +501,7 @@
     "## {#history} Čo jednotky robili predtým",
     "Ak má jednotka udalosti metriky z 14 dní pred prvým zobrazením, výsledok sa upraví metódou CUPED: rozdiel zostáva v priemere rovnaký a interval je užší. Metriky sa zbierajú od vytvorenia konceptu, preto experiment vytvorte niekoľko dní pred štartom.",
     "## {#warehouse} Váš dátový sklad",
-    "Analýza beží v Biatec Feature a dátový sklad sa môže zapojiť cez API. `…/experiments/…/exposures` vypíše jednotky s ich variantom a `…/experiments/…/metrics` pridá udalosti s `targeting_key` alebo `unit`, aj spred štartu. Jednotka je prvých 16 bajtov SHA-256 z názvu projektu, znaku NUL a targeting key, ako hexadecimálny text. Požiadavka má najviac 1 000 udalostí a platí denný limit udalostí.",
+    "Analýza beží v Biatec Feature a dátový sklad sa môže zapojiť cez API. `…/experiments/…/exposures` vypíše jednotky s ich variantom a `…/experiments/…/metrics` pridá udalosti s `targeting_key` alebo `unit`, aj spred štartu. Jednotka je prvých 16 bajtov SHA-256 z názvu projektu, znaku NUL a targeting key, ako hexadecimálny text. Požiadavka má najviac 1 000 udalostí a platí denný limit udalostí. Správca môže tiež nechať zobrazenia, udalosti a počty vyhodnotení každý deň posielať do ClickHouse alebo Google BigQuery, v administrácii v časti **Export dát**.",
     "!experiment| Experiment s jasným výsledkom"
   ],
 

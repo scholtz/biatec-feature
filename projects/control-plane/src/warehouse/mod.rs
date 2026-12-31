@@ -1,6 +1,7 @@
 //! Sends the data of organizations to their data warehouses, once for each finished day.
 //! The rest of the program knows only `Warehouse`, with one implementation per product.
 
+mod bigquery;
 mod clickhouse;
 
 use std::fmt::Write;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use biatec_proto::clock::Clock;
 use biatec_proto::sha256;
+use reqwest::Response;
 use serde_json::Value;
 use time::{Date, Month};
 use tokio::sync::Semaphore;
@@ -17,6 +19,7 @@ use tokio::task::JoinSet;
 use tracing::warn;
 use uuid::Uuid;
 
+pub use self::bigquery::{BigQuery, Google};
 pub use self::clickhouse::ClickHouse;
 use crate::billing;
 use crate::db::{Database, WarehouseRecord};
@@ -35,7 +38,7 @@ static READS: Semaphore = Semaphore::const_new(4);
 /// Rows in one request.
 pub const BATCH: i64 = 500;
 
-pub const KINDS: &[&str] = &["clickhouse"];
+pub const KINDS: &[&str] = &["clickhouse", "bigquery"];
 
 /// The tables that the customer creates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +71,8 @@ pub enum WarehouseError {
     Refused(u16),
     #[error("the table {0} does not exist")]
     MissingTable(&'static str),
+    #[error("the warehouse did not accept the rows")]
+    Rows,
     #[error("the data cannot be read at the moment")]
     Internal,
 }
@@ -97,6 +102,8 @@ pub trait Connect: Send + Sync {
 /// Reaches warehouses over HTTP, with the same limits on addresses as webhooks.
 pub struct Http {
     pub targets: Targets,
+    /// Where BigQuery is.
+    pub google: Google,
 }
 
 impl Connect for Http {
@@ -106,9 +113,28 @@ impl Connect for Http {
     ) -> std::result::Result<Box<dyn Warehouse>, WarehouseError> {
         match warehouse.kind.as_str() {
             "clickhouse" => Ok(Box::new(ClickHouse::open(self.targets, warehouse)?)),
+            "bigquery" => Ok(Box::new(BigQuery::open(&self.google, warehouse)?)),
             _ => Err(WarehouseError::Settings),
         }
     }
+}
+
+/// The start of an answer: however long the other side makes it, no more than `limit` bytes
+/// and one more, which tells that it was longer.
+async fn start_of(
+    mut answer: Response,
+    limit: usize,
+) -> std::result::Result<Vec<u8>, WarehouseError> {
+    let mut start = Vec::new();
+    while start.len() <= limit {
+        match answer.chunk().await.map_err(|_| WarehouseError::Unreachable)? {
+            Some(chunk) => {
+                start.extend_from_slice(&chunk[..chunk.len().min(limit + 1 - start.len())]);
+            }
+            None => break,
+        }
+    }
+    Ok(start)
 }
 
 #[derive(Clone)]
@@ -275,13 +301,7 @@ impl Exporter {
                 let organization = &claim.warehouse.organization;
                 // The same for the same rows, also when the warehouse is deleted and entered
                 // again. Rows that differ, such as late ones, are not taken for the same.
-                let content: String = sha256(Value::from(rows.clone()).to_string()).iter().fold(
-                    String::new(),
-                    |mut hex, byte| {
-                        let _ = write!(hex, "{byte:02x}");
-                        hex
-                    },
-                );
+                let content = hex(&sha256(Value::from(rows.clone()).to_string()));
                 let kind = &claim.warehouse.kind;
                 let name = table.name();
                 let token = format!("{organization}:{kind}:{day}:{name}:{offset}:{content}");
@@ -311,6 +331,13 @@ impl Exporter {
             }
         })
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }
 
 fn values<T: serde::Serialize>(rows: &[T]) -> Vec<Value> {

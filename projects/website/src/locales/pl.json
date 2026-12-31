@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhooki",
   "status.webhooks.note": "Inne systemy dowiadują się o każdej zmianie z podpisanych wiadomości.",
   "status.warehouse.name": "Analiza w hurtowni danych oraz CUPED",
-  "status.warehouse.note": "Używany jest CUPED. Hurtownia danych może przez API czytać ekspozycje i dodawać zdarzenia, ale sama analiza działa w Biatec Feature.",
+  "status.warehouse.note": "Używany jest CUPED. Dane są codziennie wysyłane do ClickHouse lub BigQuery, a API pozwala czytać ekspozycje i dodawać zdarzenia, ale sama analiza działa w Biatec Feature.",
 
   "compare.title": "Biatec Feature w porównaniu z innymi produktami dla OpenFeature",
   "compare.description": "Te same testy OpenFeature na ośmiu produktach do feature flag, które możesz uruchomić u siebie, oraz to, co chcemy poprawić na podstawie wyników.",
@@ -279,7 +279,7 @@
   "compare.improve": "Co chcemy poprawić",
   "compare.improveText": "Testy i dokumentacja innych produktów pokazują, w czym Biatec Feature pozostaje w tyle. Kolejność odpowiada temu, co pomogłoby najbardziej. Terminów jeszcze nie ma.",
   "compare.improve.warehouse.title": "Eksperymenty na własnych danych.",
-  "compare.improve.warehouse.text": "GrowthBook analizuje eksperymenty w Twojej hurtowni danych. Biatec Feature analizuje je sam, a hurtownia może przez API tylko czytać ekspozycje i dodawać zdarzenia.",
+  "compare.improve.warehouse.text": "GrowthBook analizuje eksperymenty w Twojej hurtowni danych. Biatec Feature analizuje je sam i wysyła dane do Twojego ClickHouse lub BigQuery na potrzeby własnych zapytań.",
   "compare.improve.git.title": "Flagi w Git.",
   "compare.improve.git.text": "Flipt i GO Feature Flag potrafią odczytywać flagi z repozytorium Git. Biatec Feature może tylko importować pliki flag w formacie flagd.",
   "compare.improve.size.title": "Mniejsza instalacja.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "jeśli nie chcesz utrzymywać serwerów. To usługa hostowana.",
   "compare.notHosted": "Biatec Feature nie ma wersji hostowanej.",
   "compare.growthbook.title": "Wybierz GrowthBook,",
-  "compare.growthbook.text": "jeśli eksperymenty mają być analizowane w Twojej hurtowni danych. Biatec Feature analizuje je sam, a hurtownia może tylko czytać ekspozycje i dodawać zdarzenia.",
+  "compare.growthbook.text": "jeśli Twoje eksperymenty mają być analizowane w Twojej hurtowni danych. Biatec Feature analizuje je sam, a do hurtowni tylko wysyła dane.",
   "compare.flipt.title": "Wybierz Flipt,",
   "compare.flipt.text": "jeśli flagi mają być przechowywane w repozytorium Git, a mimo to potrzebujesz GUI.",
   "compare.flagd.title": "Wybierz samo flagd,",
@@ -501,7 +501,7 @@
     "## {#history} Co jednostki robiły wcześniej",
     "Jeśli jednostka ma zdarzenia metryki z 14 dni przed pierwszą ekspozycją, wynik jest korygowany metodą CUPED: różnica pozostaje średnio taka sama, a przedział jest węższy. Metryki są zbierane od utworzenia wersji roboczej, więc utwórz eksperyment kilka dni przed startem.",
     "## {#warehouse} Twoja hurtownia danych",
-    "Analiza działa w Biatec Feature, a hurtownia danych może uczestniczyć przez API. `…/experiments/…/exposures` wypisuje jednostki z ich wariantem, a `…/experiments/…/metrics` dodaje zdarzenia z `targeting_key` lub `unit`, także sprzed startu. Jednostka to pierwsze 16 bajtów SHA-256 z nazwy projektu, znaku NUL i targeting key, jako tekst szesnastkowy. Żądanie ma do 1000 zdarzeń i obowiązuje dzienny limit zdarzeń.",
+    "Analiza działa w Biatec Feature, a hurtownia danych może uczestniczyć przez API. `…/experiments/…/exposures` wypisuje jednostki z ich wariantem, a `…/experiments/…/metrics` dodaje zdarzenia z `targeting_key` lub `unit`, także sprzed startu. Jednostka to pierwsze 16 bajtów SHA-256 z nazwy projektu, znaku NUL i targeting key, jako tekst szesnastkowy. Żądanie ma do 1000 zdarzeń i obowiązuje dzienny limit zdarzeń. Administrator może też włączyć codzienne wysyłanie ekspozycji, zdarzeń i liczby ewaluacji do ClickHouse lub Google BigQuery, w panelu administracyjnym w sekcji **Eksport danych**.",
     "!experiment| Eksperyment z jednoznacznym wynikiem"
   ],
 

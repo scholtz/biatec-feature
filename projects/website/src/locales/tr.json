@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhook'lar",
   "status.webhooks.note": "Diğer sistemler her değişikliği imzalı mesajlarla öğrenir.",
   "status.warehouse.name": "Veri ambarında analiz ve CUPED",
-  "status.warehouse.note": "CUPED kullanılır. Bir veri ambarı API ile gösterimleri okuyabilir ve olay ekleyebilir, ancak analizin kendisi Biatec Feature içinde çalışır.",
+  "status.warehouse.note": "CUPED kullanılır. Veriler her gün ClickHouse veya BigQuery'ye gönderilir ve API ile gösterimler okunup olay eklenebilir, ancak analizin kendisi Biatec Feature içinde çalışır.",
 
   "compare.title": "Biatec Feature ile diğer OpenFeature ürünlerinin karşılaştırması",
   "compare.description": "Kendi sunucularınızda barındırabileceğiniz sekiz özellik bayrağı ürününde aynı OpenFeature denetimleri ve sonuçlara göre neleri iyileştirmek istediğimiz.",
@@ -279,7 +279,7 @@
   "compare.improve": "İyileştirmek istediklerimiz",
   "compare.improveText": "Testler ve diğer ürünlerin belgeleri, Biatec Feature'ın nerede geride kaldığını gösteriyor. Sıralama, en çok fayda sağlayacak olandan başlar. Henüz tarih yok.",
   "compare.improve.warehouse.title": "Kendi verilerinizle deneyler.",
-  "compare.improve.warehouse.text": "GrowthBook deneyleri sizin veri ambarınızda analiz eder. Biatec Feature bunları kendisi analiz eder; ambar API ile yalnızca gösterimleri okuyabilir ve olay ekleyebilir.",
+  "compare.improve.warehouse.text": "GrowthBook deneyleri sizin veri ambarınızda analiz eder. Biatec Feature bunları kendisi analiz eder ve kendi sorgularınız için verileri ClickHouse veya BigQuery'nize gönderir.",
   "compare.improve.git.title": "Git'te bayraklar.",
   "compare.improve.git.text": "Flipt ve GO Feature Flag, bayrakları bir Git deposundan okuyabilir. Biatec Feature yalnızca flagd'nin bayrak dosyalarını içe aktarabilir.",
   "compare.improve.size.title": "Daha küçük bir kurulum.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "sunucu işletmek istemiyorsanız. LaunchDarkly barındırılan bir hizmettir.",
   "compare.notHosted": "Biatec Feature'ın barındırılan bir sürümü yoktur.",
   "compare.growthbook.title": "GrowthBook'u seçin",
-  "compare.growthbook.text": "deneylerinizin veri ambarınızda analiz edilmesini istiyorsanız. Biatec Feature bunları kendisi analiz eder; ambar yalnızca gösterimleri okuyabilir ve olay ekleyebilir.",
+  "compare.growthbook.text": "deneylerinizin veri ambarınızda analiz edilmesi gerekiyorsa. Biatec Feature bunları kendisi analiz eder ve ambara yalnızca veri gönderir.",
   "compare.flipt.title": "Flipt'i seçin",
   "compare.flipt.text": "bayraklarınızın bir Git deposunda durmasını, ama yine de bir arayüz olmasını istiyorsanız.",
   "compare.flagd.title": "Tek başına flagd'yi seçin",
@@ -501,7 +501,7 @@
     "## {#history} Birimlerin daha önce yaptıkları",
     "Bir birimin ilk gösteriminden önceki 14 güne ait metrik olayları varsa sonuç CUPED ile düzeltilir: fark ortalamada aynı kalır, aralık daha dardır. Metrikler taslağın oluşturulmasından itibaren toplanır; bu yüzden deneyi başlangıçtan birkaç gün önce oluşturun.",
     "## {#warehouse} Veri ambarınız",
-    "Analiz Biatec Feature içinde çalışır; bir veri ambarı API üzerinden katılabilir. `…/experiments/…/exposures` birimleri varyantlarıyla listeler, `…/experiments/…/metrics` ise `targeting_key` veya `unit` içeren olayları, başlangıçtan önceki olanlar dahil, ekler. Birim, proje adı, bir NUL karakteri ve targeting key'in SHA-256 değerinin ilk 16 baytıdır, onaltılık metin olarak. Bir istek en fazla 1.000 olay içerir ve günlük olay sınırı geçerlidir.",
+    "Analiz Biatec Feature içinde çalışır; bir veri ambarı API üzerinden katılabilir. `…/experiments/…/exposures` birimleri varyantlarıyla listeler, `…/experiments/…/metrics` ise `targeting_key` veya `unit` içeren olayları, başlangıçtan önceki olanlar dahil, ekler. Birim, proje adı, bir NUL karakteri ve targeting key'in SHA-256 değerinin ilk 16 baytıdır, onaltılık metin olarak. Bir istek en fazla 1.000 olay içerir ve günlük olay sınırı geçerlidir. Yönetici, gösterimlerin, olayların ve değerlendirme sayılarının her gün ClickHouse veya Google BigQuery'ye gönderilmesini de sağlayabilir: yönetim arayüzünde **Veri dışa aktarma**.",
     "!experiment| Net sonucu olan bir deney"
   ],
 

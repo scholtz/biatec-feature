@@ -215,7 +215,7 @@
   "status.webhooks.name": "Webhook",
   "status.webhooks.note": "Sistem lain mengetahui setiap perubahan melalui pesan yang ditandatangani.",
   "status.warehouse.name": "Analisis di gudang data, dan CUPED",
-  "status.warehouse.note": "CUPED digunakan. Data warehouse dapat membaca paparan dan menambah peristiwa lewat API, tetapi analisisnya berjalan di Biatec Feature.",
+  "status.warehouse.note": "CUPED digunakan. Data dikirim setiap hari ke ClickHouse atau BigQuery, dan API dapat membaca paparan serta menambah peristiwa, tetapi analisisnya berjalan di Biatec Feature.",
 
   "compare.title": "Perbandingan Biatec Feature dengan produk OpenFeature lainnya",
   "compare.description": "Pemeriksaan OpenFeature yang sama pada delapan produk feature flag yang dapat Anda host sendiri, dan apa yang ingin kami perbaiki berdasarkan hasilnya.",
@@ -279,7 +279,7 @@
   "compare.improve": "Yang ingin kami perbaiki",
   "compare.improveText": "Pengujian dan dokumentasi produk lain menunjukkan di mana Biatec Feature tertinggal. Urutannya dimulai dari yang paling bermanfaat. Belum ada tanggal.",
   "compare.improve.warehouse.title": "Eksperimen dengan data Anda sendiri.",
-  "compare.improve.warehouse.text": "GrowthBook menganalisis eksperimen di data warehouse Anda. Biatec Feature menganalisisnya sendiri, dan warehouse hanya dapat membaca paparan dan menambah peristiwa lewat API.",
+  "compare.improve.warehouse.text": "GrowthBook menganalisis eksperimen di data warehouse Anda. Biatec Feature menganalisisnya sendiri, dan mengirim datanya ke ClickHouse atau BigQuery Anda untuk kueri Anda sendiri.",
   "compare.improve.git.title": "Flag di Git.",
   "compare.improve.git.text": "Flipt dan GO Feature Flag dapat membaca flag dari repositori Git. Biatec Feature hanya dapat mengimpor file flag flagd.",
   "compare.improve.size.title": "Instalasi yang lebih kecil.",
@@ -303,7 +303,7 @@
   "compare.launchdarkly.text": "jika Anda tidak ingin menjalankan server. LaunchDarkly adalah layanan yang di-host.",
   "compare.notHosted": "Biatec Feature tidak memiliki versi yang di-host.",
   "compare.growthbook.title": "Pilih GrowthBook",
-  "compare.growthbook.text": "jika eksperimen Anda harus dianalisis di data warehouse Anda. Biatec Feature menganalisisnya sendiri, dan warehouse hanya dapat membaca paparan dan menambah peristiwa.",
+  "compare.growthbook.text": "jika eksperimen Anda harus dianalisis di data warehouse Anda. Biatec Feature menganalisisnya sendiri, dan hanya mengirim datanya ke sana.",
   "compare.flipt.title": "Pilih Flipt",
   "compare.flipt.text": "jika flag Anda perlu disimpan di repositori Git, tetapi tetap memiliki GUI.",
   "compare.flagd.title": "Pilih flagd saja",
@@ -501,7 +501,7 @@
     "## {#history} Apa yang dilakukan unit sebelumnya",
     "Jika sebuah unit memiliki peristiwa metrik dari 14 hari sebelum paparan pertamanya, hasil disesuaikan dengan CUPED: selisih tetap sama secara rata-rata dan intervalnya lebih sempit. Metrik dikumpulkan sejak draf dibuat, jadi buat eksperimen beberapa hari sebelum dimulai.",
     "## {#warehouse} Data warehouse Anda",
-    "Analisis berjalan di Biatec Feature, dan data warehouse dapat ikut serta lewat API. `…/experiments/…/exposures` mencantumkan unit beserta variannya, dan `…/experiments/…/metrics` menambahkan peristiwa dengan `targeting_key` atau `unit`, juga dari sebelum dimulai. Unit adalah 16 byte pertama SHA-256 dari nama proyek, karakter NUL, dan targeting key, sebagai teks heksadesimal. Satu permintaan berisi hingga 1.000 peristiwa, dan batas peristiwa per hari berlaku.",
+    "Analisis berjalan di Biatec Feature, dan data warehouse dapat ikut serta lewat API. `…/experiments/…/exposures` mencantumkan unit beserta variannya, dan `…/experiments/…/metrics` menambahkan peristiwa dengan `targeting_key` atau `unit`, juga dari sebelum dimulai. Unit adalah 16 byte pertama SHA-256 dari nama proyek, karakter NUL, dan targeting key, sebagai teks heksadesimal. Satu permintaan berisi hingga 1.000 peristiwa, dan batas peristiwa per hari berlaku. Administrator juga dapat meminta paparan, peristiwa, dan jumlah evaluasi dikirim setiap hari ke ClickHouse atau Google BigQuery, di **Ekspor data** pada antarmuka admin.",
     "!experiment| Eksperimen dengan hasil yang jelas"
   ],
 
