@@ -582,4 +582,34 @@ test('feedback reaches the operator', async () => {
   await page.getByRole('listitem').filter({ hasText: text }).getByRole('button', { name: 'Open again' }).waitFor();
 });
 
+test('data export to a warehouse', async () => {
+  // A run before this one may have left one behind.
+  const admin = await Session.login('admin', adminPassword);
+  if ((await admin.call('GET', '/warehouses')).length) await admin.call('DELETE', '/warehouses/clickhouse');
+  await page.goto(`${base}/export`);
+  const warehouse = (name) => page.locator('form').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const clickhouse = warehouse('ClickHouse');
+  await clickhouse.getByLabel('Address').fill('http://nowhere.invalid:8123');
+  await clickhouse.getByLabel('User name').fill('biatec');
+  await clickhouse.getByLabel('Password').fill('test-only-password');
+  await clickhouse.getByRole('button', { name: 'Save' }).click();
+  await clickhouse.getByRole('button', { name: 'Test connection' }).waitFor();
+  // The stored password does not come back, and the test waits while the form differs.
+  assert.equal(await clickhouse.getByLabel('Password').inputValue(), '');
+  await clickhouse.getByLabel('Database').fill('other');
+  assert.ok(await clickhouse.getByRole('button', { name: 'Test connection' }).isDisabled());
+  await clickhouse.getByRole('button', { name: 'Save' }).click();
+  // Saved, the form is what is stored again.
+  await until('the saved form', () => clickhouse.getByRole('button', { name: 'Test connection' }).isEnabled());
+  const bigquery = warehouse('Google BigQuery');
+  await bigquery.getByLabel('Service account key (JSON file)').fill('{}');
+  await bigquery.getByLabel('Dataset').fill('analytics');
+  await bigquery.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('the field key is not valid').waitFor();
+  await picture('export');
+  await clickhouse.getByRole('button', { name: 'Stop sending' }).click();
+  await clickhouse.getByRole('button', { name: 'Test connection' }).waitFor({ state: 'detached' });
+  assert.equal(await clickhouse.getByLabel('User name').inputValue(), '');
+});
+
 test('the browser reported no errors', () => assert.deepEqual(problems, []));
