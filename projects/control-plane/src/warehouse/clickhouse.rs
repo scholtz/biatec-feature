@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::header::CONTENT_LENGTH;
-use reqwest::{Client, Url, redirect};
+use reqwest::{Client, Response, Url, redirect};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -54,7 +54,7 @@ impl ClickHouse {
         })
     }
 
-    async fn run(&self, query: &[(&str, &str)], body: String) -> Result<String, WarehouseError> {
+    async fn run(&self, query: &[(&str, &str)], body: String) -> Result<Response, WarehouseError> {
         let request = self
             .client
             .post(self.url.clone())
@@ -69,12 +69,21 @@ impl ClickHouse {
         if !answer.status().is_success() {
             return Err(WarehouseError::Refused(answer.status().as_u16()));
         }
-        // Only the answers to the short questions of `check` are read.
-        match answer.content_length() {
-            Some(length) if length > 100 => Ok(String::new()),
-            _ => answer.text().await.map_err(|_| WarehouseError::Unreachable),
+        Ok(answer)
+    }
+}
+
+/// The answer to a short question. However long the other side makes it, only its start is
+/// kept. What an insert answers is not read at all.
+async fn short(mut answer: Response) -> Result<String, WarehouseError> {
+    let mut text = Vec::new();
+    while text.len() <= 100 {
+        match answer.chunk().await.map_err(|_| WarehouseError::Unreachable)? {
+            Some(chunk) => text.extend_from_slice(&chunk[..chunk.len().min(101)]),
+            None => break,
         }
     }
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
 #[async_trait]
@@ -82,7 +91,8 @@ impl Warehouse for ClickHouse {
     async fn check(&self) -> Result<(), WarehouseError> {
         for table in Table::ALL {
             let query = format!("EXISTS TABLE {}", table.name());
-            if self.run(&[("query", &query)], String::new()).await?.trim() != "1" {
+            let answer = self.run(&[("query", &query)], String::new()).await?;
+            if short(answer).await?.trim() != "1" {
                 return Err(WarehouseError::MissingTable(table.name()));
             }
         }
@@ -102,7 +112,22 @@ impl Warehouse for ClickHouse {
             // Times such as 2027-01-31T12:00:00+00:00.
             ("date_time_input_format", "best_effort"),
             ("insert_deduplication_token", token),
+            // Collected inserts are not deduplicated by their token.
+            ("async_insert", "0"),
+            // So that the status also tells of what fails late.
+            ("wait_end_of_query", "1"),
         ];
         self.run(&parameters, body).await.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_the_start_of_a_long_answer_is_kept() {
+        let long = axum::http::Response::new(vec![b'1'; 1_000_000]);
+        assert_eq!(short(Response::from(long)).await.unwrap().len(), 101);
     }
 }

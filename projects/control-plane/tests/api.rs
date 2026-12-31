@@ -14,8 +14,8 @@ use biatec_control_plane::billing;
 use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
-    EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewTemplate, NewUsage, Published,
-    UserToProvision, WarehouseRecord,
+    Database, EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewTemplate, NewUsage, Published,
+    UserToProvision, WarehouseRecord, WarehouseSettings,
 };
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
@@ -3530,6 +3530,8 @@ async fn feedback_reaches_the_operator() {
 struct Sent {
     rows: std::sync::Mutex<Vec<(Table, String, Value)>>,
     refuse: std::sync::atomic::AtomicBool,
+    /// What an administrator does while the next request is on its way.
+    meanwhile: std::sync::Mutex<Option<(Arc<dyn Database>, bool)>>,
 }
 
 struct FakeWarehouse(Arc<Sent>);
@@ -3549,6 +3551,23 @@ impl Warehouse for FakeWarehouse {
         if self.0.refuse.load(Ordering::SeqCst) {
             return Err(WarehouseError::Refused(403));
         }
+        let meanwhile = self.0.meanwhile.lock().unwrap().take();
+        if let Some((db, delete)) = meanwhile {
+            let mut tx = db.begin().await.unwrap();
+            if delete {
+                assert!(tx.delete_warehouse("default", "clickhouse").await.unwrap());
+            } else {
+                let changed = WarehouseSettings {
+                    id: uuid::Uuid::new_v4(),
+                    organization: "default",
+                    kind: "clickhouse",
+                    settings: "{}",
+                    secret: "another",
+                };
+                tx.save_warehouse(&changed).await.unwrap();
+            }
+            tx.commit().await.unwrap();
+        }
         let mut sent = self.0.rows.lock().unwrap();
         sent.extend(rows.iter().map(|row| (table, token.to_owned(), row.clone())));
         Ok(())
@@ -3561,6 +3580,11 @@ impl Connect for Fake {
     fn open(&self, _: &WarehouseRecord) -> Result<Box<dyn Warehouse>, WarehouseError> {
         Ok(Box::new(FakeWarehouse(self.0.clone())))
     }
+}
+
+fn settings_again(url: &str) -> Value {
+    json!({"url": url, "database": "default", "username": "biatec",
+        "password": "test-only-password"})
 }
 
 /// Each finished day is sent once, and only the organization's own data. The secret never
@@ -3666,6 +3690,35 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     assert_eq!(of(Table::Evaluations)[0]["count"], 7);
     let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
     assert_eq!(listed[0]["problem"], "");
+    // Rows that differ are never taken for those sent before.
+    let token = &rows.iter().find(|r| r.0 == Table::Events).unwrap().1;
+    let hash = biatec_proto::sha256(Value::from(events.clone()).to_string());
+    let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert!(token.ends_with(&hash), "{token}");
+
+    // The first day of a new warehouse is not lost while sending fails until the next.
+    test.ok(&operator, "DELETE", path, none.clone()).await;
+    test.ok(&operator, "PUT", path, settings_again(&url)).await;
+    sent.rows.lock().unwrap().clear();
+    sent.refuse.store(true, Ordering::SeqCst);
+    exporter(fake(), 1).export().await.unwrap();
+    sent.refuse.store(false, Ordering::SeqCst);
+    exporter(fake(), 2).export().await.unwrap();
+    assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));
+
+    // Nothing more goes to a warehouse that is changed or deleted meanwhile.
+    for delete in [false, true] {
+        test.ok(&operator, "DELETE", path, none.clone()).await;
+        test.ok(&operator, "PUT", path, settings_again(&url)).await;
+        sent.rows.lock().unwrap().clear();
+        *sent.meanwhile.lock().unwrap() = Some((test.app.db.clone(), delete));
+        exporter(fake(), 1).export().await.unwrap();
+        let rows = sent.rows.lock().unwrap().clone();
+        assert!(!rows.is_empty() && rows.iter().all(|r| r.0 == Table::Exposures), "{rows:?}");
+        let stored = test.app.db.warehouses().await.unwrap();
+        assert!(stored.iter().all(|w| w.exported_through.is_empty() || !delete));
+    }
+    test.ok(&operator, "PUT", path, settings_again(&url)).await;
 
     if address.is_some() {
         // As the program does when it starts.
@@ -3701,9 +3754,7 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         // Entered again it starts anew, and the same batches arrive twice.
         for _ in 0..2 {
             test.ok(&operator, "DELETE", path, none.clone()).await;
-            let again = json!({"url": url, "database": "default", "username": "biatec",
-                "password": "test-only-password"});
-            test.ok(&operator, "PUT", path, again).await;
+            test.ok(&operator, "PUT", path, settings_again(&url)).await;
             exporter(real(), 1).export().await.unwrap();
             let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
             assert_eq!(listed[0]["problem"], "", "{listed}");

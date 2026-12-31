@@ -24,12 +24,27 @@ impl Warehouses for Postgres {
         Ok(claim.bind(until).bind(id).bind(now).execute(&self.pool).await?.rows_affected() == 1)
     }
 
-    async fn settle_warehouse(&self, id: Uuid, through: &str, problem: &str) -> Result<()> {
+    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool> {
+        let hold = sqlx::query(
+            "update warehouses set exported_through = $1, lease_until = $2
+             where id = $3 and lease_until = $4",
+        );
+        let hold = hold.bind(through).bind(until).bind(id).bind(held);
+        Ok(hold.execute(&self.pool).await?.rows_affected() == 1)
+    }
+
+    async fn settle_warehouse(
+        &self,
+        id: Uuid,
+        held: i64,
+        through: &str,
+        problem: &str,
+    ) -> Result<()> {
         let update = sqlx::query(
             "update warehouses set exported_through = $1, problem = $2, lease_until = 0
-             where id = $3",
+             where id = $3 and lease_until = $4",
         );
-        update.bind(through).bind(problem).bind(id).execute(&self.pool).await?;
+        update.bind(through).bind(problem).bind(id).bind(held).execute(&self.pool).await?;
         Ok(())
     }
 
@@ -94,7 +109,7 @@ impl WarehouseChanges for Session {
             "insert into warehouses (id, organization, kind, settings, secret)
              values ($1, $2, $3, $4, $5)
              on conflict (organization, kind) do update set settings = excluded.settings,
-                 secret = excluded.secret, problem = ''",
+                 secret = excluded.secret, problem = '', lease_until = 0",
         );
         let insert = insert.bind(warehouse.id).bind(warehouse.organization).bind(warehouse.kind);
         insert.bind(warehouse.settings).bind(warehouse.secret).execute(&mut *self.0).await?;

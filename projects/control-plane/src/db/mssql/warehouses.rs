@@ -24,12 +24,26 @@ impl Warehouses for SqlServer {
         Ok(claim.run(&mut self.connection().await?).await? == 1)
     }
 
-    async fn settle_warehouse(&self, id: Uuid, through: &str, problem: &str) -> Result<()> {
+    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool> {
+        let hold = sql("update warehouses set exported_through = @P1, lease_until = @P2
+             where id = @P3 and lease_until = @P4");
+        let hold = hold.bind(through).bind(until).bind(id).bind(held);
+        Ok(hold.run(&mut self.connection().await?).await? == 1)
+    }
+
+    async fn settle_warehouse(
+        &self,
+        id: Uuid,
+        held: i64,
+        through: &str,
+        problem: &str,
+    ) -> Result<()> {
         sql("update warehouses set exported_through = @P1, problem = @P2, lease_until = 0
-             where id = @P3")
+             where id = @P3 and lease_until = @P4")
         .bind(through)
         .bind(Text(problem))
         .bind(id)
+        .bind(held)
         .run(&mut self.connection().await?)
         .await?;
         Ok(())
@@ -104,7 +118,7 @@ impl WarehouseChanges for Session {
         sql("merge warehouses with (holdlock) as t
              using (select @P2 as organization, @P3 as kind) as s
              on t.organization = s.organization and t.kind = s.kind
-             when matched then update set settings = @P4, secret = @P5, problem = ''
+             when matched then update set settings = @P4, secret = @P5, problem = '', lease_until = 0
              when not matched then insert (id, organization, kind, settings, secret)
                  values (@P1, @P2, @P3, @P4, @P5);")
         .bind(warehouse.id)

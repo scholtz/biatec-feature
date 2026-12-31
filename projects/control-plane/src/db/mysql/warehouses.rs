@@ -23,12 +23,27 @@ impl Warehouses for MySql {
         Ok(claim.bind(until).bind(id).bind(now).execute(&self.pool).await?.rows_affected() == 1)
     }
 
-    async fn settle_warehouse(&self, id: Uuid, through: &str, problem: &str) -> Result<()> {
+    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool> {
+        let hold = sqlx::query(
+            "update warehouses set exported_through = ?, lease_until = ?
+             where id = ? and lease_until = ?",
+        );
+        let hold = hold.bind(through).bind(until).bind(id).bind(held);
+        Ok(hold.execute(&self.pool).await?.rows_affected() == 1)
+    }
+
+    async fn settle_warehouse(
+        &self,
+        id: Uuid,
+        held: i64,
+        through: &str,
+        problem: &str,
+    ) -> Result<()> {
         let update = sqlx::query(
             "update warehouses set exported_through = ?, problem = ?, lease_until = 0
-             where id = ?",
+             where id = ? and lease_until = ?",
         );
-        update.bind(through).bind(problem).bind(id).execute(&self.pool).await?;
+        update.bind(through).bind(problem).bind(id).bind(held).execute(&self.pool).await?;
         Ok(())
     }
 
@@ -107,7 +122,7 @@ impl WarehouseChanges for Session {
             "insert into warehouses (id, organization, kind, settings, secret)
              values (?, ?, ?, ?, ?)
              as new on duplicate key update settings = new.settings, secret = new.secret,
-                 problem = ''",
+                 problem = '', lease_until = 0",
         );
         let insert = insert.bind(warehouse.id).bind(warehouse.organization).bind(warehouse.kind);
         insert.bind(warehouse.settings).bind(warehouse.secret).execute(&mut *self.0).await?;

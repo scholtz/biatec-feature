@@ -3,13 +3,17 @@
 
 mod clickhouse;
 
+use std::fmt::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use biatec_proto::clock::Clock;
+use biatec_proto::sha256;
 use serde_json::Value;
 use time::{Date, Month};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
 use tracing::warn;
 
 pub use self::clickhouse::ClickHouse;
@@ -25,6 +29,10 @@ const LEASE: i64 = 3600;
 const SETTLE: i64 = 3600;
 /// Most days that one round sends to one warehouse.
 const DAYS: usize = 30;
+/// After this long, a warehouse gets no further day in the same round.
+const TURN: Duration = Duration::from_secs(120);
+/// Warehouses that are sent to at the same time.
+const SIMULTANEOUS: usize = 8;
 /// Rows in one request.
 pub const BATCH: i64 = 500;
 
@@ -61,6 +69,8 @@ pub enum WarehouseError {
     Refused(u16),
     #[error("the table {0} does not exist")]
     MissingTable(&'static str),
+    #[error("the data cannot be read at the moment")]
+    Internal,
 }
 
 #[async_trait]
@@ -102,10 +112,25 @@ impl Connect for Http {
     }
 }
 
+#[derive(Clone)]
 pub struct Exporter {
     pub db: Arc<dyn Database>,
     pub connect: Arc<dyn Connect>,
     pub clock: Arc<dyn Clock>,
+}
+
+/// The right to send for one warehouse, and how far that got.
+struct Claim {
+    warehouse: WarehouseRecord,
+    until: i64,
+    through: String,
+}
+
+/// Why sending stopped before all was sent.
+enum Stop {
+    /// The warehouse was changed or deleted, or another sends now.
+    Revoked,
+    Failed(WarehouseError),
 }
 
 impl Exporter {
@@ -128,15 +153,23 @@ impl Exporter {
             .filter(|o| o.blocked)
             .map(|o| o.key)
             .collect();
+        // Several at once, so that a slow one does not keep the others waiting.
+        let mut sending = JoinSet::new();
         for warehouse in self.db.warehouses().await? {
             if blocked.contains(&warehouse.organization) {
                 continue;
             }
-            // One that fails does not keep the others waiting.
-            if let Err(error) = self.send(&warehouse).await {
-                warn!(%error, organization = warehouse.organization, "not sent");
+            while sending.len() >= SIMULTANEOUS {
+                sending.join_next().await;
             }
+            let exporter = self.clone();
+            sending.spawn(async move {
+                if let Err(error) = exporter.send(&warehouse).await {
+                    warn!(%error, organization = warehouse.organization, "not sent");
+                }
+            });
         }
+        while sending.join_next().await.is_some() {}
         Ok(())
     }
 
@@ -159,9 +192,11 @@ impl Exporter {
     }
 
     async fn send(&self, warehouse: &WarehouseRecord) -> Result<()> {
-        let due = self.due(&warehouse.exported_through);
         let now = self.clock.unix();
-        if due.is_empty() || !self.db.claim_warehouse(warehouse.id, now, now + LEASE).await? {
+        let until = now + LEASE;
+        if self.due(&warehouse.exported_through).is_empty()
+            || !self.db.claim_warehouse(warehouse.id, now, until).await?
+        {
             return Ok(());
         }
         // Another replica may have sent some since the list was read.
@@ -169,59 +204,105 @@ impl Exporter {
         let Some(warehouse) = current.into_iter().find(|w| w.id == warehouse.id) else {
             return Ok(());
         };
+        let due = self.due(&warehouse.exported_through);
+        // A new warehouse keeps its first day, also when sending it fails until tomorrow.
         let mut through = warehouse.exported_through.clone();
-        let mut problem = String::new();
-        for day in self.due(&through) {
+        if through.is_empty() {
+            let before = due.first().and_then(|day| day.previous_day());
+            through = before.map(billing::day).unwrap_or_default();
+        }
+        let mut claim = Claim { warehouse, until, through };
+        let (problem, failure) = match self.send_days(&mut claim, due).await {
+            Ok(()) => (String::new(), None),
+            Err(Ok(Stop::Revoked)) => return Ok(()),
+            Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
+            Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
+        };
+        let Claim { warehouse, until, through } = claim;
+        self.db.settle_warehouse(warehouse.id, until, &through, &problem).await?;
+        failure.map_or(Ok(()), Err)
+    }
+
+    /// The outer error is one of this program, such as of its database.
+    async fn send_days(
+        &self,
+        claim: &mut Claim,
+        days: Vec<Date>,
+    ) -> std::result::Result<(), Result<Stop>> {
+        let started = Instant::now();
+        for day in days {
             let day = billing::day(day);
-            match self.send_day(&warehouse, &day).await? {
-                Ok(()) => through = day,
-                Err(error) => {
-                    problem = error.to_string();
-                    break;
-                }
+            self.send_day(claim, &day).await?;
+            claim.through = day;
+            if started.elapsed() >= TURN {
+                break;
             }
         }
-        self.db.settle_warehouse(warehouse.id, &through, &problem).await?;
         Ok(())
     }
 
     async fn send_day(
         &self,
-        warehouse: &WarehouseRecord,
+        claim: &mut Claim,
         day: &str,
-    ) -> Result<std::result::Result<(), WarehouseError>> {
-        let target = match self.connect.open(warehouse) {
-            Ok(target) => target,
-            Err(error) => return Ok(Err(error)),
-        };
-        let organization = &warehouse.organization;
+    ) -> std::result::Result<(), Result<Stop>> {
+        let failed = |error| Ok(Stop::Failed(error));
+        let target = self.connect.open(&claim.warehouse).map_err(failed)?;
         for table in Table::ALL {
             let mut offset = 0;
             loop {
-                let rows = match table {
-                    Table::Exposures => {
-                        values(&self.db.exported_exposures(organization, day, offset, BATCH).await?)
-                    }
-                    Table::Events => {
-                        values(&self.db.exported_events(organization, day, offset, BATCH).await?)
-                    }
-                    Table::Evaluations => values(
-                        &self.db.exported_evaluations(organization, day, offset, BATCH).await?,
-                    ),
-                };
+                // Before every request, so that nothing more goes to a warehouse that was
+                // changed or deleted. Also saves the days that are done.
+                let until = (self.clock.unix() + LEASE).max(claim.until + 1);
+                let id = claim.warehouse.id;
+                let held = self.db.hold_warehouse(id, claim.until, until, &claim.through).await;
+                if !held.map_err(|error| Err(error.into()))? {
+                    return Err(Ok(Stop::Revoked));
+                }
+                claim.until = until;
+
+                let organization = &claim.warehouse.organization;
+                let rows = self.page(organization, table, day, offset).await.map_err(Err)?;
                 if rows.is_empty() {
                     break;
                 }
-                // The same also when the warehouse is deleted and entered again.
-                let kind = &warehouse.kind;
-                let token = format!("{organization}:{kind}:{day}:{}:{offset}", table.name());
-                if let Err(error) = target.insert(table, &token, &rows).await {
-                    return Ok(Err(error));
-                }
+                // The same for the same rows, also when the warehouse is deleted and entered
+                // again. Rows that differ, such as late ones, are not taken for the same.
+                let content: String = sha256(Value::from(rows.clone()).to_string()).iter().fold(
+                    String::new(),
+                    |mut hex, byte| {
+                        let _ = write!(hex, "{byte:02x}");
+                        hex
+                    },
+                );
+                let kind = &claim.warehouse.kind;
+                let name = table.name();
+                let token = format!("{organization}:{kind}:{day}:{name}:{offset}:{content}");
+                target.insert(table, &token, &rows).await.map_err(failed)?;
                 offset += BATCH;
             }
         }
-        Ok(Ok(()))
+        Ok(())
+    }
+
+    async fn page(
+        &self,
+        organization: &str,
+        table: Table,
+        day: &str,
+        offset: i64,
+    ) -> Result<Vec<Value>> {
+        Ok(match table {
+            Table::Exposures => {
+                values(&self.db.exported_exposures(organization, day, offset, BATCH).await?)
+            }
+            Table::Events => {
+                values(&self.db.exported_events(organization, day, offset, BATCH).await?)
+            }
+            Table::Evaluations => {
+                values(&self.db.exported_evaluations(organization, day, offset, BATCH).await?)
+            }
+        })
     }
 }
 

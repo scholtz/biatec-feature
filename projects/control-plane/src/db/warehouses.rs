@@ -13,9 +13,20 @@ pub trait Warehouses: Send + Sync {
     /// Takes the right to send until `until`. False while another has it.
     async fn claim_warehouse(&self, id: Uuid, now: i64, until: i64) -> Result<bool>;
 
+    /// Saves the day up to which everything is sent, and keeps the right taken until `held`
+    /// until the later `until`. False when that right is gone: the warehouse was changed or
+    /// deleted, or another has taken it over.
+    async fn hold_warehouse(&self, id: Uuid, held: i64, until: i64, through: &str) -> Result<bool>;
+
     /// The day up to which everything is sent, and what went wrong last, else empty. Also
-    /// gives back the right to send.
-    async fn settle_warehouse(&self, id: Uuid, through: &str, problem: &str) -> Result<()>;
+    /// gives back the right to send. Does nothing when the right taken until `held` is gone.
+    async fn settle_warehouse(
+        &self,
+        id: Uuid,
+        held: i64,
+        through: &str,
+        problem: &str,
+    ) -> Result<()>;
 
     /// Experiment exposures that happened on the day, in the order of a fixed key.
     async fn exported_exposures(
@@ -48,7 +59,8 @@ pub trait Warehouses: Send + Sync {
 /// What an administrator changes, together with its entry in the log.
 #[async_trait]
 pub trait WarehouseChanges: Send {
-    /// Creates it, or changes the settings and the secret of the one of this kind.
+    /// Creates it, or changes the settings and the secret of the one of this kind. Whoever
+    /// is sending to it loses the right to.
     async fn save_warehouse(&mut self, warehouse: &WarehouseSettings<'_>) -> Result<()>;
 
     /// False when there is none.

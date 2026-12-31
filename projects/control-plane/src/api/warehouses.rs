@@ -61,6 +61,11 @@ fn invalid(field: &str) -> Error {
     Error::Invalid(Message::WarehouseField { field: field.into() })
 }
 
+fn same_account(settings: &str, url: &str, username: &str) -> bool {
+    serde_json::from_str::<Value>(settings)
+        .is_ok_and(|old| old["url"] == url && old["username"] == username)
+}
+
 pub async fn save(
     State(app): State<App>,
     principal: Principal,
@@ -97,7 +102,9 @@ pub async fn save(
             password
         }
         // Never to another address or user than the one it was entered for.
-        (None, Some(before)) if before.settings == settings => before.secret.clone(),
+        (None, Some(before)) if same_account(&before.settings, url.as_str(), &body.username) => {
+            before.secret.clone()
+        }
         _ => return Err(invalid("password")),
     };
     let mut tx = app.db.begin().await?;
