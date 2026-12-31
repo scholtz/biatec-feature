@@ -752,5 +752,17 @@
   "feedback.thanks": "感谢您的反馈",
   "feedback.done": "标记为已处理",
   "feedback.reopen": "重新打开",
-  "feedback.none": "暂无反馈。"
+  "feedback.none": "暂无反馈。",
+  "export.title": "数据导出",
+  "export.hint": "每个结束的日期（UTC），实验曝光、指标事件和评估次数会发送到您的数据仓库。",
+  "export.tables": "请先按文档创建这些表：",
+  "export.through": "已发送至 {date}。",
+  "export.database": "数据库",
+  "export.unchanged": "保持不变",
+  "export.test": "测试连接",
+  "export.works": "连接正常",
+  "export.stop": "停止发送",
+  "export.confirmStop": "停止向此数据仓库发送数据？其设置将被删除。",
+  "action.warehouse.save": "数据导出已保存",
+  "action.warehouse.delete": "数据导出已删除"
 }

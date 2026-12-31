@@ -30,7 +30,13 @@ jobs:
         env: { ACCEPT_EULA: "Y", MSSQL_PID: Developer, MSSQL_SA_PASSWORD: Continuous-1 }
         ports: ["1433:1433"]
         options: --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S 127.0.0.1 -U sa -P Continuous-1 -Q 'select 1'" --health-interval 2s --health-retries 60
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env: { CLICKHOUSE_USER: biatec, CLICKHOUSE_PASSWORD: test-only-password }
+        ports: ["8123:8123"]
+        options: --health-cmd "wget -q --spider http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 60
     env:
+      CLICKHOUSE_URL: http://127.0.0.1:8123
       DATABASE_URL: postgres://postgres:ci@127.0.0.1/postgres
       MYSQL_URL: mysql://root:ci@127.0.0.1/mysql
       MSSQL_URL: mssql://sa:Continuous-1@127.0.0.1/master?trustServerCertificate=true

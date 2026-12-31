@@ -15,14 +15,15 @@ use biatec_control_plane::change::AuditEntry;
 use biatec_control_plane::config::{AuthConfig, Config, IdClaim, ScimConfig};
 use biatec_control_plane::db::{
     EdgeStatus, NewMetric, NewRequest, NewSnapshot, NewTemplate, NewUsage, Published,
-    UserToProvision,
+    UserToProvision, WarehouseRecord,
 };
 use biatec_control_plane::error::Error;
 use biatec_control_plane::grpc::SyncApi;
 use biatec_control_plane::hub::Hub;
 use biatec_control_plane::schedule::Scheduler;
+use biatec_control_plane::warehouse::{Connect, Exporter, Table, Warehouse, WarehouseError};
 use biatec_control_plane::webhooks::{
-    Answer, Category, Message as Delivery, Post, Problem, Sender,
+    Answer, Category, Message as Delivery, Post, Problem, Sender, Targets,
 };
 use biatec_control_plane::{App, api, auth, internal, setup};
 use biatec_engine::FlagSet;
@@ -104,6 +105,9 @@ impl Test {
             turns: Default::default(),
             clock: Arc::new(SystemClock),
             webhook_targets: config.webhook_targets,
+            warehouses: Arc::new(biatec_control_plane::warehouse::Http {
+                targets: config.webhook_targets,
+            }),
             billing: None,
         };
         let test = Self { direct, mail, router: api::router(app.clone()), app, _own: own };
@@ -1969,6 +1973,9 @@ fn body_of(method: &str, path: &str) -> Value {
         ("patch", "/webhooks/{id}") => json!({"enabled": false}),
         ("patch", "/all-feedback/{id}") => json!({"status": "done"}),
         ("post", "/feedback") => json!({"message": "hello"}),
+        ("put", "/warehouses/{kind}") => {
+            json!({"url": "https://example.com", "database": "d", "username": "u", "password": "p"})
+        }
         ("post", "/invitations/accept") => json!({"invitation": "bfi_wrong"}),
         ("post", "/organizations") => json!({"key": "acme", "name": "x"}),
         ("patch", "/all-organizations/{organization}") => json!({"blocked": true}),
@@ -3516,6 +3523,198 @@ async fn feedback_reaches_the_operator() {
     let all = test.ok(&operator, "GET", "/all-feedback", none).await;
     let last = all.as_array().unwrap().last().unwrap();
     assert_eq!((&last["id"], &last["status"]), (&first["id"], &json!("done")));
+}
+
+/// Keeps what would be sent.
+#[derive(Default)]
+struct Sent {
+    rows: std::sync::Mutex<Vec<(Table, String, Value)>>,
+    refuse: std::sync::atomic::AtomicBool,
+}
+
+struct FakeWarehouse(Arc<Sent>);
+
+#[async_trait]
+impl Warehouse for FakeWarehouse {
+    async fn check(&self) -> Result<(), WarehouseError> {
+        Ok(())
+    }
+
+    async fn insert(
+        &self,
+        table: Table,
+        token: &str,
+        rows: &[Value],
+    ) -> Result<(), WarehouseError> {
+        if self.0.refuse.load(Ordering::SeqCst) {
+            return Err(WarehouseError::Refused(403));
+        }
+        let mut sent = self.0.rows.lock().unwrap();
+        sent.extend(rows.iter().map(|row| (table, token.to_owned(), row.clone())));
+        Ok(())
+    }
+}
+
+struct Fake(Arc<Sent>);
+
+impl Connect for Fake {
+    fn open(&self, _: &WarehouseRecord) -> Result<Box<dyn Warehouse>, WarehouseError> {
+        Ok(Box::new(FakeWarehouse(self.0.clone())))
+    }
+}
+
+/// Each finished day is sent once, and only the organization's own data. The secret never
+/// comes out. With `CLICKHOUSE_URL` also to a real ClickHouse, with the tables of the docs.
+#[tokio::test]
+async fn the_data_of_a_day_reaches_the_warehouse() {
+    let (mut test, operator) = Test::new().await;
+    test.app.webhook_targets = Targets { private: true };
+    test.app.warehouses =
+        Arc::new(biatec_control_plane::warehouse::Http { targets: test.app.webhook_targets });
+    test.router = api::router(test.app.clone());
+    test.ok(&operator, "POST", "/projects", json!({"key": "web", "name": "Web"})).await;
+    furnish(&test, &operator, "web").await;
+    let start = "/projects/web/experiments/secret-experiment/start";
+    test.ok(&operator, "POST", start, json!({})).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let key = json!({"environment": "development", "name": "edge"});
+    let key = test.ok(&operator, "POST", "/edge-keys", key).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let now = SystemClock.unix_ms();
+    let mut batch =
+        ReportEventsRequest { batch_id: uuid::Uuid::new_v4().to_string(), ..Default::default() };
+    batch.exposures.push(Exposure {
+        experiment_id: test.experiment(&operator, "web").await,
+        unit: "u1".into(),
+        variant: "on".into(),
+        timestamp_ms: now,
+    });
+    for project in ["web", "acme.web"] {
+        batch.metrics.push(MetricEvent {
+            project: project.into(),
+            name: "buy".into(),
+            unit: format!("unit of {project}"),
+            value: 2.5,
+            timestamp_ms: now,
+        });
+    }
+    batch.evaluations.push(EvaluationCount {
+        project: "web".into(),
+        flag_key: "secret-flag".into(),
+        variant: "on".into(),
+        count: 7,
+    });
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
+
+    let address = std::env::var("CLICKHOUSE_URL").ok();
+    let url = address.clone().unwrap_or_else(|| "http://127.0.0.1:8123".into());
+    let settings = json!({"url": url, "database": "default", "username": "biatec",
+        "password": "test-only-password"});
+    let none = json!({});
+    let path = "/warehouses/clickhouse";
+    test.ok(&operator, "PUT", path, settings.clone()).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["settings"]["username"], "biatec");
+    assert!(!listed.to_string().contains("test-only-password"), "{listed}");
+    // Without the password it stays, but never for another address or user.
+    let mut kept = settings.clone();
+    kept.as_object_mut().unwrap().remove("password");
+    test.ok(&operator, "PUT", path, kept.clone()).await;
+    kept["username"] = "other".into();
+    test.fails(&operator, "PUT", path, kept, "invalid").await;
+    // Others than the operator reach only public addresses, with TLS.
+    test.fails(&acme, "PUT", path, settings, "invalid").await;
+    assert_eq!(test.ok(&acme, "GET", "/warehouses", none.clone()).await, json!([]));
+    test.fails(&acme, "POST", "/warehouses/clickhouse/test", none.clone(), "not_found").await;
+    test.fails(&acme, "DELETE", path, none.clone(), "not_found").await;
+
+    // Today is not finished: nothing of it is sent.
+    let sent = Arc::new(Sent::default());
+    let exporter = |connect: Arc<dyn Connect>, days: i64| Exporter {
+        db: test.app.db.clone(),
+        connect,
+        clock: Arc::new(At((now / 86_400_000 + days) * 86_400_000 + 7_200_000)),
+    };
+    let fake = || Arc::new(Fake(sent.clone()));
+    exporter(fake(), 0).export().await.unwrap();
+    assert!(sent.rows.lock().unwrap().is_empty());
+    // A refusal is noted, and the day is sent the next time.
+    sent.refuse.store(true, Ordering::SeqCst);
+    exporter(fake(), 1).export().await.unwrap();
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert!(listed[0]["problem"].as_str().unwrap().contains("403"), "{listed}");
+    sent.refuse.store(false, Ordering::SeqCst);
+    exporter(fake(), 1).export().await.unwrap();
+    exporter(fake(), 1).export().await.unwrap();
+    let rows = sent.rows.lock().unwrap().clone();
+    let of = |table: Table| {
+        rows.iter().filter(|r| r.0 == table).map(|r| r.2.clone()).collect::<Vec<_>>()
+    };
+    let exposures = of(Table::Exposures);
+    assert_eq!(exposures.len(), 1, "{rows:?}");
+    assert_eq!(
+        (&exposures[0]["experiment"], &exposures[0]["flag"], &exposures[0]["variant"]),
+        (&json!("secret-experiment"), &json!("secret-flag"), &json!("on"))
+    );
+    let events = of(Table::Events);
+    assert_eq!(events.len(), 1, "{rows:?}");
+    assert_eq!((&events[0]["unit"], &events[0]["value"]), (&json!("unit of web"), &json!(2.5)));
+    assert_eq!(of(Table::Evaluations)[0]["count"], 7);
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["problem"], "");
+
+    if address.is_some() {
+        // As the program does when it starts.
+        let _ = biatec_control_plane::tls_provider().install_default();
+        let server = reqwest::Client::new();
+        let run = async |query: &str| {
+            let request = server
+                .post(&url)
+                .header("X-ClickHouse-User", "biatec")
+                .header("X-ClickHouse-Key", "test-only-password")
+                .body(query.to_owned());
+            let answer = request.send().await.unwrap();
+            let ok = answer.status().is_success();
+            let text = answer.text().await.unwrap();
+            assert!(ok, "{query}: {text}");
+            text.trim().to_owned()
+        };
+        for table in Table::ALL {
+            run(&format!("DROP TABLE IF EXISTS {}", table.name())).await;
+        }
+        let test_path = "/warehouses/clickhouse/test";
+        test.fails(&operator, "POST", test_path, none.clone(), "conflict").await;
+        let ddl = include_str!("../../../docs/warehouses/clickhouse.sql");
+        let ddl: String =
+            ddl.lines().filter(|l| !l.starts_with("--")).collect::<Vec<_>>().join("\n");
+        for statement in ddl.split(';').filter(|s| !s.trim().is_empty()) {
+            run(statement).await;
+        }
+        test.ok(&operator, "POST", test_path, none.clone()).await;
+        let real = || {
+            Arc::new(biatec_control_plane::warehouse::Http { targets: Targets { private: true } })
+        };
+        // Entered again it starts anew, and the same batches arrive twice.
+        for _ in 0..2 {
+            test.ok(&operator, "DELETE", path, none.clone()).await;
+            let again = json!({"url": url, "database": "default", "username": "biatec",
+                "password": "test-only-password"});
+            test.ok(&operator, "PUT", path, again).await;
+            exporter(real(), 1).export().await.unwrap();
+            let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+            assert_eq!(listed[0]["problem"], "", "{listed}");
+        }
+        let count = "SELECT count() FROM biatec_events WHERE unit = 'unit of web' AND value = 2.5";
+        assert_eq!(run("SELECT count() FROM biatec_exposures").await, "1");
+        assert_eq!(run("SELECT sum(count) FROM biatec_evaluations").await, "7");
+        assert_eq!(run(count).await, "1");
+    }
+    test.ok(&operator, "DELETE", path, none.clone()).await;
+    test.fails(&operator, "DELETE", path, none, "not_found").await;
 }
 
 /// The hosted service stores a limited number of events for each project.

@@ -133,6 +133,8 @@ messages! {
     DailyLimitReached { limit },
     MonthlyOrganizationsReached { limit },
     FeedbackInvalid,
+    WarehouseField { field },
+    WarehouseFailed { problem },
     FeedbackLimit { limit },
     NotInOrganization,
     WebhookUrlInvalid,

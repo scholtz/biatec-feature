@@ -1,0 +1,108 @@
+//! ClickHouse over its HTTP interface. The statements are those of ClickHouse, which is the
+//! customer's, not the storage of this program.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use reqwest::header::CONTENT_LENGTH;
+use reqwest::{Client, Url, redirect};
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::{Table, Warehouse, WarehouseError};
+use crate::db::WarehouseRecord;
+use crate::webhooks::{Public, Targets};
+
+#[derive(Deserialize)]
+struct Settings {
+    url: String,
+    database: String,
+    username: String,
+}
+
+pub struct ClickHouse {
+    client: Client,
+    url: Url,
+    database: String,
+    username: String,
+    password: String,
+}
+
+impl ClickHouse {
+    pub fn open(targets: Targets, warehouse: &WarehouseRecord) -> Result<Self, WarehouseError> {
+        let settings: Settings =
+            serde_json::from_str(&warehouse.settings).map_err(|_| WarehouseError::Settings)?;
+        let url = targets
+            .check(&warehouse.organization, &settings.url)
+            .ok_or(WarehouseError::Settings)?;
+        let mut client = Client::builder()
+            .user_agent("Biatec-Feature-Export")
+            .redirect(redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60));
+        if !targets.allows_private(&warehouse.organization) {
+            // A proxy would resolve the names itself.
+            client = client.no_proxy().dns_resolver(Arc::new(Public));
+        }
+        Ok(Self {
+            client: client.build().map_err(|_| WarehouseError::Settings)?,
+            url,
+            database: settings.database,
+            username: settings.username,
+            password: warehouse.secret.clone(),
+        })
+    }
+
+    async fn run(&self, query: &[(&str, &str)], body: String) -> Result<String, WarehouseError> {
+        let request = self
+            .client
+            .post(self.url.clone())
+            .query(&[("database", self.database.as_str())])
+            .query(query)
+            .header("X-ClickHouse-User", &self.username)
+            .header("X-ClickHouse-Key", &self.password)
+            // ClickHouse refuses a request without it, and none is sent for an empty body.
+            .header(CONTENT_LENGTH, body.len())
+            .body(body);
+        let answer = request.send().await.map_err(|_| WarehouseError::Unreachable)?;
+        if !answer.status().is_success() {
+            return Err(WarehouseError::Refused(answer.status().as_u16()));
+        }
+        // Only the answers to the short questions of `check` are read.
+        match answer.content_length() {
+            Some(length) if length > 100 => Ok(String::new()),
+            _ => answer.text().await.map_err(|_| WarehouseError::Unreachable),
+        }
+    }
+}
+
+#[async_trait]
+impl Warehouse for ClickHouse {
+    async fn check(&self) -> Result<(), WarehouseError> {
+        for table in Table::ALL {
+            let query = format!("EXISTS TABLE {}", table.name());
+            if self.run(&[("query", &query)], String::new()).await?.trim() != "1" {
+                return Err(WarehouseError::MissingTable(table.name()));
+            }
+        }
+        Ok(())
+    }
+
+    async fn insert(
+        &self,
+        table: Table,
+        token: &str,
+        rows: &[Value],
+    ) -> Result<(), WarehouseError> {
+        let query = format!("INSERT INTO {} FORMAT JSONEachRow", table.name());
+        let body = rows.iter().map(|row| format!("{row}\n")).collect();
+        let parameters = [
+            ("query", query.as_str()),
+            // Times such as 2027-01-31T12:00:00+00:00.
+            ("date_time_input_format", "best_effort"),
+            ("insert_deduplication_token", token),
+        ];
+        self.run(&parameters, body).await.map(drop)
+    }
+}

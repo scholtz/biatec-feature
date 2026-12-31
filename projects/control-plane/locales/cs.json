@@ -128,5 +128,7 @@
   "InvoiceClosed": "tato faktura je již uhrazená nebo opravená, nebo je to dobropis",
   "ScheduleAuthorLostRight": "autor změny ji už nesmí provést",
   "FeedbackInvalid": "zpráva má 1 až 2000 znaků",
-  "FeedbackLimit": "za 24 hodin můžete poslat {limit} zpráv"
+  "FeedbackLimit": "za 24 hodin můžete poslat {limit} zpráv",
+  "WarehouseField": "pole {field} není platné",
+  "WarehouseFailed": "datový sklad nefunguje: {problem}"
 }

@@ -16,6 +16,7 @@ use biatec_control_plane::{
     internal, logging, mail,
     schedule::Scheduler,
     setup,
+    warehouse::{self, Exporter},
     webhooks::{Http, Post},
 };
 use biatec_proto::MAX_MESSAGE_BYTES;
@@ -81,6 +82,7 @@ async fn main() -> Result<()> {
         turns: Default::default(),
         clock,
         webhook_targets: config.webhook_targets,
+        warehouses: Arc::new(warehouse::Http { targets: config.webhook_targets }),
         mailer: mail::build(config.mail).context("MAIL_PROVIDER")?,
         billing: config.billing.map(Arc::new),
     };
@@ -101,6 +103,9 @@ async fn main() -> Result<()> {
         offline: Default::default(),
     };
     background.spawn(Arc::new(watcher).run());
+    let exporter =
+        Exporter { db: db.clone(), connect: app.warehouses.clone(), clock: app.clock.clone() };
+    background.spawn(Arc::new(exporter).run());
     let stop = shutdown_signal();
     let serve = |name: &'static str, addr, router: Router| {
         let stop = stop.clone();

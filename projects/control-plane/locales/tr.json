@@ -128,5 +128,7 @@
   "InvoiceClosed": "bu fatura zaten ödenmiş veya düzeltilmiş ya da bir alacak dekontu",
   "ScheduleAuthorLostRight": "değişikliği planlayan artık onu yapma yetkisine sahip değil",
   "FeedbackInvalid": "bir mesaj 1 ile 2000 karakter arasındadır",
-  "FeedbackLimit": "24 saat içinde {limit} mesaj gönderebilirsiniz"
+  "FeedbackLimit": "24 saat içinde {limit} mesaj gönderebilirsiniz",
+  "WarehouseField": "{field} alanı geçerli değil",
+  "WarehouseFailed": "veri ambarı çalışmıyor: {problem}"
 }

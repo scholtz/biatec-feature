@@ -762,5 +762,17 @@
   "feedback.thanks": "Dziękujemy za opinię",
   "feedback.done": "Oznacz jako załatwione",
   "feedback.reopen": "Otwórz ponownie",
-  "feedback.none": "Nie ma jeszcze opinii."
+  "feedback.none": "Nie ma jeszcze opinii.",
+  "export.title": "Eksport danych",
+  "export.hint": "Za każdy zakończony dzień (UTC) do Twojej hurtowni danych wysyłane są ekspozycje eksperymentów, zdarzenia metryk i liczby ewaluacji.",
+  "export.tables": "Najpierw utwórz te tabele zgodnie z dokumentacją:",
+  "export.through": "Wysłano do {date}.",
+  "export.database": "Baza danych",
+  "export.unchanged": "Bez zmian",
+  "export.test": "Sprawdź połączenie",
+  "export.works": "Połączenie działa",
+  "export.stop": "Zakończ wysyłanie",
+  "export.confirmStop": "Zakończyć wysyłanie danych do tej hurtowni? Jej ustawienia zostaną usunięte.",
+  "action.warehouse.save": "Zapisano eksport danych",
+  "action.warehouse.delete": "Usunięto eksport danych"
 }

@@ -1,0 +1,108 @@
+use async_trait::async_trait;
+use uuid::Uuid;
+
+use super::{Postgres, Session};
+use crate::db::{
+    ExportedEvaluation, ExportedEvent, ExportedExposure, Result, WarehouseChanges, WarehouseRecord,
+    WarehouseSettings, Warehouses,
+};
+
+#[async_trait]
+impl Warehouses for Postgres {
+    async fn warehouses(&self) -> Result<Vec<WarehouseRecord>> {
+        let rows = sqlx::query_as(
+            "select id, organization, kind, settings, secret, exported_through, problem
+             from warehouses order by organization, kind",
+        );
+        Ok(rows.fetch_all(&self.pool).await?)
+    }
+
+    async fn claim_warehouse(&self, id: Uuid, now: i64, until: i64) -> Result<bool> {
+        let claim = sqlx::query(
+            "update warehouses set lease_until = $1 where id = $2 and lease_until <= $3",
+        );
+        Ok(claim.bind(until).bind(id).bind(now).execute(&self.pool).await?.rows_affected() == 1)
+    }
+
+    async fn settle_warehouse(&self, id: Uuid, through: &str, problem: &str) -> Result<()> {
+        let update = sqlx::query(
+            "update warehouses set exported_through = $1, problem = $2, lease_until = 0
+             where id = $3",
+        );
+        update.bind(through).bind(problem).bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    async fn exported_exposures(
+        &self,
+        organization: &str,
+        day: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<ExportedExposure>> {
+        let rows = sqlx::query_as(
+            "select e.project, e.environment, e.key as experiment, e.flag, x.unit, x.variant, x.multiple,
+                 x.first_at as at
+             from exposures x
+             join experiments e on e.id = x.experiment
+             join projects p on p.key = e.project
+             where p.organization = $1 and x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
+             order by x.experiment, x.unit limit $4 offset $3",
+        );
+        Ok(rows.bind(organization).bind(day).bind(offset).bind(limit).fetch_all(&self.pool).await?)
+    }
+
+    async fn exported_events(
+        &self,
+        organization: &str,
+        day: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<ExportedEvent>> {
+        let rows = sqlx::query_as(
+            "select m.project, m.environment, m.name, m.unit, m.value, m.at
+             from metric_events m
+             join projects p on p.key = m.project
+             where p.organization = $1 and m.at >= ($2::date)::timestamp at time zone 'UTC' and m.at < ($2::date + 1)::timestamp at time zone 'UTC'
+             order by m.project, m.environment, m.name, m.unit, m.at, m.value limit $4 offset $3",
+        );
+        Ok(rows.bind(organization).bind(day).bind(offset).bind(limit).fetch_all(&self.pool).await?)
+    }
+
+    async fn exported_evaluations(
+        &self,
+        organization: &str,
+        day: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<ExportedEvaluation>> {
+        let rows = sqlx::query_as(
+            "select u.project, u.environment, u.flag, u.variant, u.day::text as day, u.count
+             from usage u
+             join projects p on p.key = u.project
+             where p.organization = $1 and u.day = $2::date
+             order by u.project, u.environment, u.flag, u.variant limit $4 offset $3",
+        );
+        Ok(rows.bind(organization).bind(day).bind(offset).bind(limit).fetch_all(&self.pool).await?)
+    }
+}
+
+#[async_trait]
+impl WarehouseChanges for Session {
+    async fn save_warehouse(&mut self, warehouse: &WarehouseSettings<'_>) -> Result<()> {
+        let insert = sqlx::query(
+            "insert into warehouses (id, organization, kind, settings, secret)
+             values ($1, $2, $3, $4, $5)
+             on conflict (organization, kind) do update set settings = excluded.settings,
+                 secret = excluded.secret, problem = ''",
+        );
+        let insert = insert.bind(warehouse.id).bind(warehouse.organization).bind(warehouse.kind);
+        insert.bind(warehouse.settings).bind(warehouse.secret).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    async fn delete_warehouse(&mut self, organization: &str, kind: &str) -> Result<bool> {
+        let delete = sqlx::query("delete from warehouses where organization = $1 and kind = $2");
+        Ok(delete.bind(organization).bind(kind).execute(&mut *self.0).await?.rows_affected() > 0)
+    }
+}

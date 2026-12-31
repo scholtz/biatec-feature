@@ -40,6 +40,7 @@ mod schedules;
 mod snapshots;
 mod telemetry;
 mod timestamp;
+mod warehouses;
 mod webhooks;
 
 use std::sync::Arc;
@@ -96,6 +97,10 @@ pub use telemetry::{
     EdgeStatus, NewExposure, NewMetric, NewRequests, NewUsage, Report, RunningExperiment, Telemetry,
 };
 pub use timestamp::Timestamp;
+pub use warehouses::{
+    ExportedEvaluation, ExportedEvent, ExportedExposure, WarehouseChanges, WarehouseRecord,
+    WarehouseSettings, Warehouses,
+};
 pub use webhooks::{
     Attempt, Claim, DeliveryRecord, NewDelivery, NewWebhook, Outbox, Subscribers, Subscription,
     Terms, WebhookRecord, WebhookSettings, Webhooks,
@@ -119,6 +124,7 @@ pub trait Database:
     + ProvisionedGroups
     + Snapshots
     + Telemetry
+    + Warehouses
 {
     /// Brings the schema to the state that this version needs. It only adds things, so
     /// that the previous version still works and a rollback is possible.
@@ -157,6 +163,7 @@ pub trait Transaction:
     + Publishing
     + Results
     + Schedules
+    + WarehouseChanges
     + Webhooks
 {
     /// `undo` returns to this point. A later call replaces it.

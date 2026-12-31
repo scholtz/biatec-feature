@@ -325,6 +325,14 @@ A new alert is listed under **Oversight** until and after somebody acknowledges 
 
 Where others sign up (`SIGN_UP=true`), signed-in people send **feedback** from the GUI: up to 2,000 characters and 5 messages in 24 hours. The operator reads it under Oversight, as plain text, and marks it done; it is deleted after 400 days.
 
+### 4.17 Data warehouses
+
+An administrator of an organization (`organization_manage`) can have its data sent to a warehouse, under **Data export** or `/warehouses`. So far **ClickHouse**, over its HTTP interface; the customer creates the [three tables](warehouses/clickhouse.sql) first.
+
+- **What and when**: for each finished UTC day, from one hour after midnight: experiment exposures, metric events, and evaluation counts, in batches of 500. A new destination starts with the last finished day. Events that arrive later than that are not sent. At most 30 missed days are sent at once; exposures and events are kept for 90 days.
+- **Delivery**: a day that fails is noted and sent again in the next round. A batch has the same token each time, which ClickHouse uses to leave out what it has; without new data in between, nothing arrives twice. The unit is the hashed targeting key, as stored.
+- **Safety**: the address is checked like that of a webhook: `https://` and public addresses, except for the operator's own organization with `WEBHOOK_PRIVATE_NETWORK`. The password is stored, as it signs in, is never returned, and has to be entered again when the address or user changes. Blocked organizations send nothing.
+
 ### 4.15 Billing
 
 The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.

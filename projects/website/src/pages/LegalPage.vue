@@ -101,6 +101,7 @@ const privacy = [
   'For the data that your applications send to the service, you decide about purpose and means. You are the controller of it, and we [process it for you](/terms#processing).',
   '- The evaluation context of a request is used to calculate the answer and is not stored.',
   '- We count how often each variant was served, without any person.',
+  '- If an administrator of your organization sets up data export, we send the data of experiments and the counts of evaluations to the data warehouse that they name, on their instruction.',
   '- For experiments, we store the targeting key, the variant and the metrics that you send. Send a random identifier as the targeting key, not a name or an e-mail address.',
   '## {#time} How long',
   '- Data of experiments: 90 days. Counts of evaluations: 400 days.',

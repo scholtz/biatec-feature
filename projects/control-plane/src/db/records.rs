@@ -109,6 +109,10 @@ macro_rules! records {
             ExposureRow { unit, variant, multiple, first_at };
             VariantTotals { variant, units, sum, sum_of_squares, sum_before, sum_of_squares_before,
                 sum_of_products, covered };
+            WarehouseRecord { id, organization, kind, settings, secret, exported_through, problem };
+            ExportedExposure { project, environment, experiment, flag, unit, variant, multiple, at };
+            ExportedEvent { project, environment, name, unit, value, at };
+            ExportedEvaluation { project, environment, flag, variant, day, count };
             WebhookRecord { id, name, url, enabled, failing_since, created_by, created_at }
                 lists { events, projects };
         }

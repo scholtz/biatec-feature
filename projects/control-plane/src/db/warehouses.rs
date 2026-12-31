@@ -1,0 +1,110 @@
+use async_trait::async_trait;
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::{Result, Timestamp};
+
+/// The data warehouses of organizations, and what is sent to them.
+#[async_trait]
+pub trait Warehouses: Send + Sync {
+    /// By organization and kind.
+    async fn warehouses(&self) -> Result<Vec<WarehouseRecord>>;
+
+    /// Takes the right to send until `until`. False while another has it.
+    async fn claim_warehouse(&self, id: Uuid, now: i64, until: i64) -> Result<bool>;
+
+    /// The day up to which everything is sent, and what went wrong last, else empty. Also
+    /// gives back the right to send.
+    async fn settle_warehouse(&self, id: Uuid, through: &str, problem: &str) -> Result<()>;
+
+    /// Experiment exposures that happened on the day, in the order of a fixed key.
+    async fn exported_exposures(
+        &self,
+        organization: &str,
+        day: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<ExportedExposure>>;
+
+    /// Metric events of the day, likewise.
+    async fn exported_events(
+        &self,
+        organization: &str,
+        day: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<ExportedEvent>>;
+
+    /// Counts of evaluations of the day, likewise.
+    async fn exported_evaluations(
+        &self,
+        organization: &str,
+        day: &str,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<ExportedEvaluation>>;
+}
+
+/// What an administrator changes, together with its entry in the log.
+#[async_trait]
+pub trait WarehouseChanges: Send {
+    /// Creates it, or changes the settings and the secret of the one of this kind.
+    async fn save_warehouse(&mut self, warehouse: &WarehouseSettings<'_>) -> Result<()>;
+
+    /// False when there is none.
+    async fn delete_warehouse(&mut self, organization: &str, kind: &str) -> Result<bool>;
+}
+
+#[derive(Debug)]
+pub struct WarehouseSettings<'a> {
+    pub id: Uuid,
+    pub organization: &'a str,
+    pub kind: &'a str,
+    /// JSON without secrets.
+    pub settings: &'a str,
+    pub secret: &'a str,
+}
+
+#[derive(Debug, Clone)]
+pub struct WarehouseRecord {
+    pub id: Uuid,
+    pub organization: String,
+    pub kind: String,
+    pub settings: String,
+    pub secret: String,
+    pub exported_through: String,
+    pub problem: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportedExposure {
+    pub project: String,
+    pub environment: String,
+    pub experiment: String,
+    pub flag: String,
+    pub unit: String,
+    pub variant: String,
+    /// The unit has also seen another variant.
+    pub multiple: bool,
+    pub at: Timestamp,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportedEvent {
+    pub project: String,
+    pub environment: String,
+    pub name: String,
+    pub unit: String,
+    pub value: f64,
+    pub at: Timestamp,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportedEvaluation {
+    pub project: String,
+    pub environment: String,
+    pub flag: String,
+    pub variant: String,
+    pub day: String,
+    pub count: i64,
+}

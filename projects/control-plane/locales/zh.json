@@ -128,5 +128,7 @@
   "InvoiceClosed": "该发票已支付或已更正,或者它是贷记单",
   "ScheduleAuthorLostRight": "该变更的作者已无权进行此变更",
   "FeedbackInvalid": "留言长度为 1 至 2000 个字符",
-  "FeedbackLimit": "24 小时内最多发送 {limit} 条留言"
+  "FeedbackLimit": "24 小时内最多发送 {limit} 条留言",
+  "WarehouseField": "字段 {field} 无效",
+  "WarehouseFailed": "数据仓库无法使用：{problem}"
 }

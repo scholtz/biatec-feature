@@ -128,5 +128,7 @@
   "InvoiceClosed": "esta factura ya está pagada o corregida, o es una nota de crédito",
   "ScheduleAuthorLostRight": "el autor del cambio ya no puede hacerlo",
   "FeedbackInvalid": "un mensaje tiene de 1 a 2000 caracteres",
-  "FeedbackLimit": "puede enviar {limit} mensajes en 24 horas"
+  "FeedbackLimit": "puede enviar {limit} mensajes en 24 horas",
+  "WarehouseField": "el campo {field} no es válido",
+  "WarehouseFailed": "el almacén de datos no funciona: {problem}"
 }

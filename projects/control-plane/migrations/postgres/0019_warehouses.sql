@@ -1,0 +1,15 @@
+-- Data warehouses that an organization sends its data to. The secret has to be readable, as
+-- it signs in there.
+create table warehouses (
+    id uuid primary key,
+    organization text not null references organizations on delete cascade,
+    kind text not null,
+    settings text not null,
+    secret text not null,
+    -- The last day that was sent, such as 2027-01-31. Empty before the first.
+    exported_through text not null default '',
+    problem text not null default '',
+    -- Unix time until which one replica is sending.
+    lease_until bigint not null default 0,
+    unique (organization, kind)
+);

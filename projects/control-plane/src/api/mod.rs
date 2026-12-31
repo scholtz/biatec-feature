@@ -20,6 +20,7 @@ mod schedules;
 pub mod scim;
 mod sign_in;
 mod usage;
+mod warehouses;
 mod webhooks;
 
 use std::sync::Arc;
@@ -195,6 +196,13 @@ routes! {
         "What people told, those not done first. For the operator";
     patch "/all-feedback/{id}" feedback::change, private,
         "Set whether feedback is done. For the operator", feedback::FeedbackChange;
+    get "/warehouses" warehouses::list, private,
+        "Data warehouses that the organization sends its data to";
+    put "/warehouses/{kind}" warehouses::save, private,
+        "Enter or change a data warehouse. Kinds: clickhouse", warehouses::NewWarehouse;
+    delete "/warehouses/{kind}" warehouses::delete, private, "Stop sending to a data warehouse";
+    post "/warehouses/{kind}/test" warehouses::test, private,
+        "Sign in to the warehouse and look for the tables";
     get "/operator/alerts" operator::alerts, private,
         "What needs attention, those that nobody acknowledged first. For the operator";
     post "/operator/alerts/{id}/acknowledge" operator::acknowledge, private,

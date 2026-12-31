@@ -128,5 +128,7 @@
   "InvoiceClosed": "this invoice is paid or corrected already, or is a credit note",
   "ScheduleAuthorLostRight": "the author of the change may no longer make it",
   "FeedbackInvalid": "a message has 1 to 2000 characters",
-  "FeedbackLimit": "you can send {limit} messages in 24 hours"
+  "FeedbackLimit": "you can send {limit} messages in 24 hours",
+  "WarehouseField": "the field {field} is not valid",
+  "WarehouseFailed": "the warehouse does not work: {problem}"
 }

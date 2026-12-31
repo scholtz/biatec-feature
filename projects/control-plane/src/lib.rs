@@ -22,6 +22,7 @@ pub mod schedule;
 pub mod scim;
 pub mod setup;
 pub mod stats;
+pub mod warehouse;
 pub mod webhooks;
 
 use std::sync::Arc;
@@ -40,6 +41,7 @@ pub struct App {
     pub clock: Arc<dyn Clock>,
     pub webhook_targets: webhooks::Targets,
     pub mailer: Arc<dyn mail::Mailer>,
+    pub warehouses: Arc<dyn warehouse::Connect>,
     /// `None` when the service is free, as on a self-hosted installation.
     pub billing: Option<Arc<billing::Settings>>,
 }

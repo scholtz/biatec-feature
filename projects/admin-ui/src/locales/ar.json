@@ -777,5 +777,17 @@
   "feedback.thanks": "شكرًا على ملاحظاتك",
   "feedback.done": "وضع علامة منجز",
   "feedback.reopen": "إعادة الفتح",
-  "feedback.none": "لا توجد ملاحظات بعد."
+  "feedback.none": "لا توجد ملاحظات بعد.",
+  "export.title": "تصدير البيانات",
+  "export.hint": "في نهاية كل يوم (UTC) تُرسل حالات التعرض للتجارب وأحداث المقاييس وأعداد التقييمات إلى مستودع بياناتك.",
+  "export.tables": "أنشئ هذه الجداول أولًا، كما يوضح التوثيق:",
+  "export.through": "تم الإرسال حتى {date}.",
+  "export.database": "قاعدة البيانات",
+  "export.unchanged": "دون تغيير",
+  "export.test": "اختبار الاتصال",
+  "export.works": "الاتصال يعمل",
+  "export.stop": "إيقاف الإرسال",
+  "export.confirmStop": "هل تريد إيقاف إرسال البيانات إلى هذا المستودع؟ ستُزال إعداداته.",
+  "action.warehouse.save": "تم حفظ تصدير البيانات",
+  "action.warehouse.delete": "تمت إزالة تصدير البيانات"
 }

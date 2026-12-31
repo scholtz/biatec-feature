@@ -17,6 +17,7 @@ export const router = createRouter({
     { path: '/usage', component: () => import('./views/UsageView.vue') },
     { path: '/audit', component: () => import('./views/AuditView.vue') },
     { path: '/oversight', component: () => import('./views/OversightView.vue') },
+    { path: '/export', component: () => import('./views/ExportView.vue') },
     { path: '/billing', component: () => import('./views/BillingView.vue') },
     { path: '/billing/invoices/:id', props: true, component: () => import('./views/InvoiceView.vue') },
     {
