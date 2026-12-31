@@ -21,7 +21,7 @@ docker logs biatec-feature
 
 **HTTPS.** The container speaks plain HTTP. Do not open it to a network that you do not trust without a proxy that adds TLS in front of both ports. Behind HTTPS, set `COOKIE_SECURE=true`: it is `false` here, so that the sign-in works over HTTP. Set `PUBLIC_EDGE_URL` to the address at which applications reach port 8016, which the examples in the GUI show.
 
-**Environment.** One edge serves one environment, `development` unless you set `EDGE_ENVIRONMENT` at the first start, for example to `production`. Production is protected: a change there needs the approval of a second person, or you turn the protection off under *Environments*. Later, the edge changes its environment only with a key that you create under *Environments* and pass as `EDGE_KEY`, together with `EDGE_ENVIRONMENT`.
+**Environment.** One edge serves one environment, `development` unless you set `EDGE_ENVIRONMENT` at the first start, for example to `production` or `staging`; only these three exist at the first start. Production is protected: a change there needs the approval of a second person, or you turn the protection off under *Environments*. Later, the edge changes its environment only with a key that you create under *Environments* and pass as `EDGE_KEY`, together with `EDGE_ENVIRONMENT`.
 
 The variables of the control plane work as in the chart, for example for [sign-in](#sign-in), [e-mail](#e-mail), `SIGNING_KEY` and `PUBLIC_URL`; `DATABASE_URL` is set by the image. `FLAGD_ADDR=0.0.0.0:8013` with `-p 8013:8013` adds the flagd protocol, [which has no authentication](#access-to-flagd-ports).
 
