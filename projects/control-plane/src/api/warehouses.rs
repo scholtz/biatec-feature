@@ -100,6 +100,11 @@ pub async fn save(
     let settings = json!({ "url": url.as_str(), "database": body.database,
         "username": body.username })
     .to_string();
+    // Under the lock, so that a role that is being taken away cannot save, and two changes
+    // follow each other.
+    let mut tx = app.db.begin().await?;
+    limits::lock(&mut *tx, organization, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let before = stored(&app, organization, &kind).await?;
     let secret = match (body.password, &before) {
         (Some(password), _)
@@ -116,8 +121,6 @@ pub async fn save(
     // A new one starts with the last day that is over.
     let yesterday = billing::today(&*app.clock).saturating_sub(time::Duration::days(1));
     let first_day = billing::day(yesterday);
-    let mut tx = app.db.begin().await?;
-    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     let entry = AuditEntry {
         organization: Some(organization),
         actor: &principal.name,
@@ -154,9 +157,10 @@ pub async fn delete(
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     known(&kind)?;
     let organization = principal.organization.as_str();
-    let before = stored(&app, organization, &kind).await?;
     let mut tx = app.db.begin().await?;
+    limits::lock(&mut *tx, organization, None).await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    let before = stored(&app, organization, &kind).await?;
     if !tx.delete_warehouse(organization, &kind).await? {
         return Err(Error::NotFound(Message::ItemNotFound));
     }

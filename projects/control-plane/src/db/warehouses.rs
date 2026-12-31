@@ -16,7 +16,7 @@ pub trait Warehouses: Send + Sync {
 
     /// Saves the day up to which everything is sent, and keeps the right of `holder` until
     /// the later `until`. False when that right is gone: the warehouse was changed or
-    /// deleted, or another has taken it over.
+    /// deleted, its organization is blocked, or another has taken it over.
     async fn hold_warehouse(
         &self,
         id: Uuid,

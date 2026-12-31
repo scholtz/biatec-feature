@@ -42,7 +42,8 @@ impl Warehouses for Postgres {
     ) -> Result<bool> {
         let hold = sqlx::query(
             "update warehouses set exported_through = $1, lease_until = $2
-             where id = $3 and holder = $4",
+             where id = $3 and holder = $4
+                 and organization not in (select key from organizations where blocked)",
         );
         let hold = hold.bind(through).bind(until).bind(id).bind(holder);
         Ok(hold.execute(&self.pool).await?.rows_affected() == 1)

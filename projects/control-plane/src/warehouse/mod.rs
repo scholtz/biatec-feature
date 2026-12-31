@@ -128,7 +128,7 @@ struct Claim {
 
 /// Why sending stopped before all was sent.
 enum Stop {
-    /// The warehouse was changed or deleted, or another sends now.
+    /// The warehouse was changed or deleted, its organization is blocked, or another sends now.
     Revoked,
     Failed(WarehouseError),
 }
@@ -222,7 +222,8 @@ impl Exporter {
         let mut claim = Claim { warehouse, holder, until, through };
         let (problem, failure) = match self.send_days(&mut claim, due).await {
             Ok(()) => (String::new(), None),
-            Err(Ok(Stop::Revoked)) => return Ok(()),
+            // Releases only a right that is still held, as when the organization is blocked.
+            Err(Ok(Stop::Revoked)) => (String::new(), None),
             Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
             Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
         };
@@ -238,10 +239,6 @@ impl Exporter {
         days: Vec<Date>,
     ) -> std::result::Result<(), Result<Stop>> {
         for day in days {
-            let organization = &claim.warehouse.organization;
-            if self.blocked().await.map_err(Err)?.contains(organization) {
-                break;
-            }
             let day = billing::day(day);
             self.send_day(claim, &day).await?;
             claim.through = day;
@@ -259,6 +256,13 @@ impl Exporter {
         for table in Table::ALL {
             let mut offset = 0;
             loop {
+                let organization = &claim.warehouse.organization;
+                let reading = READS.acquire().await;
+                let rows = self.page(organization, table, day, offset).await.map_err(Err)?;
+                drop(reading);
+                if rows.is_empty() {
+                    break;
+                }
                 // Before every request, so that nothing more goes to a warehouse that was
                 // changed or deleted. Also saves the days that are done.
                 let until = (self.clock.unix() + LEASE).max(claim.until + 1);
@@ -268,14 +272,7 @@ impl Exporter {
                     return Err(Ok(Stop::Revoked));
                 }
                 claim.until = until;
-
                 let organization = &claim.warehouse.organization;
-                let reading = READS.acquire().await;
-                let rows = self.page(organization, table, day, offset).await.map_err(Err)?;
-                drop(reading);
-                if rows.is_empty() {
-                    break;
-                }
                 // The same for the same rows, also when the warehouse is deleted and entered
                 // again. Rows that differ, such as late ones, are not taken for the same.
                 let content: String = sha256(Value::from(rows.clone()).to_string()).iter().fold(

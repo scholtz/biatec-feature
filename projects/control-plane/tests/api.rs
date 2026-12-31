@@ -3525,13 +3525,20 @@ async fn feedback_reaches_the_operator() {
     assert_eq!((&last["id"], &last["status"]), (&first["id"], &json!("done")));
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Meanwhile {
+    Changed,
+    Deleted,
+    Blocked,
+}
+
 /// Keeps what would be sent.
 #[derive(Default)]
 struct Sent {
     rows: std::sync::Mutex<Vec<(Table, String, Value)>>,
     refuse: std::sync::atomic::AtomicBool,
     /// What an administrator does while the next request is on its way.
-    meanwhile: std::sync::Mutex<Option<(Arc<dyn Database>, bool)>>,
+    meanwhile: std::sync::Mutex<Option<(Arc<dyn Database>, Meanwhile)>>,
 }
 
 struct FakeWarehouse(Arc<Sent>);
@@ -3552,20 +3559,26 @@ impl Warehouse for FakeWarehouse {
             return Err(WarehouseError::Refused(403));
         }
         let meanwhile = self.0.meanwhile.lock().unwrap().take();
-        if let Some((db, delete)) = meanwhile {
+        if let Some((db, what)) = meanwhile {
             let mut tx = db.begin().await.unwrap();
-            if delete {
-                assert!(tx.delete_warehouse("default", "clickhouse").await.unwrap());
-            } else {
-                let changed = WarehouseSettings {
-                    id: uuid::Uuid::new_v4(),
-                    organization: "default",
-                    kind: "clickhouse",
-                    settings: "{}",
-                    secret: "another",
-                    first_day: "2027-01-01",
-                };
-                tx.save_warehouse(&changed).await.unwrap();
+            match what {
+                Meanwhile::Deleted => {
+                    assert!(tx.delete_warehouse("default", "clickhouse").await.unwrap());
+                }
+                Meanwhile::Blocked => {
+                    assert!(tx.set_blocked("default", true).await.unwrap());
+                }
+                Meanwhile::Changed => {
+                    let changed = WarehouseSettings {
+                        id: uuid::Uuid::new_v4(),
+                        organization: "default",
+                        kind: "clickhouse",
+                        settings: "{}",
+                        secret: "another",
+                        first_day: "2027-01-01",
+                    };
+                    tx.save_warehouse(&changed).await.unwrap();
+                }
             }
             tx.commit().await.unwrap();
         }
@@ -3713,17 +3726,20 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     exporter(fake(), 2).export().await.unwrap();
     assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));
 
-    // Nothing more goes to a warehouse that is changed or deleted meanwhile.
-    for delete in [false, true] {
+    // Nothing more goes to a warehouse that is changed, deleted or blocked meanwhile.
+    for what in [Meanwhile::Changed, Meanwhile::Blocked, Meanwhile::Deleted] {
         test.ok(&operator, "DELETE", path, none.clone()).await;
         test.ok(&operator, "PUT", path, settings_again(&url)).await;
         sent.rows.lock().unwrap().clear();
-        *sent.meanwhile.lock().unwrap() = Some((test.app.db.clone(), delete));
+        *sent.meanwhile.lock().unwrap() = Some((test.app.db.clone(), what));
         exporter(fake(), 1).export().await.unwrap();
         let rows = sent.rows.lock().unwrap().clone();
         assert!(!rows.is_empty() && rows.iter().all(|r| r.0 == Table::Exposures), "{rows:?}");
         let stored = test.app.db.warehouses().await.unwrap();
-        assert!(stored.iter().all(|w| w.exported_through.is_empty() || !delete));
+        assert_eq!(stored.is_empty(), what == Meanwhile::Deleted);
+        let mut tx = test.app.db.begin().await.unwrap();
+        tx.set_blocked("default", false).await.unwrap();
+        tx.commit().await.unwrap();
     }
     test.ok(&operator, "PUT", path, settings_again(&url)).await;
     // The log tells where the data goes, and never the password.

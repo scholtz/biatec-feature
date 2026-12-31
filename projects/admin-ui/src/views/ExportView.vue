@@ -10,6 +10,11 @@ const stored = ref<Stored[]>([]);
 const clickhouse = computed(() => stored.value.find((w) => w.kind === 'clickhouse'));
 const form = reactive({ url: '', database: 'default', username: '', password: '' });
 const busy = ref(false);
+/** The test is of what is saved, so it waits until the form is that. */
+const changed = computed(() => {
+  const settings = clickhouse.value?.settings ?? {};
+  return !!form.password || (['url', 'database', 'username'] as const).some((k) => form[k] !== settings[k]);
+});
 
 async function load() {
   await attempt(async () => {
@@ -59,7 +64,7 @@ onMounted(load);
     <div class="spread">
       <button type="submit" :disabled="busy">{{ t('common.save') }}</button>
       <span v-if="clickhouse">
-        <button type="button" :disabled="busy" @click="test">{{ t('export.test') }}</button>
+        <button type="button" :disabled="busy || changed" @click="test">{{ t('export.test') }}</button>
         <button type="button" class="quiet" :disabled="busy" @click="remove">{{ t('export.stop') }}</button>
       </span>
     </div>

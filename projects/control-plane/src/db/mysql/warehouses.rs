@@ -42,7 +42,8 @@ impl Warehouses for MySql {
     ) -> Result<bool> {
         let hold = sqlx::query(
             "update warehouses set exported_through = ?, lease_until = ?
-             where id = ? and holder = ?",
+             where id = ? and holder = ?
+                 and organization not in (select `key` from organizations where blocked)",
         );
         let hold = hold.bind(through).bind(until).bind(id).bind(holder);
         Ok(hold.execute(&self.pool).await?.rows_affected() == 1)

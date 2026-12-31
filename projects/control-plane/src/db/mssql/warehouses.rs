@@ -33,7 +33,8 @@ impl Warehouses for SqlServer {
         through: &str,
     ) -> Result<bool> {
         let hold = sql("update warehouses set exported_through = @P1, lease_until = @P2
-             where id = @P3 and holder = @P4");
+             where id = @P3 and holder = @P4
+                 and organization not in (select [key] from organizations where blocked = 1)");
         let hold = hold.bind(through).bind(until).bind(id).bind(holder);
         Ok(hold.run(&mut self.connection().await?).await? == 1)
     }
