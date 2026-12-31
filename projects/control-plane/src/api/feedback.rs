@@ -2,7 +2,7 @@
 //! only ever shown as such.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -21,6 +21,7 @@ const LONGEST_PAGE: usize = 200;
 /// From one person in 24 hours.
 const PER_DAY: i64 = 5;
 const LISTED: i64 = 200;
+const MOST_LISTED: i64 = 10_000;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -76,12 +77,20 @@ pub async fn send(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct Listed {
+    /// How many, to see more than the first ones.
+    limit: Option<i64>,
+}
+
 pub async fn all(
     State(app): State<App>,
     principal: Principal,
+    Query(query): Query<Listed>,
 ) -> Result<Json<Vec<FeedbackRecord>>> {
     principal.require_operator()?;
-    Ok(Json(app.db.feedback(LISTED).await?))
+    let limit = query.limit.unwrap_or(LISTED).clamp(1, MOST_LISTED);
+    Ok(Json(app.db.feedback(limit).await?))
 }
 
 #[derive(Deserialize, JsonSchema)]

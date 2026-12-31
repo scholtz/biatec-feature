@@ -5,6 +5,7 @@ mod sendgrid;
 mod smtp;
 pub mod templates;
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -51,6 +52,47 @@ pub trait Mailer: Send + Sync {
     }
 
     async fn send(&self, mail: &Mail) -> Result<(), MailError>;
+
+    /// Messages in a row that did not leave, as far as this process has seen.
+    fn failures(&self) -> u32 {
+        0
+    }
+}
+
+/// Counts the messages that a provider does not take.
+pub struct Watched {
+    inner: Arc<dyn Mailer>,
+    failures: AtomicU32,
+}
+
+impl Watched {
+    pub fn new(inner: Arc<dyn Mailer>) -> Self {
+        Self { inner, failures: AtomicU32::new(0) }
+    }
+}
+
+#[async_trait]
+impl Mailer for Watched {
+    fn enabled(&self) -> bool {
+        self.inner.enabled()
+    }
+
+    async fn send(&self, mail: &Mail) -> Result<(), MailError> {
+        let sent = self.inner.send(mail).await;
+        match &sent {
+            Ok(()) => self.failures.store(0, Ordering::Relaxed),
+            // Of one address, not of the provider.
+            Err(MailError::Address) => {}
+            Err(_) => {
+                self.failures.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        sent
+    }
+
+    fn failures(&self) -> u32 {
+        self.failures.load(Ordering::Relaxed)
+    }
 }
 
 /// The default: nothing is sent.

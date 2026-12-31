@@ -211,9 +211,13 @@ fn history(invoices: &[InvoiceRecord], today: &str) -> Vec<Value> {
             continue;
         }
         month.invoices += 1;
+        // A credit note takes it out of what was billed, so also out of what was paid.
+        if credited.contains(&invoice.number) {
+            continue;
+        }
         if !invoice.paid_on.is_empty() {
             month.paid_cents += invoice.amount_cents;
-        } else if !credited.contains(&invoice.number) {
+        } else {
             month.outstanding_cents += invoice.amount_cents;
             if invoice.due_on.as_str() < today {
                 month.overdue_cents += invoice.amount_cents;
@@ -231,9 +235,11 @@ fn history(invoices: &[InvoiceRecord], today: &str) -> Vec<Value> {
         .collect()
 }
 
-/// How many members, and how many of them administer the whole organization.
+/// How many members, and how many of them administer the whole organization and may sign in.
+/// Members of directory groups are not known before they sign in, so they are not counted.
 async fn people(app: &App, organization: &str) -> Result<(usize, usize)> {
-    let members = app.db.members(organization).await?.len();
+    let members = app.db.members(organization).await?;
+    let disabled: BTreeSet<_> = members.iter().filter(|m| m.disabled).map(|m| m.id).collect();
     let admins: BTreeSet<String> = app
         .db
         .role_bindings(organization)
@@ -241,9 +247,10 @@ async fn people(app: &App, organization: &str) -> Result<(usize, usize)> {
         .into_iter()
         .filter(|b| b.role.role == "admin")
         .filter(|b| b.role.project.is_none() && b.role.environment.is_none())
+        .filter(|b| !b.role.user_id.is_some_and(|id| disabled.contains(&id)))
         .filter_map(|b| b.username)
         .collect();
-    Ok((members, admins.len()))
+    Ok((members.len(), admins.len()))
 }
 
 /// An organization that exists, else "not found".

@@ -3370,6 +3370,14 @@ async fn the_operator_oversees_all_organizations() {
     let invoiced = json!([{"period": month.to_string(), "invoices": 2, "billed_cents": 990,
         "paid_cents": 495, "outstanding_cents": 495, "overdue_cents": 495}]);
     assert_eq!(overview["invoiced"], invoiced);
+    // What was credited is neither billed nor paid.
+    test.ok(&operator, "POST", &format!("/all-invoices/{first}/credit"), json!({"reason": "test"}))
+        .await;
+    let credited = test.ok(&operator, "GET", &path, none.clone()).await;
+    let sum = |field: &str| -> i64 {
+        credited["invoiced"].as_array().unwrap().iter().map(|m| m[field].as_i64().unwrap()).sum()
+    };
+    assert_eq!((sum("billed_cents"), sum("paid_cents"), sum("overdue_cents")), (495, 0, 495));
     let bad = "/operator/overview?period=2027-13";
     test.fails(&operator, "GET", bad, none.clone(), "invalid").await;
 
@@ -3438,6 +3446,28 @@ async fn the_operator_is_alerted_once() {
     request.metadata_mut().insert("authorization", bearer);
     sync.report_events(request).await.unwrap();
 
+    let wrong = json!({"username": "somebody", "password": "not the password"});
+    for _ in 0..10 {
+        let request = Request::post("/api/v1/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(wrong.to_string()))
+            .unwrap();
+        assert_eq!(test.send(request).await.0, StatusCode::UNAUTHORIZED);
+    }
+    let failing = Arc::new(biatec_control_plane::mail::Watched::new(Arc::new(
+        biatec_control_plane::mail::Disabled,
+    )));
+    for _ in 0..3 {
+        let mail =
+            test.mail.sent().first().cloned().unwrap_or_else(|| biatec_control_plane::mail::Mail {
+                to: "a@example.com".into(),
+                subject: String::new(),
+                text: String::new(),
+                html: String::new(),
+            });
+        biatec_control_plane::mail::Mailer::send(&*failing, &mail).await.unwrap_err();
+    }
+
     let watcher = |now: i64| biatec_control_plane::alerts::Watcher {
         db: test.app.db.clone(),
         settings: Some(settings.clone()),
@@ -3468,6 +3498,9 @@ async fn the_operator_is_alerted_once() {
     assert_eq!(of(&alerts, "organizations_created")["subject"], "acme (local)");
     assert_eq!(of(&alerts, "organizations_created")["amount"], 3);
     assert_eq!(of(&alerts, "over_free")["subject"], "acme");
+    assert_eq!(of(&alerts, "sign_in_failures")["amount"], 1);
+    let broken = biatec_control_plane::alerts::Watcher { mailer: failing.clone(), ..watcher(now) };
+    assert_eq!(broken.check().await.unwrap(), 1);
     let subject = of(&alerts, "webhook_disabled")["subject"].clone();
     assert!(subject.as_str().unwrap().starts_with("acme/ci ("), "{subject}");
     // The day after, yesterday's requests are unusual.
@@ -3512,6 +3545,8 @@ async fn feedback_reaches_the_operator() {
     test.ok(&nobody, "POST", "/feedback", json!({"message": "how do I start?"})).await;
     let newest = test.ok(&operator, "GET", "/all-feedback", none.clone()).await;
     assert_eq!(newest[0]["organization"], "", "{newest}");
+    let two = test.ok(&operator, "GET", "/all-feedback?limit=2", none.clone()).await;
+    assert_eq!(two.as_array().unwrap().len(), 2);
 
     test.fails(&acme, "GET", "/all-feedback", none.clone(), "forbidden").await;
     let all = test.ok(&operator, "GET", "/all-feedback", none.clone()).await;

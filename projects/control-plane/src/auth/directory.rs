@@ -248,6 +248,11 @@ mod tests {
             Ok(self.failures.lock().unwrap().get(username).copied().unwrap_or(0))
         }
 
+        async fn locked_sign_ins(&self, _: i32, failures: i64) -> db::Result<i64> {
+            let names = self.failures.lock().unwrap();
+            Ok(names.values().filter(|n| **n >= failures).count() as i64)
+        }
+
         async fn sign_in_failed(&self, username: &str) -> db::Result<()> {
             *self.failures.lock().unwrap().entry(username.into()).or_default() += 1;
             Ok(())
