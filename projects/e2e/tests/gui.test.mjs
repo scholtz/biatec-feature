@@ -334,6 +334,44 @@ test('a role of the organization: defined, given, changed and deleted', { timeou
   await defined.waitFor({ state: 'detached' });
 });
 
+test('somebody with a role of the organization defines and changes only roles within their own permissions', { timeout: 60_000 }, async () => {
+  const [managers, larger] = [unique('mgr'), unique('big')];
+  // Who sees the roles may manage the organization, and here its members too.
+  const own = ['members_manage', 'organization_manage'];
+  const member = { username: unique('member'), password: 'a-long-test-password' };
+  const admin = await Session.login('admin', adminPassword);
+  await admin.call('PUT', `/custom-roles/${managers}`, { permissions: own });
+  await admin.call('PUT', `/custom-roles/${larger}`, { permissions: [...own, 'audit_read'] });
+  await admin.call('POST', '/users', member);
+  const { id } = (await admin.call('GET', '/users')).find((u) => u.username === member.username);
+  const binding = await admin.call('POST', '/role-bindings', { user_id: id, custom_role: managers });
+
+  // Approving goes with proposing: the one is not chosen without the other.
+  await page.goto(`${base}/access`);
+  await page.getByRole('button', { name: 'New role' }).click();
+  const all = page.getByRole('dialog', { name: 'New role' });
+  await all.getByLabel('Approve changes').check();
+  await until('the other permission', () => all.getByLabel('Change flags').isChecked());
+  await all.getByRole('button', { name: 'Close' }).click();
+
+  const theirs = await signIn(member.username, member.password);
+  await theirs.goto(`${base}/access`);
+  const row = (name) => theirs.getByRole('row').filter({ hasText: name }).filter({ has: theirs.getByRole('button', { name: 'Change role' }) });
+  await row(larger).waitFor();
+  for (const button of ['Change role', 'Remove']) {
+    assert.ok(await row(larger).getByRole('button', { name: button }).isDisabled(), button);
+    assert.ok(await row(managers).getByRole('button', { name: button }).isEnabled(), button);
+  }
+  await theirs.getByRole('button', { name: 'New role' }).click();
+  const offered = theirs.getByRole('dialog', { name: 'New role' }).getByRole('checkbox');
+  assert.equal(await offered.count(), own.length);
+  for (const label of ['Manage members and roles', 'Manage the organization']) assert.ok(await theirs.getByLabel(label).isVisible(), label);
+  await theirs.context().close();
+
+  await admin.call('DELETE', `/role-bindings/${binding.id}`);
+  for (const role of [managers, larger]) await admin.call('DELETE', `/custom-roles/${role}`);
+});
+
 test('only invitations within one’s own rights can be revoked', { timeout: 60_000 }, async () => {
   const admin = await Session.login('admin', adminPassword);
   const role = unique('team');

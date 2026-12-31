@@ -4,11 +4,13 @@
 #                       (Node's own report counts the lines of types as not covered)
 #   provider-js         the tests of projects/provider-js, measured like events-js
 #   importer            the tests of projects/importer, measured like events-js
+#   admin-ui, website   the unit tests of their TypeScript modules (vitest), in src/**/*.ts
 #   terraform-provider  go test of projects/terraform-provider, and in the end-to-end job
 #                       the acceptance tests, which need Terraform; Codecov adds them up
 #
-# Left out on purpose, because they have no unit tests of their own: admin-ui and website
-# (browser tests in projects/e2e cover them), and the harnesses e2e, comparison, benchmarks.
+# Left out on purpose: the components, views and pages of admin-ui and website (*.vue), which
+# the browser tests in projects/e2e use without measuring, and the harnesses e2e, comparison,
+# benchmarks.
 # helm and the .proto files are no code.
 codecov:
   require_ci_to_pass: true
@@ -47,6 +49,10 @@ flag_management:
       paths: [projects/importer/src/]
     - name: terraform-provider
       paths: [projects/terraform-provider/]
+    - name: admin-ui
+      paths: [projects/admin-ui/src/]
+    - name: website
+      paths: [projects/website/src/]
 
 component_management:
   default_rules:
@@ -76,6 +82,8 @@ component_management:
     - { component_id: provider-js, name: Provider for Node.js, paths: [projects/provider-js/] }
     - { component_id: importer, name: Importer, paths: [projects/importer/] }
     - { component_id: terraform-provider, name: Terraform provider, paths: [projects/terraform-provider/] }
+    - { component_id: admin-ui, name: Admin interface, paths: [projects/admin-ui/] }
+    - { component_id: website, name: Website, paths: [projects/website/] }
 
 comment:
   layout: "condensed_header, condensed_files, condensed_footer"
@@ -87,6 +95,4 @@ ignore:
   - "projects/e2e/**"
   - "projects/comparison/**"
   - "projects/benchmarks/**"
-  - "projects/admin-ui/**"
-  - "projects/website/**"
   - "projects/helm/**"
