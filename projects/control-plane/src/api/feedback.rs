@@ -60,7 +60,12 @@ pub async fn send(
     }
     let feedback = NewFeedback {
         id: Uuid::new_v4(),
-        organization: &principal.organization,
+        // Someone without an organization, or whose only one is blocked, acts in the
+        // operator's one without any role there, and is not one of its people.
+        organization: match principal.grants.is_empty() {
+            true => "",
+            false => &principal.organization,
+        },
         person,
         name: &principal.name,
         page: &page,

@@ -3486,11 +3486,18 @@ async fn feedback_reaches_the_operator() {
     let token = test.ok(&acme, "POST", "/tokens", token).await;
     let token = User(token["token"].as_str().unwrap().into());
     test.fails(&token, "POST", "/feedback", told, "forbidden").await;
+    let nobody = json!({"username": "nobody", "password": PASSWORD});
+    test.ok(&operator, "POST", "/users", nobody).await;
+    let nobody = test.login("nobody").await;
+    test.ok(&nobody, "POST", "/feedback", json!({"message": "how do I start?"})).await;
+    let newest = test.ok(&operator, "GET", "/all-feedback", none.clone()).await;
+    assert_eq!(newest[0]["organization"], "", "{newest}");
 
     test.fails(&acme, "GET", "/all-feedback", none.clone(), "forbidden").await;
     let all = test.ok(&operator, "GET", "/all-feedback", none.clone()).await;
-    let first = all[0].clone();
-    assert_eq!(all.as_array().unwrap().len(), 5);
+    let all_of_acme = all.as_array().unwrap().iter().filter(|f| f["name"] == "acme (local)");
+    let first = all_of_acme.clone().next().unwrap().clone();
+    assert_eq!(all.as_array().unwrap().len(), 6);
     assert_eq!(
         (&first["message"], &first["organization"], &first["name"], &first["status"]),
         (&json!("<b>Great</b>\nthank you"), &json!("acme"), &json!("acme (local)"), &json!("new"))

@@ -107,8 +107,11 @@ const feedback = ref<Told[]>();
 const loadFeedback = () => attempt(async () => (feedback.value = await get<Told[]>('/all-feedback')));
 function mark(told: Told) {
   void once(async () => {
-    await request('PATCH', `/all-feedback/${told.id}`, { status: told.status === 'new' ? 'done' : 'new' });
-    await loadFeedback();
+    try {
+      await request('PATCH', `/all-feedback/${told.id}`, { status: told.status === 'new' ? 'done' : 'new' });
+    } finally {
+      await loadFeedback();
+    }
   });
 }
 
@@ -153,13 +156,13 @@ const tiles = computed(() => {
       </li>
     </ul>
   </section>
-  <section v-if="feedback?.length || state.methods?.sign_up" class="panel pad stack" :aria-label="t('feedback.title')">
+  <section v-if="feedback && (feedback.length || state.methods?.sign_up)" class="panel pad stack" :aria-label="t('feedback.title')">
     <h2>{{ t('feedback.title') }}</h2>
-    <p v-if="!feedback?.length" class="muted">{{ t('feedback.none') }}</p>
+    <p v-if="!feedback.length" class="muted">{{ t('feedback.none') }}</p>
     <ul class="alerts">
       <li v-for="x in feedback" :key="x.id" :class="{ muted: x.status === 'done' }">
         <div class="told">
-          <span class="small muted">{{ time(x.created_at) }} · {{ x.name }} · <span class="mono">{{ x.organization }}</span> · <span class="mono">{{ x.page }}</span></span>
+          <span class="small muted">{{ time(x.created_at) }} · {{ x.name }} · <span class="mono">{{ x.organization || '–' }}</span> · <span class="mono">{{ x.page }}</span></span>
           <p dir="auto">{{ x.message }}</p>
         </div>
         <button :disabled="busy" @click="mark(x)">{{ x.status === 'new' ? t('feedback.done') : t('feedback.reopen') }}</button>
