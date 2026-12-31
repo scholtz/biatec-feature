@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # smoke.sh <release> <namespace>               checks an installed chart through its services
 # smoke.sh public-website <namespace> <url>    checks that the address serves this installation
+# smoke.sh public-gui|public-edge <namespace> <url>    checks that the address answers
 set -euo pipefail
 chart=$1 namespace=$2 url=${3:-}
 forwards=()
@@ -55,6 +56,23 @@ case $chart in
       sleep 5
     done
     echo "$url does not serve the version that was just installed in the namespace $namespace: $problem" >&2
+    exit 1
+    ;;
+  public-gui | public-edge)
+    # A new address first needs its certificate, which takes some minutes.
+    end=$((SECONDS + ${PUBLIC_TIMEOUT:-300}))
+    while [ "$SECONDS" -lt "$end" ]; do
+      if [ "$chart" = public-gui ]; then
+        answer=$(curl -sS -m 10 -w '\n%{http_code}' "$url/api/v1/auth/methods" 2>&1) || true
+        case $answer in *$'\n200') echo "$url answers"; exit 0 ;; esac
+      else
+        answer=$(curl -sS -m 10 -w '\n%{http_code}' -X POST -H 'Authorization: Bearer invalid' \
+          -H 'Content-Type: application/json' -d '{}' "$url/ofrep/v1/evaluate/flags" 2>&1) || true
+        case $answer in *$'\n401' | *'the key is not known yet'*$'\n503') echo "$url answers"; exit 0 ;; esac
+      fi
+      sleep 5
+    done
+    echo "$url does not answer as expected: $answer" >&2
     exit 1
     ;;
   *) echo "Unknown chart $chart" >&2; exit 1 ;;
