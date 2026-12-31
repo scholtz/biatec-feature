@@ -30,28 +30,22 @@ impl Smtp {
 
 fn failure(error: SmtpError) -> MailError {
     // The text of the server says why, and holds no secret of ours.
+    let answer = std::error::Error::source(&error).map(ToString::to_string).unwrap_or_default();
     let said = error.to_string();
     match error.is_permanent() {
-        _ if about_the_receiver(&said) => MailError::Recipient(said),
+        _ if about_the_receiver(&answer) => MailError::Recipient(said),
         true => MailError::Refused(said),
         false => MailError::Unavailable(said),
     }
 }
 
-/// By the enhanced status code of RFC 3463: the address (x.1.x) or the mailbox (x.2.x) of
-/// the receiver. An answer without one counts against the provider.
-fn about_the_receiver(said: &str) -> bool {
-    said.split(|c: char| !c.is_ascii_digit() && c != '.').any(|code| {
-        let mut parts = code.split('.');
-        let (class, subject, detail) = (parts.next(), parts.next(), parts.next());
-        matches!(class, Some("4" | "5"))
-            && match (subject, detail) {
-                // 7 and 8 are about the address of the sender.
-                (Some("1"), Some(detail)) => !matches!(detail, "" | "7" | "8"),
-                (Some("2"), Some(detail)) => !detail.is_empty(),
-                _ => false,
-            }
-    })
+/// By the enhanced status code of RFC 3463 that starts the answer. Only codes that relays do
+/// not also use for the sender or for themselves. Anything else counts against the provider.
+fn about_the_receiver(answer: &str) -> bool {
+    matches!(
+        answer.split_whitespace().next(),
+        Some("5.1.1" | "5.1.2" | "5.1.3" | "5.1.6" | "5.2.1" | "5.2.2" | "4.2.0" | "4.2.2")
+    )
 }
 
 #[async_trait]
@@ -87,11 +81,16 @@ mod tests {
 
     #[test]
     fn refusals_of_one_receiver_are_told_apart() {
-        for said in ["permanent error (550): 5.1.1 no such user", "(450): 4.2.0 greylisted"] {
-            assert!(about_the_receiver(said), "{said}");
+        for answer in ["5.1.1 no such user", "4.2.0 greylisted", "5.2.2 mailbox full"] {
+            assert!(about_the_receiver(answer), "{answer}");
         }
-        for said in ["(550): 5.7.1 relaying denied", "(501): 5.1.7 bad sender", "(550): no"] {
-            assert!(!about_the_receiver(said), "{said}");
+        for answer in [
+            "5.7.1 Client host [5.2.14.3] blocked",
+            "5.2.252 SendAsDenied",
+            "5.1.7 bad sender",
+            "no such user",
+        ] {
+            assert!(!about_the_receiver(answer), "{answer}");
         }
     }
 }

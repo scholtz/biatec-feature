@@ -31,7 +31,7 @@ const SUBJECT: usize = 400;
 /// Messages in a row that did not leave before the operator is told.
 const MAIL_FAILURES: u32 = 3;
 
-/// Enough of the list to hold everything of one day.
+/// How much of the list is searched: those that nobody acknowledged come first.
 const RECENT: i64 = 1000;
 
 #[derive(Default)]
