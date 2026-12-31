@@ -46,7 +46,7 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: { name: biatec-feature-database-dumps }
-spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 10Gi } } }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 20Gi } } }
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -72,12 +72,14 @@ spec:
                 - { name: PGDATABASE, value: feature }
                 - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: biatec-feature-database, key: POSTGRES_PASSWORD } } }
               command: [sh, -euc]
-              # A dump gets its name when it is complete. The last 14 stay.
+              # A dump gets its name when it is complete. The last 14 stay. The old ones go first:
+              # on a full volume no dump would ever succeed again.
               args:
                 - |
+                  rm -f /dumps/unfinished
+                  find /dumps -name '*.dump' | sort -r | tail -n +14 | xargs -r rm --
                   pg_dump -Fc -f /dumps/unfinished
                   mv /dumps/unfinished "/dumps/$(date -u +%Y-%m-%dT%H%M).dump"
-                  ls -1 /dumps/*.dump | sort -r | tail -n +15 | xargs -r rm --
               resources:
                 requests: { cpu: 10m, memory: 64Mi }
                 limits: { memory: 512Mi }

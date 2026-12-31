@@ -273,7 +273,7 @@ The Helm releases have the names of the charts. If the website is already instal
 
 `DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage, and the long name for it means the same.
 
-**Hostnames** are set in `deploy/environments` and nowhere else. Our cluster accepts every name at or below `feature.biatec.io` from this repository, and a wildcard DNS record covers them, so a new one needs only a change of these files. The certificate comes by itself. A name outside of this domain needs a DNS record and an entry in `platform/tenants.yml` of the repository `scholtz-infra/infra`; without the entry the deployment fails with `denied request: an Ingress of this namespace may only name the hosts`.
+**Hostnames** are set in `deploy/environments` and nowhere else. Our cluster accepts every name at or below `feature.biatec.io` from this repository, and a wildcard DNS record covers them, so a new one needs only a change of these files. Production hosts should also have a DNS record of their own: while a certificate is issued or renewed, a record `_acme-challenge.<host>` exists, and by the rules of DNS the wildcard does not count for `<host>` then. The certificate comes by itself. A name outside of this domain needs a DNS record and an entry in `platform/tenants.yml` of the repository `scholtz-infra/infra`; without the entry the deployment fails with `denied request: an Ingress of this namespace may only name the hosts`.
 
 **What the deployment prepares.** `scripts/prepare.sh` makes what is missing in the namespace and never replaces what is there:
 
@@ -281,7 +281,9 @@ The Helm releases have the names of the charts. If the website is already instal
 - The secret `biatec-feature` with `DATABASE_URL` and the password of the user `admin`. Read it with `kubectl -n <namespace> get secret biatec-feature -o jsonpath='{.data.BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d`. To use a database of your own, create this secret before the first deployment; then no database is installed.
 - A key for every edge, in a secret with the name of the release. It signs in as `admin` for that, so once you have changed that password in the GUI, create the key of a new edge there.
 
-To restore a dump, stop the control plane (`kubectl scale deployment biatec-feature-control-plane --replicas 0`), run `pg_restore --clean --if-exists -d feature` in a pod that has the volume `biatec-feature-database-dumps`, and start it again.
+To restore a dump, stop the control plane (`kubectl scale deployment biatec-feature-control-plane --replicas 0`). In a pod with the volume `biatec-feature-database-dumps` and the variables of the CronJob `biatec-feature-database-dump`, run `dropdb --force feature && createdb feature && pg_restore --exit-on-error -d feature /dumps/<file>`, then start the control plane again. Restore into an empty database only: tables that are newer than the dump would stay, and the next start would fail when it creates them again.
+
+If the secret `biatec-feature` or `biatec-feature-database` is lost, the deployment stops, because new passwords would not fit to the data. The password of the database is also in the environment of its pod (`POSTGRES_PASSWORD`), and `DATABASE_URL` is `postgres://feature:<password>@biatec-feature-database/feature`. Create `biatec-feature` again with it, with your password of `admin`, and with every other key that you had stored there.
 
 Before you open the service to everybody:
 

@@ -24,13 +24,16 @@ create_secret() { # name, then the names of variables
 
 case $action in
   database)
+    # New passwords would not fit to old data: neither the one of the database nor the one of admin,
+    # which counts only on the first start.
+    for secret in biatec-feature biatec-feature-database; do
+      if exists pvc data-biatec-feature-database-0 && ! exists secret "$secret"; then
+        echo "The database in $namespace has data, but the secret $secret is gone. Restore the secret first, see docs/OPERATIONS.md." >&2
+        exit 1
+      fi
+    done
     if ! exists secret biatec-feature; then
       if ! exists secret biatec-feature-database; then
-        # A new password would not open the old data.
-        if exists pvc data-biatec-feature-database-0; then
-          echo "The database in $namespace has data, but its secret biatec-feature-database is gone. Restore the secret first." >&2
-          exit 1
-        fi
         POSTGRES_PASSWORD=$(openssl rand -hex 32)
         export POSTGRES_PASSWORD
         create_secret biatec-feature-database POSTGRES_PASSWORD
@@ -46,9 +49,15 @@ case $action in
       k apply -f deploy/database.yaml
       k rollout status statefulset/biatec-feature-database --timeout 5m
     fi
-    if [ -n "${GITHUB_CLIENT_SECRET:-}" ]; then
+    current=$(k get secret biatec-feature -o jsonpath='{.data.GITHUB_CLIENT_SECRET}' | base64 -d)
+    if [ -n "${GITHUB_CLIENT_SECRET:-}" ] && [ "$GITHUB_CLIENT_SECRET" != "$current" ]; then
       jq -n '{stringData: {GITHUB_CLIENT_SECRET: env.GITHUB_CLIENT_SECRET}}' |
         k patch secret biatec-feature --patch-file /dev/stdin > /dev/null
+      echo "Updated GITHUB_CLIENT_SECRET"
+      # Running instances have read the old one.
+      if exists deployment biatec-feature-control-plane; then
+        k rollout restart deployment/biatec-feature-control-plane
+      fi
     fi
     ;;
   edge)
