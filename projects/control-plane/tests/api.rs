@@ -1829,6 +1829,38 @@ async fn an_import_over_the_limit_of_the_day_stores_nothing() {
     assert_eq!(test.direct.number(stored).await, before);
 }
 
+#[tokio::test]
+async fn only_those_who_manage_members_read_who_may_do_what() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let part = json!({"project": "shop"});
+    let viewer = test.user(&admin, "view", "viewer", part.clone()).await;
+    let manager = test.user(&admin, "lead", "admin", part).await;
+    let token = json!({"name": "ci", "role": "editor", "project": "shop"});
+    test.ok(&admin, "POST", "/tokens", token).await;
+    let actions = async |who: &User, query: &str| {
+        let log = test.ok(who, "GET", &format!("/audit{query}"), json!({})).await;
+        let entries = log.as_array().unwrap().iter();
+        entries.map(|e| e["action"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let about = |actions: &[String], what: &str| actions.iter().any(|a| a.starts_with(what));
+    for who in [&admin, &manager] {
+        let seen = actions(who, "?project=shop").await;
+        assert!(about(&seen, "role_binding.") && about(&seen, "token."), "{seen:?}");
+    }
+    let seen = actions(&viewer, "?project=shop").await;
+    assert!(about(&seen, "flag.create"), "{seen:?}");
+    assert!(!about(&seen, "role_binding.") && !about(&seen, "token."), "{seen:?}");
+    // Also a page of one entry finds the newest that the viewer may see.
+    assert_eq!(actions(&viewer, "?project=shop&limit=1").await, ["flag.create"]);
+    // The history of a deleted project keeps them for those who manage everything.
+    let archive = json!({"archived": true});
+    test.ok(&admin, "PATCH", "/projects/shop/flags/checkout?version=1", archive).await;
+    test.ok(&admin, "DELETE", "/projects/shop", json!({})).await;
+    let seen = actions(&admin, "?project=shop").await;
+    assert!(about(&seen, "role_binding.") && about(&seen, "token."), "{seen:?}");
+}
+
 /// Another person with an organization of their own, which has one project.
 async fn stranger(test: &Test, admin: &User, name: &str) -> User {
     test.ok(admin, "POST", "/users", json!({"username": name, "password": PASSWORD})).await;

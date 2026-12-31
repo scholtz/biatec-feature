@@ -1051,6 +1051,7 @@ async fn numbers_do_not_change() {
     assert_eq!(serde_json::to_value(&request.changes).unwrap()[0]["config"]["custom"], numbers);
     tx.commit().await.unwrap();
     let filter = AuditFilter {
+        access: true,
         organization: OPERATOR,
         project: None,
         target: None,
@@ -1080,6 +1081,7 @@ async fn the_audit_log_can_leave_out_environments() {
     tx.commit().await.unwrap();
     let found = async |within: Option<&[&str]>, limit| {
         let filter = AuditFilter {
+            access: true,
             organization: OPERATOR,
             project: None,
             target: None,
@@ -1332,6 +1334,7 @@ async fn large_rows_can_be_listed() {
     assert_eq!(db.change_requests("a").await.unwrap().len(), 20);
     assert_eq!(db.projects(OPERATOR).await.unwrap().len(), 22);
     let filter = AuditFilter {
+        access: true,
         organization: OPERATOR,
         project: None,
         target: None,
