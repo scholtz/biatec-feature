@@ -27,4 +27,4 @@ signUp:
   enabled: false
   termsUrl: https://feature.biatec.io/terms
   privacyUrl: https://feature.biatec.io/privacy
-publicEdgeUrl: "https://{environment}.flags.feature.biatec.io"
+publicEdgeUrl: "https://{environment}-flags.feature.biatec.io"

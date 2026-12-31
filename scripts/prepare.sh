@@ -54,10 +54,6 @@ case $action in
       jq -n '{stringData: {GITHUB_CLIENT_SECRET: env.GITHUB_CLIENT_SECRET}}' |
         k patch secret biatec-feature --patch-file /dev/stdin > /dev/null
       echo "Updated GITHUB_CLIENT_SECRET"
-      # Running instances have read the old one.
-      if exists deployment biatec-feature-control-plane; then
-        k rollout restart deployment/biatec-feature-control-plane
-      fi
     fi
     ;;
   edge)
@@ -78,8 +74,10 @@ case $action in
       echo "Cannot sign in as admin with BOOTSTRAP_ADMIN_PASSWORD. Create an edge key for $environment in the GUI and store it as EDGE_KEY in the secret $release." >&2
       exit 1
     fi
+    call() { curl -fsS -m 20 -X POST -H 'Content-Type: application/json' -H 'X-Biatec-Client: deploy' -H @<(echo "Cookie: $cookie") "$@"; }
+    trap 'call "$api/auth/logout" > /dev/null || true; kill "$forward" 2> /dev/null || true' EXIT
     EDGE_KEY=$(environment=$environment release=$release jq -n '{environment: env.environment, name: env.release}' |
-      curl -fsS -m 20 -H 'Content-Type: application/json' -H 'X-Biatec-Client: deploy' -H @<(echo "Cookie: $cookie") -d @- "$api/edge-keys" |
+      call -d @- "$api/edge-keys" |
       jq -er .key)
     export EDGE_KEY
     create_secret "$release" EDGE_KEY

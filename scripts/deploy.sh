@@ -108,18 +108,30 @@ done
 
 for chart in $order; do
   [ -n "${images[$chart]:-}" ] || continue
+  extra=()
   # What the chart expects in the namespace: a database, and secrets. Only what is missing is made.
   case $chart in
-    biatec-feature) bash scripts/prepare.sh database "$namespace" ;;
+    biatec-feature)
+      bash scripts/prepare.sh database "$namespace"
+      # The instances read the secret when they start. Its version in their settings replaces them
+      # when it has changed, also when an earlier deployment stopped in between.
+      secret=$(kubectl -n "$namespace" get secret biatec-feature -o jsonpath='{.metadata.resourceVersion}')
+      extra=(--set-string "controlPlane.extraEnv[0].name=SECRET_VERSION,controlPlane.extraEnv[0].value=$secret")
+      ;;
     biatec-feature-edge) bash scripts/prepare.sh edge "$namespace" "$chart" "$stage" ;;
     biatec-feature-edge-*) bash scripts/prepare.sh edge "$namespace" "$chart" "${chart#biatec-feature-edge-}" ;;
   esac
   # --atomic returns to the previous version when the new one does not get ready.
   helm upgrade --install "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" \
-    -f "$settings/$chart.yaml" --set "${images[$chart]}" --atomic --timeout 5m
+    -f "$settings/$chart.yaml" --set "${images[$chart]}" "${extra[@]}" --atomic --timeout 5m
   bash scripts/smoke.sh "$chart" "$namespace"
 done
 
+# A name that exists only through a wildcard record can be missing while its certificate is
+# issued, and resolvers remember that. So nobody asks for the names before the certificates are
+# there. Without cert-manager this ends at once, and the checks decide.
+sleep 5
+kubectl -n "$namespace" wait certificate --all --for=condition=Ready --timeout=10m || true
 for chart in $charts; do
   case $chart in
     biatec-feature) bash scripts/smoke.sh public-gui "$namespace" "https://$(host "$stage" "$chart")" ;;

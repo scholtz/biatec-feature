@@ -72,12 +72,20 @@ spec:
                 - { name: PGDATABASE, value: feature }
                 - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: biatec-feature-database, key: POSTGRES_PASSWORD } } }
               command: [sh, -euc]
-              # A dump gets its name when it is complete. The last 14 stay. The old ones go first:
-              # on a full volume no dump would ever succeed again.
+              # A dump gets its name when it is complete. The last 14 stay, or as many as fit when each
+              # is half as large again as the last one, but at least 3. The old ones go first: on a
+              # full volume no dump would ever succeed again.
               args:
                 - |
+                  last=$(find /dumps -name '*.dump' | sort | tail -n 1)
+                  size=$(( $([ -z "$last" ] || du -k "$last" | cut -f 1) + 1 ))
+                  total=$(df -Pk /dumps | awk 'NR == 2 { print $2 }')
+                  keep=$(( total * 2 / (size * 3) - 1 ))
+                  [ "$keep" -le 13 ] || keep=13
+                  [ "$keep" -ge 2 ] || keep=2
+                  echo "Keeping $keep dumps and making one"
                   rm -f /dumps/unfinished
-                  find /dumps -name '*.dump' | sort -r | tail -n +14 | xargs -r rm --
+                  find /dumps -name '*.dump' | sort -r | tail -n "+$((keep + 1))" | xargs -r rm --
                   pg_dump -Fc -f /dumps/unfinished
                   mv /dumps/unfinished "/dumps/$(date -u +%Y-%m-%dT%H%M).dump"
               resources:

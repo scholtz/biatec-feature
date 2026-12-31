@@ -336,7 +336,7 @@ Every push builds and tests. Main and version tags publish multi-arch images to 
 | Default | Where to change it |
 |---|---|
 | Images and charts under `ghcr.io/scholtz/biatec-feature`, repository `github.com/scholtz/biatec-feature` | `image.registry` in the charts, `src/site.ts` and `src/code.ts` of the website; the pipeline uses the real repository name |
-| Hosts `feature.biatec.io` and `stage.feature.biatec.io` (website), `app.feature.biatec.io` and `stage.app.feature.biatec.io` (GUI), `<environment>.flags.feature.biatec.io` and `<environment>.flags.stage.feature.biatec.io` (edges) | `deploy/environments` |
+| Hosts `feature.biatec.io` and `stage.feature.biatec.io` (website), `app.feature.biatec.io` and `stage.app.feature.biatec.io` (GUI), `<environment>-flags.feature.biatec.io` and `<environment>-flags-stage.feature.biatec.io` (edges) | `deploy/environments` |
 | NGINX ingress and a cert-manager issuer named `letsencrypt` | `deploy/environments` |
 | Website, control plane, GUI and edges are deployed; the variable `DEPLOY_CHARTS` limits it to some charts. PostgreSQL runs in the same namespace | [Operations](OPERATIONS.md#our-own-deployment) |
 
