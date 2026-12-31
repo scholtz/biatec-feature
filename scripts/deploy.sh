@@ -108,7 +108,6 @@ done
 
 for chart in $order; do
   [ -n "${images[$chart]:-}" ] || continue
-  extra=()
   # What the chart expects in the namespace: a database, and secrets. Only what is missing is made.
   case $chart in
     biatec-feature)
@@ -116,14 +115,15 @@ for chart in $order; do
       # The instances read the secret when they start. Its version in their settings replaces them
       # when it has changed, also when an earlier deployment stopped in between.
       secret=$(kubectl -n "$namespace" get secret biatec-feature -o jsonpath='{.metadata.resourceVersion}')
-      extra=(--set-string "controlPlane.extraEnv[0].name=SECRET_VERSION,controlPlane.extraEnv[0].value=$secret")
+      # Added to the list of the stage. With --set it would replace an entry.
+      secret=$secret yq -i '.controlPlane.extraEnv += [{"name": "SECRET_VERSION", "value": strenv(secret)}]' "$settings/$chart.yaml"
       ;;
     biatec-feature-edge) bash scripts/prepare.sh edge "$namespace" "$chart" "$stage" ;;
     biatec-feature-edge-*) bash scripts/prepare.sh edge "$namespace" "$chart" "${chart#biatec-feature-edge-}" ;;
   esac
   # --atomic returns to the previous version when the new one does not get ready.
   helm upgrade --install "$chart" "projects/helm/$(chart_of "$chart")" -n "$namespace" \
-    -f "$settings/$chart.yaml" --set "${images[$chart]}" "${extra[@]}" --atomic --timeout 5m
+    -f "$settings/$chart.yaml" --set "${images[$chart]}" --atomic --timeout 5m
   bash scripts/smoke.sh "$chart" "$namespace"
 done
 
