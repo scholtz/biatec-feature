@@ -67,7 +67,7 @@ impl Watcher {
             found.push(NewAlert {
                 id: Uuid::new_v4(),
                 kind,
-                subject: subject.chars().take(SUBJECT).collect(),
+                subject: cut(subject),
                 period: period.to_owned(),
                 amount,
             });
@@ -222,6 +222,16 @@ impl Watcher {
     }
 }
 
+/// The beginning of a subject that every database takes: SQL Server counts UTF-16 units.
+fn cut(subject: &str) -> String {
+    let mut units = 0;
+    let fits = |c: &char| {
+        units += c.len_utf16();
+        units <= SUBJECT
+    };
+    subject.chars().take_while(fits).collect()
+}
+
 /// By language: `subject`, `intro` and a text for each kind of alert.
 const TEXTS: &str = include_str!("alerts.json");
 
@@ -259,5 +269,17 @@ fn message(to: &AlertMail, new: &[NewAlert], link: Option<&str>) -> Mail {
         subject: text(language, "subject").replace("{count}", &new.len().to_string()),
         html: format!("<pre style=\"white-space: pre-wrap\">{}</pre>", escape(&body)),
         text: body,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subjects_fit_also_in_utf16() {
+        assert_eq!(cut(&"a".repeat(500)).len(), SUBJECT);
+        let long = format!("a{}", "\u{1F600}".repeat(300));
+        assert_eq!(cut(&long).encode_utf16().count(), SUBJECT - 1);
     }
 }
