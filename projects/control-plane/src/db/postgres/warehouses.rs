@@ -73,13 +73,22 @@ impl Warehouses for Postgres {
     }
 
     async fn mark_multiple(&self, organization: &str) -> Result<()> {
-        let mark = sqlx::query(
-            "update exposures x set multiple_since = now()
-             where x.multiple_since is null and x.multiple
-                 and x.experiment in (select e.id from experiments e
-                     join projects p on p.key = e.project where p.organization = $1)",
-        );
-        mark.bind(organization).execute(&self.pool).await?;
+        // In parts, and without the rows that a report holds: waiting for them in another order
+        // than it could end in a deadlock. They are marked the next time.
+        loop {
+            let mark = sqlx::query(
+                "update exposures set multiple_since = now()
+             where (experiment, unit) in (
+                 select x.experiment, x.unit from exposures x
+                 where x.multiple_since is null and x.multiple
+                     and x.experiment in (select e.id from experiments e
+                         join projects p on p.key = e.project where p.organization = $1)
+                 order by x.experiment, x.unit limit 2000 for update skip locked)",
+            );
+            if mark.bind(organization).execute(&self.pool).await?.rows_affected() < 2000 {
+                break;
+            }
+        }
         Ok(())
     }
 
