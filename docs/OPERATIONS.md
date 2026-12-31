@@ -1,6 +1,58 @@
 # Operations
 
-You need Kubernetes 1.30 or later, Helm 3, and one of PostgreSQL 15 or later, MySQL 8.4, or SQL Server 2022. Run the database itself in a highly available form: the control plane keeps everything there.
+You need Kubernetes 1.30 or later, Helm 3, and one of PostgreSQL 15 or later, MySQL 8.4, or SQL Server 2022. Run the database itself in a highly available form: the control plane keeps everything there. A small installation can instead run as [one container](#one-container).
+
+## One container
+
+The image `ghcr.io/scholtz/biatec-feature/all-in-one` has the GUI, the control plane, one edge and PostgreSQL 17 in it. It is for small installations: **one instance, no high availability**. While it restarts or is upgraded, applications get no answers from its edge, and OpenFeature providers use the values that they have cached, or the defaults in your code. **Back up the volume**: it holds everything. For anything that has to stay up, install the charts below.
+
+```sh
+docker run -d --name biatec-feature --restart unless-stopped -p 8080:8080 -p 8016:8016 \
+  -v feature-data:/data ghcr.io/scholtz/biatec-feature/all-in-one:<version>
+docker logs biatec-feature
+```
+
+`<version>` is a released version, without the `v` of its tag; there is no tag `latest`. The first start creates the database, the user `admin` and a key for the edge. Without `BOOTSTRAP_ADMIN_PASSWORD`, it generates the password and prints it once into the log, so change it after you have signed in, or remove the log with the container. With the variable (`-e BOOTSTRAP_ADMIN_PASSWORD=…`), nothing is printed; it counts only while there is no user yet.
+
+| Port | |
+|---|---|
+| 8080 | GUI and API |
+| 8016 | OFREP of the edge |
+
+**HTTPS.** The container speaks plain HTTP. Do not open it to a network that you do not trust without a proxy that adds TLS in front of both ports. Behind HTTPS, set `COOKIE_SECURE=true`: it is `false` here, so that the sign-in works over HTTP. Set `PUBLIC_EDGE_URL` to the address at which applications reach port 8016, which the examples in the GUI show.
+
+**Environment.** One edge serves one environment, `development` unless you set `EDGE_ENVIRONMENT` at the first start, for example to `production`. Production is protected: a change there needs the approval of a second person, or you turn the protection off under *Environments*. Later, the edge changes its environment only with a key that you create under *Environments* and pass as `EDGE_KEY`, together with `EDGE_ENVIRONMENT`.
+
+The variables of the control plane work as in the chart, for example for [sign-in](#sign-in), [e-mail](#e-mail), `SIGNING_KEY` and `PUBLIC_URL`; `DATABASE_URL` is set by the image. `FLAGD_ADDR=0.0.0.0:8013` with `-p 8013:8013` adds the flagd protocol, [which has no authentication](#access-to-flagd-ports).
+
+**Data.** Everything is in `/data`: the database, the last flags of the edge and the key of the edge. All programs run as the user 999. A named volume works as it is; a directory of the host has to belong to this user (`chown -R 999:999 <directory>`). Only one container can use a volume.
+
+**Stopping.** `docker stop` closes the database properly, in a few seconds. When applications keep event streams open, the edge is ended before it has sent its last evaluation events, so a few of them can be missing from experiments. When one of the programs ends by itself, the container stops with an error, and `--restart` starts it again.
+
+**Backup.** Stop the container and copy the whole volume, which takes a short downtime:
+
+```sh
+docker stop biatec-feature
+docker run --rm -v feature-data:/data -v "$PWD":/backup postgres:17-bookworm tar czf /backup/feature-data.tar.gz -C /data .
+docker start biatec-feature
+```
+
+The file contains the secrets of the installation: protect it. To restore it, unpack it into a new, empty volume and start a container with that one:
+
+```sh
+docker run --rm -v feature-restored:/data -v "$PWD":/backup postgres:17-bookworm tar xzpf /backup/feature-data.tar.gz -C /data
+```
+
+To move to a database of your own for the charts, take a dump while the container runs, and restore it into an empty database with `pg_restore --no-owner`:
+
+```sh
+docker exec biatec-feature pg_dump -h /var/run/postgresql -U postgres -Fc -f /tmp/feature.dump feature
+docker cp biatec-feature:/tmp/feature.dump .
+```
+
+**Upgrade.** Back up, then replace the container with one of the new version on the same volume (`docker stop`, `docker rm`, `docker run`). The database migrations run at the start. As with the charts, they only add things. A version with another major version of PostgreSQL does not start on the old data, and says so.
+
+**Build it yourself:** `docker build -f deploy/all-in-one.Dockerfile -t biatec-feature/all-in-one .`, and test it with `bash scripts/smoke-all-in-one.sh biatec-feature/all-in-one`.
 
 ## Install
 
