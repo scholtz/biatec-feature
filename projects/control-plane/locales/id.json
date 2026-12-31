@@ -128,5 +128,7 @@
   "InvoiceClosed": "faktur ini sudah dibayar atau dikoreksi, atau merupakan nota kredit",
   "ScheduleAuthorLostRight": "pembuat perubahan tidak lagi boleh melakukannya",
   "FeedbackInvalid": "pesan berisi 1 sampai 2000 karakter",
-  "FeedbackLimit": "Anda dapat mengirim {limit} pesan dalam 24 jam"
+  "FeedbackLimit": "Anda dapat mengirim {limit} pesan dalam 24 jam",
+  "WarehouseField": "bidang {field} tidak valid",
+  "WarehouseFailed": "gudang data tidak berfungsi: {problem}"
 }

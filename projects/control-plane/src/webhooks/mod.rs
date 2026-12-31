@@ -24,7 +24,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 pub use self::sender::{Answer, Http, Message, Problem, Sender};
-pub use self::target::Targets;
+pub use self::target::{Public, Targets};
 use crate::change::{AuditEntry, audit};
 use crate::db::{Attempt, AuditLog, Claim, Database, NewDelivery, Subscription, Terms};
 use crate::error::Result;
@@ -83,6 +83,8 @@ pub enum Category {
     Segment,
     Token,
     User,
+    /// Data warehouses.
+    Warehouse,
     Webhook,
 }
 

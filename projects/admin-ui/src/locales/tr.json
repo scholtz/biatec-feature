@@ -757,5 +757,18 @@
   "feedback.thanks": "Geri bildiriminiz için teşekkürler",
   "feedback.done": "Tamamlandı olarak işaretle",
   "feedback.reopen": "Yeniden aç",
-  "feedback.none": "Henüz geri bildirim yok."
+  "feedback.none": "Henüz geri bildirim yok.",
+  "export.title": "Veri dışa aktarma",
+  "export.hint": "Biten her gün (UTC) için deney gösterimleri, metrik olayları ve değerlendirme sayıları veri ambarınıza gönderilir.",
+  "export.tables": "Önce bu tabloları belgelerdeki gibi oluşturun:",
+  "export.through": "{date} tarihine kadar gönderildi.",
+  "export.database": "Veritabanı",
+  "export.unchanged": "Değişmedi",
+  "export.test": "Bağlantıyı sına",
+  "export.works": "Bağlantı çalışıyor",
+  "export.stop": "Göndermeyi durdur",
+  "export.confirmStop": "Bu ambara veri gönderimi durdurulsun mu? Ayarları silinir.",
+  "action.warehouse.test": "Veri dışa aktarımı test edildi",
+  "action.warehouse.save": "Veri dışa aktarma kaydedildi",
+  "action.warehouse.delete": "Veri dışa aktarma kaldırıldı"
 }

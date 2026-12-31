@@ -128,5 +128,7 @@
   "InvoiceClosed": "この請求書は支払い済みか訂正済み、またはクレジットノートです",
   "ScheduleAuthorLostRight": "変更を予約した人には、もうその変更を行う権限がありません",
   "FeedbackInvalid": "メッセージは 1 ～ 2000 文字です",
-  "FeedbackLimit": "24 時間に送れるメッセージは {limit} 件です"
+  "FeedbackLimit": "24 時間に送れるメッセージは {limit} 件です",
+  "WarehouseField": "項目 {field} が正しくありません",
+  "WarehouseFailed": "データウェアハウスが動作しません: {problem}"
 }

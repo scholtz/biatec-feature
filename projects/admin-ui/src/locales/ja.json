@@ -752,5 +752,18 @@
   "feedback.thanks": "フィードバックをありがとうございます",
   "feedback.done": "対応済みにする",
   "feedback.reopen": "再開する",
-  "feedback.none": "フィードバックはまだありません。"
+  "feedback.none": "フィードバックはまだありません。",
+  "export.title": "データのエクスポート",
+  "export.hint": "終了した日（UTC）ごとに、実験の露出、指標イベント、評価件数をデータウェアハウスに送信します。",
+  "export.tables": "先にドキュメントのとおり次のテーブルを作成してください：",
+  "export.through": "{date} まで送信済みです。",
+  "export.database": "データベース",
+  "export.unchanged": "変更なし",
+  "export.test": "接続をテスト",
+  "export.works": "接続できました",
+  "export.stop": "送信を停止",
+  "export.confirmStop": "このウェアハウスへのデータ送信を停止しますか？設定は削除されます。",
+  "action.warehouse.test": "データエクスポートをテストしました",
+  "action.warehouse.save": "データのエクスポートを保存しました",
+  "action.warehouse.delete": "データのエクスポートを削除しました"
 }

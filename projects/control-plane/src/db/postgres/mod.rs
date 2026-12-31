@@ -27,6 +27,7 @@ mod row;
 mod schedules;
 mod snapshots;
 mod telemetry;
+mod warehouses;
 mod webhooks;
 
 use std::time::Duration;

@@ -38,6 +38,7 @@ const labels = computed((): Record<string, string> => ({
   webhook: t('webhooks.title'),
   organization: t('organization.title'),
   alert: t('alerts.title'),
+  warehouse: t('export.title'),
 }));
 const stored = computed(() => (editing.value === 'new' ? null : editing.value));
 const label = (event: string) => labels.value[event] ?? event;

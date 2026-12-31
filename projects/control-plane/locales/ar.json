@@ -128,5 +128,7 @@
   "InvoiceClosed": "هذه الفاتورة مدفوعة أو مصححة بالفعل، أو أنها إشعار دائن",
   "ScheduleAuthorLostRight": "لم يعد يحق لصاحب التغيير إجراؤه",
   "FeedbackInvalid": "تتكون الرسالة من 1 إلى 2000 حرف",
-  "FeedbackLimit": "يمكنك إرسال {limit} رسائل خلال 24 ساعة"
+  "FeedbackLimit": "يمكنك إرسال {limit} رسائل خلال 24 ساعة",
+  "WarehouseField": "الحقل {field} غير صالح",
+  "WarehouseFailed": "مستودع البيانات لا يعمل: {problem}"
 }

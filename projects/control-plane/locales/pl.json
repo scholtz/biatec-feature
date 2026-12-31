@@ -128,5 +128,7 @@
   "InvoiceClosed": "ta faktura jest już opłacona lub skorygowana albo jest fakturą korygującą",
   "ScheduleAuthorLostRight": "autor zmiany nie może jej już wykonać",
   "FeedbackInvalid": "wiadomość ma od 1 do 2000 znaków",
-  "FeedbackLimit": "w ciągu 24 godzin można wysłać {limit} wiadomości"
+  "FeedbackLimit": "w ciągu 24 godzin można wysłać {limit} wiadomości",
+  "WarehouseField": "pole {field} jest nieprawidłowe",
+  "WarehouseFailed": "hurtownia danych nie działa: {problem}"
 }

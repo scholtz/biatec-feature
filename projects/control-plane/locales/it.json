@@ -128,5 +128,7 @@
   "InvoiceClosed": "questa fattura è già pagata o rettificata, oppure è una nota di credito",
   "ScheduleAuthorLostRight": "l’autore della modifica non può più effettuarla",
   "FeedbackInvalid": "un messaggio ha da 1 a 2000 caratteri",
-  "FeedbackLimit": "può inviare {limit} messaggi in 24 ore"
+  "FeedbackLimit": "può inviare {limit} messaggi in 24 ore",
+  "WarehouseField": "il campo {field} non è valido",
+  "WarehouseFailed": "il data warehouse non funziona: {problem}"
 }

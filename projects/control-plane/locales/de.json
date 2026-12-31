@@ -128,5 +128,7 @@
   "InvoiceClosed": "diese Rechnung ist bereits bezahlt oder berichtigt, oder sie ist eine Gutschrift",
   "ScheduleAuthorLostRight": "wer die Änderung geplant hat, darf sie nicht mehr vornehmen",
   "FeedbackInvalid": "eine Nachricht hat 1 bis 2000 Zeichen",
-  "FeedbackLimit": "Sie können {limit} Nachrichten in 24 Stunden senden"
+  "FeedbackLimit": "Sie können {limit} Nachrichten in 24 Stunden senden",
+  "WarehouseField": "das Feld {field} ist ungültig",
+  "WarehouseFailed": "das Data Warehouse funktioniert nicht: {problem}"
 }

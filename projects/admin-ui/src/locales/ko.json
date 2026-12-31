@@ -752,5 +752,18 @@
   "feedback.thanks": "의견을 보내 주셔서 감사합니다",
   "feedback.done": "완료로 표시",
   "feedback.reopen": "다시 열기",
-  "feedback.none": "아직 의견이 없습니다."
+  "feedback.none": "아직 의견이 없습니다.",
+  "export.title": "데이터 내보내기",
+  "export.hint": "끝난 날(UTC)마다 실험 노출, 지표 이벤트, 평가 횟수를 데이터 웨어하우스로 보냅니다.",
+  "export.tables": "먼저 문서에 따라 다음 테이블을 만드세요:",
+  "export.through": "{date}까지 보냈습니다.",
+  "export.database": "데이터베이스",
+  "export.unchanged": "변경 없음",
+  "export.test": "연결 테스트",
+  "export.works": "연결이 정상입니다",
+  "export.stop": "보내기 중지",
+  "export.confirmStop": "이 웨어하우스로 데이터 보내기를 중지할까요? 설정이 삭제됩니다.",
+  "action.warehouse.test": "데이터 내보내기를 테스트함",
+  "action.warehouse.save": "데이터 내보내기를 저장했습니다",
+  "action.warehouse.delete": "데이터 내보내기를 삭제했습니다"
 }

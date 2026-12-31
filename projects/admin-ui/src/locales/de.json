@@ -757,5 +757,18 @@
   "feedback.thanks": "Danke für Ihr Feedback",
   "feedback.done": "Als erledigt markieren",
   "feedback.reopen": "Wieder öffnen",
-  "feedback.none": "Noch kein Feedback."
+  "feedback.none": "Noch kein Feedback.",
+  "export.title": "Datenexport",
+  "export.hint": "Für jeden abgeschlossenen Tag (UTC) werden Experiment-Expositionen, Metrikereignisse und Auswertungszahlen an Ihr Data Warehouse gesendet.",
+  "export.tables": "Legen Sie zuerst diese Tabellen an, wie in der Dokumentation beschrieben:",
+  "export.through": "Gesendet bis {date}.",
+  "export.database": "Datenbank",
+  "export.unchanged": "Unverändert",
+  "export.test": "Verbindung testen",
+  "export.works": "Die Verbindung funktioniert",
+  "export.stop": "Senden beenden",
+  "export.confirmStop": "Keine Daten mehr an dieses Data Warehouse senden? Seine Einstellungen werden entfernt.",
+  "action.warehouse.test": "Datenexport getestet",
+  "action.warehouse.save": "Datenexport gespeichert",
+  "action.warehouse.delete": "Datenexport entfernt"
 }

@@ -757,5 +757,18 @@
   "feedback.thanks": "Grazie per il suo commento",
   "feedback.done": "Segna come gestito",
   "feedback.reopen": "Riapri",
-  "feedback.none": "Ancora nessun commento."
+  "feedback.none": "Ancora nessun commento.",
+  "export.title": "Esportazione dati",
+  "export.hint": "Per ogni giorno concluso (UTC), le esposizioni agli esperimenti, gli eventi delle metriche e i conteggi delle valutazioni vengono inviati al suo data warehouse.",
+  "export.tables": "Crei prima queste tabelle, come indica la documentazione:",
+  "export.through": "Inviato fino al {date}.",
+  "export.database": "Database",
+  "export.unchanged": "Invariata",
+  "export.test": "Prova connessione",
+  "export.works": "La connessione funziona",
+  "export.stop": "Interrompi invio",
+  "export.confirmStop": "Interrompere l’invio dei dati a questo warehouse? Le impostazioni verranno rimosse.",
+  "action.warehouse.test": "Esportazione dati provata",
+  "action.warehouse.save": "Esportazione dati salvata",
+  "action.warehouse.delete": "Esportazione dati rimossa"
 }

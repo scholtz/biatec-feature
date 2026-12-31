@@ -762,5 +762,18 @@
   "feedback.thanks": "Ďakujeme za spätnú väzbu",
   "feedback.done": "Označiť ako vybavené",
   "feedback.reopen": "Znova otvoriť",
-  "feedback.none": "Zatiaľ žiadna spätná väzba."
+  "feedback.none": "Zatiaľ žiadna spätná väzba.",
+  "export.title": "Export dát",
+  "export.hint": "Za každý ukončený deň (UTC) sa do vášho dátového skladu posielajú expozície experimentov, udalosti metrík a počty vyhodnotení.",
+  "export.tables": "Najprv vytvorte tieto tabuľky podľa dokumentácie:",
+  "export.through": "Odoslané do {date}.",
+  "export.database": "Databáza",
+  "export.unchanged": "Bez zmeny",
+  "export.test": "Vyskúšať spojenie",
+  "export.works": "Spojenie funguje",
+  "export.stop": "Zastaviť odosielanie",
+  "export.confirmStop": "Zastaviť odosielanie dát do tohto skladu? Jeho nastavenia sa odstránia.",
+  "action.warehouse.test": "Export údajov otestovaný",
+  "action.warehouse.save": "Export dát uložený",
+  "action.warehouse.delete": "Export dát odstránený"
 }

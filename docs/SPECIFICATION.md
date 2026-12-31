@@ -325,6 +325,14 @@ A new alert is listed under **Oversight** until and after somebody acknowledges 
 
 Where others sign up (`SIGN_UP=true`), signed-in people send **feedback** from the GUI: up to 2,000 characters and 5 messages in 24 hours. The operator reads it under Oversight, as plain text, and marks it done; it is deleted after 400 days.
 
+### 4.17 Data warehouses
+
+An administrator of an organization (`organization_manage`) can have its data sent to a warehouse, under **Data export** or `/warehouses`. So far **ClickHouse**, over its HTTP interface; the customer creates the [three tables](warehouses/clickhouse.sql) first.
+
+- **What and when**: for each finished UTC day, from one hour after midnight: experiment exposures, metric events, and evaluation counts, in batches of 500. A new destination starts with the last finished day. Events that arrive later than that are not sent. An exposure is sent once, for the day when the unit first saw the experiment: `multiple` says whether it had seen another variant by then, so results computed in the warehouse can differ from those here, which also leave out units that saw one later. At most 30 missed days are sent at once; exposures and events are kept for 90 days.
+- **Delivery**: a day that fails is noted and sent again in the next round. A batch has the same token each time, which ClickHouse uses to leave out what it has; without new data in between, nothing arrives twice. The unit is the hashed targeting key, as stored.
+- **Safety**: the address is checked like that of a webhook: `https://` and public addresses, except for the operator's own organization with `WEBHOOK_PRIVATE_NETWORK`. The password is stored, as it signs in, is never returned, and has to be entered again when the address or user changes. Blocked organizations send nothing.
+
 ### 4.15 Billing
 
 The hosted service is paid as you go; self-hosting is free. Billing is off unless the operator configures it, and the operator's own organization never pays.
@@ -342,7 +350,7 @@ A month is priced as it was configured when it began, so a change of prices appl
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
-- **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored except for those that sign webhooks, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
+- **Security**: non-root distroless images, read-only root filesystem, no plaintext secrets stored except for those that sign webhooks and the passwords of data warehouses, parameterised SQL, session cookies `HttpOnly` and `SameSite`, failed-login throttling.
 - **Observability**: `/livez`, `/readyz`, Prometheus `/metrics`, structured JSON logs.
 - **Languages**: the GUI, the website and the error messages of the management API exist in 17 languages: Arabic, Chinese (simplified), Czech, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Slovak, Spanish and Turkish. The API follows `Accept-Language`; error codes do not change. Logs, the actions in the audit log, the API description and messages of the edge stay English. The suggested title of a change request is in the language of the person who proposes it. The person can change it, and it is stored as written, also in the audit log.
 - **Compatibility**: PostgreSQL 15+, MySQL 8.4 or SQL Server 2022, Kubernetes 1.30+.

@@ -757,5 +757,18 @@
   "feedback.thanks": "Gracias por sus comentarios",
   "feedback.done": "Marcar como resuelto",
   "feedback.reopen": "Reabrir",
-  "feedback.none": "Aún no hay comentarios."
+  "feedback.none": "Aún no hay comentarios.",
+  "export.title": "Exportación de datos",
+  "export.hint": "Por cada día finalizado (UTC), las exposiciones de experimentos, los eventos de métricas y los recuentos de evaluaciones se envían a su almacén de datos.",
+  "export.tables": "Cree antes estas tablas, como indica la documentación:",
+  "export.through": "Enviado hasta el {date}.",
+  "export.database": "Base de datos",
+  "export.unchanged": "Sin cambios",
+  "export.test": "Probar conexión",
+  "export.works": "La conexión funciona",
+  "export.stop": "Dejar de enviar",
+  "export.confirmStop": "¿Dejar de enviar datos a este almacén? Se eliminará su configuración.",
+  "action.warehouse.test": "Exportación de datos probada",
+  "action.warehouse.save": "Exportación de datos guardada",
+  "action.warehouse.delete": "Exportación de datos eliminada"
 }

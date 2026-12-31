@@ -752,5 +752,18 @@
   "feedback.thanks": "Terima kasih atas masukan Anda",
   "feedback.done": "Tandai selesai",
   "feedback.reopen": "Buka lagi",
-  "feedback.none": "Belum ada masukan."
+  "feedback.none": "Belum ada masukan.",
+  "export.title": "Ekspor data",
+  "export.hint": "Untuk setiap hari yang selesai (UTC), paparan eksperimen, peristiwa metrik, dan jumlah evaluasi dikirim ke gudang data Anda.",
+  "export.tables": "Buat tabel-tabel ini dahulu, seperti di dokumentasi:",
+  "export.through": "Terkirim sampai {date}.",
+  "export.database": "Basis data",
+  "export.unchanged": "Tidak berubah",
+  "export.test": "Uji koneksi",
+  "export.works": "Koneksi berfungsi",
+  "export.stop": "Hentikan pengiriman",
+  "export.confirmStop": "Hentikan pengiriman data ke gudang ini? Pengaturannya akan dihapus.",
+  "action.warehouse.test": "Ekspor data diuji",
+  "action.warehouse.save": "Ekspor data disimpan",
+  "action.warehouse.delete": "Ekspor data dihapus"
 }

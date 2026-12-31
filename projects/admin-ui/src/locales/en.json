@@ -757,5 +757,18 @@
   "feedback.thanks": "Thank you for your feedback",
   "feedback.done": "Mark as done",
   "feedback.reopen": "Open again",
-  "feedback.none": "No feedback yet."
+  "feedback.none": "No feedback yet.",
+  "export.title": "Data export",
+  "export.hint": "Each finished day (UTC), experiment exposures, metric events and evaluation counts are sent to your data warehouse.",
+  "export.tables": "Create these tables first, as the documentation shows:",
+  "export.through": "Sent up to {date}.",
+  "export.database": "Database",
+  "export.unchanged": "Unchanged",
+  "export.test": "Test connection",
+  "export.works": "The connection works",
+  "export.stop": "Stop sending",
+  "export.confirmStop": "Stop sending data to this warehouse? Its settings are removed.",
+  "action.warehouse.test": "Data export tested",
+  "action.warehouse.save": "Data export saved",
+  "action.warehouse.delete": "Data export removed"
 }
