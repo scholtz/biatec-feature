@@ -36,7 +36,7 @@ const DAYS: usize = 30;
 /// Reads of rows at the same time, so that sending leaves the database to others.
 static READS: Semaphore = Semaphore::const_new(4);
 /// Seconds until a warehouse that failed is tried again, so that the tables before the one
-/// that fails are not sent over and over. Saving its settings tries at once.
+/// that fails are not sent over and over. Saving its settings tries in the next round.
 const RETRY: i64 = 3 * 3600;
 /// Rows in one request.
 pub const BATCH: i64 = 500;

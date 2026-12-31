@@ -77,7 +77,7 @@ impl ClickHouse {
 impl Warehouse for ClickHouse {
     async fn check(&self) -> Result<(), WarehouseError> {
         for table in Table::ALL {
-            let query = format!("EXISTS TABLE {}", table.name());
+            let query = format!("EXISTS TABLE {} FORMAT TabSeparated", table.name());
             let answer = self.run(&[("query", &query)], String::new()).await?;
             if start_of(answer, 100).await?.trim_ascii() != b"1" {
                 return Err(WarehouseError::MissingTable(table.name()));
