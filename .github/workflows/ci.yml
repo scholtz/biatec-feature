@@ -200,8 +200,11 @@ jobs:
           file: deploy/all-in-one.Dockerfile
           load: true
           tags: biatec-feature/all-in-one:ci
-          cache-from: type=gha,scope=all-in-one
-          cache-to: type=gha,scope=all-in-one,mode=max
+          # A scope of its own: this build has one platform, the release two.
+          cache-from: |
+            type=gha,scope=all-in-one-ci
+            type=gha,scope=all-in-one
+          cache-to: type=gha,scope=all-in-one-ci,mode=max
       - run: bash scripts/smoke-all-in-one.sh biatec-feature/all-in-one:ci
 
   # Builds the images and runs them with real OpenFeature providers, Active

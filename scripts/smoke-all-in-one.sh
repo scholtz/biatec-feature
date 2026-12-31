@@ -150,7 +150,8 @@ logged "${containers[1]}" 'database system is shut down' || die "the database wa
 echo "the container ended with status 1"
 
 echo "A password from the environment"
-start "${containers[2]}" "${volumes[1]}" -e BOOTSTRAP_ADMIN_PASSWORD=smoke-test-own-password
+start "${containers[2]}" "${volumes[1]}" -e "BOOTSTRAP_ADMIN_PASSWORD= smoke-test-own-password " \
+  -e http_proxy=http://127.0.0.1:1 -e HTTPS_PROXY=http://127.0.0.1:1
 logs=$(docker logs "${containers[2]}" 2>&1)
 if grep -qE 'smoke-test-own-password|shown only now' <<< "$logs"; then die "the password was printed"; fi
 sign_in smoke-test-own-password

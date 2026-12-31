@@ -66,10 +66,10 @@ ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/p
     LANG=en_US.utf8 PG_MAJOR=17
 USER 999:999
 # The configuration of nginx has to work for the user that runs it.
-RUN nginx -t -q -c /etc/all-in-one/nginx.conf
+RUN nginx -e stderr -t -q -c /etc/all-in-one/nginx.conf
 VOLUME /data
 # 8080: user interface and API. 8016: OFREP.
 EXPOSE 8080 8016
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s \
-  CMD curl -fsS --fail-early -o /dev/null http://127.0.0.1:8080/healthz http://127.0.0.1:9100/readyz http://127.0.0.1:9101/readyz
+  CMD curl --noproxy '*' -fsS --fail-early -o /dev/null http://127.0.0.1:8080/healthz http://127.0.0.1:9100/readyz http://127.0.0.1:9101/readyz
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/all-in-one"]
