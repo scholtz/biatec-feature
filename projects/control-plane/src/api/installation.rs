@@ -306,6 +306,12 @@ pub async fn audit_log(
         target: query.target.as_deref(),
         environment: query.environment.as_deref(),
         within: within.as_deref(),
+        // Who may do what is only for those who manage the members of what is asked for.
+        access: principal.permits(
+            Permission::MembersManage,
+            query.project.as_deref(),
+            query.environment.as_deref(),
+        ),
         before: query.before,
         limit: query.limit.unwrap_or(50).clamp(1, 200),
     };

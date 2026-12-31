@@ -171,6 +171,8 @@ pub struct AuditFilter<'a> {
     pub environment: Option<&'a str>,
     /// Only entries of these environments, and those of none.
     pub within: Option<&'a [&'a str]>,
+    /// Also who may do what: entries about roles, members, invitations and tokens.
+    pub access: bool,
     /// Only entries that are older than the one with this id.
     pub before: Option<i64>,
     pub limit: i64,

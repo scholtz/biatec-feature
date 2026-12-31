@@ -117,6 +117,9 @@ impl Catalog for SqlServer {
                            and (@P4 is null or environment = @P4)
                            and (@P7 is null or environment is null or environment in (
                                select value collate Latin1_General_100_BIN2 from openjson(@P7)))
+                           and (@P8 = 1 or not (action like 'role_binding.%' or action like 'custom_role.%'
+                               or action like 'invitation.%' or action like 'token.%'
+                               or action like 'user.%'))
                            and (@P5 is null or id < @P5)
                          order by id desc) a) t
              where number = 1 or bytes <= 4194304 order by id desc option (recompile)")
@@ -127,6 +130,7 @@ impl Catalog for SqlServer {
         .bind(filter.before)
         .bind(filter.limit)
         .bind(filter.within.map(Json))
+        .bind(filter.access)
         .all(&mut self.connection().await?)
         .await
     }
