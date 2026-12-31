@@ -565,6 +565,7 @@ pub async fn block(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    principal.recheck(&mut *tx, Role::Admin, None, None).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

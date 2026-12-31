@@ -276,6 +276,30 @@ impl Principal {
         }
     }
 
+    /// For a change that the caller was allowed when the request arrived: they may have lost
+    /// the role since. Call it in the transaction of the change.
+    pub async fn recheck(
+        &self,
+        tx: &mut dyn Access,
+        role: Role,
+        project: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<()> {
+        // Without a lock of the token, which would let every write with it wait for the one
+        // before, and a change of environments for those of their projects.
+        if let Some(token) = self.id.strip_prefix("token:") {
+            let token = token.parse::<Uuid>().map_err(|_| Error::Unauthorized)?;
+            if !tx.token_is_live(&self.organization, token).await? {
+                return Err(Error::Unauthorized);
+            }
+            // Of a version that did not store the person: what the token says.
+            if self.person.is_none() {
+                return Ok(());
+            }
+        }
+        self.still_holds(tx, role.permissions(), project, environment).await
+    }
+
     /// The person still has the role in the scope. Call this with the lock of the
     /// organization before something outlasts their rights, like a token. The lock keeps others
     /// from changing roles, so what is committed is what counts.

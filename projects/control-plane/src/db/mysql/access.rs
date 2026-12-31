@@ -160,6 +160,17 @@ impl Access for Session {
         Ok(())
     }
 
+    async fn token_is_live(&mut self, organization: &str, id: Uuid) -> Result<bool> {
+        let live = sqlx::query_scalar::<_, i64>(
+            "select count(*) from organization_tokens t
+             where t.organization = ? and t.id = ?
+               and (t.expires_at is null or t.expires_at > now(6))
+               and not exists (select 1 from organizations
+                   where `key` = t.organization and blocked)",
+        );
+        Ok(live.bind(organization).bind(id).fetch_one(&mut *self.0).await? > 0)
+    }
+
     async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken> {
         let row = sqlx::query_as(
             "select name, project, environment, owner from organization_tokens where organization = ? and id = ? for update",

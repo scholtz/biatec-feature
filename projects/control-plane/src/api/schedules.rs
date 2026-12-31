@@ -95,6 +95,11 @@ pub async fn schedule(
 
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
+    for change in &body.changes {
+        principal
+            .recheck(&mut *tx, Role::Editor, Some(&project), super::flags::scope(change))
+            .await?;
+    }
     let id = Uuid::new_v4();
     let new = NewSchedule {
         id,
@@ -140,6 +145,11 @@ pub async fn cancel(
     let waiting = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     // As for scheduling it: the role in the environments that it changes.
     require_editor(&principal, &project, &waiting.changes)?;
+    for change in &waiting.changes {
+        principal
+            .recheck(&mut *tx, Role::Editor, Some(&project), super::flags::scope(change))
+            .await?;
+    }
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
     if let Some(series) = waiting.series {
         tx.stop_series(series, id, "a step of the rollout was cancelled").await?;
@@ -249,6 +259,7 @@ pub async fn rollout(
 
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
+    principal.recheck(&mut *tx, Role::Editor, Some(&project), Some(&body.environment)).await?;
     let (series, title) = (Uuid::new_v4(), body.title.trim());
     for (number, (seconds, change)) in steps.iter().enumerate() {
         let (id, changes) = (Uuid::new_v4(), std::slice::from_ref(change));

@@ -156,6 +156,15 @@ impl Access for Session {
         Ok(())
     }
 
+    async fn token_is_live(&mut self, organization: &str, id: Uuid) -> Result<bool> {
+        let live = sql("select cast(iif(exists (select 1 from organization_tokens t
+                 where t.organization = @P1 and t.id = @P2
+                   and (t.expires_at is null or t.expires_at > sysutcdatetime())
+                   and not exists (select 1 from organizations
+                       where [key] = t.organization and blocked = 1)), 1, 0) as bit)");
+        live.bind(organization).bind(id).one(&mut self.db).await
+    }
+
     async fn token(&mut self, organization: &str, id: Uuid) -> Result<StoredToken> {
         let row = sql(
             "select name, project, environment, owner from organization_tokens with (updlock, rowlock)

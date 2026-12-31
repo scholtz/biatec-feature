@@ -66,6 +66,7 @@ pub async fn create(
     }
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
+    principal.recheck(&mut *tx, Role::Editor, Some(&project), Some(&body.environment)).await?;
     if body.metrics.len() > limits::METRICS && limits::is_limited(&mut *tx, &project).await? {
         return Err(limits::reached(limits::METRICS as i64));
     }
@@ -104,6 +105,9 @@ pub async fn start(
     let experiment = find(&mut *tx, &project, &key).await?;
     within_reach(&principal, &project, &experiment.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
+    principal
+        .recheck(&mut *tx, Role::Editor, Some(&project), Some(&experiment.environment))
+        .await?;
     if experiment.status != "draft" {
         return Err(Error::Conflict(Message::ExperimentNotDraft));
     }
@@ -137,6 +141,9 @@ pub async fn stop(
     let experiment = find(&mut *tx, &project, &key).await?;
     within_reach(&principal, &project, &experiment.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
+    principal
+        .recheck(&mut *tx, Role::Editor, Some(&project), Some(&experiment.environment))
+        .await?;
     if experiment.status != "running" {
         return Err(Error::Conflict(Message::ExperimentNotRunning));
     }
@@ -155,6 +162,9 @@ pub async fn delete(
     let experiment = find(&mut *tx, &project, &key).await?;
     within_reach(&principal, &project, &experiment.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&experiment.environment))?;
+    principal
+        .recheck(&mut *tx, Role::Editor, Some(&project), Some(&experiment.environment))
+        .await?;
     if experiment.status == "running" {
         return Err(Error::Conflict(Message::ExperimentRunning));
     }
@@ -425,6 +435,7 @@ pub async fn import(
     let state = tx.experiment(&project, &key).await?.ok_or_else(missing)?;
     within_reach(&principal, &project, &state.environment, &key)?;
     principal.require(Role::Editor, Some(&project), Some(&state.environment))?;
+    principal.recheck(&mut *tx, Role::Editor, Some(&project), Some(&state.environment)).await?;
     if state.status == "stopped" {
         return Err(Error::Conflict(Message::ExperimentStopped));
     }

@@ -89,6 +89,8 @@ pub async fn create(
     principal.require(Role::Editor, Some(&project), None)?;
     let key = flag.key.clone();
     let mut tx = app.db.begin().await?;
+    lock_project(&mut *tx, &project).await?;
+    principal.recheck(&mut *tx, Role::Editor, Some(&project), None).await?;
     create_flag(&mut *tx, &principal.name, &project, flag, vec![], Approval::Missing).await?;
     tx.commit().await?;
     Ok(created(json!({ "key": key })))
@@ -166,6 +168,8 @@ async fn direct(
 ) -> Result<StatusCode> {
     principal.require(Role::Editor, Some(project), scope(&change))?;
     let mut tx = app.db.begin().await?;
+    lock_project(&mut *tx, project).await?;
+    principal.recheck(&mut *tx, Role::Editor, Some(project), scope(&change)).await?;
     execute(&mut *tx, &principal.name, project, vec![change], Approval::Missing).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -179,6 +183,7 @@ pub async fn kill(
     principal.require(Role::Approver, Some(&project), Some(&environment))?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
+    principal.recheck(&mut *tx, Role::Approver, Some(&project), Some(&environment)).await?;
     let (mut config, version) = current_config(&mut *tx, &project, &flag, &environment).await?;
     if config.enabled {
         config.enabled = false;
@@ -197,6 +202,7 @@ pub async fn delete(
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
+    principal.recheck(&mut *tx, Role::Editor, Some(&project), None).await?;
     let before = tx.flag(&project, &flag).await?.filter(|flag| flag.archived);
     let before = before.ok_or(Error::Conflict(Message::FlagNotArchived))?;
     tx.delete_flag(&project, &flag).await?;
@@ -269,6 +275,8 @@ pub async fn import_flagd(
 ) -> Result<Response> {
     principal.require(Role::Editor, Some(&project), None)?;
     let mut tx = app.db.begin().await?;
+    lock_project(&mut *tx, &project).await?;
+    principal.recheck(&mut *tx, Role::Editor, Some(&project), None).await?;
     tx.savepoint().await?;
     let mut result = import_flags(&mut *tx, &principal.name, &project, &body, true).await;
     if matches!(&result, Err(Error::Invalid(message)) if message.is_too_large()) {
@@ -492,6 +500,9 @@ pub async fn propose(
 
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
+    for change in &body.changes {
+        principal.recheck(&mut *tx, Role::Editor, Some(&project), scope(change)).await?;
+    }
     let urgent = turns_off(&mut *tx, &project, &body.changes).await?
         && any_is_on(&mut *tx, &project, &body.changes).await?;
     let id = Uuid::new_v4();
@@ -596,6 +607,7 @@ async fn approve_one(
     }
     for change in &request.changes {
         principal.require(Role::Approver, Some(project), scope(change))?;
+        principal.recheck(tx, Role::Approver, Some(project), scope(change)).await?;
     }
     tx.resolve_request(id, "applied", &principal.name, &review.comment).await?;
     let entry = AuditEntry {
@@ -667,11 +679,13 @@ async fn reject_one(
         // It was their token, and they may have a smaller role by now.
         for change in &request.changes {
             principal.require(Role::Editor, Some(project), scope(change))?;
+            principal.recheck(tx, Role::Editor, Some(project), scope(change)).await?;
         }
         "cancelled"
     } else {
         for change in &request.changes {
             principal.require(Role::Approver, Some(project), scope(change))?;
+            principal.recheck(tx, Role::Approver, Some(project), scope(change)).await?;
         }
         "rejected"
     };
