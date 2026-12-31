@@ -59,6 +59,17 @@ impl Warehouses for SqlServer {
         Ok(())
     }
 
+    async fn mark_multiple(&self, organization: &str) -> Result<()> {
+        sql("update x set multiple_since = sysutcdatetime() from exposures x
+             where x.multiple_since is null and x.multiple = 1
+                 and x.experiment in (select e.id from experiments e
+                     join projects p on p.[key] = e.project where p.organization = @P1)")
+        .bind(organization)
+        .run(&mut self.connection().await?)
+        .await?;
+        Ok(())
+    }
+
     async fn exported_exposures(
         &self,
         organization: &str,

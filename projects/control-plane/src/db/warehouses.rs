@@ -37,6 +37,10 @@ pub trait Warehouses: Send + Sync {
         retry_at: i64,
     ) -> Result<()>;
 
+    /// Notes now as the time of the second variant of those that have none: from before
+    /// this was noted, or reported to a replica of the previous version.
+    async fn mark_multiple(&self, organization: &str) -> Result<()>;
+
     /// Experiment exposures that happened on the day, and those of earlier days from
     /// `since` whose unit saw a second variant on it, in the order of a fixed key.
     async fn exported_exposures(

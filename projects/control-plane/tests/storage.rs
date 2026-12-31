@@ -2060,6 +2060,12 @@ async fn an_exposure_is_exported_again_when_it_becomes_multiple() {
     assert_eq!(units("1970-01-01", &today).await, [("changed".to_owned(), true)]);
     // Not to a warehouse that never got that day.
     assert_eq!(units("1970-01-03", &today).await, []);
+    // Those without the time, such as from before an upgrade, get it before the next send.
+    assert!(direct.run("update exposures set multiple_since = null").await.is_ok());
+    assert_eq!(units("1970-01-01", &today).await, []);
+    db.mark_multiple(OPERATOR).await.unwrap();
+    assert_eq!(units("1970-01-01", &today).await, [("changed".to_owned(), true)]);
+
     // A later report does not move the day.
     let columns = [("exposures", "1 = 1".to_owned())];
     let before = direct.dump(&columns).await;

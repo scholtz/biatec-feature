@@ -72,6 +72,17 @@ impl Warehouses for MySql {
         Ok(())
     }
 
+    async fn mark_multiple(&self, organization: &str) -> Result<()> {
+        let mark = sqlx::query(
+            "update exposures x set x.multiple_since = now(6)
+             where x.multiple_since is null and x.multiple
+                 and x.experiment in (select e.id from experiments e
+                     join projects p on p.`key` = e.project where p.organization = ?)",
+        );
+        mark.bind(organization).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn exported_exposures(
         &self,
         organization: &str,

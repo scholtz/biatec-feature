@@ -276,6 +276,8 @@ impl Exporter {
         let failed = |error| Ok(Stop::Failed(error));
         let target = self.connect.open(&claim.warehouse).map_err(failed)?;
         target.check().await.map_err(failed)?;
+        let marked = self.db.mark_multiple(&claim.warehouse.organization).await;
+        marked.map_err(|error| Err(error.into()))?;
         for day in days {
             let day = billing::day(day);
             self.send_day(target.as_ref(), claim, &day).await?;

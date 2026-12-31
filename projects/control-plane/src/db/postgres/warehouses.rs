@@ -72,6 +72,17 @@ impl Warehouses for Postgres {
         Ok(())
     }
 
+    async fn mark_multiple(&self, organization: &str) -> Result<()> {
+        let mark = sqlx::query(
+            "update exposures x set multiple_since = now()
+             where x.multiple_since is null and x.multiple
+                 and x.experiment in (select e.id from experiments e
+                     join projects p on p.key = e.project where p.organization = $1)",
+        );
+        mark.bind(organization).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn exported_exposures(
         &self,
         organization: &str,
