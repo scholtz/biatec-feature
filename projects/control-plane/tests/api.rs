@@ -2433,7 +2433,9 @@ async fn no_tool_of_assistants_reaches_another_organization() {
     for tool in &tools {
         let (_, answer) = test.tool(&owner, tool, arguments_of(tool, "acme.web")).await;
         let code = answer["error"]["code"].as_str().unwrap_or_default();
-        assert!(code != "invalid" && !answer.to_string().contains("argument"), "{tool}: {answer}");
+        // What it names exists, so "not found" above meant the other organization.
+        assert!(!["invalid", "not_found", "forbidden"].contains(&code), "{tool}: {answer}");
+        assert!(!answer.to_string().contains("argument"), "{tool}: {answer}");
     }
 }
 

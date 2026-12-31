@@ -73,7 +73,7 @@ test('a browser that blocks its storage still shows and changes the language', a
 test('days have no time zone, and a missing time is a dash', () => {
   expect(i18n.day('2026-12-31')).toBe('31 Dec 2026');
   expect(i18n.time(null)).toBe('–');
-  expect(i18n.time('2026-12-31T12:00:00Z')).toContain('2026');
+  expect(i18n.time('2026-06-15T12:00:00Z')).toContain('2026');
 });
 
 test('JSON that cannot be read is explained in the language of the page', () => {

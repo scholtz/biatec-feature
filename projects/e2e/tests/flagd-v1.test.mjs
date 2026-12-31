@@ -65,7 +65,7 @@ before(async () => {
     rules: [{ conditions: [{ attribute: 'unit', operator: 'one_of', values: ['ratio'] }], serve: { variant: 'float' } }],
   });
   await admin.configure(project, 'obj', variant('a'));
-  await until('propagation', async () => (await evaluate(edge[0], keys.server, 'obj')).status === 200);
+  await until('propagation', async () => (await evaluate(edge[0], keys.server, 'obj')).body?.variant === 'a');
   client = new Service('127.0.0.1:18013', credentials.createInsecure());
 });
 
