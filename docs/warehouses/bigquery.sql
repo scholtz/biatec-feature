@@ -15,8 +15,8 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_exposures (
     flag STRING,
     unit STRING,
     variant STRING,
-    -- Whether the unit had seen another variant when its row was sent. That can happen
-    -- later, and the row is not sent again.
+    -- Whether the unit had seen another variant when its row was sent. When that happens
+    -- later, the row is sent again: the view shows the latest.
     multiple BOOL,
     `at` TIMESTAMP
 ) PARTITION BY DATE(`at`);

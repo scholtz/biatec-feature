@@ -119,14 +119,17 @@ impl Report for Session {
 
     async fn add_exposures(&mut self, exposures: &[NewExposure]) -> Result<()> {
         sqlx::query(
-            "insert into exposures as x (experiment, unit, variant, multiple, first_at)
-             select i.experiment, i.unit, i.variant, i.multiple, to_timestamp(i.at / 1000.0)
+            "insert into exposures as x (experiment, unit, variant, multiple, first_at, multiple_since)
+             select i.experiment, i.unit, i.variant, i.multiple, to_timestamp(i.at / 1000.0),
+                 case when i.multiple then now() end
              from unnest($1::uuid[], $2::text[], $3::text[], $4::boolean[], $5::bigint[])
                   as i (experiment, unit, variant, multiple, at)
              order by i.experiment, i.unit
              on conflict (experiment, unit) do update
              set multiple = x.multiple or excluded.multiple or x.variant <> excluded.variant,
-                 first_at = least(x.first_at, excluded.first_at)",
+                 first_at = least(x.first_at, excluded.first_at),
+                 multiple_since = case when x.multiple then x.multiple_since
+                     when excluded.multiple or x.variant <> excluded.variant then now() end",
         )
         .bind(column(exposures, |e| e.experiment))
         .bind(column(exposures, |e| e.unit.as_str()))

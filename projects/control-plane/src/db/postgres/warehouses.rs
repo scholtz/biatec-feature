@@ -75,6 +75,7 @@ impl Warehouses for Postgres {
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
@@ -85,10 +86,13 @@ impl Warehouses for Postgres {
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.key = e.project
-             where p.organization = $1 and x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
+             where p.organization = $1 and (x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
+                 or x.multiple_since >= ($2::date)::timestamp at time zone 'UTC' and x.multiple_since < ($2::date + 1)::timestamp at time zone 'UTC'
+                     and x.first_at >= ($5::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date)::timestamp at time zone 'UTC')
              order by x.experiment, x.unit limit $4 offset $3",
         );
-        Ok(rows.bind(organization).bind(day).bind(offset).bind(limit).fetch_all(&self.pool).await?)
+        let rows = rows.bind(organization).bind(day).bind(offset).bind(limit).bind(since);
+        Ok(rows.fetch_all(&self.pool).await?)
     }
 
     async fn exported_events(

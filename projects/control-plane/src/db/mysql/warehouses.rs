@@ -75,6 +75,7 @@ impl Warehouses for MySql {
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
@@ -85,12 +86,18 @@ impl Warehouses for MySql {
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.`key` = e.project
-             where p.organization = ? and x.first_at >= cast(? as date) and x.first_at < date_add(cast(? as date), interval 1 day)
+             where p.organization = ? and (x.first_at >= cast(? as date) and x.first_at < date_add(cast(? as date), interval 1 day)
+                 or x.multiple_since >= cast(? as date) and x.multiple_since < date_add(cast(? as date), interval 1 day)
+                     and x.first_at >= cast(? as date) and x.first_at < cast(? as date))
              order by x.experiment, x.unit limit ? offset ?",
         );
         Ok(rows
             .bind(organization)
             .bind(day)
+            .bind(day)
+            .bind(day)
+            .bind(day)
+            .bind(since)
             .bind(day)
             .bind(limit)
             .bind(offset)

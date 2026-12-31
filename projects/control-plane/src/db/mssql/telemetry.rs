@@ -162,7 +162,9 @@ impl Report for Session {
     async fn add_exposures(&mut self, exposures: &[NewExposure]) -> Result<()> {
         for query in [
             "update x set first_at = iif(n.first_at < x.first_at, n.first_at, x.first_at),
-                 multiple = iif(x.multiple = 1 or n.multiple = 1 or x.variant <> n.variant, 1, 0)
+                 multiple = iif(x.multiple = 1 or n.multiple = 1 or x.variant <> n.variant, 1, 0),
+                 multiple_since = iif(x.multiple = 1, x.multiple_since,
+                     iif(n.multiple = 1 or x.variant <> n.variant, sysutcdatetime(), null))
              from (select experiment, unit, variant, multiple,
                        dateadd(millisecond, at % 86400000, dateadd(day, at / 86400000,
                            cast('1970-01-01' as datetime2(6)))) as first_at
@@ -170,10 +172,11 @@ impl Report for Session {
                        unit varbinary(700) '$.unit', variant varbinary(100) '$.variant',
                        multiple bit '$.multiple', at bigint '$.at')) n
              inner loop join exposures x on x.experiment = n.experiment and x.unit = n.unit",
-            "insert into exposures (experiment, unit, variant, multiple, first_at)
+            "insert into exposures (experiment, unit, variant, multiple, first_at, multiple_since)
              select experiment, unit, variant, multiple,
                  dateadd(millisecond, at % 86400000, dateadd(day, at / 86400000,
-                     cast('1970-01-01' as datetime2(6))))
+                     cast('1970-01-01' as datetime2(6)))),
+                 iif(multiple = 1, sysutcdatetime(), null)
              from openjson(@P1) with (experiment uniqueidentifier '$.experiment',
                  unit varbinary(700) '$.unit', variant varbinary(100) '$.variant',
                  multiple bit '$.multiple', at bigint '$.at') n

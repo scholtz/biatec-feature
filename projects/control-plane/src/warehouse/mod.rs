@@ -296,7 +296,9 @@ impl Exporter {
             loop {
                 let organization = &claim.warehouse.organization;
                 let reading = READS.acquire().await;
-                let rows = self.page(organization, table, day, offset).await.map_err(Err)?;
+                let since = &claim.warehouse.first_day;
+                let page = self.page(organization, since, table, day, offset);
+                let rows = page.await.map_err(Err)?;
                 drop(reading);
                 if rows.is_empty() {
                     break;
@@ -327,13 +329,15 @@ impl Exporter {
     async fn page(
         &self,
         organization: &str,
+        since: &str,
         table: Table,
         day: &str,
         offset: i64,
     ) -> Result<Vec<Value>> {
         Ok(match table {
             Table::Exposures => {
-                values(&self.db.exported_exposures(organization, day, offset, BATCH).await?)
+                let rows = self.db.exported_exposures(organization, since, day, offset, BATCH);
+                values(&rows.await?)
             }
             Table::Events => {
                 values(&self.db.exported_events(organization, day, offset, BATCH).await?)

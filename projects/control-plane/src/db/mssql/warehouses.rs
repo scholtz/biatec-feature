@@ -62,6 +62,7 @@ impl Warehouses for SqlServer {
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
@@ -71,12 +72,15 @@ impl Warehouses for SqlServer {
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.[key] = e.project
-             where p.organization = @P1 and x.first_at >= cast(cast(@P2 as date) as datetime2(6)) and x.first_at < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
+             where p.organization = @P1 and (x.first_at >= cast(cast(@P2 as date) as datetime2(6)) and x.first_at < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
+                 or x.multiple_since >= cast(cast(@P2 as date) as datetime2(6)) and x.multiple_since < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
+                     and x.first_at >= cast(cast(@P5 as date) as datetime2(6)) and x.first_at < cast(cast(@P2 as date) as datetime2(6)))
              order by x.experiment, x.unit offset @P3 rows fetch next @P4 rows only option (recompile)")
         .bind(organization)
         .bind(day)
         .bind(offset)
         .bind(limit)
+        .bind(since)
         .all(&mut self.connection().await?)
         .await
     }
