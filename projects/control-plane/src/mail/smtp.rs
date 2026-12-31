@@ -44,7 +44,18 @@ fn failure(error: SmtpError) -> MailError {
 fn about_the_receiver(answer: &str) -> bool {
     matches!(
         answer.split_whitespace().next(),
-        Some("5.1.1" | "5.1.2" | "5.1.3" | "5.1.6" | "5.2.1" | "5.2.2" | "4.2.0" | "4.2.2")
+        Some(
+            "5.1.1"
+                | "5.1.2"
+                | "5.1.3"
+                | "5.1.6"
+                | "5.1.10"
+                | "5.2.1"
+                | "4.1.1"
+                | "4.1.2"
+                | "4.2.0"
+                | "4.2.2"
+        )
     )
 }
 
@@ -81,7 +92,7 @@ mod tests {
 
     #[test]
     fn refusals_of_one_receiver_are_told_apart() {
-        for answer in ["5.1.1 no such user", "4.2.0 greylisted", "5.2.2 mailbox full"] {
+        for answer in ["5.1.1 no such user", "4.2.0 greylisted", "4.2.2 mailbox full"] {
             assert!(about_the_receiver(answer), "{answer}");
         }
         for answer in [
