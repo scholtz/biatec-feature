@@ -768,6 +768,7 @@
   "export.works": "Bağlantı çalışıyor",
   "export.stop": "Göndermeyi durdur",
   "export.confirmStop": "Bu ambara veri gönderimi durdurulsun mu? Ayarları silinir.",
+  "action.warehouse.test": "Veri dışa aktarımı test edildi",
   "action.warehouse.save": "Veri dışa aktarma kaydedildi",
   "action.warehouse.delete": "Veri dışa aktarma kaldırıldı"
 }

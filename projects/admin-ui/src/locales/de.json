@@ -768,6 +768,7 @@
   "export.works": "Die Verbindung funktioniert",
   "export.stop": "Senden beenden",
   "export.confirmStop": "Keine Daten mehr an dieses Data Warehouse senden? Seine Einstellungen werden entfernt.",
+  "action.warehouse.test": "Datenexport getestet",
   "action.warehouse.save": "Datenexport gespeichert",
   "action.warehouse.delete": "Datenexport entfernt"
 }

@@ -768,6 +768,7 @@
   "export.works": "कनेक्शन काम करता है",
   "export.stop": "भेजना बंद करें",
   "export.confirmStop": "इस वेयरहाउस को डेटा भेजना बंद करें? इसकी सेटिंग हटा दी जाएँगी।",
+  "action.warehouse.test": "डेटा निर्यात का परीक्षण किया गया",
   "action.warehouse.save": "डेटा निर्यात सहेजा गया",
   "action.warehouse.delete": "डेटा निर्यात हटाया गया"
 }

@@ -16,6 +16,7 @@ use crate::billing;
 use crate::change::{AuditEntry, audit};
 use crate::db::{WarehouseRecord, WarehouseSettings};
 use crate::error::{Error, Result};
+use crate::limits;
 use crate::messages::Message;
 use crate::warehouse::KINDS;
 
@@ -60,6 +61,10 @@ pub struct NewWarehouse {
 
 fn invalid(field: &str) -> Error {
     Error::Invalid(Message::WarehouseField { field: field.into() })
+}
+
+fn destination(settings: &str) -> Value {
+    serde_json::from_str(settings).unwrap_or(Value::Null)
 }
 
 fn same_account(settings: &str, url: &str, username: &str) -> bool {
@@ -118,6 +123,13 @@ pub async fn save(
         actor: &principal.name,
         action: "warehouse.save",
         target: &kind,
+        // Where the data goes, so that a change of it can be seen. Never the password.
+        before: before.as_ref().map(|w| destination(&w.settings)),
+        after: Some({
+            let mut after = destination(&settings);
+            after["password_changed"] = before.as_ref().is_none_or(|w| w.secret != secret).into();
+            after
+        }),
         ..Default::default()
     };
     let warehouse = WarehouseSettings {
@@ -142,6 +154,7 @@ pub async fn delete(
     principal.require_permission(Permission::OrganizationManage, None, None)?;
     known(&kind)?;
     let organization = principal.organization.as_str();
+    let before = stored(&app, organization, &kind).await?;
     let mut tx = app.db.begin().await?;
     principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
     if !tx.delete_warehouse(organization, &kind).await? {
@@ -152,6 +165,7 @@ pub async fn delete(
         actor: &principal.name,
         action: "warehouse.delete",
         target: &kind,
+        before: before.map(|w| destination(&w.settings)),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -159,7 +173,8 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Signs in and looks for the tables.
+/// Signs in and looks for the tables. The entry in the audit log makes it count for the limit
+/// of a day: each test is a request to an address that anybody can choose.
 pub async fn test(
     State(app): State<App>,
     principal: Principal,
@@ -170,6 +185,20 @@ pub async fn test(
     let warehouse = stored(&app, &principal.organization, &kind)
         .await?
         .ok_or(Error::NotFound(Message::ItemNotFound))?;
+    let organization = principal.organization.as_str();
+    let mut tx = app.db.begin().await?;
+    limits::lock(&mut *tx, organization, None).await?;
+    principal.still_permitted(&mut *tx, Permission::OrganizationManage, None, None).await?;
+    let entry = AuditEntry {
+        organization: Some(organization),
+        actor: &principal.name,
+        action: "warehouse.test",
+        target: &kind,
+        after: Some(destination(&warehouse.settings)),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
     let failed = |error: crate::warehouse::WarehouseError| {
         Error::Conflict(Message::WarehouseFailed { problem: error.to_string().into() })
     };

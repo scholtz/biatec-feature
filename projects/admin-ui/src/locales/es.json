@@ -768,6 +768,7 @@
   "export.works": "La conexión funciona",
   "export.stop": "Dejar de enviar",
   "export.confirmStop": "¿Dejar de enviar datos a este almacén? Se eliminará su configuración.",
+  "action.warehouse.test": "Exportación de datos probada",
   "action.warehouse.save": "Exportación de datos guardada",
   "action.warehouse.delete": "Exportación de datos eliminada"
 }

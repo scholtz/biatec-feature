@@ -773,6 +773,7 @@
   "export.works": "Spojenie funguje",
   "export.stop": "Zastaviť odosielanie",
   "export.confirmStop": "Zastaviť odosielanie dát do tohto skladu? Jeho nastavenia sa odstránia.",
+  "action.warehouse.test": "Export údajov otestovaný",
   "action.warehouse.save": "Export dát uložený",
   "action.warehouse.delete": "Export dát odstránený"
 }

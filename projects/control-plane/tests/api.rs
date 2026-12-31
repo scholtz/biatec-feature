@@ -3726,6 +3726,10 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         assert!(stored.iter().all(|w| w.exported_through.is_empty() || !delete));
     }
     test.ok(&operator, "PUT", path, settings_again(&url)).await;
+    // The log tells where the data goes, and never the password.
+    let log = test.ok(&operator, "GET", "/audit", none.clone()).await.to_string();
+    assert!(log.contains("warehouse.save") && log.contains(&url), "{log}");
+    assert!(!log.contains("test-only-password"), "{log}");
 
     if address.is_some() {
         // As the program does when it starts.

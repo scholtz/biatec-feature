@@ -768,6 +768,7 @@
   "export.works": "The connection works",
   "export.stop": "Stop sending",
   "export.confirmStop": "Stop sending data to this warehouse? Its settings are removed.",
+  "action.warehouse.test": "Data export tested",
   "action.warehouse.save": "Data export saved",
   "action.warehouse.delete": "Data export removed"
 }

@@ -763,6 +763,7 @@
   "export.works": "Koneksi berfungsi",
   "export.stop": "Hentikan pengiriman",
   "export.confirmStop": "Hentikan pengiriman data ke gudang ini? Pengaturannya akan dihapus.",
+  "action.warehouse.test": "Ekspor data diuji",
   "action.warehouse.save": "Ekspor data disimpan",
   "action.warehouse.delete": "Ekspor data dihapus"
 }

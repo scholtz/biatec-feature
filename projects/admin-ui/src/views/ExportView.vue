@@ -37,6 +37,8 @@ function remove() {
   if (!confirm(t('export.confirmStop'))) return;
   void run(async () => {
     await request('DELETE', '/warehouses/clickhouse');
+    // Saving again must not enter it without a password.
+    Object.assign(form, { url: '', database: 'default', username: '', password: '' });
     await load();
   }, t('common.removed'));
 }
@@ -53,7 +55,7 @@ onMounted(load);
     <label>{{ t('webhooks.address') }}<input v-model.trim="form.url" type="url" required placeholder="https://clickhouse.example.com:8443" /></label>
     <label>{{ t('export.database') }}<input v-model.trim="form.database" required pattern="[A-Za-z0-9_\-]+" maxlength="100" /></label>
     <label>{{ t('signIn.userName') }}<input v-model.trim="form.username" required pattern="[A-Za-z0-9_\-]+" maxlength="100" autocomplete="off" /></label>
-    <label>{{ t('signIn.password') }}<input v-model="form.password" type="password" maxlength="1000" autocomplete="new-password" :placeholder="clickhouse ? t('export.unchanged') : ''" /></label>
+    <label>{{ t('signIn.password') }}<input v-model="form.password" type="password" :required="!clickhouse" maxlength="1000" autocomplete="new-password" :placeholder="clickhouse ? t('export.unchanged') : ''" /></label>
     <div class="spread">
       <button type="submit" :disabled="busy">{{ t('common.save') }}</button>
       <span v-if="clickhouse">

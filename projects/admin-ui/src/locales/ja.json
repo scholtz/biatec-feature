@@ -763,6 +763,7 @@
   "export.works": "接続できました",
   "export.stop": "送信を停止",
   "export.confirmStop": "このウェアハウスへのデータ送信を停止しますか？設定は削除されます。",
+  "action.warehouse.test": "データエクスポートをテストしました",
   "action.warehouse.save": "データのエクスポートを保存しました",
   "action.warehouse.delete": "データのエクスポートを削除しました"
 }

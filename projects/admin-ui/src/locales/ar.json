@@ -788,6 +788,7 @@
   "export.works": "الاتصال يعمل",
   "export.stop": "إيقاف الإرسال",
   "export.confirmStop": "هل تريد إيقاف إرسال البيانات إلى هذا المستودع؟ ستُزال إعداداته.",
+  "action.warehouse.test": "تم اختبار تصدير البيانات",
   "action.warehouse.save": "تم حفظ تصدير البيانات",
   "action.warehouse.delete": "تمت إزالة تصدير البيانات"
 }

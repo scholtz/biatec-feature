@@ -763,6 +763,7 @@
   "export.works": "连接正常",
   "export.stop": "停止发送",
   "export.confirmStop": "停止向此数据仓库发送数据？其设置将被删除。",
+  "action.warehouse.test": "已测试数据导出",
   "action.warehouse.save": "数据导出已保存",
   "action.warehouse.delete": "数据导出已删除"
 }

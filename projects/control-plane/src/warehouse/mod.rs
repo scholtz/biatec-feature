@@ -154,16 +154,14 @@ impl Exporter {
         Ok(())
     }
 
+    async fn blocked(&self) -> Result<Vec<String>> {
+        let all = self.db.all_organizations().await?;
+        Ok(all.into_iter().filter(|o| o.blocked).map(|o| o.key).collect())
+    }
+
     /// One task for each warehouse.
     async fn start(&self) -> Result<JoinSet<()>> {
-        let blocked: Vec<String> = self
-            .db
-            .all_organizations()
-            .await?
-            .into_iter()
-            .filter(|o| o.blocked)
-            .map(|o| o.key)
-            .collect();
+        let blocked = self.blocked().await?;
         let mut sending = JoinSet::new();
         for warehouse in self.db.warehouses().await? {
             if blocked.contains(&warehouse.organization) {
@@ -207,7 +205,15 @@ impl Exporter {
             return Ok(());
         }
         // Another replica may have sent some since the list was read.
-        let current = self.db.warehouses().await?;
+        let current = match self.db.warehouses().await {
+            Ok(current) => current,
+            Err(error) => {
+                let through = &warehouse.exported_through;
+                let problem = WarehouseError::Internal.to_string();
+                self.db.settle_warehouse(warehouse.id, &holder, through, &problem).await?;
+                return Err(error.into());
+            }
+        };
         let Some(warehouse) = current.into_iter().find(|w| w.id == warehouse.id) else {
             return Ok(());
         };
@@ -232,6 +238,10 @@ impl Exporter {
         days: Vec<Date>,
     ) -> std::result::Result<(), Result<Stop>> {
         for day in days {
+            let organization = &claim.warehouse.organization;
+            if self.blocked().await.map_err(Err)?.contains(organization) {
+                break;
+            }
             let day = billing::day(day);
             self.send_day(claim, &day).await?;
             claim.through = day;

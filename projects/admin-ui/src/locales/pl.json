@@ -773,6 +773,7 @@
   "export.works": "Połączenie działa",
   "export.stop": "Zakończ wysyłanie",
   "export.confirmStop": "Zakończyć wysyłanie danych do tej hurtowni? Jej ustawienia zostaną usunięte.",
+  "action.warehouse.test": "Przetestowano eksport danych",
   "action.warehouse.save": "Zapisano eksport danych",
   "action.warehouse.delete": "Usunięto eksport danych"
 }

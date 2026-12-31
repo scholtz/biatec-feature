@@ -768,6 +768,7 @@
   "export.works": "La connessione funziona",
   "export.stop": "Interrompi invio",
   "export.confirmStop": "Interrompere l’invio dei dati a questo warehouse? Le impostazioni verranno rimosse.",
+  "action.warehouse.test": "Esportazione dati provata",
   "action.warehouse.save": "Esportazione dati salvata",
   "action.warehouse.delete": "Esportazione dati rimossa"
 }
