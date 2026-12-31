@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # prepare.sh database <namespace>                        the database and the secret of the control plane
 # prepare.sh edge <namespace> <release> <environment>    the secret of an edge, with a new key
-# Makes what our own deployment needs and does not have yet. What exists is never replaced, so a
-# secret that somebody made by hand, for example for another database, stays.
+# Makes what our own deployment needs and does not have yet. The password of the database and the
+# secret of the OAuth app follow DATABASE_PASSWORD and GITHUB_CLIENT_SECRET, which come from the
+# GitHub environment. Nothing else is replaced.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1 namespace=$2
@@ -21,40 +22,46 @@ create_secret() { # name, then the names of variables
     stringData: ($ARGS.positional | map({(.): env[.]}) | add)}' --args "$@" | k create -f - > /dev/null
   echo "Created the secret $name"
 }
+update_secret() { # name, then the name of one variable, only if the value differs
+  local current
+  current=$(k get secret "$1" -o jsonpath="{.data.$2}" | base64 -d)
+  [ "$current" != "${!2}" ] || return 0
+  jq -n --arg key "$2" '{stringData: {($key): env[$key]}}' | k patch secret "$1" --patch-file /dev/stdin > /dev/null
+  echo "Updated $2 in the secret $1"
+}
 
 case $action in
   database)
-    # New passwords would not fit to old data: neither the one of the database nor the one of admin,
-    # which counts only on the first start.
-    for secret in biatec-feature biatec-feature-database; do
-      if exists pvc data-biatec-feature-database-0 && ! exists secret "$secret"; then
-        echo "The database in $namespace has data, but the secret $secret is gone. Restore the secret first, see docs/OPERATIONS.md." >&2
+    # A new password of admin would not fit to old data: it counts only on the first start.
+    if exists pvc data-biatec-feature-database-0 && ! exists secret biatec-feature; then
+      echo "The database in $namespace has data, but the secret biatec-feature is gone. Restore the secret first, see docs/OPERATIONS.md." >&2
+      exit 1
+    fi
+    # With the secret of the control plane alone, somebody uses a database of their own.
+    if ! exists secret biatec-feature || exists secret biatec-feature-database || exists pvc data-biatec-feature-database-0; then
+      # Letters and digits only, because it becomes part of an address and of a statement.
+      if ! [[ ${DATABASE_PASSWORD:-} =~ ^[A-Za-z0-9]{24,}$ ]]; then
+        echo "The secret DATABASE_PASSWORD of the GitHub environment is missing, or not at least 24 letters and digits. Create it with: openssl rand -hex 32" >&2
         exit 1
       fi
-    done
-    if ! exists secret biatec-feature; then
-      if ! exists secret biatec-feature-database; then
-        POSTGRES_PASSWORD=$(openssl rand -hex 32)
-        export POSTGRES_PASSWORD
-        create_secret biatec-feature-database POSTGRES_PASSWORD
+      export POSTGRES_PASSWORD=$DATABASE_PASSWORD
+      export DATABASE_URL="postgres://feature:$DATABASE_PASSWORD@biatec-feature-database/feature"
+      exists secret biatec-feature-database || create_secret biatec-feature-database POSTGRES_PASSWORD
+      if ! exists secret biatec-feature; then
+        BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -hex 24)
+        export BOOTSTRAP_ADMIN_PASSWORD
+        create_secret biatec-feature DATABASE_URL BOOTSTRAP_ADMIN_PASSWORD
       fi
-      POSTGRES_PASSWORD=$(k get secret biatec-feature-database -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)
-      export DATABASE_URL="postgres://feature:$POSTGRES_PASSWORD@biatec-feature-database/feature"
-      BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -hex 24)
-      export BOOTSTRAP_ADMIN_PASSWORD
-      create_secret biatec-feature DATABASE_URL BOOTSTRAP_ADMIN_PASSWORD
-    fi
-    # Without this secret, the control plane uses a database that is not ours to install.
-    if exists secret biatec-feature-database; then
       k apply -f deploy/database.yaml
       k rollout status statefulset/biatec-feature-database --timeout 5m
+      # The image sets the password only for an empty volume. First the database, then the
+      # secrets: when this stops in between, the next deployment does the rest.
+      echo "alter user feature password '$DATABASE_PASSWORD'" |
+        k exec -i statefulset/biatec-feature-database -- psql -q -v ON_ERROR_STOP=1 -U feature -d feature
+      update_secret biatec-feature-database POSTGRES_PASSWORD
+      update_secret biatec-feature DATABASE_URL
     fi
-    current=$(k get secret biatec-feature -o jsonpath='{.data.GITHUB_CLIENT_SECRET}' | base64 -d)
-    if [ -n "${GITHUB_CLIENT_SECRET:-}" ] && [ "$GITHUB_CLIENT_SECRET" != "$current" ]; then
-      jq -n '{stringData: {GITHUB_CLIENT_SECRET: env.GITHUB_CLIENT_SECRET}}' |
-        k patch secret biatec-feature --patch-file /dev/stdin > /dev/null
-      echo "Updated GITHUB_CLIENT_SECRET"
-    fi
+    [ -z "${GITHUB_CLIENT_SECRET:-}" ] || update_secret biatec-feature GITHUB_CLIENT_SECRET
     ;;
   edge)
     release=$3 environment=$4
