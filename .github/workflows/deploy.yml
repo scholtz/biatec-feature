@@ -17,8 +17,9 @@ jobs:
   deploy:
     runs-on: ubuntu-24.04
     # Longer than all steps of deploy.sh together: 5 minutes for each of 5 releases, as much for a
-    # rollback and for the public address. A cancelled Helm blocks every deployment after it.
-    timeout-minutes: 60
+    # rollback, for the database and for each public address. A cancelled Helm blocks every
+    # deployment after it.
+    timeout-minutes: 90
     environment:
       name: ${{ inputs.stage == 'production' && 'Production' || 'Stage' }}
       url: ${{ inputs.stage == 'production' && 'https://feature.biatec.io' || 'https://stage.feature.biatec.io' }}
@@ -62,7 +63,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
           NAMESPACE: ${{ vars.NAMESPACE || format('biatec-feature-{0}', inputs.stage) }}
-          CHARTS: ${{ vars.DEPLOY_CHARTS || 'biatec-feature-website' }}
+          # Empty = all of them.
+          CHARTS: ${{ vars.DEPLOY_CHARTS }}
+          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
         run: |
           if [ -z "$KUBE_CONFIG" ]; then
             echo "::error::The secret KUBE_CONFIG is missing in the GitHub environment of $STAGE. See docs/OPERATIONS.md, \"Our own deployment\"."
@@ -78,6 +82,6 @@ jobs:
             if [ -n "$hidden" ]; then echo "::add-mask::$hidden"; fi
           done
           bash scripts/deploy.sh "$STAGE" "$GITHUB_REPOSITORY" "$COMMIT"
-          echo "Deployed \`$CHARTS\` of \`$COMMIT\` to $STAGE." >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed \`${CHARTS:-all charts}\` of \`$COMMIT\` to $STAGE." >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         run: rm -f "$RUNNER_TEMP/kubeconfig"
