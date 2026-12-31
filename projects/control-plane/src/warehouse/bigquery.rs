@@ -134,7 +134,7 @@ impl BigQuery {
 fn names(table: Table, rows: &[Value]) -> Vec<String> {
     let fields: &[&str] = match table {
         // Not `at`: a late event can move the first exposure.
-        Table::Exposures => &["project", "environment", "experiment", "unit"],
+        Table::Exposures => &["project", "environment", "experiment_id", "unit"],
         Table::Events => &["project", "environment", "name", "unit", "value", "at"],
         Table::Evaluations => &["project", "environment", "flag", "variant", "day"],
     };

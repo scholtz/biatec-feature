@@ -3798,6 +3798,11 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         let count = "SELECT count() FROM biatec_events WHERE unit = 'unit of web' AND value = 2.5";
         assert_eq!(run("SELECT count() FROM biatec_exposures").await, "1");
         assert_eq!(run("SELECT sum(count) FROM biatec_evaluations").await, "7");
+        // The view of the documentation shows one row for a unit that was sent twice.
+        run("INSERT INTO biatec_exposures SELECT project, environment, experiment, experiment_id, flag, unit, 'off', true, at FROM biatec_exposures").await;
+        let once = "SELECT count(), any(variant), any(multiple) FROM biatec_exposures_once";
+        assert_eq!(run(once).await.split('\t').nth(2), Some("true"));
+        assert_eq!(run("SELECT count() FROM biatec_exposures_once").await, "1");
         assert_eq!(run(count).await, "1");
     }
     test.ok(&operator, "DELETE", path, none.clone()).await;

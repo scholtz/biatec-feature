@@ -27,7 +27,7 @@ impl SqlServer {
     }
 
     /// Repeats the statement as long as there is more.
-    async fn remove_all(&self, query: impl Fn() -> Statement) -> Result<u64> {
+    pub(super) async fn remove_all(&self, query: impl Fn() -> Statement) -> Result<u64> {
         let db = &mut self.background().await?;
         let mut removed = 0;
         loop {

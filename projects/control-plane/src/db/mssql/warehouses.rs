@@ -59,24 +59,41 @@ impl Warehouses for SqlServer {
         Ok(())
     }
 
+    async fn mark_multiple(&self, organization: &str) -> Result<()> {
+        // In parts, as what is removed: a large change would lock the whole table.
+        self.remove_all(|| {
+            sql("update top (2000) x set multiple_since = sysutcdatetime() from exposures x
+                 where x.multiple_since is null and x.multiple = 1
+                     and x.experiment in (select e.id from experiments e
+                         join projects p on p.[key] = e.project where p.organization = @P1)")
+            .bind(organization)
+        })
+        .await?;
+        Ok(())
+    }
+
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
     ) -> Result<Vec<ExportedExposure>> {
-        sql("select e.project, e.environment, e.[key] as experiment, e.flag, x.unit, x.variant, x.multiple,
+        sql("select e.project, e.environment, e.[key] as experiment, lower(convert(varchar(36), e.id)) as experiment_id, e.flag, x.unit, x.variant, x.multiple,
                  x.first_at as at
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.[key] = e.project
-             where p.organization = @P1 and x.first_at >= cast(cast(@P2 as date) as datetime2(6)) and x.first_at < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
+             where p.organization = @P1 and (x.first_at >= cast(cast(@P2 as date) as datetime2(6)) and x.first_at < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
+                 or x.multiple_since >= cast(cast(@P2 as date) as datetime2(6)) and x.multiple_since < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
+                     and x.first_at >= cast(cast(@P5 as date) as datetime2(6)) and x.first_at < cast(cast(@P2 as date) as datetime2(6)))
              order by x.experiment, x.unit offset @P3 rows fetch next @P4 rows only option (recompile)")
         .bind(organization)
         .bind(day)
         .bind(offset)
         .bind(limit)
+        .bind(since)
         .all(&mut self.connection().await?)
         .await
     }

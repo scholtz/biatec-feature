@@ -276,6 +276,8 @@ impl Exporter {
         let failed = |error| Ok(Stop::Failed(error));
         let target = self.connect.open(&claim.warehouse).map_err(failed)?;
         target.check().await.map_err(failed)?;
+        let marked = self.db.mark_multiple(&claim.warehouse.organization).await;
+        marked.map_err(|error| Err(error.into()))?;
         for day in days {
             let day = billing::day(day);
             self.send_day(target.as_ref(), claim, &day).await?;
@@ -296,7 +298,9 @@ impl Exporter {
             loop {
                 let organization = &claim.warehouse.organization;
                 let reading = READS.acquire().await;
-                let rows = self.page(organization, table, day, offset).await.map_err(Err)?;
+                let since = &claim.warehouse.first_day;
+                let page = self.page(organization, since, table, day, offset);
+                let rows = page.await.map_err(Err)?;
                 drop(reading);
                 if rows.is_empty() {
                     break;
@@ -327,13 +331,15 @@ impl Exporter {
     async fn page(
         &self,
         organization: &str,
+        since: &str,
         table: Table,
         day: &str,
         offset: i64,
     ) -> Result<Vec<Value>> {
         Ok(match table {
             Table::Exposures => {
-                values(&self.db.exported_exposures(organization, day, offset, BATCH).await?)
+                let rows = self.db.exported_exposures(organization, since, day, offset, BATCH);
+                values(&rows.await?)
             }
             Table::Events => {
                 values(&self.db.exported_events(organization, day, offset, BATCH).await?)

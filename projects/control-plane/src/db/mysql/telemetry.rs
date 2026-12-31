@@ -148,8 +148,9 @@ impl Report for Session {
                     "multiple": e.multiple, "at": e.first_at })
         });
         sqlx::query(
-            "insert into exposures (experiment, unit, variant, multiple, first_at)
-             select * from (
+            "insert into exposures (experiment, unit, variant, multiple, first_at, multiple_since)
+             select new.experiment, new.unit, new.variant, new.multiple, new.first_at,
+                 if(new.multiple, now(6), null) from (
                  select uuid_to_bin(i.experiment) as experiment, i.unit, i.variant, i.multiple,
                      timestampadd(microsecond, i.at * 1000, '1970-01-01') as first_at
                  from json_table(?, '$[*]' columns (
@@ -159,6 +160,9 @@ impl Report for Session {
                      multiple boolean path '$.multiple', at bigint path '$.at')) i
                  order by experiment, unit) new
              on duplicate key update
+                 -- Before `multiple`, because the assignments see those before them.
+                 multiple_since = if(exposures.multiple, exposures.multiple_since,
+                     if(new.multiple or exposures.variant <> new.variant, now(6), null)),
                  multiple = exposures.multiple or new.multiple
                      or exposures.variant <> new.variant,
                  first_at = least(exposures.first_at, new.first_at)",

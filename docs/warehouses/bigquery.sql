@@ -12,11 +12,13 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_exposures (
     project STRING,
     environment STRING,
     experiment STRING,
+    -- Another experiment can get the key of a deleted one, never its id.
+    experiment_id STRING,
     flag STRING,
     unit STRING,
     variant STRING,
-    -- Whether the unit had seen another variant when its row was sent. That can happen
-    -- later, and the row is not sent again.
+    -- Whether the unit had seen another variant when its row was sent. When that happens
+    -- later, the row is sent again: the view shows the latest.
     multiple BOOL,
     `at` TIMESTAMP
 ) PARTITION BY DATE(`at`);
@@ -45,7 +47,10 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
 
 CREATE OR REPLACE VIEW my_dataset.biatec_exposures_once AS
 SELECT * FROM my_dataset.biatec_exposures
-WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(`at`), row_id ORDER BY sent_at DESC) = 1;
+-- By the row alone: a late report can move the first exposure to an earlier day. A unit that
+-- was ever seen with two variants stays so, also when it is seen anew after its row here
+-- was removed with age.
+WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY row_id ORDER BY multiple DESC, `at`, sent_at DESC) = 1;
 
 CREATE OR REPLACE VIEW my_dataset.biatec_events_once AS
 SELECT * FROM my_dataset.biatec_events

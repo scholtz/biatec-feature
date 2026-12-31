@@ -72,23 +72,47 @@ impl Warehouses for Postgres {
         Ok(())
     }
 
+    async fn mark_multiple(&self, organization: &str) -> Result<()> {
+        // In parts, and without the rows that a report holds: waiting for them in another order
+        // than it could end in a deadlock. They are marked the next time.
+        loop {
+            let mark = sqlx::query(
+                "update exposures set multiple_since = now()
+             where (experiment, unit) in (
+                 select x.experiment, x.unit from exposures x
+                 where x.multiple_since is null and x.multiple
+                     and x.experiment in (select e.id from experiments e
+                         join projects p on p.key = e.project where p.organization = $1)
+                 order by x.experiment, x.unit limit 2000 for update skip locked)",
+            );
+            if mark.bind(organization).execute(&self.pool).await?.rows_affected() < 2000 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
     ) -> Result<Vec<ExportedExposure>> {
         let rows = sqlx::query_as(
-            "select e.project, e.environment, e.key as experiment, e.flag, x.unit, x.variant, x.multiple,
+            "select e.project, e.environment, e.key as experiment, e.id::text as experiment_id, e.flag, x.unit, x.variant, x.multiple,
                  x.first_at as at
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.key = e.project
-             where p.organization = $1 and x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
+             where p.organization = $1 and (x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
+                 or x.multiple_since >= ($2::date)::timestamp at time zone 'UTC' and x.multiple_since < ($2::date + 1)::timestamp at time zone 'UTC'
+                     and x.first_at >= ($5::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date)::timestamp at time zone 'UTC')
              order by x.experiment, x.unit limit $4 offset $3",
         );
-        Ok(rows.bind(organization).bind(day).bind(offset).bind(limit).fetch_all(&self.pool).await?)
+        let rows = rows.bind(organization).bind(day).bind(offset).bind(limit).bind(since);
+        Ok(rows.fetch_all(&self.pool).await?)
     }
 
     async fn exported_events(

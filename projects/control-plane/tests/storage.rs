@@ -2017,3 +2017,58 @@ async fn old_entries_of_the_operators_log_are_removed() {
     // Nothing else can be removed, also not right after.
     assert!(direct.run("delete from audit").await.is_err());
 }
+
+/// Data warehouses get an exposure again when its unit has seen a second variant.
+#[tokio::test]
+async fn an_exposure_is_exported_again_when_it_becomes_multiple() {
+    let (db, direct, _own) = database::create().await;
+    let mut tx = db.begin().await.unwrap();
+    let environment =
+        NewEnvironment { key: "production", name: "p", protected: false, position: 0 };
+    tx.insert_environment(&environment).await.unwrap();
+    tx.insert_project(&project("a")).await.unwrap();
+    tx.commit().await.unwrap();
+    let experiment = experiment(&*db, "a").await;
+    let day = 86_400_000;
+    // 2 January 1970, and a later day than the first one that is sent.
+    let report = async |unit: &str, variant: &str| {
+        let exposure = NewExposure {
+            experiment,
+            unit: unit.into(),
+            variant: variant.into(),
+            multiple: false,
+            first_at: day,
+        };
+        let mut report = db.report().await.unwrap();
+        report.add_exposures(&[exposure]).await.unwrap();
+        report.commit().await.unwrap();
+    };
+    report("same", "on").await;
+    report("changed", "on").await;
+    let units = async |since: &str, on: &str| {
+        let rows = db.exported_exposures(OPERATOR, since, on, 0, 10).await.unwrap();
+        rows.into_iter().map(|r| (r.unit, r.multiple)).collect::<Vec<_>>()
+    };
+    assert_eq!(units("1970-01-01", "1970-01-02").await.len(), 2);
+    let today = biatec_control_plane::billing::day(biatec_control_plane::billing::today(
+        &biatec_proto::clock::SystemClock,
+    ));
+    assert_eq!(units("1970-01-01", &today).await, []);
+
+    report("same", "on").await;
+    report("changed", "off").await;
+    assert_eq!(units("1970-01-01", &today).await, [("changed".to_owned(), true)]);
+    // Not to a warehouse that never got that day.
+    assert_eq!(units("1970-01-03", &today).await, []);
+    // Those without the time, such as from before an upgrade, get it before the next send.
+    assert!(direct.run("update exposures set multiple_since = null").await.is_ok());
+    assert_eq!(units("1970-01-01", &today).await, []);
+    db.mark_multiple(OPERATOR).await.unwrap();
+    assert_eq!(units("1970-01-01", &today).await, [("changed".to_owned(), true)]);
+
+    // A later report does not move the day.
+    let columns = [("exposures", "1 = 1".to_owned())];
+    let before = direct.dump(&columns).await;
+    report("changed", "on").await;
+    assert_eq!(direct.dump(&columns).await, before);
+}

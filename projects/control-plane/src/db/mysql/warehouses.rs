@@ -72,25 +72,48 @@ impl Warehouses for MySql {
         Ok(())
     }
 
+    async fn mark_multiple(&self, organization: &str) -> Result<()> {
+        // In parts, so that what edges report does not wait for long.
+        loop {
+            let mark = sqlx::query(
+                "update exposures x set x.multiple_since = now(6)
+             where x.multiple_since is null and x.multiple
+                 and x.experiment in (select e.id from experiments e
+                     join projects p on p.`key` = e.project where p.organization = ?) limit 2000",
+            );
+            if mark.bind(organization).execute(&self.pool).await?.rows_affected() < 2000 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
     ) -> Result<Vec<ExportedExposure>> {
         let rows = sqlx::query_as(
-            "select e.project, e.environment, e.`key` as experiment, e.flag, x.unit, x.variant, x.multiple,
+            "select e.project, e.environment, e.`key` as experiment, bin_to_uuid(e.id) as experiment_id, e.flag, x.unit, x.variant, x.multiple,
                  x.first_at as at
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.`key` = e.project
-             where p.organization = ? and x.first_at >= cast(? as date) and x.first_at < date_add(cast(? as date), interval 1 day)
+             where p.organization = ? and (x.first_at >= cast(? as date) and x.first_at < date_add(cast(? as date), interval 1 day)
+                 or x.multiple_since >= cast(? as date) and x.multiple_since < date_add(cast(? as date), interval 1 day)
+                     and x.first_at >= cast(? as date) and x.first_at < cast(? as date))
              order by x.experiment, x.unit limit ? offset ?",
         );
         Ok(rows
             .bind(organization)
             .bind(day)
+            .bind(day)
+            .bind(day)
+            .bind(day)
+            .bind(since)
             .bind(day)
             .bind(limit)
             .bind(offset)

@@ -37,10 +37,16 @@ pub trait Warehouses: Send + Sync {
         retry_at: i64,
     ) -> Result<()>;
 
-    /// Experiment exposures that happened on the day, in the order of a fixed key.
+    /// Notes now as the time of the second variant of those that have none: from before
+    /// this was noted, or reported to a replica of the previous version.
+    async fn mark_multiple(&self, organization: &str) -> Result<()>;
+
+    /// Experiment exposures that happened on the day, and those of earlier days from
+    /// `since` whose unit saw a second variant on it, in the order of a fixed key.
     async fn exported_exposures(
         &self,
         organization: &str,
+        since: &str,
         day: &str,
         offset: i64,
         limit: i64,
@@ -105,6 +111,8 @@ pub struct ExportedExposure {
     pub project: String,
     pub environment: String,
     pub experiment: String,
+    /// Another experiment can get the key of a deleted one, never its id.
+    pub experiment_id: String,
     pub flag: String,
     pub unit: String,
     pub variant: String,
