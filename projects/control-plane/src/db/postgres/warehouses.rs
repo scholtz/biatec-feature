@@ -72,6 +72,14 @@ impl Warehouses for Postgres {
         Ok(())
     }
 
+    async fn resume_warehouse(&self, id: Uuid) -> Result<()> {
+        let resume = sqlx::query(
+            "update warehouses set lease_until = 0, problem = '' where id = $1 and holder = ''",
+        );
+        resume.bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn mark_multiple(&self, organization: &str) -> Result<()> {
         // In parts, and without the rows that a report holds: waiting for them in another order
         // than it could end in a deadlock. They are marked the next time.

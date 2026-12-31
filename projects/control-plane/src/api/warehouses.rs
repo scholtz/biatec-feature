@@ -19,7 +19,7 @@ use crate::db::{WarehouseRecord, WarehouseSettings};
 use crate::error::{Error, Result};
 use crate::limits;
 use crate::messages::Message;
-use crate::warehouse::KINDS;
+use crate::warehouse::{KINDS, message_of};
 
 fn known(kind: &str) -> Result<()> {
     match KINDS.contains(&kind) {
@@ -42,7 +42,10 @@ pub async fn list(State(app): State<App>, principal: Principal) -> Result<Json<V
             "kind": w.kind,
             "settings": serde_json::from_str::<Value>(&w.settings).unwrap_or(Value::Null),
             "exported_through": w.exported_through,
-            "problem": w.problem,
+            "problem": match message_of(&w.problem) {
+                Some(message) => message.localized(),
+                None => w.problem,
+            },
         })
     });
     Ok(Json(shown.collect()))
@@ -219,6 +222,15 @@ pub async fn save(
         }),
         ..Default::default()
     };
+    // Another place has nothing yet: it starts as a new one does.
+    let moved = before.as_ref().is_some_and(|w| {
+        let (old, new) = (destination(&w.settings), destination(&settings));
+        ["url", "database", "project", "dataset"].iter().any(|name| old[*name] != new[*name])
+    });
+    if moved {
+        tx.delete_warehouse(organization, &kind).await?;
+    }
+    let before = before.filter(|_| !moved);
     let warehouse = WarehouseSettings {
         id: before.map_or_else(Uuid::new_v4, |w| w.id),
         organization,
@@ -288,8 +300,10 @@ pub async fn test(
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
     let failed = |error: crate::warehouse::WarehouseError| {
-        Error::Conflict(Message::WarehouseFailed { problem: error.to_string().into() })
+        Error::Conflict(Message::WarehouseFailed { problem: error.message().into() })
     };
     app.warehouses.open(&warehouse).map_err(failed)?.check().await.map_err(failed)?;
+    // What failed before is tried again in the next round.
+    app.db.resume_warehouse(warehouse.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

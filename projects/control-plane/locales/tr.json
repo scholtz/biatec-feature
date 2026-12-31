@@ -134,5 +134,12 @@
   "FeedbackInvalid": "bir mesaj 1 ile 2000 karakter arasındadır",
   "FeedbackLimit": "24 saat içinde {limit} mesaj gönderebilirsiniz",
   "WarehouseField": "{field} alanı geçerli değil",
-  "WarehouseFailed": "veri ambarı çalışmıyor: {problem}"
+  "WarehouseFailed": "veri ambarı çalışmıyor: {problem}",
+  "WarehouseSettingsRefused": "ayarlara veya adrese izin verilmiyor",
+  "WarehouseUnreachable": "veri ambarına ulaşılamıyor",
+  "WarehouseRefused": "veri ambarı isteği {status} durumuyla reddetti",
+  "WarehouseMissingTable": "{table} tablosu orada yok ya da veritabanı veya veri kümesi yanlış",
+  "WarehouseColumns": "{table} tablosunda beklenen sütunlar yok",
+  "WarehouseRows": "veri ambarı satırları kabul etmedi",
+  "WarehouseInternal": "veriler şu anda okunamıyor"
 }

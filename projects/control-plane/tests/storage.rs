@@ -13,7 +13,7 @@ use biatec_control_plane::db::{
     NewEnvironment, NewExposure, NewIdentity, NewMetric, NewProject, NewRequest, NewRequests,
     NewRole, NewSchedule, NewSdkKey, NewSession, NewSnapshot, NewToken, NewUsage, NewUser,
     NewWebhook, Outdated, Published, Task, Terms, Timestamp, Transaction, UserKey, UserToProvision,
-    WebhookSettings,
+    WarehouseSettings, WebhookSettings,
 };
 use biatec_control_plane::events;
 use biatec_control_plane::model::{FlagConfig, FlagUpdate, Metric, MetricKind, NewExperiment};
@@ -2173,4 +2173,30 @@ async fn a_flag_file_is_read_by_one_at_a_time_and_goes_with_what_it_belongs_to()
     tx.delete_organization("acme").await.unwrap();
     tx.commit().await.unwrap();
     assert!(db.git_sources("acme.web").await.unwrap().is_empty());
+}
+
+/// A warehouse that failed waits, until its settings are found to work.
+#[tokio::test]
+async fn a_warehouse_is_resumed_only_while_nobody_sends() {
+    let (db, _direct, _own) = database::create().await;
+    let id = Uuid::new_v4();
+    let warehouse = WarehouseSettings {
+        id,
+        organization: OPERATOR,
+        kind: "clickhouse",
+        settings: "{}",
+        secret: "",
+        first_day: "2027-01-01",
+    };
+    let mut tx = db.begin().await.unwrap();
+    tx.save_warehouse(&warehouse).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(db.claim_warehouse(id, "one", 100, 200).await.unwrap());
+    db.resume_warehouse(id).await.unwrap();
+    assert!(!db.claim_warehouse(id, "two", 110, 210).await.unwrap());
+    db.settle_warehouse(id, "one", "", "rows", 10_000).await.unwrap();
+    assert!(!db.claim_warehouse(id, "two", 300, 400).await.unwrap());
+    db.resume_warehouse(id).await.unwrap();
+    assert_eq!(db.warehouses().await.unwrap()[0].problem, "");
+    assert!(db.claim_warehouse(id, "two", 300, 400).await.unwrap());
 }

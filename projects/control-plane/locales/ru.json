@@ -134,5 +134,12 @@
   "FeedbackInvalid": "сообщение содержит от 1 до 2000 символов",
   "FeedbackLimit": "за 24 часа можно отправить {limit} сообщений",
   "WarehouseField": "поле {field} заполнено неверно",
-  "WarehouseFailed": "хранилище данных не работает: {problem}"
+  "WarehouseFailed": "хранилище данных не работает: {problem}",
+  "WarehouseSettingsRefused": "настройки или адрес не разрешены",
+  "WarehouseUnreachable": "хранилище данных недоступно",
+  "WarehouseRefused": "хранилище данных отклонило запрос со статусом {status}",
+  "WarehouseMissingTable": "таблицы {table} там нет, или неверна база или набор данных",
+  "WarehouseColumns": "в таблице {table} нет ожидаемых столбцов",
+  "WarehouseRows": "хранилище данных не приняло строки",
+  "WarehouseInternal": "данные сейчас не читаются"
 }

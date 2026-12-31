@@ -134,5 +134,12 @@
   "FeedbackInvalid": "eine Nachricht hat 1 bis 2000 Zeichen",
   "FeedbackLimit": "Sie können {limit} Nachrichten in 24 Stunden senden",
   "WarehouseField": "das Feld {field} ist ungültig",
-  "WarehouseFailed": "das Data Warehouse funktioniert nicht: {problem}"
+  "WarehouseFailed": "das Data Warehouse funktioniert nicht: {problem}",
+  "WarehouseSettingsRefused": "die Einstellungen oder die Adresse sind nicht erlaubt",
+  "WarehouseUnreachable": "das Data Warehouse ist nicht erreichbar",
+  "WarehouseRefused": "das Data Warehouse hat die Anfrage mit Status {status} abgelehnt",
+  "WarehouseMissingTable": "die Tabelle {table} gibt es dort nicht, oder die Datenbank oder das Dataset ist falsch",
+  "WarehouseColumns": "die Tabelle {table} hat nicht die erwarteten Spalten",
+  "WarehouseRows": "das Data Warehouse hat die Zeilen nicht angenommen",
+  "WarehouseInternal": "die Daten können derzeit nicht gelesen werden"
 }

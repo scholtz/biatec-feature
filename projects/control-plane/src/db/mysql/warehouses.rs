@@ -72,6 +72,14 @@ impl Warehouses for MySql {
         Ok(())
     }
 
+    async fn resume_warehouse(&self, id: Uuid) -> Result<()> {
+        let resume = sqlx::query(
+            "update warehouses set lease_until = 0, problem = '' where id = ? and holder = ''",
+        );
+        resume.bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
     async fn mark_multiple(&self, organization: &str) -> Result<()> {
         // In parts, so that what edges report does not wait for long.
         loop {

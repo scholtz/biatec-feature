@@ -134,5 +134,12 @@
   "FeedbackInvalid": "تتكون الرسالة من 1 إلى 2000 حرف",
   "FeedbackLimit": "يمكنك إرسال {limit} رسائل خلال 24 ساعة",
   "WarehouseField": "الحقل {field} غير صالح",
-  "WarehouseFailed": "مستودع البيانات لا يعمل: {problem}"
+  "WarehouseFailed": "مستودع البيانات لا يعمل: {problem}",
+  "WarehouseSettingsRefused": "الإعدادات أو العنوان غير مسموح بها",
+  "WarehouseUnreachable": "تعذر الوصول إلى المستودع",
+  "WarehouseRefused": "رفض المستودع الطلب بالحالة {status}",
+  "WarehouseMissingTable": "الجدول {table} غير موجود هناك، أو قاعدة البيانات أو مجموعة البيانات خاطئة",
+  "WarehouseColumns": "الجدول {table} لا يحتوي على الأعمدة المتوقعة",
+  "WarehouseRows": "لم يقبل المستودع الصفوف",
+  "WarehouseInternal": "تعذرت قراءة البيانات في الوقت الحالي"
 }

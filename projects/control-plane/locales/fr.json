@@ -134,5 +134,12 @@
   "FeedbackInvalid": "un message compte de 1 à 2000 caractères",
   "FeedbackLimit": "vous pouvez envoyer {limit} messages en 24 heures",
   "WarehouseField": "le champ {field} n’est pas valide",
-  "WarehouseFailed": "l’entrepôt de données ne fonctionne pas : {problem}"
+  "WarehouseFailed": "l’entrepôt de données ne fonctionne pas : {problem}",
+  "WarehouseSettingsRefused": "les paramètres ou l’adresse ne sont pas autorisés",
+  "WarehouseUnreachable": "l’entrepôt de données est injoignable",
+  "WarehouseRefused": "l’entrepôt de données a refusé la requête avec le statut {status}",
+  "WarehouseMissingTable": "la table {table} n’existe pas là-bas, ou la base ou le jeu de données est erroné",
+  "WarehouseColumns": "la table {table} n’a pas les colonnes attendues",
+  "WarehouseRows": "l’entrepôt de données n’a pas accepté les lignes",
+  "WarehouseInternal": "les données ne peuvent pas être lues pour le moment"
 }

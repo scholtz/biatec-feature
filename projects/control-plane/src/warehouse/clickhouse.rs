@@ -73,6 +73,17 @@ impl ClickHouse {
     }
 }
 
+/// A value of the type of the column.
+fn empty(column: &str) -> &'static str {
+    match column {
+        "value" | "count" => "0",
+        "multiple" => "false",
+        "at" => "now64(6)",
+        "day" => "today()",
+        _ => "''",
+    }
+}
+
 #[async_trait]
 impl Warehouse for ClickHouse {
     async fn check(&self) -> Result<(), WarehouseError> {
@@ -82,6 +93,22 @@ impl Warehouse for ClickHouse {
             if start_of(answer, 100).await?.trim_ascii() != b"1" {
                 return Err(WarehouseError::MissingTable(table.name()));
             }
+            // Inserts nothing, but only with the right to insert and with these columns.
+            let columns = table.columns();
+            let values: Vec<&str> = columns.iter().map(|column| empty(column)).collect();
+            let query = format!(
+                "INSERT INTO {} ({}) SELECT {} WHERE 0",
+                table.name(),
+                columns.join(", "),
+                values.join(", ")
+            );
+            self.run(&[("query", &query)], String::new()).await.map_err(|error| match error {
+                // 401 and 403 say that it is the rights.
+                WarehouseError::Refused(status) if status != 401 && status != 403 => {
+                    WarehouseError::Columns(table.name())
+                }
+                error => error,
+            })?;
         }
         Ok(())
     }

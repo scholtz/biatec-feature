@@ -4404,6 +4404,16 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     );
     assert_eq!(listed[0]["exported_through"], yesterday.as_str());
     sent.refuse.store(false, Ordering::SeqCst);
+    // Another place starts anew. The same place keeps what was sent.
+    test.ok(&operator, "PUT", path, settings_again(&url)).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["exported_through"], yesterday.as_str());
+    let mut moved = settings_again(&url);
+    moved["database"] = "elsewhere".into();
+    test.ok(&operator, "PUT", path, moved).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!((&listed[0]["exported_through"], &listed[0]["problem"]), (&json!(""), &json!("")));
+    test.ok(&operator, "PUT", path, settings_again(&url)).await;
     exporter(fake(), 2).export().await.unwrap();
     assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));
 
@@ -4455,6 +4465,11 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         for statement in ddl.split(';').filter(|s| !s.trim().is_empty()) {
             run(statement).await;
         }
+        test.ok(&operator, "POST", test_path, none.clone()).await;
+        // A column that is missing is found before anything is sent.
+        run("ALTER TABLE biatec_events DROP COLUMN value").await;
+        test.fails(&operator, "POST", test_path, none.clone(), "conflict").await;
+        run("ALTER TABLE biatec_events ADD COLUMN value Float64 AFTER unit").await;
         test.ok(&operator, "POST", test_path, none.clone()).await;
         let real = || {
             Arc::new(biatec_control_plane::warehouse::Http {
@@ -4525,9 +4540,14 @@ async fn fake_google(public_key: Vec<u8>) -> (Arc<FakeGoogle>, String) {
     let looked = move |headers: HeaderMap, Path((project, table)): Path<(String, String)>| async move {
         bearer(&headers);
         assert_eq!(project, "acme-data");
-        match table.starts_with("biatec_") {
-            true => StatusCode::OK,
-            false => StatusCode::NOT_FOUND,
+        let table = Table::ALL.into_iter().find(|known| known.name() == table);
+        match table {
+            Some(table) => {
+                let columns = table.columns().iter().chain(&["row_id", "sent_at"]);
+                let fields: Vec<Value> = columns.map(|name| json!({ "name": name })).collect();
+                Ok(axum::Json(json!({ "schema": { "fields": fields } })))
+            }
+            None => Err(StatusCode::NOT_FOUND),
         }
     };
     let insert = move |State(fake): State<Arc<FakeGoogle>>,
