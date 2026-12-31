@@ -2136,8 +2136,9 @@ async fn a_flag_file_is_read_by_one_at_a_time_and_goes_with_what_it_belongs_to()
     assert!(!tx.hold_git_source(id, "one").await.unwrap());
     let source = tx.git_source("a", "development").await.unwrap().unwrap();
     assert_eq!((source.id, &*source.content_hash, &*source.managed), (id, "", r#"["f"]"#));
-    assert!(tx.reset_git_source("a", "development").await.unwrap());
-    assert!(!tx.reset_git_source("a", "production").await.unwrap());
+    assert!(tx.claim_git_source_anew("a", "development", "two", 500).await.unwrap());
+    assert!(tx.hold_git_source(id, "two").await.unwrap());
+    assert!(!tx.claim_git_source_anew("a", "production", "two", 500).await.unwrap());
     assert!(!tx.delete_git_source("b", "development").await.unwrap());
     tx.commit().await.unwrap();
 

@@ -42,7 +42,7 @@ const EVERY: i64 = 60;
 /// Seconds until a file is tried again that could not be applied.
 const AGAIN: i64 = 300;
 /// How long one replica keeps the right to read one source.
-const LEASE: i64 = 180;
+pub(crate) const LEASE: i64 = 180;
 /// How often to look for sources that are due.
 const IDLE: Duration = Duration::from_secs(5);
 /// Files that a replica reads at the same moment.
@@ -295,7 +295,10 @@ async fn plan(
         let read =
             match read_flagd(flag, &definition.evaluators, &mut budget, &shared, with_metadata) {
                 Ok(read) if state && default && compiles(key, &read) => read,
-                Err(error) if error.is_too_large() => return Ok(Err("too_large")),
+                // Past the budget of the references, the rest cannot be read: nothing is applied.
+                Err(error) if error.is_too_large() || matches!(error, Message::RuleTooLarge) => {
+                    return Ok(Err("too_large"));
+                }
                 _ => {
                     problem(key, "invalid");
                     continue;
@@ -476,7 +479,7 @@ impl Syncer {
             }
             let (syncer, organization) = (self.clone(), source.organization.clone());
             let task = reading.spawn(async move {
-                if let Err(error) = syncer.sync(&source, false).await {
+                if let Err(error) = syncer.sync(&source).await {
                     let (project, environment) = (&source.project, &source.environment);
                     warn!(%error, %project, %environment, "flag file not applied");
                 }
@@ -487,16 +490,26 @@ impl Syncer {
     }
 
     /// Reads one source and applies its file, unless another replica is at it.
-    /// With `again`, also a file that has not changed is applied, this once.
-    pub async fn sync(&self, source: &GitSourceRecord, again: bool) -> Result<()> {
+    pub async fn sync(&self, source: &GitSourceRecord) -> Result<()> {
         let now = self.clock.unix();
         let holder = Uuid::new_v4().to_string();
         if !self.db.claim_git_source(source.id, &holder, now, now + LEASE).await? {
             return Ok(());
         }
-        let result = self.look(source, &holder, again).await;
+        self.read(source, &holder, false).await
+    }
+
+    /// Reads a source that `holder` has claimed. With `again`, also a file that has not
+    /// changed is applied.
+    pub(crate) async fn read(
+        &self,
+        source: &GitSourceRecord,
+        holder: &str,
+        again: bool,
+    ) -> Result<()> {
+        let result = self.look(source, holder, again).await;
         if result.is_err() {
-            self.settle(source.id, &holder, "internal", AGAIN).await?;
+            self.settle(source.id, holder, "internal", AGAIN).await?;
         }
         result
     }

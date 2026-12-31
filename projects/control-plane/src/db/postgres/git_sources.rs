@@ -88,12 +88,18 @@ impl GitSourceChanges for Session {
         Ok(delete.execute(&mut *self.0).await?.rows_affected() > 0)
     }
 
-    async fn reset_git_source(&mut self, project: &str, environment: &str) -> Result<bool> {
+    async fn claim_git_source_anew(
+        &mut self,
+        project: &str,
+        environment: &str,
+        holder: &str,
+        until: i64,
+    ) -> Result<bool> {
         let reset = sqlx::query(
-            "update git_sources set lease_until = 0, holder = ''
+            "update git_sources set lease_until = $3, holder = $4
              where project = $1 and environment = $2",
         );
-        let reset = reset.bind(project).bind(environment);
+        let reset = reset.bind(project).bind(environment).bind(until).bind(holder);
         Ok(reset.execute(&mut *self.0).await?.rows_affected() > 0)
     }
 

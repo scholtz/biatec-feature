@@ -14,7 +14,7 @@ use crate::auth::{Permission, Principal};
 use crate::change::{AuditEntry, audit};
 use crate::db::{GitSourceRecord, GitSourceSettings, Timestamp, Transaction};
 use crate::error::{Error, Result};
-use crate::git_source::{FlagProblem, Syncer, without_query};
+use crate::git_source::{FlagProblem, LEASE, Syncer, without_query};
 use crate::limits;
 use crate::messages::Message;
 
@@ -195,7 +195,10 @@ pub async fn sync(
         .still_permitted(&mut *tx, Permission::FlagsWrite, Some(&project), Some(&environment))
         .await?;
     let source = tx.git_source(&project, &environment).await?.ok_or_else(missing)?;
-    tx.reset_git_source(&project, &environment).await?;
+    // Claimed at once, so that no other reader takes it and leaves an unchanged file alone.
+    let holder = Uuid::new_v4().to_string();
+    let until = app.clock.unix() + LEASE;
+    tx.claim_git_source_anew(&project, &environment, &holder, until).await?;
     let entry = AuditEntry {
         actor: &principal.name,
         action: "git_source.sync",
@@ -207,7 +210,7 @@ pub async fn sync(
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
     let syncer = Syncer { db: app.db.clone(), clock: app.clock.clone(), files: app.files.clone() };
-    syncer.sync(&source, true).await?;
+    syncer.read(&source, &holder, true).await?;
     let sources = app.db.git_sources(&project).await?;
     let source = sources.into_iter().find(|s| s.environment == environment);
     Ok(Json(shown(&principal, source.ok_or_else(missing)?)))

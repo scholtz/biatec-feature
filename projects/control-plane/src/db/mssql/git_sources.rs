@@ -111,10 +111,16 @@ impl GitSourceChanges for Session {
         Ok(delete.run(&mut self.db).await? > 0)
     }
 
-    async fn reset_git_source(&mut self, project: &str, environment: &str) -> Result<bool> {
-        let reset = sql("update git_sources set lease_until = 0, holder = ''
+    async fn claim_git_source_anew(
+        &mut self,
+        project: &str,
+        environment: &str,
+        holder: &str,
+        until: i64,
+    ) -> Result<bool> {
+        let reset = sql("update git_sources set lease_until = @P3, holder = @P4
              where project = @P1 and environment = @P2");
-        let reset = reset.bind(project).bind(environment);
+        let reset = reset.bind(project).bind(environment).bind(until).bind(Text(holder));
         Ok(reset.run(&mut self.db).await? > 0)
     }
 

@@ -48,8 +48,15 @@ pub trait GitSourceChanges: Send {
     /// False when there is none.
     async fn delete_git_source(&mut self, project: &str, environment: &str) -> Result<bool>;
 
-    /// Makes it due at once and takes a claim away. False when there is none.
-    async fn reset_git_source(&mut self, project: &str, environment: &str) -> Result<bool>;
+    /// Claims it for `holder` until then, and takes another claim away. False when there is
+    /// none.
+    async fn claim_git_source_anew(
+        &mut self,
+        project: &str,
+        environment: &str,
+        holder: &str,
+        until: i64,
+    ) -> Result<bool>;
 
     /// Keeps others from changing it until the end of the transaction. False when `holder`
     /// has lost the right to read it.
