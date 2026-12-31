@@ -33,8 +33,10 @@ update_secret() { # name, then the name of one variable, only if the value diffe
 case $action in
   database)
     # A new password of admin would not fit to old data: it counts only on the first start.
-    if exists pvc data-biatec-feature-database-0 && ! exists secret biatec-feature; then
-      echo "The database in $namespace has data, but the secret biatec-feature is gone. Restore the secret first, see docs/OPERATIONS.md." >&2
+    # And an installation with a database of its own must not get an empty one from here.
+    if ! exists secret biatec-feature &&
+      { exists pvc data-biatec-feature-database-0 || exists deployment biatec-feature-control-plane; }; then
+      echo "Biatec Feature is installed in $namespace, but its secret biatec-feature is gone. Restore the secret first, see docs/OPERATIONS.md." >&2
       exit 1
     fi
     # Another address in the secret of the control plane is a database that is not ours.
