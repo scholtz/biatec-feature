@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "benutzerdefiniertes Targeting braucht eine einzelne Variante für alle anderen, keine Aufteilung",
   "ConditionRequired": "mindestens eine Bedingung ist erforderlich",
   "AttributeRequired": "eine Bedingung braucht ein Attribut",
-  "AttributeTooLong": "der Name eines Attributs hat höchstens {limit} Bytes",
   "ValueRequired": "die Bedingung für '{attribute}' braucht einen Wert",
   "ValueNotText": "der Wert für '{attribute}' muss Text sein",
   "ValueNotNumber": "der Wert für '{attribute}' muss eine Zahl sein",

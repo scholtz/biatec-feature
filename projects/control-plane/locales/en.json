@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "custom targeting needs a single variant for everyone else, not a split",
   "ConditionRequired": "at least one condition is required",
   "AttributeRequired": "a condition needs an attribute",
-  "AttributeTooLong": "the name of an attribute has at most {limit} bytes",
   "ValueRequired": "the condition on '{attribute}' needs a value",
   "ValueNotText": "the value for '{attribute}' must be text",
   "ValueNotNumber": "the value for '{attribute}' must be a number",

@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "カスタムターゲティングでは、それ以外のユーザーに振り分けではなく単一のバリアントを指定してください",
   "ConditionRequired": "1つ以上の条件が必要です",
   "AttributeRequired": "条件には属性が必要です",
-  "AttributeTooLong": "属性名は最大 {limit} バイトです",
   "ValueRequired": "'{attribute}'の条件には値が必要です",
   "ValueNotText": "'{attribute}'の値はテキストにしてください",
   "ValueNotNumber": "'{attribute}'の値は数値にしてください",

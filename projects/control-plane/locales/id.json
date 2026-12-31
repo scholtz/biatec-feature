@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "penargetan kustom memerlukan satu varian untuk semua pengguna lainnya, bukan pembagian",
   "ConditionRequired": "diperlukan minimal satu kondisi",
   "AttributeRequired": "kondisi memerlukan atribut",
-  "AttributeTooLong": "nama atribut maksimal {limit} byte",
   "ValueRequired": "kondisi pada '{attribute}' memerlukan nilai",
   "ValueNotText": "nilai untuk '{attribute}' harus berupa teks",
   "ValueNotNumber": "nilai untuk '{attribute}' harus berupa angka",

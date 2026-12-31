@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "vlastné cielenie vyžaduje pre všetkých ostatných jeden variant, nie rozdelenie",
   "ConditionRequired": "vyžaduje sa aspoň jedna podmienka",
   "AttributeRequired": "podmienka musí mať atribút",
-  "AttributeTooLong": "názov atribútu má najviac {limit} bajtov",
   "ValueRequired": "podmienka pre '{attribute}' musí mať hodnotu",
   "ValueNotText": "hodnota pre '{attribute}' musí byť text",
   "ValueNotNumber": "hodnota pre '{attribute}' musí byť číslo",

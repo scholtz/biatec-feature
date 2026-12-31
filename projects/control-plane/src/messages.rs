@@ -204,7 +204,6 @@ messages! {
     CustomNeedsVariant,
     ConditionRequired,
     AttributeRequired,
-    AttributeTooLong { limit },
     ValueRequired { attribute },
     ValueNotText { attribute },
     ValueNotNumber { attribute },

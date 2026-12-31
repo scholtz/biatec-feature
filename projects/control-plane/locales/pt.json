@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "a segmentação personalizada precisa de uma única variante para os demais usuários, não de uma distribuição",
   "ConditionRequired": "é necessária pelo menos uma condição",
   "AttributeRequired": "uma condição precisa de um atributo",
-  "AttributeTooLong": "o nome de um atributo tem no máximo {limit} bytes",
   "ValueRequired": "a condição sobre '{attribute}' precisa de um valor",
   "ValueNotText": "o valor de '{attribute}' deve ser texto",
   "ValueNotNumber": "o valor de '{attribute}' deve ser um número",

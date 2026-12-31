@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "कस्टम टारगेटिंग में बाकी सभी के लिए एक ही वेरिएंट चाहिए, स्प्लिट नहीं",
   "ConditionRequired": "कम से कम एक शर्त ज़रूरी है",
   "AttributeRequired": "शर्त में एट्रिब्यूट होना ज़रूरी है",
-  "AttributeTooLong": "किसी विशेषता का नाम अधिकतम {limit} बाइट का हो सकता है",
   "ValueRequired": "'{attribute}' की शर्त में वैल्यू होना ज़रूरी है",
   "ValueNotText": "'{attribute}' की वैल्यू टेक्स्ट होनी चाहिए",
   "ValueNotNumber": "'{attribute}' की वैल्यू संख्या होनी चाहिए",

@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "يحتاج الاستهداف المخصص إلى صيغة واحدة للباقين، لا إلى توزيع",
   "ConditionRequired": "يلزم شرط واحد على الأقل",
   "AttributeRequired": "يحتاج الشرط إلى سمة",
-  "AttributeTooLong": "اسم السمة لا يتجاوز {limit} بايت",
   "ValueRequired": "يحتاج الشرط على السمة '{attribute}' إلى قيمة",
   "ValueNotText": "يجب أن تكون قيمة السمة '{attribute}' نصًا",
   "ValueNotNumber": "يجب أن تكون قيمة السمة '{attribute}' رقمًا",

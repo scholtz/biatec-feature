@@ -100,7 +100,6 @@
   "CustomNeedsVariant": "özel hedeflemede diğer herkes için dağılım değil, tek bir varyant gerekir",
   "ConditionRequired": "en az bir koşul gerekli",
   "AttributeRequired": "koşul için bir öznitelik gerekli",
-  "AttributeTooLong": "bir özniteliğin adı en fazla {limit} bayttır",
   "ValueRequired": "'{attribute}' özniteliğiyle ilgili koşul için bir değer gerekli",
   "ValueNotText": "'{attribute}' özniteliğinin değeri metin olmalıdır",
   "ValueNotNumber": "'{attribute}' özniteliğinin değeri sayı olmalıdır",
