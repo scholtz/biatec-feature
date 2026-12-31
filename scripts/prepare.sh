@@ -37,8 +37,13 @@ case $action in
       echo "The database in $namespace has data, but the secret biatec-feature is gone. Restore the secret first, see docs/OPERATIONS.md." >&2
       exit 1
     fi
-    # With the secret of the control plane alone, somebody uses a database of their own.
-    if ! exists secret biatec-feature || exists secret biatec-feature-database || exists pvc data-biatec-feature-database-0; then
+    # Another address in the secret of the control plane is a database that is not ours.
+    ours=true url=
+    if exists secret biatec-feature; then
+      url=$(k get secret biatec-feature -o jsonpath='{.data.DATABASE_URL}' | base64 -d)
+      [[ $url == *@biatec-feature-database/* ]] || ours=false
+    fi
+    if [ "$ours" = true ]; then
       # Letters and digits only, because it becomes part of an address and of a statement.
       if ! [[ ${DATABASE_PASSWORD:-} =~ ^[A-Za-z0-9]{24,}$ ]]; then
         echo "The secret DATABASE_PASSWORD of the GitHub environment is missing, or not at least 24 letters and digits. Create it with: openssl rand -hex 32" >&2
@@ -54,12 +59,26 @@ case $action in
       fi
       k apply -f deploy/database.yaml
       k rollout status statefulset/biatec-feature-database --timeout 5m
-      # The image sets the password only for an empty volume. First the database, then the
-      # secrets: when this stops in between, the next deployment does the rest.
-      echo "alter user feature password '$DATABASE_PASSWORD'" |
-        k exec -i statefulset/biatec-feature-database -- psql -q -v ON_ERROR_STOP=1 -U feature -d feature
+      # The control plane owns its database and is no superuser. The superuser has no password: it
+      # signs in only from inside the pod. First the database, then the secrets: when this stops
+      # in between, the next deployment does the rest.
+      k exec -i statefulset/biatec-feature-database -- psql -q -v ON_ERROR_STOP=1 -U postgres -d feature << SQL
+select 'create role feature login' where not exists (select from pg_roles where rolname = 'feature') \gexec
+alter role feature password '$DATABASE_PASSWORD';
+alter database feature owner to feature;
+alter role postgres password null;
+SQL
       update_secret biatec-feature-database POSTGRES_PASSWORD
-      update_secret biatec-feature DATABASE_URL
+      if [ "$url" != "$DATABASE_URL" ] && [ -n "$url" ]; then
+        update_secret biatec-feature DATABASE_URL
+        # Now, and not only with the new version: if that one fails, the instances of the
+        # previous one stay, and they have to know the new password.
+        if exists deployment biatec-feature-control-plane; then
+          k rollout restart deployment/biatec-feature-control-plane
+          k rollout status deployment/biatec-feature-control-plane --timeout 5m ||
+            echo "::warning::The control plane did not get ready with the new password."
+        fi
+      fi
     fi
     [ -z "${GITHUB_CLIENT_SECRET:-}" ] || update_secret biatec-feature GITHUB_CLIENT_SECRET
     ;;

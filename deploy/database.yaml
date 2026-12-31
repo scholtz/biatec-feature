@@ -28,13 +28,13 @@ spec:
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           ports: [{ name: postgres, containerPort: 5432 }]
           env:
-            - { name: POSTGRES_USER, value: feature }
+            # The superuser is postgres. scripts/prepare.sh makes the role feature.
             - { name: POSTGRES_DB, value: feature }
             - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: biatec-feature-database, key: POSTGRES_PASSWORD } } }
             - { name: PGDATA, value: /data/db }
           # Over TCP: the first start listens only on the socket until it has created the database.
-          startupProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, feature] }, periodSeconds: 2, failureThreshold: 60 }
-          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, feature] }, periodSeconds: 5, timeoutSeconds: 3 }
+          startupProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 2, failureThreshold: 60 }
+          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 5, timeoutSeconds: 3 }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { memory: 1Gi }
