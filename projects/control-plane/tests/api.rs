@@ -6092,6 +6092,11 @@ async fn a_file_is_applied_only_while_its_author_may() {
     let sam = test.user(&admin, "sam", "admin", scope).await;
     test.fails(&sam, "PUT", SOURCE, source.clone(), "forbidden").await;
     test.fails(&sam, "POST", &format!("{SOURCE}/sync"), json!({}), "forbidden").await;
+    // Who only changes flags does not see what the address may hide.
+    let secret = json!({"url": format!("{url}?private_token=hidden")});
+    test.ok(&admin, "PUT", SOURCE, secret).await;
+    assert!(test.source(&admin).await["url"].as_str().unwrap().ends_with("hidden"));
+    assert_eq!(test.source(&eva).await["url"], url);
 
     let ann = test.user(&admin, "ann", "admin", json!({"project": "shop"})).await;
     test.ok(&ann, "PUT", SOURCE, source.clone()).await;

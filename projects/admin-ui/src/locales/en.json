@@ -813,5 +813,9 @@
   "export.confirmStop": "Stop sending data to this warehouse? Its settings are removed.",
   "action.warehouse.test": "Data export tested",
   "action.warehouse.save": "Data export saved",
-  "action.warehouse.delete": "Data export removed"
+  "action.warehouse.delete": "Data export removed",
+  "action.git_source.save": "Git source saved",
+  "action.git_source.delete": "Git source removed",
+  "action.git_source.sync": "Flag file applied on request",
+  "action.git_source.apply": "Flag file applied"
 }

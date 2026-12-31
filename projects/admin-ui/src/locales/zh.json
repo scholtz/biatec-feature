@@ -808,5 +808,9 @@
   "export.confirmStop": "停止向此数据仓库发送数据？其设置将被删除。",
   "action.warehouse.test": "已测试数据导出",
   "action.warehouse.save": "数据导出已保存",
-  "action.warehouse.delete": "数据导出已删除"
+  "action.warehouse.delete": "数据导出已删除",
+  "action.git_source.save": "已保存 Git 来源",
+  "action.git_source.delete": "已删除 Git 来源",
+  "action.git_source.sync": "已按请求应用标志文件",
+  "action.git_source.apply": "已应用标志文件"
 }

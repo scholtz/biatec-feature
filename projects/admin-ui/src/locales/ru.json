@@ -818,5 +818,9 @@
   "export.confirmStop": "Прекратить отправку данных в это хранилище? Его настройки будут удалены.",
   "action.warehouse.test": "Экспорт данных проверен",
   "action.warehouse.save": "Экспорт данных сохранён",
-  "action.warehouse.delete": "Экспорт данных удалён"
+  "action.warehouse.delete": "Экспорт данных удалён",
+  "action.git_source.save": "Источник Git сохранён",
+  "action.git_source.delete": "Источник Git удалён",
+  "action.git_source.sync": "Файл флагов применён по запросу",
+  "action.git_source.apply": "Файл флагов применён"
 }

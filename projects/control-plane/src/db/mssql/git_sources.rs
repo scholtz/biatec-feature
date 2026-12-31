@@ -83,6 +83,8 @@ impl GitSourceChanges for Session {
     }
 
     async fn save_git_source(&mut self, source: &GitSourceSettings<'_>) -> Result<()> {
+        // As everything that refers to an environment.
+        self.keep_environment(source.environment).await?;
         sql("merge git_sources with (holdlock) as t
              using (select @P2 as project, @P3 as environment) as s
              on t.project = s.project and t.environment = s.environment

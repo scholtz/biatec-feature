@@ -808,5 +808,9 @@
   "export.confirmStop": "Hentikan pengiriman data ke gudang ini? Pengaturannya akan dihapus.",
   "action.warehouse.test": "Ekspor data diuji",
   "action.warehouse.save": "Ekspor data disimpan",
-  "action.warehouse.delete": "Ekspor data dihapus"
+  "action.warehouse.delete": "Ekspor data dihapus",
+  "action.git_source.save": "Sumber Git disimpan",
+  "action.git_source.delete": "Sumber Git dihapus",
+  "action.git_source.sync": "Berkas flag diterapkan atas permintaan",
+  "action.git_source.apply": "Berkas flag diterapkan"
 }

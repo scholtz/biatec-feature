@@ -808,5 +808,9 @@
   "export.confirmStop": "이 웨어하우스로 데이터 보내기를 중지할까요? 설정이 삭제됩니다.",
   "action.warehouse.test": "데이터 내보내기를 테스트함",
   "action.warehouse.save": "데이터 내보내기를 저장했습니다",
-  "action.warehouse.delete": "데이터 내보내기를 삭제했습니다"
+  "action.warehouse.delete": "데이터 내보내기를 삭제했습니다",
+  "action.git_source.save": "Git 원본 저장",
+  "action.git_source.delete": "Git 원본 삭제",
+  "action.git_source.sync": "요청에 따라 플래그 파일 적용",
+  "action.git_source.apply": "플래그 파일 적용"
 }

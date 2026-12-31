@@ -818,5 +818,9 @@
   "export.confirmStop": "Zastaviť odosielanie dát do tohto skladu? Jeho nastavenia sa odstránia.",
   "action.warehouse.test": "Export údajov otestovaný",
   "action.warehouse.save": "Export dát uložený",
-  "action.warehouse.delete": "Export dát odstránený"
+  "action.warehouse.delete": "Export dát odstránený",
+  "action.git_source.save": "Zdroj Git uložený",
+  "action.git_source.delete": "Zdroj Git odstránený",
+  "action.git_source.sync": "Súbor s flagmi použitý na požiadanie",
+  "action.git_source.apply": "Súbor s flagmi použitý"
 }

@@ -5,7 +5,7 @@ create table git_sources (
     project nvarchar(201) collate Latin1_General_100_BIN2 not null
         references projects on delete cascade,
     environment nvarchar(100) collate Latin1_General_100_BIN2 not null
-        references environments on delete cascade,
+        references environments,
     url nvarchar(2000) collate Latin1_General_100_BIN2 not null,
     -- Empty for a file that everybody may read.
     token nvarchar(max) collate Latin1_General_100_BIN2 not null,

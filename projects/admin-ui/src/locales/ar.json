@@ -833,5 +833,9 @@
   "export.confirmStop": "هل تريد إيقاف إرسال البيانات إلى هذا المستودع؟ ستُزال إعداداته.",
   "action.warehouse.test": "تم اختبار تصدير البيانات",
   "action.warehouse.save": "تم حفظ تصدير البيانات",
-  "action.warehouse.delete": "تمت إزالة تصدير البيانات"
+  "action.warehouse.delete": "تمت إزالة تصدير البيانات",
+  "action.git_source.save": "حُفظ مصدر Git",
+  "action.git_source.delete": "أُزيل مصدر Git",
+  "action.git_source.sync": "طُبِّق ملف الرايات عند الطلب",
+  "action.git_source.apply": "طُبِّق ملف الرايات"
 }

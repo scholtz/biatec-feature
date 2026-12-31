@@ -808,5 +808,9 @@
   "export.confirmStop": "このウェアハウスへのデータ送信を停止しますか？設定は削除されます。",
   "action.warehouse.test": "データエクスポートをテストしました",
   "action.warehouse.save": "データのエクスポートを保存しました",
-  "action.warehouse.delete": "データのエクスポートを削除しました"
+  "action.warehouse.delete": "データのエクスポートを削除しました",
+  "action.git_source.save": "Git ソースを保存",
+  "action.git_source.delete": "Git ソースを削除",
+  "action.git_source.sync": "依頼によりフラグファイルを適用",
+  "action.git_source.apply": "フラグファイルを適用"
 }

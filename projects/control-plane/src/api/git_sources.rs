@@ -22,12 +22,19 @@ fn time(seconds: i64) -> Option<Timestamp> {
     (seconds > 0).then(|| Timestamp::from_unix_micros(i128::from(seconds) * 1_000_000))
 }
 
-fn shown(source: GitSourceRecord) -> Value {
+/// The query of the address can hold a secret, so only who may change the source sees it.
+fn shown(principal: &Principal, source: GitSourceRecord) -> Value {
+    let manages =
+        principal.require_permission(Permission::ProjectManage, Some(&source.project), None);
+    let url = match manages {
+        Ok(()) => source.url.clone(),
+        Err(_) => without_query(&source.url),
+    };
     let problems: Vec<FlagProblem> =
         serde_json::from_str(&source.flag_problems).unwrap_or_default();
     json!({
         "environment": source.environment,
-        "url": source.url,
+        "url": url,
         "has_token": !source.token.is_empty(),
         "created_by": source.author,
         "checked_at": time(source.checked_at),
@@ -68,7 +75,7 @@ pub async fn list(
             .require_permission(Permission::FlagsWrite, Some(&project), Some(&s.environment))
             .is_ok()
     });
-    Ok(Json(sources.into_iter().map(shown).collect()))
+    Ok(Json(sources.into_iter().map(|source| shown(&principal, source)).collect()))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -203,5 +210,5 @@ pub async fn sync(
     syncer.sync(&source).await?;
     let sources = app.db.git_sources(&project).await?;
     let source = sources.into_iter().find(|s| s.environment == environment);
-    Ok(Json(shown(source.ok_or_else(missing)?)))
+    Ok(Json(shown(&principal, source.ok_or_else(missing)?)))
 }

@@ -813,5 +813,9 @@
   "export.confirmStop": "इस वेयरहाउस को डेटा भेजना बंद करें? इसकी सेटिंग हटा दी जाएँगी।",
   "action.warehouse.test": "डेटा निर्यात का परीक्षण किया गया",
   "action.warehouse.save": "डेटा निर्यात सहेजा गया",
-  "action.warehouse.delete": "डेटा निर्यात हटाया गया"
+  "action.warehouse.delete": "डेटा निर्यात हटाया गया",
+  "action.git_source.save": "Git स्रोत सहेजा गया",
+  "action.git_source.delete": "Git स्रोत हटाया गया",
+  "action.git_source.sync": "अनुरोध पर फ़्लैग फ़ाइल लागू की गई",
+  "action.git_source.apply": "फ़्लैग फ़ाइल लागू की गई"
 }

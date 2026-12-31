@@ -813,5 +813,9 @@
   "export.confirmStop": "¿Dejar de enviar datos a este almacén? Se eliminará su configuración.",
   "action.warehouse.test": "Exportación de datos probada",
   "action.warehouse.save": "Exportación de datos guardada",
-  "action.warehouse.delete": "Exportación de datos eliminada"
+  "action.warehouse.delete": "Exportación de datos eliminada",
+  "action.git_source.save": "Origen Git guardado",
+  "action.git_source.delete": "Origen Git eliminado",
+  "action.git_source.sync": "Archivo de flags aplicado a petición",
+  "action.git_source.apply": "Archivo de flags aplicado"
 }

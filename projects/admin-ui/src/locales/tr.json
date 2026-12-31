@@ -813,5 +813,9 @@
   "export.confirmStop": "Bu ambara veri gönderimi durdurulsun mu? Ayarları silinir.",
   "action.warehouse.test": "Veri dışa aktarımı test edildi",
   "action.warehouse.save": "Veri dışa aktarma kaydedildi",
-  "action.warehouse.delete": "Veri dışa aktarma kaldırıldı"
+  "action.warehouse.delete": "Veri dışa aktarma kaldırıldı",
+  "action.git_source.save": "Git kaynağı kaydedildi",
+  "action.git_source.delete": "Git kaynağı kaldırıldı",
+  "action.git_source.sync": "Bayrak dosyası istek üzerine uygulandı",
+  "action.git_source.apply": "Bayrak dosyası uygulandı"
 }

@@ -813,5 +813,9 @@
   "export.confirmStop": "Interrompere l’invio dei dati a questo warehouse? Le impostazioni verranno rimosse.",
   "action.warehouse.test": "Esportazione dati provata",
   "action.warehouse.save": "Esportazione dati salvata",
-  "action.warehouse.delete": "Esportazione dati rimossa"
+  "action.warehouse.delete": "Esportazione dati rimossa",
+  "action.git_source.save": "Origine Git salvata",
+  "action.git_source.delete": "Origine Git rimossa",
+  "action.git_source.sync": "File di flag applicato su richiesta",
+  "action.git_source.apply": "File di flag applicato"
 }

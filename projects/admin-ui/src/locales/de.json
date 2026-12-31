@@ -813,5 +813,9 @@
   "export.confirmStop": "Keine Daten mehr an dieses Data Warehouse senden? Seine Einstellungen werden entfernt.",
   "action.warehouse.test": "Datenexport getestet",
   "action.warehouse.save": "Datenexport gespeichert",
-  "action.warehouse.delete": "Datenexport entfernt"
+  "action.warehouse.delete": "Datenexport entfernt",
+  "action.git_source.save": "Git-Quelle gespeichert",
+  "action.git_source.delete": "Git-Quelle entfernt",
+  "action.git_source.sync": "Flag-Datei auf Wunsch angewendet",
+  "action.git_source.apply": "Flag-Datei angewendet"
 }
