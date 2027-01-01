@@ -29,26 +29,31 @@ const leave = (event: FocusEvent) => {
   if (next && !menu.value!.closest('header')!.contains(next)) closeMenu();
 };
 // Older versions of Safari on phones do not reliably close a popover on a tap outside it.
-// A finger that scrolls the page ends in `pointercancel`, so it leaves the menu open.
-const outside = (event: PointerEvent) => {
-  if (!menu.value!.closest('header')!.contains(event.target as Node)) closeMenu();
-};
+// A finger that scrolls the page ends in `pointercancel`, so it leaves the menu open. A press
+// has to begin and end outside, so that dragging out of the menu leaves it open as well.
+const away = (event: PointerEvent) => !menu.value!.closest('header')!.contains(event.target as Node);
+let pressedAway = false;
+const press = (event: PointerEvent) => { pressedAway = away(event); };
+const release = (event: PointerEvent) => { if (pressedAway && away(event)) closeMenu(); };
 // A wider window shows the links in the header, and a link of the same page keeps the page.
 let wide: MediaQueryList | undefined;
 onMounted(() => {
   wide = matchMedia('(min-width: 1100px)');
   wide.addEventListener('change', closeMenu);
-  // The menu may have been opened, and the window widened, before this script ran.
-  // The languages stay as they are: in the header of a wide window they are not a part of it.
-  if (wide.matches) menu.value?.hidePopover?.();
   // An open menu is above the page and would be printed over it.
   addEventListener('beforeprint', closeMenu);
-  document.addEventListener('pointerup', outside);
+  document.addEventListener('pointerdown', press);
+  document.addEventListener('pointerup', release);
+  // The menu may have been opened, and the window widened, before this script ran. The languages
+  // stay as they are: in the header of a wide window they are not a part of it. Last, because
+  // early versions of popovers may throw here for a menu that is closed.
+  if (wide.matches) menu.value?.hidePopover?.();
 });
 onBeforeUnmount(() => {
   wide?.removeEventListener('change', closeMenu);
   removeEventListener('beforeprint', closeMenu);
-  document.removeEventListener('pointerup', outside);
+  document.removeEventListener('pointerdown', press);
+  document.removeEventListener('pointerup', release);
 });
 // A link opened in another tab leaves the menu of this page open.
 const follow = (event: MouseEvent) => {

@@ -18,12 +18,17 @@ function close(event: Event) {
   } else if (menu.value.contains(event.target as Node)) return;
   menu.value.open = false;
 }
+// In the collapsed menu the list opens in place, which may be below the visible part of the menu.
+function reveal() {
+  const list = menu.value!.querySelector('div')!;
+  if (menu.value!.open && getComputedStyle(list).position === 'static') list.scrollIntoView({ block: 'nearest' });
+}
 onMounted(() => { document.addEventListener('click', close); document.addEventListener('keydown', close); });
 onBeforeUnmount(() => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); });
 </script>
 
 <template>
-  <details ref="menu">
+  <details ref="menu" @toggle="reveal">
     <summary :aria-label="`${t('nav.language')}: ${languages[language]}`"><img :src="flags[language]" alt="" width="24" height="18" />{{ languages[language] }}<ChevronDown :size="16" aria-hidden="true" /></summary>
     <div><a v-for="(name, code) in languages" :key="code" :href="address(code, target)" :hreflang="code" :lang="code" :aria-current="code === language ? 'true' : undefined"><img :src="flags[code]" alt="" width="24" height="18" loading="lazy" />{{ name }}</a></div>
   </details>
