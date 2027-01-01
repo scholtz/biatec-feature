@@ -6535,6 +6535,18 @@ async fn later_steps_wait_for_a_step_that_is_held_back() {
     // Due as well, and not applied before the first one.
     assert!(!scheduler.apply_one().await.unwrap());
     assert!(test.schedules(&admin).await.iter().all(|s| s["status"] == "waiting"));
+    // The list says until when it is held back, and no longer when that has passed.
+    let until = async || {
+        let all = test.schedules(&admin).await;
+        all.iter().find(|s| s["id"] == ids[0].as_str()).unwrap()["retry_at"].clone()
+    };
+    assert!(until().await.is_string());
+    let passed = format!(
+        "update scheduled_changes set retry_at = '2000-01-01 00:00:00' where {}",
+        schedule_id(&ids[0])
+    );
+    assert_eq!(test.direct.run(&passed).await.unwrap(), 1);
+    assert!(until().await.is_null());
 
     // What cannot be read can still be cancelled, by whoever may change the whole project.
     let narrow = test

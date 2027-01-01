@@ -17,7 +17,7 @@ use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project,
 };
-use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Transaction};
+use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Timestamp, Transaction};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
@@ -54,6 +54,10 @@ pub async fn list(
         for schedule in schedules.iter_mut().filter(|schedule| schedule.status == "failed") {
             schedule.outcome = None;
         }
+    }
+    // Only a pause that still runs, judged here: the clock of a browser can be anywhere.
+    for schedule in &mut schedules {
+        schedule.retry_at = schedule.retry_at.filter(Timestamp::is_ahead);
     }
     Ok(Json(schedules))
 }
