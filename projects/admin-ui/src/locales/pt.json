@@ -479,7 +479,7 @@
   "schedules.cancel": "Cancelar",
   "schedules.cancelled": "Cancelado",
   "schedules.empty": "Nada espera a sua hora.",
-  "schedules.retrying": "Ainda não foi possível aplicar. Próxima tentativa: {time}",
+  "schedules.retrying": "Próxima tentativa: {time}",
   "schedules.rollout": "Lançar uma variante por passos",
   "schedules.rolloutHint": "A flag tem de servir agora uma única variante no ambiente. Cada passo aumenta a parcela da nova variante. O lançamento para se alguém mudar a flag à mão. Onde é preciso aprovação, uma segunda pessoa aprova todos os passos em conjunto.",
   "schedules.rolloutTitle": "Lançamento de {flag}",

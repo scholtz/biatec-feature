@@ -483,7 +483,7 @@
   "schedules.cancel": "Zrušit",
   "schedules.cancelled": "Zrušeno",
   "schedules.empty": "Nic nečeká na svůj čas.",
-  "schedules.retrying": "Zatím se nepodařilo použít. Další pokus: {time}",
+  "schedules.retrying": "Další pokus: {time}",
   "schedules.rollout": "Postupně zapnout variantu",
   "schedules.rolloutHint": "Příznak teď musí v prostředí nabízet jednu variantu. Každý krok zvýší podíl nové varianty. Postup se zastaví, pokud někdo příznak změní ručně. Kde je potřeba schválení, druhá osoba schválí všechny kroky společně.",
   "schedules.rolloutTitle": "Postupné zapnutí {flag}",

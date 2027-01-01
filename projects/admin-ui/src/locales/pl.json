@@ -483,7 +483,7 @@
   "schedules.cancel": "Anuluj",
   "schedules.cancelled": "Anulowano",
   "schedules.empty": "Nic nie czeka na swój czas.",
-  "schedules.retrying": "Nie udało się jeszcze zastosować. Następna próba: {time}",
+  "schedules.retrying": "Następna próba: {time}",
   "schedules.rollout": "Włącz wariant stopniowo",
   "schedules.rolloutHint": "Flaga musi teraz w środowisku zwracać jeden wariant. Każdy krok zwiększa udział nowego wariantu. Proces zatrzymuje się, jeśli ktoś zmieni flagę ręcznie. Tam, gdzie potrzebna jest akceptacja, druga osoba akceptuje wszystkie kroki razem.",
   "schedules.rolloutTitle": "Stopniowe włączanie {flag}",

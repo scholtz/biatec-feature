@@ -96,7 +96,7 @@ impl Schedules for Session {
     }
 
     async fn lateness(&mut self, id: Uuid) -> Result<i64> {
-        let query = sql("select datediff_big(second, due_at, sysutcdatetime())
+        let query = sql("select datediff_big(microsecond, due_at, sysutcdatetime()) / 1000000
              from scheduled_changes where id = @P1");
         query.bind(id).one(&mut self.db).await
     }

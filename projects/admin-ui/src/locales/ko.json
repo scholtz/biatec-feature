@@ -475,7 +475,7 @@
   "schedules.cancel": "취소",
   "schedules.cancelled": "취소됨",
   "schedules.empty": "시간을 기다리는 항목이 없습니다.",
-  "schedules.retrying": "아직 적용하지 못했습니다. 다음 시도: {time}",
+  "schedules.retrying": "다음 시도: {time}",
   "schedules.rollout": "변형을 단계적으로 롤아웃",
   "schedules.rolloutHint": "플래그는 지금 이 환경에서 하나의 변형을 제공해야 합니다. 단계마다 새 변형의 비율이 올라갑니다. 누군가 플래그를 직접 바꾸면 롤아웃이 멈춥니다. 승인이 필요한 곳에서는 두 번째 사람이 모든 단계를 함께 승인합니다.",
   "schedules.rolloutTitle": "{flag} 롤아웃",

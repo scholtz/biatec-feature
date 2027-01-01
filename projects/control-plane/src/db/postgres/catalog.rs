@@ -251,7 +251,7 @@ impl Catalog for Postgres {
                  created_at, resolved_at,
                  -- Until when it is held back: by its own pause, or for a step whose time has
                  -- come by the pause of an earlier one. Judged here, by the clock that counts.
-                 coalesce(case when retry_at > now() then retry_at end,
+                 coalesce(case when status = 'waiting' and retry_at > now() then retry_at end,
                      case when status = 'waiting' and due_at <= now() then
                          (select min(e.retry_at) from scheduled_changes e
                           where e.series = t.series and e.status = 'waiting'
