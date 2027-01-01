@@ -166,7 +166,7 @@ fn identity(claims: Map<String, Value>, config: &OidcConfig) -> Result<Identity>
     let groups = claims.get(&config.groups_claim).and_then(Value::as_array);
     Ok(Identity {
         provider: "oidc",
-        former_id: follows.then_some(subject),
+        former_ids: follows.then_some(subject).into_iter().collect(),
         external_id,
         display_name: text("name").unwrap_or_else(|| username.clone()),
         username,

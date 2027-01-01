@@ -100,7 +100,7 @@ impl Provider for Github {
             .await
             .map_err(failed)?;
         Ok(Identity {
-            former_id: None,
+            former_ids: vec![],
             provider: "github",
             external_id: profile.id.to_string(),
             display_name: profile.name.unwrap_or_else(|| profile.login.clone()),

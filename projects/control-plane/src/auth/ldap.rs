@@ -146,15 +146,15 @@ impl Connection for Bound {
     }
 }
 
-/// Active Directory has the `objectGUID` as bytes, other directories the `entryUUID`, the
-/// `nsUniqueId` or the `ipaUniqueID` as text. Bytes that happen to be text are still bytes:
-/// the `objectGUID` is always hex.
+/// The ids of the entry, the best first. Active Directory has the `objectGUID` as bytes,
+/// other directories the `entryUUID`, the `nsUniqueId` or the `ipaUniqueID` as text. Bytes
+/// that happen to be text are still bytes: the `objectGUID` is always hex.
 ///
-/// A directory with none of them has when the entry was made, which together with the name
-/// tells a new person from a deleted one of the same name.
-fn unique(entry: &SearchEntry) -> Option<String> {
+/// The last is when the entry was made, which together with the name tells a new person from
+/// a deleted one of the same name. Without a name to go with it, there is none: where the
+/// entry is in the tree can change.
+fn unique(entry: &SearchEntry) -> Vec<String> {
     let filled = |name| first(entry, name).filter(|value| !value.is_empty());
-    let text = ["entryUUID", "nsUniqueId", "ipaUniqueID"].into_iter().find_map(filled);
     let guid = || {
         let bytes =
             entry.bin_attrs.iter().find(|(name, _)| name.eq_ignore_ascii_case("objectGUID"));
@@ -164,11 +164,11 @@ fn unique(entry: &SearchEntry) -> Option<String> {
         Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
     };
     let created = || {
-        let name = filled("sAMAccountName").or_else(|| filled("uid"));
-        let name = name.unwrap_or_else(|| entry.dn.clone());
+        let name = filled("sAMAccountName").or_else(|| filled("uid"))?;
         Some(format!("created:{}:{name}", filled("createTimestamp")?))
     };
-    text.or_else(guid).or_else(created)
+    let ids = [filled("entryUUID"), guid(), filled("nsUniqueId"), filled("ipaUniqueID"), created()];
+    ids.into_iter().flatten().collect()
 }
 
 fn first(entry: &SearchEntry, attribute: &str) -> Option<String> {
@@ -190,22 +190,25 @@ mod tests {
 
     #[test]
     fn the_id_that_stays_is_found_in_either_kind_of_directory() {
+        let best = |entry: &SearchEntry| unique(entry).into_iter().next();
         let uuid = entry(&[("entryUUID", "0b2f-aa")], &[]);
-        assert_eq!(unique(&uuid).as_deref(), Some("0b2f-aa"));
+        assert_eq!(best(&uuid).as_deref(), Some("0b2f-aa"));
         let guid = entry(&[], &[("objectGUID", &[0xde, 0xad, 0x00, 0x01])]);
-        assert_eq!(unique(&guid).as_deref(), Some("dead0001"));
+        assert_eq!(best(&guid).as_deref(), Some("dead0001"));
         let named = entry(&[], &[("OBJECTGUID", &[1, 2])]);
-        assert_eq!(unique(&named).as_deref(), Some("0102"));
+        assert_eq!(best(&named).as_deref(), Some("0102"));
         // Bytes that happen to be text are hex too, also with a NUL.
         let text = entry(&[("objectGUID", "a\0b")], &[]);
-        assert_eq!(unique(&text).as_deref(), Some("610062"));
+        assert_eq!(best(&text).as_deref(), Some("610062"));
         let none = entry(&[("entryUUID", "")], &[("objectGUID", &[])]);
-        assert_eq!(unique(&none), None);
-        let other = entry(&[("nsuniqueid", "1a-2b"), ("createTimestamp", "x")], &[]);
-        assert_eq!(unique(&other).as_deref(), Some("1a-2b"));
+        assert_eq!(best(&none), None);
+        // What an account may have followed before stays known, the best first.
+        let both = entry(&[("nsuniqueid", "1a-2b"), ("objectGUID", "ab")], &[]);
+        assert_eq!(unique(&both), ["6162", "1a-2b"]);
         // A new entry of the same name is another person.
         let made = |at| unique(&entry(&[("uid", "eva"), ("createTimestamp", at)], &[]));
-        assert_eq!(made("20270101000000Z").as_deref(), Some("created:20270101000000Z:eva"));
+        assert_eq!(made("20270101000000Z"), ["created:20270101000000Z:eva"]);
         assert_ne!(made("20270101000000Z"), made("20280101000000Z"));
+        assert!(unique(&entry(&[("createTimestamp", "x")], &[])).is_empty());
     }
 }
