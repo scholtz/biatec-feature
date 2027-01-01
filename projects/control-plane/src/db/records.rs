@@ -87,7 +87,7 @@ macro_rules! records {
                 organization, created_at };
             RunningExperiment { id, project } lists { variants, events };
             RunningRecord { environment, id, key, flag, status };
-            ScheduleRecord { id, project, title, due_at, series, approved, author, status, outcome,
+            ScheduleRecord { id, project, title, due_at, series, approved, person, author, status, outcome,
                 created_at, resolved_at, retry_at }
                 json { changes };
             SdkKeyRecord { id, project, environment, kind, name, hint, created_by,

@@ -3,9 +3,9 @@ import { CalendarClock } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { ApiError, get, request } from '../api';
 import type { Flag, FlagSummary, Schedule } from '../api';
-import { attempt, can, environmentsOf, notify } from '../state';
+import { attempt, can, environmentsOf, notify, state } from '../state';
 import { number, t, time } from '../i18n';
-import { environments, groups, unfinished } from '../schedules';
+import { environments, groups, scopes, unfinished } from '../schedules';
 import type { Group } from '../schedules';
 
 const props = defineProps<{ project: string }>();
@@ -61,9 +61,13 @@ async function plan() {
 
 // A role can be limited to environments: it is needed in each that the change is about.
 function may(role: 'editor' | 'approver', group: Group) {
-  const about: (string | undefined)[] = environments(group.steps[0]);
-  return (about.length ? about : [undefined]).every((e) => can(role, props.project, e));
+  return scopes(group.steps[0]).every((e) => can(role, props.project, e));
 }
+// As for approving: an approved change is resumed by an approver who is not its author.
+const mayResume = (group: Group) => {
+  const { approved, person } = group.steps[0];
+  return !approved || (person !== state.me?.id && may('approver', group));
+};
 async function act(group: Group, method: string, action: string, done: string) {
   // The last step: the earlier ones may have run since the list was loaded.
   const { id } = group.steps[group.steps.length - 1];
@@ -93,7 +97,7 @@ async function cancel(group: Group) {
           <td>{{ g.steps[0].author }}</td>
           <td>
             <div v-if="may('editor', g)" class="row">
-              <button v-if="g.paused && (!g.steps[0].approved || may('approver', g))" @click="resume(g)">{{ t('schedules.resume') }}</button>
+              <button v-if="g.paused && mayResume(g)" @click="resume(g)">{{ t('schedules.resume') }}</button>
               <button v-if="!g.paused" @click="pause(g)">{{ t('schedules.pause') }}</button>
               <button @click="cancel(g)">{{ t('schedules.cancel') }}</button>
             </div>

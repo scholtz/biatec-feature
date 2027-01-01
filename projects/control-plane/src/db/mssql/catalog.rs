@@ -237,7 +237,7 @@ impl Catalog for SqlServer {
     }
 
     async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
-        let rows = sql("select id, project, title, changes, due_at, series, approved,
+        let rows = sql("select id, project, title, changes, due_at, series, approved, person,
                  author, status, outcome, created_at, resolved_at,
                  -- Until when it is held back: by its own pause, or for a step whose time has
                  -- come by the pause of an earlier one. Judged here, by the clock that counts.

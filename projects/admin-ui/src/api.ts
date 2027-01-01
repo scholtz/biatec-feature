@@ -130,6 +130,8 @@ export interface Schedule {
   due_at: string;
   series: string | null;
   approved: boolean;
+  /** The person behind the author. */
+  person: string | null;
   author: string;
   status: 'waiting' | 'paused' | 'applied' | 'failed' | 'cancelled';
   /** Why it failed or stopped, in English. */

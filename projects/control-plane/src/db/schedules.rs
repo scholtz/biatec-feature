@@ -119,6 +119,8 @@ pub struct ScheduleRecord {
     pub due_at: Timestamp,
     pub series: Option<Uuid>,
     pub approved: bool,
+    /// The person behind the author, when it is a token, as for a change request.
+    pub person: Option<String>,
     pub author: String,
     pub status: String,
     pub outcome: Option<String>,

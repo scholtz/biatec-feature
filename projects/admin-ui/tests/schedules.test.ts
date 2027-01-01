@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Schedule } from '../src/api';
-import { environments, groups } from '../src/schedules';
+import { environments, groups, scopes } from '../src/schedules';
 
 const schedule = (id: string, due_at: string, more: Partial<Schedule> = {}) =>
   ({ id, due_at, title: id, series: null, status: 'waiting', changes: [], ...more }) as Schedule;
@@ -35,6 +35,10 @@ test('changes that another version wrote do not break the list', () => {
     expect(groups([odd])[0].share).toBeNull();
   }
   expect(environments(step(1))).toEqual(['production']);
+  // A change that names no environment needs the role in the whole project as well.
+  const mixed = schedule('m', '2027-01-02T09:00:00+00:00', { changes: [{ kind: 'delete_segment', segment: 'a' }, ...step(1).changes] });
+  expect(scopes(mixed)).toEqual([undefined, 'production']);
+  expect(scopes(schedule('e', '2027-01-02T09:00:00+00:00'))).toEqual([undefined]);
   // A single scheduled step of a rollout is not a rollout, and a share has to be a number.
   const [lone] = groups([{ ...step(1), series: null }]);
   expect(lone).toMatchObject({ share: null, title: 'Rollout of banner (1/3)' });

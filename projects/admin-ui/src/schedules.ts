@@ -17,6 +17,12 @@ export const unfinished = (s: Schedule) => s.status === 'waiting' || s.status ==
 const listed = (changes: unknown): Change[] =>
   Array.isArray(changes) ? changes.filter((c): c is Change => typeof c === 'object' && c !== null) : [];
 
+/** Where a role is needed to change it: `undefined` stands for the whole project. */
+export function scopes(s: Schedule): (string | undefined)[] {
+  const found = new Set(listed(s.changes).map((c) => ('environment' in c ? c.environment : undefined)));
+  return found.size ? [...found] : [undefined];
+}
+
 export const environments = (s: Schedule) =>
   [...new Set(listed(s.changes).map((c) => ('environment' in c ? c.environment : '')))].filter(Boolean);
 
