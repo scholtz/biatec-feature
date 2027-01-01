@@ -120,6 +120,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     <div class="connect">
       <p>Claude Code:</p>
       <CopyBox :text="samples.mcp" />
+      <p><RichText :text="t('home.agents.replace')" /></p>
       <p><RichText :text="t('home.agents.file')" /></p>
       <CopyBox :text="samples.mcpfile" />
     </div>

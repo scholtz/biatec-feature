@@ -24,12 +24,13 @@ const clients = computed((): Record<string, { label: string; where: string; code
   cursor: {
     label: 'Cursor',
     where: t('assistants.cursor'),
-    code: JSON.stringify({ mcpServers: { 'biatec-feature': { url: address, headers: { Authorization: 'Bearer <YOUR_TOKEN>' } } } }, null, 2),
+    // Both keep the token out of the file, which may be committed with the project.
+    code: JSON.stringify({ mcpServers: { 'biatec-feature': { url: address, headers: { Authorization: 'Bearer ${env:BIATEC_FEATURE_MCP_TOKEN}' } } } }, null, 2),
   },
   vscode: {
     label: 'VS Code',
     where: t('assistants.vscode'),
-    code: JSON.stringify({ servers: { 'biatec-feature': { type: 'http', url: address, headers: { Authorization: 'Bearer <YOUR_TOKEN>' } } } }, null, 2),
+    code: JSON.stringify({ inputs: [{ type: 'promptString', id: 'biatec-feature-token', description: 'Biatec Feature API token', password: true }], servers: { 'biatec-feature': { type: 'http', url: address, headers: { Authorization: 'Bearer ${input:biatec-feature-token}' } } } }, null, 2),
   },
   other: {
     label: t('assistants.other'),
