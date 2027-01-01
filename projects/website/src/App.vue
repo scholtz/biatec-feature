@@ -28,6 +28,11 @@ const leave = (event: FocusEvent) => {
   const next = event.relatedTarget as Node | null;
   if (next && !menu.value!.closest('header')!.contains(next)) closeMenu();
 };
+// Older versions of Safari on phones do not reliably close a popover on a tap outside it.
+// A finger that scrolls the page ends in `pointercancel`, so it leaves the menu open.
+const outside = (event: PointerEvent) => {
+  if (!menu.value!.closest('header')!.contains(event.target as Node)) closeMenu();
+};
 // A wider window shows the links in the header, and a link of the same page keeps the page.
 let wide: MediaQueryList | undefined;
 onMounted(() => {
@@ -38,10 +43,12 @@ onMounted(() => {
   if (wide.matches) menu.value?.hidePopover?.();
   // An open menu is above the page and would be printed over it.
   addEventListener('beforeprint', closeMenu);
+  document.addEventListener('pointerup', outside);
 });
 onBeforeUnmount(() => {
   wide?.removeEventListener('change', closeMenu);
   removeEventListener('beforeprint', closeMenu);
+  document.removeEventListener('pointerup', outside);
 });
 // A link opened in another tab leaves the menu of this page open.
 const follow = (event: MouseEvent) => {
