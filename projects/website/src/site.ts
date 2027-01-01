@@ -9,8 +9,8 @@ export const company = {
   contact: `${repository}/issues`,
 };
 /**
- * The service for everybody. Its guide and the first step of *Get started* appear when it is `live`.
- * The address is also written in the texts of docs.start in every language.
+ * The service for everybody. Its guide, its prices and the terms say that it is open when it is `live`.
+ * The documentation offers it in a banner on *Get started*.
  * Sign-up is opened in deploy/environments, in biatec-feature.yaml of each stage.
  */
 export const service = { app: 'https://app.feature.biatec.io', live: false as boolean };

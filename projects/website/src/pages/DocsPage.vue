@@ -1,22 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { Heart } from '@lucide/vue';
+import { computed, onMounted, ref } from 'vue';
 import { useSite } from '../i18n';
 import { guides } from '../pages';
-import { service } from '../site';
+import { onStage, repository, service, sponsors, stageApp } from '../site';
 import { Article, headings } from '../text';
 
 const props = defineProps<{ path: string }>();
 const { t, article, link } = useSite();
-/** The part about the hosted service is shown from the day the service is open. */
-const withoutClosed = (all: string[]) => {
-  if (service.live) return all;
-  const start = all.findIndex((block) => block.startsWith('## {#hosted} '));
-  if (start < 0) return all;
-  const end = all.findIndex((block, i) => i > start && block.startsWith('## '));
-  return [...all.slice(0, start), ...all.slice(end < 0 ? all.length : end)];
-};
-const blocks = computed(() => withoutClosed(article(guides[props.path].article)));
+const blocks = computed(() => article(guides[props.path].article));
 const order = Object.keys(guides);
+// As in the header: the stage website leads to the stage service.
+const app = ref(service.app);
+onMounted(() => { if (onStage()) app.value = stageApp; });
 const next = computed(() => order[order.indexOf(props.path) + 1]);
 </script>
 
@@ -29,6 +25,15 @@ const next = computed(() => order[order.indexOf(props.path) + 1]);
       </template>
     </nav>
     <article>
+      <aside v-if="path === '/docs'" class="promo">
+        <p class="title">{{ t('docs.promo.title') }}</p>
+        <p>{{ t('docs.promo.text') }}</p>
+        <div>
+          <a class="button" :href="app">{{ t('docs.promo.start') }}</a>
+          <a class="button plain" :href="`${repository}/issues/new`">{{ t('docs.promo.custom') }}</a>
+          <a class="button plain" :href="sponsors"><Heart :size="17" aria-hidden="true" />{{ t('sponsor.button') }}</a>
+        </div>
+      </aside>
       <Article :blocks="blocks" />
       <p v-if="next" class="next">{{ t('docs.next') }} <a :href="link(next)">{{ t(guides[next].title) }}</a></p>
     </article>
@@ -51,6 +56,11 @@ article :deep(:is(ul, ol)) { margin: 0; padding-inline-start: 1.4em; display: gr
 article :deep(figure) { margin: 8px 0; }
 article :deep(img) { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
 article :deep(figcaption) { margin-top: 8px; font-size: 0.9rem; color: var(--muted); }
+.promo { display: grid; gap: 14px; padding: clamp(22px, 3vw, 32px); border-radius: 16px; color: #cfdab8; background: radial-gradient(520px 300px at 92% 0, #41600e 0, transparent 70%), var(--deep); }
+.promo .title { color: #fff; font-size: 1.5rem; font-weight: 650; line-height: 1.2; }
+.promo div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.promo .button { background: var(--tint); color: var(--deep); }
+.promo .button.plain { background: none; color: #fff; }
 .next { margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--line); }
 @media (max-width: 860px) { .page { grid-template-columns: minmax(0, 1fr); gap: 32px; } nav { position: static; } }
 </style>

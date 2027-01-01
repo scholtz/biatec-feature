@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ArrowRight, Bot, CalendarClock, FileCheck, FileUp, FolderTree, Heart, IdCard, OctagonX, Pause, Play, ScrollText, UserCheck, UsersRound, Webhook, Workflow } from '@lucide/vue';
+import { ArrowRight, Bot, CalendarClock, FileCheck, FileUp, FolderTree, Gauge, Heart, IdCard, OctagonX, Pause, Play, PlugZap, ScrollText, ServerCog, ShieldCheck, UserCheck, UsersRound, Wallet, Webhook, Workflow } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import benchmarks from '../benchmarks.json';
 import ChangeStory from '../components/ChangeStory.vue';
 import OutageModel from '../components/OutageModel.vue';
 import WavingFlag from '../components/WavingFlag.vue';
@@ -11,7 +12,20 @@ import { repository, service, sponsors } from '../site';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
+// Our edge against the fastest of the others, in the best run of each.
+const ours = benchmarks.servers.find((x) => x.server === 'Biatec Feature edge')!.best;
+const next = Math.max(...benchmarks.servers.filter((x) => x.server !== 'Biatec Feature edge').map((x) => x.best));
+const speed = t('home.included.speed.text')
+  .replace('{requests}', number(ours))
+  .replace('{factor}', number(ours / next, { maximumFractionDigits: 1 }));
+const reasons = Object.entries({ cost: Wallet, lockin: PlugZap, outage: ShieldCheck, control: UserCheck, data: ServerCog, move: FileUp }).map(([id, icon]) => ({
+  icon,
+  title: t(`home.why.${id}.title` as TextKey),
+  text: t(`home.why.${id}.text` as TextKey),
+}));
 const included = [
+  // Claimed only as long as the results say so: below 25 % we call nothing faster (projects/benchmarks).
+  ...(ours > next * 1.25 ? [{ icon: Gauge, title: t('home.included.speed.title'), text: speed, to: link('/docs/benchmarks') }] : []),
   ...Object.entries(icons).map(([id, icon]) => ({
     icon,
     title: t(`home.included.${id}.title` as TextKey),
@@ -64,6 +78,25 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     </div>
   </div>
 
+  <section class="wrap standard">
+    <div>
+      <h2>{{ t('home.standard.title') }}</h2>
+      <p>{{ t('home.standard.text') }}</p>
+    </div>
+    <div class="marks">
+      <a href="https://openfeature.dev"><img src="/brand/openfeature-horizontal-black.svg" alt="OpenFeature" width="235" height="40" /></a>
+      <a href="https://www.cncf.io"><img src="/brand/cncf-color.svg" alt="Cloud Native Computing Foundation" width="210" height="40" /></a>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <h2>{{ t('home.why.title') }}</h2>
+    <p class="lead">{{ t('home.why.lead') }}</p>
+    <dl class="cards">
+      <div v-for="x in reasons" :key="x.title" class="reveal"><dt><span class="tile"><component :is="x.icon" :size="22" aria-hidden="true" /></span>{{ x.title }}</dt><dd>{{ x.text }}</dd></div>
+    </dl>
+  </section>
+
   <section class="wrap split">
     <div>
       <h2>{{ t('home.provider.title') }}</h2>
@@ -84,7 +117,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     <h2>{{ t('home.edition.title') }}</h2>
     <p class="lead">{{ t('home.edition.text') }}</p>
     <dl>
-      <div v-for="x in included" :key="x.title" class="reveal"><dt><component :is="x.icon" :size="22" aria-hidden="true" /><a v-if="'to' in x" :href="x.to">{{ x.title }}</a><template v-else>{{ x.title }}</template></dt><dd>{{ x.text }}</dd></div>
+      <div v-for="x in included" :key="x.title" class="reveal"><dt><span class="tile"><component :is="x.icon" :size="20" aria-hidden="true" /></span><a v-if="'to' in x" :href="x.to">{{ x.title }}</a><template v-else>{{ x.title }}</template></dt><dd>{{ x.text }}</dd></div>
     </dl>
   </section>
 
@@ -137,7 +170,16 @@ section.wrap { padding-block: clamp(52px, 8vw, 96px) 0; }
 section > .lead { margin-top: 14px; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 28px 44px; margin: 36px 0 0; }
 dt { font-weight: 650; display: flex; align-items: center; gap: 10px; }
-dt svg { flex: none; color: var(--green); }
+.tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(160deg, #f1f9de, #dff0b6); color: var(--green); box-shadow: inset 0 0 0 1px #7fb51c40; }
+.cards { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px; }
+.cards > div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; box-shadow: 0 1px 2px #1a240508, 0 12px 32px -20px #1a240533; }
+.cards dt { font-size: 1.08rem; gap: 14px; }
+.cards dd { margin-top: 14px; }
+.standard { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px 56px; }
+.standard > div:first-child { display: grid; gap: 12px; max-width: 54ch; color: var(--muted); }
+.standard h2 { color: var(--ink); font-size: clamp(1.35rem, 2.4vw, 1.7rem); }
+.marks { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 40px; padding: 22px 30px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.marks img { display: block; height: 34px; width: auto; max-width: 100%; }
 dd { margin: 8px 0 0; color: var(--muted); }
 figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 22px; overflow-x: auto; }
 figure tr:last-child td { border-bottom: 0; }
@@ -149,7 +191,7 @@ figcaption { font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(
 .last { margin-top: clamp(52px, 8vw, 96px); background: #e8f2d2; padding: clamp(44px, 7vw, 76px) 0; }
 .last .lead { margin: 14px 0 26px; }
 @media (max-width: 860px) {
-  .split, .top { grid-template-columns: minmax(0, 1fr); }
+  .split, .top, .standard { grid-template-columns: minmax(0, 1fr); }
   .flag { max-width: 300px; }
 }
 </style>

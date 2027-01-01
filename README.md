@@ -2,6 +2,14 @@
 
 Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.dev). MIT licence, one edition, no limits.
 
+<p>
+  <a href="https://openfeature.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="projects/website/public/brand/openfeature-horizontal-white.svg"><img src="projects/website/public/brand/openfeature-horizontal-black.svg" alt="OpenFeature" height="40"></picture></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.cncf.io"><picture><source media="(prefers-color-scheme: dark)" srcset="projects/website/public/brand/cncf-white.svg"><img src="projects/website/public/brand/cncf-color.svg" alt="Cloud Native Computing Foundation" height="40"></picture></a>
+</p>
+
+[OpenFeature](https://openfeature.dev) is a [Cloud Native Computing Foundation (CNCF)](https://www.cncf.io) project: a vendor-neutral standard for feature flags.
+
 **Biatec Feature is open source and free on your own servers. If you like it, please [sponsor its development on GitHub](https://github.com/sponsors/scholtz).**
 
 - **Works without the management server.** Every environment runs its own edges with a complete copy of its flags. New edges start from their peers when the control plane and the database are down.
