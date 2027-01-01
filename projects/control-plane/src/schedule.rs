@@ -114,8 +114,13 @@ impl Scheduler {
             // The log of the server has why. What the database says is not for everybody.
             return self.fail(next, "it could not be applied for a day").await;
         }
-        warn!(schedule = %next.id, project = %next.project, ?error, attempts,
-            "scheduled change has to wait");
+        if attempts > 0 {
+            warn!(schedule = %next.id, project = %next.project, ?error, attempts,
+                "scheduled change has to wait");
+        } else {
+            // It was settled or held back by another replica meanwhile.
+            warn!(schedule = %next.id, project = %next.project, ?error, "applying failed");
+        }
         Ok(())
     }
 
