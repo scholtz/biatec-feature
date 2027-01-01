@@ -30,7 +30,7 @@ async function copy() {
   <div class="copybox">
     <p v-if="prose" ref="box" class="prose">{{ text }}</p>
     <pre v-else><code ref="box">{{ text }}</code></pre>
-    <button v-if="ready" type="button" @click="copy"><component :is="copied ? Check : Copy" :size="15" aria-hidden="true" /><span aria-live="polite">{{ t(copied ? 'copy.done' : 'copy.button') }}</span></button>
+    <button type="button" :class="{ waiting: !ready }" @click="copy"><component :is="copied ? Check : Copy" :size="15" aria-hidden="true" /><span aria-live="polite">{{ t(copied ? 'copy.done' : 'copy.button') }}</span></button>
   </div>
 </template>
 
@@ -39,5 +39,7 @@ async function copy() {
 pre, .prose { justify-self: stretch; min-width: 0; }
 .prose { max-width: none; white-space: pre-line; padding: 16px 18px; border-radius: 10px; background: var(--ground); border: 1px solid var(--line); color: var(--ink); font-size: 0.95rem; overflow-wrap: anywhere; }
 button { display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: 0.88rem; font-weight: 600; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--green); cursor: pointer; }
+/* Keeps its place, so that nothing moves when the button appears. */
+.waiting { visibility: hidden; }
 button:hover { border-color: var(--green); }
 </style>

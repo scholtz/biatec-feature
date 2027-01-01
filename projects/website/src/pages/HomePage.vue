@@ -10,6 +10,7 @@ import { samples } from '../code';
 import { useSite } from '../i18n';
 import type { TextKey } from '../i18n';
 import { repository, service, sponsors } from '../site';
+import { RichText } from '../text';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
@@ -105,7 +106,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
       <p>{{ t('home.provider.leave') }}</p>
       <p><a :href="link('/openfeature')">{{ t('home.provider.status') }}</a></p>
     </div>
-    <pre><code>{{ samples.provider }}</code></pre>
+    <CopyBox :text="samples.provider" />
   </section>
 
   <section class="wrap split agents">
@@ -118,6 +119,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
     </div>
     <div class="connect">
       <CopyBox :text="samples.mcp" />
+      <p><RichText :text="t('home.agents.file')" /></p>
       <CopyBox :text="samples.mcpfile" />
     </div>
   </section>
