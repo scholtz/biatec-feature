@@ -68,6 +68,7 @@
   "ScheduleTooFar": "يجب أن يكون الوقت خلال سنة",
   "ScheduleNotWaiting": "لم يعد هذا التغيير في الانتظار",
   "ScheduleNotPaused": "هذا التغيير ليس متوقفًا مؤقتًا",
+  "ScheduleAlreadyPaused": "هذا التغيير متوقف مؤقتًا بالفعل",
   "RolloutSteps": "للطرح التدريجي عنوان ومن 1 إلى {max} خطوة",
   "RolloutBase": "يجب أن يقدّم العلَم '{flag}' متغيرًا واحدًا في هذه البيئة، دون تقسيم، قبل بدء الطرح التدريجي",
   "RolloutVariant": "لا يوجد للعلَم متغير '{variant}'",

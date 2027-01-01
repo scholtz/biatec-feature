@@ -129,8 +129,8 @@ pub async fn schedule(
 }
 
 /// Whoever may schedule it may cancel, pause and resume it: this checks that, and returns the
-/// series of the change. To let an approved change run again needs the approver role, or a pause
-/// would let an editor choose when it goes live.
+/// series of the change. To let an approved change run again needs what approving it does, an
+/// approver who is not its author, or a pause would let one person choose when it goes live.
 async fn managed(
     tx: &mut dyn Transaction,
     principal: &Principal,
@@ -146,15 +146,26 @@ async fn managed(
         waiting.filter(|waiting| super::reaches(principal, project, &waiting.changes.to_string()));
     let waiting = waiting.map(|waiting| {
         let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
-        let role = if resuming && waiting.approved { Role::Approver } else { Role::Editor };
-        (waiting.series, role, changes)
+        (waiting.series, (resuming && waiting.approved).then_some(waiting.person), changes)
     });
-    let (series, role, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let (series, approval, changes) =
+        waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     // As for scheduling it: the role in the environments that it changes. What cannot be read
     // can change any of them, so it needs the role in the whole project.
     let scopes: Vec<_> = match &changes {
         Some(changes) => changes.iter().map(super::flags::scope).collect(),
         None => vec![None],
+    };
+    let role = match approval {
+        None => Role::Editor,
+        Some(author) => {
+            match &principal.person {
+                Some(person) if author.as_ref() != Some(person) => {}
+                Some(_) => return Err(Error::Forbidden(Message::SecondPersonRequired)),
+                None => return Err(Error::Forbidden(Message::PersonUnknown)),
+            }
+            Role::Approver
+        }
     };
     for environment in scopes {
         principal.require(role, Some(project), environment)?;
@@ -219,7 +230,8 @@ async fn set_paused(
     let mut tx = app.db.begin().await?;
     let series = managed(&mut *tx, &principal, &project, id, !paused).await?;
     if tx.set_paused(&project, id, series, paused).await? == 0 {
-        let message = if paused { Message::ScheduleNotWaiting } else { Message::ScheduleNotPaused };
+        let message =
+            if paused { Message::ScheduleAlreadyPaused } else { Message::ScheduleNotPaused };
         return Err(Error::Conflict(message));
     }
     let entry = AuditEntry {

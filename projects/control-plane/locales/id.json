@@ -68,6 +68,7 @@
   "ScheduleTooFar": "waktu harus dalam satu tahun",
   "ScheduleNotWaiting": "perubahan ini tidak lagi menunggu",
   "ScheduleNotPaused": "perubahan ini tidak sedang dijeda",
+  "ScheduleAlreadyPaused": "perubahan ini sudah dijeda",
   "RolloutSteps": "rollout bertahap punya judul dan 1 sampai {max} langkah",
   "RolloutBase": "flag '{flag}' harus menyajikan satu varian, tanpa pembagian, di lingkungan ini sebelum rollout dimulai",
   "RolloutVariant": "flag tidak punya varian '{variant}'",

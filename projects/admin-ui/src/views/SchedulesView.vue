@@ -59,6 +59,11 @@ async function plan() {
   busy.value = false;
 }
 
+// A role can be limited to environments: it is needed in each that the change is about.
+function may(role: 'editor' | 'approver', group: Group) {
+  const about: (string | undefined)[] = environments(group.steps[0]);
+  return (about.length ? about : [undefined]).every((e) => can(role, props.project, e));
+}
 async function act(group: Group, method: string, action: string, done: string) {
   // The last step: the earlier ones may have run since the list was loaded.
   const { id } = group.steps[group.steps.length - 1];
@@ -87,9 +92,9 @@ async function cancel(group: Group) {
           <td><template v-if="!g.steps[0].series">{{ time(g.steps[0].due_at) }} <span v-if="g.steps[0].retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(g.steps[0].retry_at) }) }}</span></template></td>
           <td>{{ g.steps[0].author }}</td>
           <td>
-            <div v-if="can('editor', project)" class="row">
-              <button v-if="g.paused" @click="resume(g)">{{ t('schedules.resume') }}</button>
-              <button v-else @click="pause(g)">{{ t('schedules.pause') }}</button>
+            <div v-if="may('editor', g)" class="row">
+              <button v-if="g.paused && (!g.steps[0].approved || may('approver', g))" @click="resume(g)">{{ t('schedules.resume') }}</button>
+              <button v-if="!g.paused" @click="pause(g)">{{ t('schedules.pause') }}</button>
               <button @click="cancel(g)">{{ t('schedules.cancel') }}</button>
             </div>
           </td>

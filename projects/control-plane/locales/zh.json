@@ -68,6 +68,7 @@
   "ScheduleTooFar": "时间必须在一年之内",
   "ScheduleNotWaiting": "此更改不再处于等待中",
   "ScheduleNotPaused": "该更改未处于暂停状态",
+  "ScheduleAlreadyPaused": "该更改已处于暂停状态",
   "RolloutSteps": "逐步发布需要一个标题和 1 到 {max} 个步骤",
   "RolloutBase": "开始逐步发布之前，标志'{flag}'在此环境中必须提供一个不带分流的变体",
   "RolloutVariant": "标志没有变体'{variant}'",

@@ -303,7 +303,7 @@ routes! {
     post "/projects/{project}/schedules/{id}/pause" schedules::pause, private,
         "Pause a change that waits, and the rest of its rollout";
     post "/projects/{project}/schedules/{id}/resume" schedules::resume, private,
-        "Resume what was paused. Needs the approver role for an approved change";
+        "Resume what was paused. An approved change needs an approver who is not its author";
     post "/projects/{project}/rollouts" schedules::rollout, private,
         "Raise the share of a variant in steps, at the times given", schedules::Rollout;
 

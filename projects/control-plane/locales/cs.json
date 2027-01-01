@@ -68,6 +68,7 @@
   "ScheduleTooFar": "čas musí být do jednoho roku",
   "ScheduleNotWaiting": "tato změna už nečeká",
   "ScheduleNotPaused": "tato změna není pozastavena",
+  "ScheduleAlreadyPaused": "tato změna je už pozastavena",
   "RolloutSteps": "postupné zapínání má název a 1 až {max} kroků",
   "RolloutBase": "příznak '{flag}' musí v tomto prostředí nabízet jednu variantu, bez rozdělení, než postupné zapínání začne",
   "RolloutVariant": "příznak nemá variantu '{variant}'",

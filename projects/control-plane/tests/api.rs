@@ -6448,6 +6448,19 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
         test.served("production", json!({"targetingKey": "u"})).await.1.as_deref(),
         Some("on")
     );
+    // Whoever proposed a change cannot resume it alone, also as an approver.
+    let proposal = json!({"title": "Later", "apply_at": test.in_hours(3),
+        "changes": [{"kind": "flag_config", "flag": "checkout", "environment": "production",
+                     "config": off, "version": 3}]});
+    let own =
+        test.ok(&approver, "POST", "/projects/shop/change-requests", proposal).await["id"].clone();
+    let own = own.as_str().unwrap();
+    let approve = format!("/projects/shop/change-requests/{own}/approve");
+    test.ok(&admin, "POST", &approve, json!({})).await;
+    let held = format!("/projects/shop/schedules/{own}");
+    test.ok(&approver, "POST", &format!("{held}/pause"), json!({})).await;
+    test.fails(&approver, "POST", &format!("{held}/resume"), json!({}), "forbidden").await;
+    test.ok(&admin, "POST", &format!("{held}/resume"), json!({})).await;
 }
 
 /// A rollout of three steps in development, which serves `off` before it.
