@@ -30,7 +30,12 @@ const leave = (event: FocusEvent) => {
 };
 // A wider window shows the links in the header, and a link of the same page keeps the page.
 let wide: MediaQueryList | undefined;
-onMounted(() => { wide = matchMedia('(min-width: 1100px)'); wide.addEventListener('change', closeMenu); });
+onMounted(() => {
+  wide = matchMedia('(min-width: 1100px)');
+  wide.addEventListener('change', closeMenu);
+  // The menu may have been opened, and the window widened, before this script ran.
+  if (wide.matches) closeMenu();
+});
 onBeforeUnmount(() => wide?.removeEventListener('change', closeMenu));
 // A link opened in another tab leaves the menu of this page open.
 const follow = (event: MouseEvent) => {
@@ -108,7 +113,6 @@ nav > a:is(:hover, [aria-current])::after { scale: 1; }
     nav > a::after { display: none; }
     nav > a[aria-current] { color: var(--tint); font-weight: 600; }
     nav > a.signin { margin-block: 16px 12px; padding: 12px 16px; border: 0; text-align: center; }
-    nav > a.signin[aria-current] { color: var(--deep); }
   }
 }
 @media screen and (width < 1100px) and (prefers-reduced-motion: no-preference) {
