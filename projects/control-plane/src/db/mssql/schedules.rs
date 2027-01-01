@@ -4,7 +4,7 @@ use uuid::Uuid;
 use super::row::Json;
 use super::statement::Text;
 use super::{Session, sql};
-use crate::db::{DueSchedule, NewSchedule, Result, Schedules, Waiting};
+use crate::db::{DueSchedule, NewSchedule, NextDue, Result, Schedules, Waiting};
 
 #[async_trait]
 impl Schedules for Session {
@@ -28,22 +28,33 @@ impl Schedules for Session {
         Ok(())
     }
 
-    async fn due_project(&mut self) -> Result<Option<String>> {
-        let row = sql("select top (1) s.project from scheduled_changes s
+    async fn next_due(&mut self) -> Result<Option<NextDue>> {
+        let row = sql(
+            "select top (1) s.id, s.project, s.series, s.title, s.author from scheduled_changes s
              where status = 'waiting'
                  -- Those of a blocked organization wait: blocking is undone without loss.
                  and not exists (select 1 from projects p
                      join organizations o on o.[key] = p.organization
-                     where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime() order by due_at, id");
+                     where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime()
+                 and (s.retry_at is null or s.retry_at <= sysutcdatetime())
+                 -- The steps of a rollout keep their order, also while one is held back.
+                 and not exists (select 1 from scheduled_changes e
+                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
+                         and e.retry_at > sysutcdatetime()) order by due_at, id",
+        );
         row.optional(&mut self.db).await
     }
 
-    async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
-        let row = sql("select top (1) id, project, title, changes, series, approved, author_id, person, author
-             from scheduled_changes with (updlock, readpast, rowlock)
-             where project = @P1 and status = 'waiting' and due_at <= sysutcdatetime()
-             order by due_at, id");
-        row.bind(project).optional(&mut self.db).await
+    async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>> {
+        let row =
+            sql("select id, project, title, changes, series, approved, author_id, person, author
+             from scheduled_changes s with (updlock, readpast, rowlock)
+             where project = @P1 and id = @P2 and status = 'waiting' and due_at <= sysutcdatetime()
+                 and (retry_at is null or retry_at <= sysutcdatetime())
+                 and not exists (select 1 from scheduled_changes e
+                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
+                         and e.retry_at > sysutcdatetime())");
+        row.bind(project).bind(id).optional(&mut self.db).await
     }
 
     async fn settle_schedule(
@@ -53,16 +64,48 @@ impl Schedules for Session {
         outcome: Option<&str>,
     ) -> Result<bool> {
         let query = sql("update scheduled_changes
-             set status = @P2, outcome = @P3, resolved_at = sysutcdatetime()
+             set status = @P2, outcome = @P3, resolved_at = sysutcdatetime(), retry_at = null
              where id = @P1 and status = 'waiting'");
         Ok(query.bind(id).bind(status).bind(outcome.map(Text)).run(&mut self.db).await? > 0)
     }
 
     async fn stop_series(&mut self, series: Uuid, but: Uuid, outcome: &str) -> Result<u64> {
         let query = sql("update scheduled_changes
-             set status = 'cancelled', outcome = @P3, resolved_at = sysutcdatetime()
+             set status = 'cancelled', outcome = @P3, resolved_at = sysutcdatetime(), retry_at = null
              where series = @P1 and id <> @P2 and status = 'waiting'");
         query.bind(series).bind(but).bind(Text(outcome)).run(&mut self.db).await
+    }
+
+    async fn count_attempt(&mut self, id: Uuid) -> Result<i64> {
+        let query = sql("update scheduled_changes set attempts = attempts + 1
+             output cast(inserted.attempts as bigint)
+             where id = @P1 and status = 'waiting'
+                 and (retry_at is null or retry_at <= sysutcdatetime())");
+        Ok(query.bind(id).optional(&mut self.db).await?.unwrap_or(0))
+    }
+
+    async fn hold_back(&mut self, id: Uuid, seconds: i64) -> Result<()> {
+        sql("update scheduled_changes
+             set retry_at = dateadd(second, cast(@P2 as int), sysutcdatetime())
+             where id = @P1 and status = 'waiting'")
+        .bind(id)
+        .bind(seconds)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn lateness(&mut self, id: Uuid) -> Result<i64> {
+        let query = sql("select datediff_big(microsecond, due_at, sysutcdatetime()) / 1000000
+             from scheduled_changes where id = @P1");
+        query.bind(id).one(&mut self.db).await
+    }
+
+    async fn delay_series(&mut self, series: Uuid, but: Uuid, seconds: i64) -> Result<u64> {
+        let query = sql("update scheduled_changes
+             set due_at = dateadd(second, cast(@P3 as int), due_at)
+             where series = @P1 and id <> @P2 and status = 'waiting'");
+        query.bind(series).bind(but).bind(seconds).run(&mut self.db).await
     }
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {

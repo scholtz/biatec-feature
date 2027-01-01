@@ -13,12 +13,14 @@ use crate::model::Change;
 pub trait Schedules: Send {
     async fn insert_schedule(&mut self, schedule: &NewSchedule<'_>) -> Result<()>;
 
-    /// The project of the one that has waited longest, when its time has come. Locks nothing:
-    /// take the lock of the project before `due_schedule`, as everything else does.
-    async fn due_project(&mut self) -> Result<Option<String>>;
+    /// The one that has waited longest, when its time has come and it is not held back. Locks
+    /// nothing: take the lock of its project before `due_schedule`, as everything else does.
+    async fn next_due(&mut self) -> Result<Option<NextDue>>;
 
-    /// The one of the project that has waited longest, when its time has come. Locks it.
-    async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>>;
+    /// This one of the project, when its time has come and it is not held back. Locks it, and is
+    /// nothing when another holds it. The changes of no other one are
+    /// decoded, so no other one can make it fail: of earlier steps only `retry_at` is looked at.
+    async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>>;
 
     /// `applied`, `failed` or `cancelled`. Only what is waiting changes: false when it does not.
     async fn settle_schedule(
@@ -30,6 +32,20 @@ pub trait Schedules: Send {
 
     /// Cancels what is waiting in a series, except `but`. Returns how many.
     async fn stop_series(&mut self, series: Uuid, but: Uuid, outcome: &str) -> Result<u64>;
+
+    /// Notes that applying it did not work, and returns how often that was. 0 when it does not
+    /// wait any more, or another replica has just noted it and held it back.
+    async fn count_attempt(&mut self, id: Uuid) -> Result<i64>;
+
+    /// Nothing tries it for this long. The later steps of its series wait for it: neither
+    /// `next_due` nor `due_schedule` returns one while an earlier step is held back.
+    async fn hold_back(&mut self, id: Uuid, seconds: i64) -> Result<()>;
+
+    /// How many seconds ago its time was.
+    async fn lateness(&mut self, id: Uuid) -> Result<i64>;
+
+    /// Moves the times of what waits in a series, except `but`. Returns how many.
+    async fn delay_series(&mut self, series: Uuid, but: Uuid, seconds: i64) -> Result<u64>;
 
     /// The series of a schedule that waits, `None` when it does not wait or is not in this project.
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>>;
@@ -46,6 +62,16 @@ pub struct NewSchedule<'a> {
     pub author_id: &'a str,
     pub person: Option<&'a str>,
     pub author: &'a str,
+}
+
+/// What is needed to say that a change failed, also when its changes cannot be read.
+#[derive(Debug, Clone)]
+pub struct NextDue {
+    pub id: Uuid,
+    pub project: String,
+    pub series: Option<Uuid>,
+    pub title: String,
+    pub author: String,
 }
 
 #[derive(Debug, Clone)]
@@ -65,7 +91,9 @@ pub struct DueSchedule {
 #[derive(Debug, Clone)]
 pub struct Waiting {
     pub series: Option<Uuid>,
-    pub changes: Vec<Change>,
+    /// As stored: another version may have written what this one cannot read, and it still has
+    /// to be possible to cancel it.
+    pub changes: serde_json::Value,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,4 +110,6 @@ pub struct ScheduleRecord {
     pub outcome: Option<String>,
     pub created_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
+    /// When it is tried again, after it could not be applied for a passing reason.
+    pub retry_at: Option<Timestamp>,
 }

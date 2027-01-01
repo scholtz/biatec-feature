@@ -136,6 +136,8 @@ export interface Schedule {
   outcome: string | null;
   created_at: string;
   resolved_at: string | null;
+  /** When it is tried again, after a passing fault. */
+  retry_at: string | null;
 }
 
 export interface Metric {

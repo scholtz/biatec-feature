@@ -27,6 +27,7 @@ macro_rules! records {
             DeliveryRecord { id, message, event, created_at, next_at, attempts, sent_at, delivered, status,
                 problem }
                 json { data };
+            NextDue { id, project, series, title, author };
             DueSchedule { id, project, title, series, approved, author_id, person, author } json { changes };
             CustomRoleRecord { name, description, updated_by, updated_at }
                 json { permissions };
@@ -87,7 +88,7 @@ macro_rules! records {
             RunningExperiment { id, project } lists { variants, events };
             RunningRecord { environment, id, key, flag, status };
             ScheduleRecord { id, project, title, due_at, series, approved, author, status, outcome,
-                created_at, resolved_at }
+                created_at, resolved_at, retry_at }
                 json { changes };
             SdkKeyRecord { id, project, environment, kind, name, hint, created_by,
                 created_at };

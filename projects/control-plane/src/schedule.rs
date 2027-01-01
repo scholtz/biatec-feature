@@ -8,11 +8,17 @@ use tracing::{info, warn};
 use crate::api::scope;
 use crate::auth::{self, OPERATOR, Role};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
-use crate::db::{Database, DueSchedule};
+use crate::db::{Database, DueSchedule, NextDue, Transaction};
 use crate::error::{Error, Result};
 use crate::messages::Message;
 
 const IDLE: Duration = Duration::from_secs(10);
+/// A change that is this late, in seconds, moves the later steps of its rollout by as much.
+const LATE: i64 = 60;
+/// The longest pause between two attempts, in seconds.
+const LONGEST_PAUSE: i64 = 900;
+/// With these pauses about a day.
+const ATTEMPTS: i64 = 100;
 
 pub struct Scheduler {
     pub db: Arc<dyn Database>,
@@ -31,89 +37,152 @@ impl Scheduler {
                 // There may be more.
                 Ok(true) => continue,
                 Ok(false) => {}
-                Err(error) => warn!(%error, "scheduled changes have to wait"),
+                Err(error) => warn!(?error, "scheduled changes have to wait"),
             }
             tokio::time::sleep(IDLE).await;
         }
     }
 
-    /// Applies the next change that is due, or marks it as failed. False when none is due.
+    /// Applies the next change that is due, marks it as failed, or holds it back to try it
+    /// again. False when none is due.
     pub async fn apply_one(&self) -> Result<bool> {
         let mut tx = self.db.begin().await?;
-        let Some(project) = tx.due_project().await? else {
+        let Some(next) = tx.next_due().await? else {
             tx.rollback().await?;
             return Ok(false);
         };
-        lock_project(&mut *tx, &project).await?;
-        // Another replica may have been first.
-        let Some(due) = tx.due_schedule(&project).await? else {
-            tx.rollback().await?;
-            return Ok(true);
-        };
-        let approval = if due.approved { Approval::Given } else { Approval::Missing };
-        let actor = format!("{} (scheduled)", due.author);
-        let changes = due.changes.clone();
-        let organization = tx.owner_of(&project).await?.unwrap_or_else(|| OPERATOR.into());
-        // Nobody changes roles or blocks until this is committed. Projects are locked first.
-        tx.lock_organization(&organization).await?;
-        // Blocked just now: it waits, like the others of this organization.
-        if organization != OPERATOR && tx.organization(&organization).await?.blocked {
-            tx.rollback().await?;
-            return Ok(true);
-        }
-        let applied = async {
-            require_author(&*self.db, &organization, &due).await?;
-            execute(&mut *tx, &actor, &project, changes, approval).await
-        };
-        match applied.await {
-            Ok(()) => {
-                tx.settle_schedule(due.id, "applied", None).await?;
-                let entry = AuditEntry {
-                    actor: &actor,
-                    action: "schedule.apply",
-                    project: Some(&project),
-                    target: &due.title,
-                    ..Default::default()
-                };
-                audit(&mut *tx, entry).await?;
-                tx.commit().await?;
-                info!(schedule = %due.id, %project, "scheduled change applied");
-            }
+        let mut refused = None;
+        // The transaction ends with `apply`, also when it fails.
+        let outcome = match self.apply(tx, &next).await {
             Err(error) if permanent(&error) => {
-                tx.rollback().await?;
-                self.fail(&due, &error).await?;
+                let reason = error.message().to_string();
+                // Also in the log: recording it may fail, and then only that fault is seen.
+                info!(schedule = %next.id, project = %next.project, %reason, "cannot be applied");
+                self.fail(&next, refused.insert(reason)).await
             }
-            Err(error) => {
-                tx.rollback().await?;
-                return Err(error);
-            }
+            other => other,
+        };
+        // Others must not wait behind one that does not work for now, also when it is the
+        // failure that cannot be recorded.
+        if let Err(error) = outcome {
+            self.retry_later(&next, &error, refused.as_deref()).await?;
         }
         Ok(true)
     }
 
-    /// The change is not applied, and neither are the steps that follow it.
-    async fn fail(&self, due: &DueSchedule, error: &Error) -> Result<()> {
+    async fn apply(&self, mut tx: Box<dyn Transaction>, next: &NextDue) -> Result<()> {
+        let project = next.project.as_str();
+        lock_project(&mut *tx, project).await?;
+        // Another replica may have been first, or it was held back meanwhile.
+        let Some(due) = tx.due_schedule(project, next.id).await? else {
+            return tx.rollback().await.map_err(Into::into);
+        };
+        let approval = if due.approved { Approval::Given } else { Approval::Missing };
+        let actor = format!("{} (scheduled)", due.author);
+        let organization = tx.owner_of(project).await?.unwrap_or_else(|| OPERATOR.into());
+        // Nobody changes roles or blocks until this is committed. Projects are locked first.
+        tx.lock_organization(&organization).await?;
+        // Blocked just now: it waits, like the others of this organization.
+        if organization != OPERATOR && tx.organization(&organization).await?.blocked {
+            return tx.rollback().await.map_err(Into::into);
+        }
+        require_author(&*self.db, &organization, &due).await?;
+        execute(&mut *tx, &actor, project, due.changes.clone(), approval).await?;
+        let late = tx.lateness(due.id).await?;
+        tx.settle_schedule(due.id, "applied", None).await?;
+        let entry = AuditEntry {
+            actor: &actor,
+            action: "schedule.apply",
+            project: Some(project),
+            target: &due.title,
+            ..Default::default()
+        };
+        audit(&mut *tx, entry).await?;
+        keep_distance(&mut *tx, &due, &actor, late).await?;
+        tx.commit().await?;
+        info!(schedule = %due.id, %project, "scheduled change applied");
+        Ok(())
+    }
+
+    async fn retry_later(
+        &self,
+        next: &NextDue,
+        error: &Error,
+        refused: Option<&str>,
+    ) -> Result<()> {
+        // Without the lock of the project: it may be that very lock that cannot be had.
         let mut tx = self.db.begin().await?;
-        lock_project(&mut *tx, &due.project).await?;
-        let reason = error.message().to_string();
-        if tx.settle_schedule(due.id, "failed", Some(&reason)).await? {
-            if let Some(series) = due.series {
-                tx.stop_series(series, due.id, "an earlier step of the rollout failed").await?;
+        let attempts = tx.count_attempt(next.id).await?;
+        if attempts > 0 {
+            let pause = (5_i64 << attempts.min(8)).min(LONGEST_PAUSE);
+            tx.hold_back(next.id, pause).await?;
+        }
+        // Also when it is given up: if that cannot be recorded, it stays out of the way.
+        tx.commit().await?;
+        // With `?`: the details of a fault are not in what `Display` says to people.
+        if attempts > 0 {
+            warn!(schedule = %next.id, project = %next.project, ?error, attempts,
+                "scheduled change has to wait");
+        } else {
+            // It was settled or held back by another replica meanwhile.
+            warn!(schedule = %next.id, project = %next.project, ?error, "applying failed");
+        }
+        if attempts >= ATTEMPTS {
+            // The log of the server has why. What the database says is not for everybody.
+            return self.fail(next, refused.unwrap_or("it could not be applied for a day")).await;
+        }
+        Ok(())
+    }
+
+    /// The change is not applied, and neither are the steps that follow it.
+    async fn fail(&self, next: &NextDue, reason: &str) -> Result<()> {
+        let mut tx = self.db.begin().await?;
+        lock_project(&mut *tx, &next.project).await?;
+        if tx.settle_schedule(next.id, "failed", Some(reason)).await? {
+            if let Some(series) = next.series {
+                tx.stop_series(series, next.id, "an earlier step of the rollout failed").await?;
             }
             let entry = AuditEntry {
-                actor: &due.author,
+                actor: &next.author,
                 action: "schedule.fail",
-                project: Some(&due.project),
-                target: &due.title,
+                project: Some(&next.project),
+                target: &next.title,
                 after: Some(serde_json::json!({ "reason": reason })),
                 ..Default::default()
             };
             audit(&mut *tx, entry).await?;
         }
         tx.commit().await?;
-        warn!(schedule = %due.id, project = %due.project, %reason, "scheduled change failed");
+        warn!(schedule = %next.id, project = %next.project, %reason, "scheduled change failed");
         Ok(())
     }
+}
+
+/// A rollout that is late, after an outage or a late approval, keeps the time between its steps:
+/// without it there would be no time to see what a step does before the next one.
+async fn keep_distance(
+    tx: &mut dyn Transaction,
+    due: &DueSchedule,
+    actor: &str,
+    late: i64,
+) -> Result<()> {
+    let Some(series) = due.series else { return Ok(()) };
+    if late <= LATE {
+        return Ok(());
+    }
+    let steps = tx.delay_series(series, due.id, late).await?;
+    if steps > 0 {
+        let entry = AuditEntry {
+            actor,
+            action: "schedule.delay",
+            project: Some(&due.project),
+            target: &due.title,
+            after: Some(serde_json::json!({ "seconds": late, "steps": steps })),
+            ..Default::default()
+        };
+        audit(tx, entry).await?;
+    }
+    Ok(())
 }
 
 /// Whoever scheduled a change still has the right to make it: a change does not outlast the

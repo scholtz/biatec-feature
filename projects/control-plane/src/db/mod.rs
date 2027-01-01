@@ -95,7 +95,7 @@ pub use publishing::{
 pub use quotas::{AuditLog, Locks, Quotas, Task};
 pub use requests::{ChangeRequests, NewRequest, OpenRequest};
 pub use roles::{CustomRoleRecord, NewCustomRole, RoleDefinitions};
-pub use schedules::{DueSchedule, NewSchedule, ScheduleRecord, Schedules, Waiting};
+pub use schedules::{DueSchedule, NewSchedule, NextDue, ScheduleRecord, Schedules, Waiting};
 pub use snapshots::{Changes, Published, Snapshots, StoredSnapshot};
 pub use telemetry::{
     EdgeStatus, NewExposure, NewMetric, NewRequests, NewUsage, Report, RunningExperiment, Telemetry,
