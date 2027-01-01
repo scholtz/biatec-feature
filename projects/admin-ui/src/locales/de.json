@@ -485,7 +485,7 @@
   "schedules.rollbackStopped": "Der Rollout ist gestoppt, aber das Flag ist unverändert: {reason}",
   "schedules.rolledBack": "Zurückgenommen",
   "schedules.rollback": "Zurücknehmen",
-  "schedules.confirmRollback": "„{title}“ zurücknehmen? Die verbleibenden Schritte werden gestoppt, und alle erhalten wieder die alte Variante.",
+  "schedules.confirmRollback": "„{title}“ zurücknehmen? Die verbleibenden Schritte werden endgültig gestoppt. Danach erhalten alle wieder die alte Variante, wo nötig erst nach der Freigabe.",
   "schedules.progress": "Rollout bei {percent} %, verbleibende Schritte: {steps}",
   "schedules.resumedNotice": "Wird fortgesetzt",
   "schedules.pausedNotice": "Angehalten",

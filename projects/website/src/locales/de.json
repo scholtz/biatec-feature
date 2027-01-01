@@ -634,7 +634,7 @@
     "- Wo eine Genehmigung nötig ist, genehmigt eine zweite Person alle Schritte gemeinsam.",
     "- Ein um mehr als eine Minute verspäteter Schritt, etwa nach einem Ausfall oder einer späten Freigabe, verschiebt die folgenden Schritte um dieselbe Zeit, sodass der Abstand erhalten bleibt.",
     "## {#limits} Was er nicht tut",
-    "Ein Rollout richtet sich nur nach der Zeit. Er sieht keine Metriken an, beobachten Sie also die Ergebnisse Ihres Experiments und brechen Sie ihn bei Bedarf ab. **Zurücknehmen** stoppt die verbleibenden Schritte und gibt allen wieder die alte Variante."
+    "Ein Rollout richtet sich nur nach der Zeit. Er sieht keine Metriken an, beobachten Sie also die Ergebnisse Ihres Experiments und brechen Sie ihn bei Bedarf ab. **Zurücknehmen** stoppt die verbleibenden Schritte und gibt allen wieder die alte Variante. Wo eine Freigabe nötig ist, geschieht das erst danach."
   ],
   "docs.assistants.title": "Einen KI-Assistenten verbinden",
   "docs.assistants.description": "Lassen Sie einen KI-Assistenten Feature-Flags über das Model Context Protocol (MCP) lesen, ausprobieren und ändern, mit den Rechten seines eigenen API-Tokens.",

@@ -6485,11 +6485,11 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     assert_eq!(all.iter().find(|s| s["title"] == "Back (2/2)").unwrap()["status"], "cancelled");
     let list = test.ok(&editor, "GET", "/projects/shop/change-requests", json!({})).await;
     let mut open = list.as_array().unwrap().iter().filter(|r| r["status"] == "open");
-    assert!(open.any(|r| r["title"] == "Back (rollback)"), "{list}");
+    assert!(open.any(|r| r["title"] == "↩ Back"), "{list}");
     let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
     let mut entries = log.as_array().unwrap().iter();
     assert!(
-        entries.any(|e| e["action"] == "change_request.create" && e["target"] == "Back (rollback)"),
+        entries.any(|e| e["action"] == "change_request.create" && e["target"] == "↩ Back"),
         "{log}"
     );
 }

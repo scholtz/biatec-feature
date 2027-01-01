@@ -489,7 +489,7 @@
   "schedules.rollbackStopped": "Nasadenie je zastavené, ale príznak sa nezmenil: {reason}",
   "schedules.rolledBack": "Vrátené späť",
   "schedules.rollback": "Vrátiť späť",
-  "schedules.confirmRollback": "Vrátiť „{title}“ späť? Zostávajúce kroky sa zastavia a všetci opäť dostanú starý variant.",
+  "schedules.confirmRollback": "Vrátiť „{title}“ späť? Zostávajúce kroky sa natrvalo zastavia. Všetci potom opäť dostanú starý variant, tam, kde treba, až po schválení.",
   "schedules.progress": "Nasadenie dosiahlo {percent} %, zostávajúce kroky: {steps}",
   "schedules.resumedNotice": "Pokračuje sa",
   "schedules.pausedNotice": "Pozastavené",

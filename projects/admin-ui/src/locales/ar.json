@@ -501,7 +501,7 @@
   "schedules.rollbackStopped": "توقف الإطلاق، لكن العلم لم يتغير: {reason}",
   "schedules.rolledBack": "تم التراجع",
   "schedules.rollback": "تراجع",
-  "schedules.confirmRollback": "التراجع عن «{title}»؟ تتوقف الخطوات المتبقية، ويُقدَّم المتغير القديم للجميع من جديد.",
+  "schedules.confirmRollback": "التراجع عن «{title}»؟ تتوقف الخطوات المتبقية نهائيًا. ثم يُقدَّم المتغير القديم للجميع من جديد، بعد الموافقة حيثما كانت مطلوبة.",
   "schedules.progress": "بلغ الإطلاق {percent} %، الخطوات المتبقية: {steps}",
   "schedules.resumedNotice": "تم الاستئناف",
   "schedules.pausedNotice": "تم الإيقاف المؤقت",

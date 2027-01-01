@@ -485,7 +485,7 @@
   "schedules.rollbackStopped": "Sunum durduruldu, ancak bayrak değişmedi: {reason}",
   "schedules.rolledBack": "Geri alındı",
   "schedules.rollback": "Geri al",
-  "schedules.confirmRollback": "“{title}” geri alınsın mı? Kalan adımlar durur ve herkes yeniden eski varyantı alır.",
+  "schedules.confirmRollback": "“{title}” geri alınsın mı? Kalan adımlar kalıcı olarak durur. Ardından herkes yeniden eski varyantı alır; gereken yerlerde onaydan sonra.",
   "schedules.progress": "Sunum %{percent} düzeyine ulaştı, kalan adım: {steps}",
   "schedules.resumedNotice": "Sürdürüldü",
   "schedules.pausedNotice": "Duraklatıldı",

@@ -485,7 +485,7 @@
   "schedules.rollbackStopped": "Il rilascio è fermo, ma il flag non è cambiato: {reason}",
   "schedules.rolledBack": "Ripristinato",
   "schedules.rollback": "Torna indietro",
-  "schedules.confirmRollback": "Ripristinare prima di “{title}”? I passi rimanenti si fermano e tutti ricevono di nuovo la variante precedente.",
+  "schedules.confirmRollback": "Ripristinare prima di “{title}”? I passi rimanenti si fermano definitivamente. Poi tutti ricevono di nuovo la variante precedente, dopo l’approvazione dove serve.",
   "schedules.progress": "Rilascio arrivato al {percent} %, passi rimanenti: {steps}",
   "schedules.resumedNotice": "Ripreso",
   "schedules.pausedNotice": "In pausa",

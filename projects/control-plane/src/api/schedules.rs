@@ -256,7 +256,7 @@ pub async fn rollback(
                         tx.rollback().await?;
                         way = match error {
                             Error::ApprovalRequired if !proposing => Way::Propose,
-                            error => Way::Leave(error.message().to_string()),
+                            error => Way::Leave(error.message().localized()),
                         };
                         continue;
                     }
@@ -265,10 +265,11 @@ pub async fn rollback(
         };
         let entry = AuditEntry {
             actor: &principal.name,
-            action: "schedule.rollback",
+            // With no step run there was nothing to turn back.
+            action: if mode == "unchanged" { "schedule.cancel" } else { "schedule.rollback" },
             project: Some(&project),
             target: &title,
-            after: Some(json!({ "id": id, "mode": mode })),
+            after: Some(json!({ "id": id, "mode": mode, "reason": reason })),
             ..Default::default()
         };
         audit(&mut *tx, entry).await?;
@@ -286,7 +287,8 @@ async fn propose_back(
 ) -> Result<()> {
     let person = principal.person.as_deref();
     person.ok_or(Error::Forbidden(Message::PersonUnknown))?;
-    let title = format!("{title} (rollback)");
+    // No words: the rest of the title is in the language of whoever planned the rollout.
+    let title = format!("↩ {title}");
     let request = NewRequest {
         id: Uuid::new_v4(),
         project,
@@ -321,13 +323,14 @@ async fn back(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Result<O
     else {
         return Err(Error::Conflict(Message::ScheduleNotRollout));
     };
+    // No step has run: there is nothing to undo, whatever was done to the flag meanwhile.
+    if *previous == 0 {
+        return Ok(None);
+    }
     let (mut config, version) = current_config(tx, project, flag, environment).await?;
     // Somebody changed it by hand: that is not undone by turning the rollout back.
     if share_of(&config.fallthrough, from, to) != Some(*previous) {
         return Err(Error::Conflict(Message::RolloutNotTurnedBack { flag: flag.into() }));
-    }
-    if *previous == 0 {
-        return Ok(None);
     }
     config.fallthrough = Serve::Variant { variant: Some(from.clone()) };
     let (flag, environment) = (flag.clone(), environment.clone());

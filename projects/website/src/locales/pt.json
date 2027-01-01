@@ -634,7 +634,7 @@
     "- Onde é preciso aprovação, uma segunda pessoa aprova todos os passos em conjunto.",
     "- Um passo atrasado mais de um minuto, por exemplo após uma interrupção ou uma aprovação tardia, adia os passos seguintes na mesma medida, mantendo o intervalo entre eles.",
     "## {#limits} O que não faz",
-    "Um lançamento gradual segue apenas o tempo. Não olha para métricas; acompanhe os resultados da experiência e cancele-o se for preciso. **Reverter** para os passos restantes e volta a servir a variante antiga a todos."
+    "Um lançamento gradual segue apenas o tempo. Não olha para métricas; acompanhe os resultados da experiência e cancele-o se for preciso. **Reverter** para os passos restantes e volta a servir a variante antiga a todos. Onde é preciso aprovação, isso acontece depois dela."
   ],
   "docs.assistants.title": "Conectar um assistente de IA",
   "docs.assistants.description": "Permita que um assistente de IA leia, teste e altere feature flags pelo Model Context Protocol (MCP), com as permissões do seu próprio token de API.",

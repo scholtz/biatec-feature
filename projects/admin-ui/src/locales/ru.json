@@ -489,7 +489,7 @@
   "schedules.rollbackStopped": "Развёртывание остановлено, но флаг не изменён: {reason}",
   "schedules.rolledBack": "Откат выполнен",
   "schedules.rollback": "Откатить",
-  "schedules.confirmRollback": "Откатить «{title}»? Оставшиеся шаги будут остановлены, и все снова получат старый вариант.",
+  "schedules.confirmRollback": "Откатить «{title}»? Оставшиеся шаги будут остановлены окончательно. Затем все снова получат старый вариант, где нужно — после согласования.",
   "schedules.progress": "Развёртывание дошло до {percent} %, осталось шагов: {steps}",
   "schedules.resumedNotice": "Возобновлено",
   "schedules.pausedNotice": "Приостановлено",

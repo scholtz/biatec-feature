@@ -485,7 +485,7 @@
   "schedules.rollbackStopped": "Le déploiement est arrêté, mais l’indicateur est inchangé : {reason}",
   "schedules.rolledBack": "Revenu en arrière",
   "schedules.rollback": "Revenir en arrière",
-  "schedules.confirmRollback": "Annuler les effets de « {title} » ? Les étapes restantes s’arrêtent et tout le monde reçoit de nouveau l’ancienne variante.",
+  "schedules.confirmRollback": "Annuler les effets de « {title} » ? Les étapes restantes s’arrêtent définitivement. Tout le monde reçoit ensuite l’ancienne variante, après approbation là où elle est requise.",
   "schedules.progress": "Déploiement arrivé à {percent} %, étapes restantes : {steps}",
   "schedules.resumedNotice": "Repris",
   "schedules.pausedNotice": "Mis en pause",
