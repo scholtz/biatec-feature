@@ -475,6 +475,7 @@
   "schedules.cancel": "取消",
   "schedules.cancelled": "已取消",
   "schedules.empty": "没有等待时间的项目。",
+  "schedules.retrying": "尚未能应用。下次尝试：{time}",
   "schedules.rollout": "分步发布变体",
   "schedules.rolloutHint": "标志现在必须在该环境中提供一个变体。每一步都会提高新变体的占比。如果有人手动更改标志，发布会停止。需要批准的地方，由第二个人一起批准所有步骤。",
   "schedules.rolloutTitle": "{flag}的逐步发布",

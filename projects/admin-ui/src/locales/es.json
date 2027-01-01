@@ -479,6 +479,7 @@
   "schedules.cancel": "Cancelar",
   "schedules.cancelled": "Cancelado",
   "schedules.empty": "Nada espera su hora.",
+  "schedules.retrying": "Aún no se ha podido aplicar. Siguiente intento: {time}",
   "schedules.rollout": "Desplegar una variante por pasos",
   "schedules.rolloutHint": "El indicador debe servir ahora una sola variante en el entorno. Cada paso sube la proporción de la nueva variante. El despliegue se detiene si alguien cambia el indicador a mano. Donde hace falta aprobación, una segunda persona aprueba todos los pasos juntos.",
   "schedules.rolloutTitle": "Despliegue de {flag}",

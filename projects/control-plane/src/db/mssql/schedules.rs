@@ -72,7 +72,8 @@ impl Schedules for Session {
     async fn count_attempt(&mut self, id: Uuid) -> Result<i64> {
         let query = sql("update scheduled_changes set attempts = attempts + 1
              output cast(inserted.attempts as bigint)
-             where id = @P1 and status = 'waiting'");
+             where id = @P1 and status = 'waiting'
+                 and (retry_at is null or retry_at <= sysutcdatetime())");
         Ok(query.bind(id).optional(&mut self.db).await?.unwrap_or(0))
     }
 

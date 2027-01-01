@@ -6416,7 +6416,7 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
             _ => format!("'{id}'"),
         };
         let update = format!(
-            "update change_requests set apply_at = '2000-01-01 00:00:0{number}' where id = {id}"
+            "update change_requests set apply_at = '2000-01-01 0{number}:00:00' where id = {id}"
         );
         assert_eq!(test.direct.run(&update).await.unwrap(), 1);
     }
@@ -6433,7 +6433,7 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     assert_eq!(all.len(), 2);
     assert!(all.iter().all(|s| s["approved"] == true && s["status"] == "waiting"));
     let ids: Vec<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
-    test.make_due(&ids).await;
+    test.make_due(&ids[..1]).await;
     assert!(scheduler.apply_one().await.unwrap());
     // The second step is late with the first one, and keeps its distance from it.
     assert!(!scheduler.apply_one().await.unwrap());

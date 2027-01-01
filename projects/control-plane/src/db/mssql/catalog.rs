@@ -238,7 +238,7 @@ impl Catalog for SqlServer {
 
     async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
         let rows = sql("select id, project, title, changes, due_at, series, approved,
-                 author, status, outcome, created_at, resolved_at
+                 author, status, outcome, created_at, resolved_at, retry_at
              from (select *, row_number() over (partition by iif(status = 'waiting', 0, 1)
                        order by resolved_at desc, due_at) as n
                    from scheduled_changes where project = @P1) t

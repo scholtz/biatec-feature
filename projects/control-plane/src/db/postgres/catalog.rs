@@ -248,7 +248,7 @@ impl Catalog for Postgres {
     async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
         let rows = sqlx::query_as(
             "select id, project, title, changes, due_at, series, approved, author, status, outcome,
-                 created_at, resolved_at
+                 created_at, resolved_at, retry_at
              from (select *, row_number() over (partition by status = 'waiting'
                        order by resolved_at desc nulls last, due_at) as n
                    from scheduled_changes where project = $1) t

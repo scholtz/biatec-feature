@@ -475,6 +475,7 @@
   "schedules.cancel": "Batalkan",
   "schedules.cancelled": "Dibatalkan",
   "schedules.empty": "Tidak ada yang menunggu waktunya.",
+  "schedules.retrying": "Belum dapat diterapkan. Percobaan berikutnya: {time}",
   "schedules.rollout": "Rollout varian secara bertahap",
   "schedules.rolloutHint": "Flag harus menyajikan satu varian di lingkungan sekarang. Setiap langkah menaikkan bagian varian baru. Rollout berhenti jika seseorang mengubah flag secara manual. Jika perlu persetujuan, orang kedua menyetujui semua langkah sekaligus.",
   "schedules.rolloutTitle": "Rollout {flag}",

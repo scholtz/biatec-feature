@@ -495,6 +495,7 @@
   "schedules.cancel": "إلغاء",
   "schedules.cancelled": "أُلغي",
   "schedules.empty": "لا شيء ينتظر وقته.",
+  "schedules.retrying": "تعذّر تطبيقه بعد. المحاولة التالية: {time}",
   "schedules.rollout": "طرح متغير على خطوات",
   "schedules.rolloutHint": "يجب أن يقدّم العلَم متغيرًا واحدًا في البيئة الآن. كل خطوة ترفع نسبة المتغير الجديد. يتوقف الطرح إذا غيّر أحدهم العلَم يدويًا. حيث يلزم الاعتماد، يعتمد شخص ثانٍ كل الخطوات معًا.",
   "schedules.rolloutTitle": "طرح {flag}",

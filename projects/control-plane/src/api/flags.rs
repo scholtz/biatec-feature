@@ -662,7 +662,7 @@ async fn approve_one(
                 project,
                 title: &request.title,
                 changes: &request.changes,
-                // Past times keep their order, so a late approval applies the steps in turn.
+                // Past times keep their order and distance: see `keep_distance` of the scheduler.
                 due_in_seconds: seconds,
                 series: request.series,
                 approved: true,

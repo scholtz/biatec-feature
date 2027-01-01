@@ -87,7 +87,8 @@ impl Schedules for Session {
     async fn count_attempt(&mut self, id: Uuid) -> Result<i64> {
         let count = sqlx::query_scalar(
             "update scheduled_changes set attempts = attempts + 1
-             where id = $1 and status = 'waiting' returning attempts::bigint",
+             where id = $1 and status = 'waiting' and (retry_at is null or retry_at <= now())
+             returning attempts::bigint",
         );
         Ok(count.bind(id).fetch_optional(&mut *self.0).await?.unwrap_or(0))
     }

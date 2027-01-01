@@ -475,6 +475,7 @@
   "schedules.cancel": "キャンセル",
   "schedules.cancelled": "キャンセルしました",
   "schedules.empty": "時刻を待っているものはありません。",
+  "schedules.retrying": "まだ適用できていません。次の試行: {time}",
   "schedules.rollout": "バリアントを段階的にロールアウト",
   "schedules.rolloutHint": "フラグは現在、この環境で1つのバリアントを返している必要があります。各ステップで新しいバリアントの割合が上がります。誰かがフラグを手動で変更すると、ロールアウトは止まります。承認が必要な環境では、2人目がすべてのステップをまとめて承認します。",
   "schedules.rolloutTitle": "{flag}のロールアウト",

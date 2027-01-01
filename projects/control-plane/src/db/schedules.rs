@@ -32,7 +32,7 @@ pub trait Schedules: Send {
     async fn stop_series(&mut self, series: Uuid, but: Uuid, outcome: &str) -> Result<u64>;
 
     /// Notes that applying it did not work, and returns how often that was. 0 when it does not
-    /// wait any more.
+    /// wait any more, or another replica has just noted it and held it back.
     async fn count_attempt(&mut self, id: Uuid) -> Result<i64>;
 
     /// Nothing tries it, or what waits in its series, for this long.
@@ -105,4 +105,6 @@ pub struct ScheduleRecord {
     pub outcome: Option<String>,
     pub created_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
+    /// When it is tried again, after it could not be applied for a passing reason.
+    pub retry_at: Option<Timestamp>,
 }

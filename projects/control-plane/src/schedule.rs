@@ -37,7 +37,7 @@ impl Scheduler {
                 // There may be more.
                 Ok(true) => continue,
                 Ok(false) => {}
-                Err(error) => warn!(%error, "scheduled changes have to wait"),
+                Err(error) => warn!(?error, "scheduled changes have to wait"),
             }
             tokio::time::sleep(IDLE).await;
         }
@@ -52,13 +52,14 @@ impl Scheduler {
             return Ok(false);
         };
         // The transaction ends with `apply`, also when it fails.
-        match self.apply(tx, &next).await {
-            Ok(()) => {}
-            Err(error) if permanent(&error) => {
-                self.fail(&next, &error.message().to_string()).await?
-            }
-            // Others must not wait behind one that does not work for now.
-            Err(error) => self.retry_later(&next, &error).await?,
+        let outcome = match self.apply(tx, &next).await {
+            Err(error) if permanent(&error) => self.fail(&next, &error.message().to_string()).await,
+            other => other,
+        };
+        // Others must not wait behind one that does not work for now, also when it is the
+        // failure that cannot be recorded.
+        if let Err(error) = outcome {
+            self.retry_later(&next, &error).await?;
         }
         Ok(true)
     }
@@ -67,7 +68,9 @@ impl Scheduler {
         let project = next.project.as_str();
         lock_project(&mut *tx, project).await?;
         // Another replica may have been first.
-        let Some(due) = tx.due_schedule(project).await? else {
+        // Or it was held back meanwhile, and what is due now is another one: that one is
+        // taken in the next round, so that a failure is never recorded for the wrong one.
+        let Some(due) = tx.due_schedule(project).await?.filter(|due| due.id == next.id) else {
             return tx.rollback().await.map_err(Into::into);
         };
         let approval = if due.approved { Approval::Given } else { Approval::Missing };
@@ -98,8 +101,8 @@ impl Scheduler {
     }
 
     async fn retry_later(&self, next: &NextDue, error: &Error) -> Result<()> {
+        // Without the lock of the project: it may be that very lock that cannot be had.
         let mut tx = self.db.begin().await?;
-        lock_project(&mut *tx, &next.project).await?;
         let attempts = tx.count_attempt(next.id).await?;
         if attempts >= ATTEMPTS {
             tx.rollback().await?;
@@ -111,7 +114,8 @@ impl Scheduler {
             tx.hold_back(next.id, next.series, pause).await?;
         }
         tx.commit().await?;
-        warn!(schedule = %next.id, project = %next.project, %error, attempts,
+        // With `?`: the details of a fault are not in what `Display` says to people.
+        warn!(schedule = %next.id, project = %next.project, ?error, attempts,
             "scheduled change has to wait");
         Ok(())
     }
