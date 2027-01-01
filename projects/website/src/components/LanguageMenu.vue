@@ -42,10 +42,11 @@ a:hover, a[aria-current] { background: #ffffff14; color: #fff; }
   [open] div { animation: open 0.16s ease-out; }
   @keyframes open { from { opacity: 0; translate: 0 -6px; } }
 }
-/* The links can wrap, so the menu belongs to the header and not to its button. */
-@media (max-width: 860px) {
+/* In the collapsed menu of a narrow screen the languages open in place. */
+@media (max-width: 1099px) {
   details { position: static; }
-  div { top: calc(100% - 4px); }
+  summary { justify-content: center; padding-block: 10px; }
+  div { position: static; width: auto; max-width: none; margin-top: 10px; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) { summary svg { transition: none; } }
 </style>
