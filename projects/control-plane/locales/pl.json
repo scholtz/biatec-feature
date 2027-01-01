@@ -69,6 +69,7 @@
   "ScheduleNotWaiting": "ta zmiana już nie czeka",
   "ScheduleNotPaused": "ta zmiana nie jest wstrzymana",
   "ScheduleNotRollout": "ta zmiana nie jest częścią wdrożenia",
+  "RolloutNotTurnedBack": "'{flag}' zmieniono od ostatniego kroku, a cofnięcie by to anulowało: nic nie zmieniono",
   "ScheduleAlreadyPaused": "ta zmiana jest już wstrzymana",
   "RolloutSteps": "stopniowe włączanie ma tytuł i od 1 do {max} kroków",
   "RolloutBase": "flaga '{flag}' musi w tym środowisku zwracać jeden wariant, bez podziału, zanim zacznie się stopniowe włączanie",

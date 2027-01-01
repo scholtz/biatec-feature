@@ -478,6 +478,7 @@
   "schedules.cancel": "キャンセル",
   "schedules.cancelled": "キャンセルしました",
   "schedules.rollbackProposed": "ロールアウトを停止しました。元に戻す変更は承認待ちです",
+  "schedules.rollbackStopped": "ロールアウトは停止しましたが、フラグは変更されていません: {reason}",
   "schedules.rolledBack": "元に戻しました",
   "schedules.rollback": "元に戻す",
   "schedules.confirmRollback": "「{title}」を元に戻しますか？残りのステップは停止し、全員に再び以前のバリアントが配信されます。",

@@ -478,6 +478,7 @@
   "schedules.cancel": "Batalkan",
   "schedules.cancelled": "Dibatalkan",
   "schedules.rollbackProposed": "Rollout dihentikan, dan pengembalian menunggu persetujuan",
+  "schedules.rollbackStopped": "Rollout dihentikan, tetapi flag tidak berubah: {reason}",
   "schedules.rolledBack": "Sudah dikembalikan",
   "schedules.rollback": "Kembalikan",
   "schedules.confirmRollback": "Kembalikan “{title}”? Langkah yang tersisa dihentikan, dan semua orang mendapat varian lama lagi.",

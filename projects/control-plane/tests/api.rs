@@ -6486,6 +6486,12 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     let list = test.ok(&editor, "GET", "/projects/shop/change-requests", json!({})).await;
     let mut open = list.as_array().unwrap().iter().filter(|r| r["status"] == "open");
     assert!(open.any(|r| r["title"] == "Back (rollback)"), "{list}");
+    let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
+    let mut entries = log.as_array().unwrap().iter();
+    assert!(
+        entries.any(|e| e["action"] == "change_request.create" && e["target"] == "Back (rollback)"),
+        "{log}"
+    );
 }
 
 /// A rollout of three steps in development, which serves `off` before it.
@@ -6698,6 +6704,15 @@ async fn a_rollout_can_be_turned_back() {
     let rollback = |id: &str| format!("/projects/shop/schedules/{id}/rollback");
     let reader = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
     test.fails(&reader, "POST", &rollback(&ids[2]), json!({}), "forbidden").await;
+    // Changed by hand: refused, and the steps still wait.
+    let hand = json!({"enabled": true, "fallthrough": {"variant": "on"}});
+    let by_hand = format!("{DEVELOPMENT}?version=2");
+    test.ok(&admin, "PUT", &by_hand, hand).await;
+    test.fails(&admin, "POST", &rollback(&ids[2]), json!({}), "conflict").await;
+    assert_eq!(test.schedules(&admin).await.iter().filter(|s| s["status"] == "waiting").count(), 2);
+    let as_left = json!({"enabled": true, "fallthrough": {"split": [
+        {"variant": "on", "weight": 10000}, {"variant": "off", "weight": 90000}]}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=3"), as_left).await;
     test.ok(&admin, "POST", &format!("/projects/shop/schedules/{}/pause", ids[2]), json!({})).await;
 
     let done = test.ok(&admin, "POST", &rollback(&ids[2]), json!({})).await;
@@ -6710,6 +6725,39 @@ async fn a_rollout_can_be_turned_back() {
     let fallthrough = &flag["environments"]["development"]["config"]["fallthrough"];
     assert_eq!(*fallthrough, json!({"variant": "off"}), "{flag}");
     test.fails(&admin, "POST", &rollback(&ids[2]), json!({}), "conflict").await;
+}
+
+/// The limit of open proposals is reached: the rollout stops all the same.
+#[tokio::test]
+async fn turning_back_stops_also_when_the_change_cannot_be_proposed() {
+    let (test, admin) = Test::new().await;
+    let acme = stranger(&test, &admin, "acme").await;
+    let flag = json!({"key": "checkout", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+    let config = "/projects/acme.web/flags/checkout/environments/development";
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(&acme, "PUT", &format!("{config}?version=0"), off).await;
+    let plan = json!({"title": "Checkout", "flag": "checkout", "environment": "development",
+        "to": "on", "steps": [{"at": test.in_hours(1), "percent": 25.0},
+                              {"at": test.in_hours(2), "percent": 100.0}]});
+    test.ok(&acme, "POST", "/projects/acme.web/rollouts", plan).await;
+    let list = test.ok(&acme, "GET", "/projects/acme.web/schedules", json!({})).await;
+    let ids: Vec<&str> =
+        list.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+    test.make_due(&ids[..1]).await;
+    assert!(test.scheduler().apply_one().await.unwrap());
+    // Environments are those of the installation.
+    let protect = json!({"name": "Development", "protected": true});
+    test.ok(&admin, "PATCH", "/environments/development", protect).await;
+    test.ok(&acme, "PATCH", "/organization", json!({"approvals": true})).await;
+    test.propose("acme.web", 50).await;
+
+    let path = format!("/projects/acme.web/schedules/{}/rollback", ids[1]);
+    let done = test.ok(&acme, "POST", &path, json!({})).await;
+    assert_eq!(done["mode"], "stopped", "{done}");
+    assert!(done["reason"].as_str().is_some_and(|r| !r.is_empty()), "{done}");
+    let list = test.ok(&acme, "GET", "/projects/acme.web/schedules", json!({})).await;
+    assert!(list.as_array().unwrap().iter().all(|s| s["status"] != "waiting"), "{list}");
 }
 
 #[tokio::test]

@@ -486,6 +486,7 @@
   "schedules.cancel": "Отменить",
   "schedules.cancelled": "Отменено",
   "schedules.rollbackProposed": "Развёртывание остановлено, откат ждёт согласования",
+  "schedules.rollbackStopped": "Развёртывание остановлено, но флаг не изменён: {reason}",
   "schedules.rolledBack": "Откат выполнен",
   "schedules.rollback": "Откатить",
   "schedules.confirmRollback": "Откатить «{title}»? Оставшиеся шаги будут остановлены, и все снова получат старый вариант.",

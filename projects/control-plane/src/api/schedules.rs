@@ -207,17 +207,26 @@ pub async fn cancel(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// How the flag is brought back, while the rest of the rollout is stopped in any case.
+enum Way {
+    Apply,
+    /// The environment needs approval.
+    Propose,
+    /// Neither works now, for this reason.
+    Leave(String),
+}
+
 /// Stops the rest of a rollout and serves the old variant to everybody again, when the flag is
-/// as the last step left it. Where that needs approval, the rest stops at once and turning back
-/// is a change request.
+/// as the last step left it. Where that needs approval, it is a change request. Stopping never
+/// waits for the flag: when it cannot be changed or proposed, the answer says why.
 pub async fn rollback(
     State(app): State<App>,
     principal: Principal,
     Path((project, id)): Path<(String, Uuid)>,
 ) -> Result<Json<serde_json::Value>> {
     principal.require_view(&project)?;
-    // First as a change of the flag. When that needs approval, as a proposal, from the start.
-    for propose in [false, true] {
+    let mut way = Way::Apply;
+    loop {
         let mut tx = app.db.begin().await?;
         let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
         let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
@@ -226,38 +235,34 @@ pub async fn rollback(
         tx.set_paused(&project, id, Some(series), false).await?;
         tx.settle_schedule(id, "cancelled", Some("the rollout was turned back")).await?;
         tx.stop_series(series, id, "the rollout was turned back").await?;
-        let mut mode = "unchanged";
-        if let Some(change) = back {
-            if propose {
-                let person = principal.person.as_deref();
-                person.ok_or(Error::Forbidden(Message::PersonUnknown))?;
-                let request = NewRequest {
-                    id: Uuid::new_v4(),
-                    project: &project,
-                    title: &format!("{title} (rollback)"),
-                    changes: std::slice::from_ref(&change),
-                    author_id: &principal.id,
-                    person,
-                    author: &principal.name,
-                    apply_in_seconds: None,
-                    series: None,
+        let (mode, reason) = match (back, &way) {
+            (None, _) => ("unchanged", None),
+            (Some(_), Way::Leave(reason)) => ("stopped", Some(reason.clone())),
+            (Some(change), _) => {
+                let proposing = matches!(way, Way::Propose);
+                let done = if proposing {
+                    propose_back(&mut *tx, &principal, &project, &title, change).await
+                } else {
+                    let changes = vec![change];
+                    execute(&mut *tx, &principal.name, &project, changes, Approval::Missing).await
                 };
-                tx.insert_request(&request).await?;
-                limits::in_project(&mut *tx, &project, Limit::ChangeRequests).await?;
-                mode = "proposed";
-            } else {
-                let changes = vec![change];
-                match execute(&mut *tx, &principal.name, &project, changes, Approval::Missing).await
-                {
-                    Err(Error::ApprovalRequired) => {
+                match done {
+                    Ok(()) => (if proposing { "proposed" } else { "applied" }, None),
+                    // A fault of the server or the database: nothing changes, try again.
+                    Err(error @ (Error::Unavailable(_) | Error::Internal(_))) => {
+                        return Err(error);
+                    }
+                    Err(error) => {
                         tx.rollback().await?;
+                        way = match error {
+                            Error::ApprovalRequired if !proposing => Way::Propose,
+                            error => Way::Leave(error.message().to_string()),
+                        };
                         continue;
                     }
-                    other => other?,
                 }
-                mode = "applied";
             }
-        }
+        };
         let entry = AuditEntry {
             actor: &principal.name,
             action: "schedule.rollback",
@@ -268,9 +273,43 @@ pub async fn rollback(
         };
         audit(&mut *tx, entry).await?;
         tx.commit().await?;
-        return Ok(Json(json!({ "mode": mode })));
+        return Ok(Json(json!({ "mode": mode, "reason": reason })));
     }
-    Err(Error::ApprovalRequired)
+}
+
+async fn propose_back(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    title: &str,
+    change: Change,
+) -> Result<()> {
+    let person = principal.person.as_deref();
+    person.ok_or(Error::Forbidden(Message::PersonUnknown))?;
+    let title = format!("{title} (rollback)");
+    let request = NewRequest {
+        id: Uuid::new_v4(),
+        project,
+        title: &title,
+        changes: std::slice::from_ref(&change),
+        author_id: &principal.id,
+        person,
+        author: &principal.name,
+        apply_in_seconds: None,
+        series: None,
+    };
+    tx.insert_request(&request).await?;
+    limits::in_project(tx, project, Limit::ChangeRequests).await?;
+    // Approvers learn of it as of any other proposal.
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "change_request.create",
+        project: Some(project),
+        target: &title,
+        after: Some(serde_json::to_value(&change)?),
+        ..Default::default()
+    };
+    audit(tx, entry).await
 }
 
 /// The change that turns the rollout back, none when no step has changed the flag.
@@ -285,7 +324,7 @@ async fn back(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Result<O
     let (mut config, version) = current_config(tx, project, flag, environment).await?;
     // Somebody changed it by hand: that is not undone by turning the rollout back.
     if share_of(&config.fallthrough, from, to) != Some(*previous) {
-        return Err(Error::Conflict(Message::RolloutChanged { flag: flag.into() }));
+        return Err(Error::Conflict(Message::RolloutNotTurnedBack { flag: flag.into() }));
     }
     if *previous == 0 {
         return Ok(None);

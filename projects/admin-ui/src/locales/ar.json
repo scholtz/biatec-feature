@@ -498,6 +498,7 @@
   "schedules.cancel": "إلغاء",
   "schedules.cancelled": "أُلغي",
   "schedules.rollbackProposed": "تم إيقاف الإطلاق، والتراجع ينتظر الموافقة",
+  "schedules.rollbackStopped": "توقف الإطلاق، لكن العلم لم يتغير: {reason}",
   "schedules.rolledBack": "تم التراجع",
   "schedules.rollback": "تراجع",
   "schedules.confirmRollback": "التراجع عن «{title}»؟ تتوقف الخطوات المتبقية، ويُقدَّم المتغير القديم للجميع من جديد.",

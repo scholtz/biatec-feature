@@ -486,6 +486,7 @@
   "schedules.cancel": "Zrušit",
   "schedules.cancelled": "Zrušeno",
   "schedules.rollbackProposed": "Nasazení je zastaveno a vrácení čeká na schválení",
+  "schedules.rollbackStopped": "Nasazení je zastaveno, ale příznak se nezměnil: {reason}",
   "schedules.rolledBack": "Vráceno zpět",
   "schedules.rollback": "Vrátit zpět",
   "schedules.confirmRollback": "Vrátit „{title}“ zpět? Zbývající kroky se zastaví a všichni opět dostanou starou variantu.",

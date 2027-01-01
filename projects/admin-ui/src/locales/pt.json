@@ -482,6 +482,7 @@
   "schedules.cancel": "Cancelar",
   "schedules.cancelled": "Cancelado",
   "schedules.rollbackProposed": "O rollout está parado e a reversão aguarda aprovação",
+  "schedules.rollbackStopped": "O rollout está parado, mas a flag não mudou: {reason}",
   "schedules.rolledBack": "Revertido",
   "schedules.rollback": "Reverter",
   "schedules.confirmRollback": "Reverter “{title}”? Os passos restantes param e todos voltam a receber a variante antiga.",

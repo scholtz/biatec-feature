@@ -482,6 +482,7 @@
   "schedules.cancel": "Cancelar",
   "schedules.cancelled": "Cancelado",
   "schedules.rollbackProposed": "El despliegue está detenido y la reversión espera aprobación",
+  "schedules.rollbackStopped": "El despliegue está detenido, pero el indicador no ha cambiado: {reason}",
   "schedules.rolledBack": "Revertido",
   "schedules.rollback": "Revertir",
   "schedules.confirmRollback": "¿Revertir «{title}»? Los pasos restantes se detienen y todos vuelven a recibir la variante anterior.",

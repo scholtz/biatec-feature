@@ -69,6 +69,7 @@
   "ScheduleNotWaiting": "diese Änderung wartet nicht mehr",
   "ScheduleNotPaused": "diese Änderung ist nicht angehalten",
   "ScheduleNotRollout": "diese Änderung gehört zu keinem Rollout",
+  "RolloutNotTurnedBack": "'{flag}' wurde seit dem letzten Schritt geändert, und die Rücknahme würde das aufheben: nichts wurde geändert",
   "ScheduleAlreadyPaused": "diese Änderung ist bereits angehalten",
   "RolloutSteps": "ein Rollout hat einen Titel und 1 bis {max} Schritte",
   "RolloutBase": "Flag '{flag}' muss in dieser Umgebung eine Variante ohne Aufteilung liefern, bevor ein Rollout beginnt",

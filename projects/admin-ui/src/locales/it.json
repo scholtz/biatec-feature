@@ -482,6 +482,7 @@
   "schedules.cancel": "Annulla",
   "schedules.cancelled": "Annullato",
   "schedules.rollbackProposed": "Il rilascio è fermo e il ripristino attende l’approvazione",
+  "schedules.rollbackStopped": "Il rilascio è fermo, ma il flag non è cambiato: {reason}",
   "schedules.rolledBack": "Ripristinato",
   "schedules.rollback": "Torna indietro",
   "schedules.confirmRollback": "Ripristinare prima di “{title}”? I passi rimanenti si fermano e tutti ricevono di nuovo la variante precedente.",

@@ -69,6 +69,7 @@
   "ScheduleNotWaiting": "táto zmena už nečaká",
   "ScheduleNotPaused": "táto zmena nie je pozastavená",
   "ScheduleNotRollout": "táto zmena nie je súčasťou postupného nasadenia",
+  "RolloutNotTurnedBack": "príznak '{flag}' bol od posledného kroku zmenený a vrátenie by to zrušilo: nič sa nezmenilo",
   "ScheduleAlreadyPaused": "táto zmena je už pozastavená",
   "RolloutSteps": "postupné zapínanie má názov a 1 až {max} krokov",
   "RolloutBase": "príznak '{flag}' musí v tomto prostredí ponúkať jednu variantu, bez rozdelenia, kým postupné zapínanie začne",

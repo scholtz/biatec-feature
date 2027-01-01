@@ -69,6 +69,7 @@
   "ScheduleNotWaiting": "esta alteração já não está à espera",
   "ScheduleNotPaused": "esta alteração não está em pausa",
   "ScheduleNotRollout": "esta alteração não faz parte de um rollout",
+  "RolloutNotTurnedBack": "'{flag}' foi alterado desde o último passo, e reverter desfaria isso: nada foi alterado",
   "ScheduleAlreadyPaused": "esta alteração já está em pausa",
   "RolloutSteps": "um lançamento gradual tem um título e de 1 a {max} passos",
   "RolloutBase": "a flag '{flag}' tem de servir uma única variante, sem divisão, neste ambiente antes de começar um lançamento gradual",

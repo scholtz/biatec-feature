@@ -76,12 +76,16 @@ async function act(group: Group, method: string, action: string, done: string) {
 }
 const pause = (group: Group) => act(group, 'POST', '/pause', t('schedules.pausedNotice'));
 const resume = (group: Group) => act(group, 'POST', '/resume', t('schedules.resumedNotice'));
+type Rollback = { mode: 'applied' | 'proposed' | 'unchanged' | 'stopped'; reason: string | null };
+// Nothing was turned back when no step had run yet: the rollout is only cancelled.
+const rollbackNotices = { applied: 'schedules.rolledBack', proposed: 'schedules.rollbackProposed', unchanged: 'schedules.cancelled' } as const;
 async function rollback(group: Group) {
   if (!confirm(t('schedules.confirmRollback', { title: group.title }))) return;
   const { id } = group.steps[group.steps.length - 1];
   await attempt(async () => {
-    const { mode } = await request<{ mode: string }>('POST', `/projects/${props.project}/schedules/${id}/rollback`);
-    notify(t(mode === 'proposed' ? 'schedules.rollbackProposed' : 'schedules.rolledBack'));
+    const { mode, reason } = await request<Rollback>('POST', `/projects/${props.project}/schedules/${id}/rollback`);
+    if (mode === 'stopped') notify(t('schedules.rollbackStopped', { reason: reason ?? '' }), true);
+    else notify(t(rollbackNotices[mode]));
   });
   await attempt(load);
 }
