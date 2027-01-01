@@ -118,6 +118,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
       <p><a :href="link('/docs/assistants')">{{ t('home.agents.link') }}</a></p>
     </div>
     <div class="connect">
+      <p>Claude Code:</p>
       <CopyBox :text="samples.mcp" />
       <p><RichText :text="t('home.agents.file')" /></p>
       <CopyBox :text="samples.mcpfile" />
@@ -182,7 +183,7 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 section.wrap { padding-block: clamp(52px, 8vw, 96px) 0; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 56px; align-items: center; }
-.split > div { display: grid; gap: 16px; color: var(--muted); }
+.split > div:not(.copybox) { display: grid; gap: 16px; color: var(--muted); }
 .split h2 { color: var(--ink); }
 /* The whole command can be read without scrolling. */
 .agents .connect :deep(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }

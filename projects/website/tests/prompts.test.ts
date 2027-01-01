@@ -11,6 +11,13 @@ test('every guide has a prompt for an AI agent', () => {
   }
   // Also the guide of the hosted service, which is listed only once the service is open.
   expect(en['docs.hosted.prompt']).toEqual(expect.any(String));
-  expect(en['docs.prompt.common']).toContain('{url}');
-  expect(en['docs.prompt.common']).toContain('{assistants}');
+});
+
+test('every language keeps the addresses of a prompt', () => {
+  const catalogs = import.meta.glob<Record<string, string>>('../src/locales/*.json', { eager: true, import: 'default' });
+  expect(Object.keys(catalogs)).toHaveLength(17);
+  for (const [file, catalog] of Object.entries(catalogs)) {
+    expect(catalog['docs.prompt.common'], file).toContain('{url}');
+    expect(catalog['docs.prompt.common'], file).toContain('{assistants}');
+  }
 });

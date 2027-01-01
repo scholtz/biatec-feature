@@ -68,7 +68,7 @@
   "docs.hosted.prompt": "Pomôž mi začať s hostovanou službou Biatec Feature. Povedz mi, čo musím v prehliadači urobiť, aby som sa prihlásil, vytvoril organizáciu a API token. Potom vytvor projekt a prvý flag a pridaj do mojej aplikácie OpenFeature SDK s poskytovateľom OFREP.",
   "docs.assistants.prompt": "Pripoj sa k Biatec Feature cez MCP. Opýtaj sa ma na adresu inštalácie a pridaj server do svojej konfigurácie s tokenom z premennej BIATEC_FEATURE_MCP_TOKEN. Potom ma požiadaj, aby som premennú nastavil a reštartoval ťa, a až potom over spojenie tým, že zistíš, kto si, a vypíšeš projekty.",
   "docs.flag.prompt": "Vytvor flag pre funkciu, na ktorej pracujem. Navrhni jeho kľúč, typ hodnoty a účel, vytvor ho a použi ho v mojom kóde cez OpenFeature tak, aby predvolené bolo pôvodné správanie. Zapni ho len vo vývoji a vyskúšaj na príklade používateľa.",
-  "docs.targeting.prompt": "Nastav cielenie pre niektorý môj flag. Opýtaj sa ma, kto má dostať ktorý variant, napíš pravidlá a pre opakujúce sa skupiny použi segmenty. Zmenu urob najprv vo vývoji a vyskúšaj ju na niekoľkých príkladoch používateľov. Pre produkciu ju navrhni na schválenie.",
+  "docs.targeting.prompt": "Nastav cielenie pre niektorý môj flag. Opýtaj sa ma, kto má dostať ktorý variant, napíš pravidlá a pre opakujúce sa skupiny použi segmenty. Zmenu urob najprv vo vývoji a vyskúšaj ju na niekoľkých príkladoch používateľov. Ak produkcia vyžaduje schválenie, zmenu tam navrhni; inak sa ma pred jej použitím opýtaj.",
   "docs.connect.prompt": "Pripoj moju aplikáciu k Biatec Feature. Zisti, v akom je jazyku, pridaj OpenFeature SDK s poskytovateľom OFREP a adresu edge aj SDK kľúč čítaj z premenných prostredia. Povedz mi, kde v rozhraní vytvorím SDK kľúč: serverový pre server, klientsky pre prehliadač alebo mobilnú aplikáciu. Každému flagu daj v kóde rozumnú predvolenú hodnotu.",
   "docs.approvals.prompt": "Priprav zmenu flagu na schválenie. Zisti, ktoré prostredia vyžadujú schválenie, navrhni zmenu s popisom, čo robí a prečo, a povedz mi, ktorá rola ju môže schváliť. Nepokúšaj sa ju schváliť sám.",
   "docs.experiments.prompt": "Naplánuj so mnou A/B test. Opýtaj sa, čo sa chcem dozvedieť, vytvor experiment s metrikou a ochrannými metrikami a pridaj meranie metriky do môjho kódu. Spusti ho až po mojom súhlase. Neskôr prečítaj výsledky a vysvetli ich jednoducho.",
@@ -653,7 +653,7 @@
     "Nemôže vidieť ani vytvárať kľúče a tokeny, prideľovať prístup, schvaľovať zmeny ani nič mazať.",
     "## {#control} Majte to pod kontrolou",
     "Asistent sa môže mýliť a texty, ktoré číta, ho môžu zmiasť. Chráňte dôležité prostredia a nedávajte mu rolu **Schvaľovateľ** ani **Administrátor**, pretože tieto roly môžu použiť **Núdzové vypnutie**. Auditný log ukazuje pri každej zmene názov jeho tokenu.",
-    "Chránené prostredie vyžaduje druhú osobu, len keď je v časti **Organizácia** zapnuté **Zmeny v chránených prostrediach vyžadujú schválenie druhou osobou**. V novej organizácii je to vypnuté."
+    "Chránené prostredie vyžaduje druhú osobu, len keď je v časti **Organizácia** zapnuté **Zmeny v chránených prostrediach vyžadujú schválenie druhou osobou**. V novej organizácii je to vypnuté. Spustenie či zastavenie experimentu schválenie nikdy nevyžaduje a vypnutie flagu s rolou Schvaľovateľ tiež nie."
   ],
   "docs.webhooks.title": "Webhooky",
   "docs.webhooks.description": "Posielajte každú zmenu feature flagu do systému na správu úloh, do pipeline alebo do iného programu, s podpisom a opakovanými pokusmi.",
