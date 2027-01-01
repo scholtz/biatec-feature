@@ -634,7 +634,7 @@
     "- Onay gereken yerde ikinci bir kişi tüm adımları birlikte onaylar.",
     "- Bir dakikadan fazla geciken bir adım, örneğin bir kesintiden veya geç gelen bir onaydan sonra, sonraki adımları da aynı süre kadar erteler; böylece aralarındaki süre korunur.",
     "## {#limits} Yapmadıkları",
-    "Yayın yalnızca zamana göre ilerler. Metriklere bakmaz; bu yüzden deney sonuçlarınızı izleyin ve gerekirse iptal edin. **Geri al** kalan adımları durdurur ve herkese yeniden eski varyantı sunar. Onay gereken yerlerde bu, onaydan sonra gerçekleşir."
+    "Yayın yalnızca zamana göre ilerler. Metriklere bakmaz; bu yüzden deney sonuçlarınızı izleyin ve gerekirse iptal edin. **Geri al** kalan adımları durdurur ve herkese yeniden eski varyantı sunar. Onay gereken yerlerde bu, onaydan sonra gerçekleşir. Hedefleme kuralları olduğu gibi kalır."
   ],
   "docs.assistants.title": "Bir yapay zekâ asistanı bağlayın",
   "docs.assistants.description": "Bir yapay zekâ asistanının Model Context Protocol (MCP) üzerinden, kendi API token'ının izinleriyle özellik bayraklarını okumasını, denemesini ve değiştirmesini sağlayın.",

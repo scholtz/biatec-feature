@@ -489,7 +489,7 @@
   "schedules.rollbackStopped": "Nasazení je zastaveno, ale příznak se nezměnil: {reason}",
   "schedules.rolledBack": "Vráceno zpět",
   "schedules.rollback": "Vrátit zpět",
-  "schedules.confirmRollback": "Vrátit „{title}“ zpět? Zbývající kroky se natrvalo zastaví. Všichni pak opět dostanou starou variantu, tam, kde je třeba, až po schválení.",
+  "schedules.confirmRollback": "Vrátit „{title}“ zpět? Zbývající kroky se natrvalo zastaví. Všichni pak opět dostanou starou variantu, tam, kde je třeba, až po schválení. Pravidla cílení zůstávají beze změny.",
   "schedules.progress": "Nasazení dosáhlo {percent} %, zbývající kroky: {steps}",
   "schedules.resumedNotice": "Pokračuje se",
   "schedules.pausedNotice": "Pozastaveno",

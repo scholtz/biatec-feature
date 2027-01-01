@@ -112,7 +112,7 @@ async function cancel(group: Group) {
             <div v-if="may('editor', g)" class="row">
               <button v-if="g.paused && mayResume(g)" @click="resume(g)">{{ t('schedules.resume') }}</button>
               <button v-if="!g.paused" @click="pause(g)">{{ t('schedules.pause') }}</button>
-              <button v-if="g.share !== null" @click="rollback(g)">{{ t('schedules.rollback') }}</button>
+              <button v-if="g.share" @click="rollback(g)">{{ t('schedules.rollback') }}</button>
               <button @click="cancel(g)">{{ t('schedules.cancel') }}</button>
             </div>
           </td>

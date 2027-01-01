@@ -481,7 +481,7 @@
   "schedules.rollbackStopped": "롤아웃은 중지했지만 플래그는 바뀌지 않았습니다: {reason}",
   "schedules.rolledBack": "되돌렸습니다",
   "schedules.rollback": "되돌리기",
-  "schedules.confirmRollback": "“{title}”을(를) 되돌릴까요? 남은 단계는 완전히 중지됩니다. 그런 다음 모두가 다시 이전 변형을 받습니다(필요한 경우 승인 후).",
+  "schedules.confirmRollback": "“{title}”을(를) 되돌릴까요? 남은 단계는 완전히 중지됩니다. 그런 다음 모두가 다시 이전 변형을 받습니다(필요한 경우 승인 후). 타기팅 규칙은 그대로 유지됩니다.",
   "schedules.progress": "롤아웃 {percent} %까지 진행, 남은 단계: {steps}",
   "schedules.resumedNotice": "재개했습니다",
   "schedules.pausedNotice": "일시 중지했습니다",

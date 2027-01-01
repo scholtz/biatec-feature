@@ -485,7 +485,7 @@
   "schedules.rollbackStopped": "O rollout está parado, mas a flag não mudou: {reason}",
   "schedules.rolledBack": "Revertido",
   "schedules.rollback": "Reverter",
-  "schedules.confirmRollback": "Reverter “{title}”? Os passos restantes param de vez. Depois todos voltam a receber a variante antiga, após aprovação onde for necessária.",
+  "schedules.confirmRollback": "Reverter “{title}”? Os passos restantes param de vez. Depois todos voltam a receber a variante antiga, após aprovação onde for necessária. As regras de segmentação ficam como estão.",
   "schedules.progress": "O rollout chegou a {percent} %, passos restantes: {steps}",
   "schedules.resumedNotice": "Retomado",
   "schedules.pausedNotice": "Pausado",

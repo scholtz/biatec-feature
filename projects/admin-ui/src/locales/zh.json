@@ -481,7 +481,7 @@
   "schedules.rollbackStopped": "灰度发布已停止，但开关未改变：{reason}",
   "schedules.rolledBack": "已回退",
   "schedules.rollback": "回退",
-  "schedules.confirmRollback": "要回退“{title}”吗？剩余步骤将永久停止。之后所有人重新获得旧变体（需要审批的环境在审批后生效）。",
+  "schedules.confirmRollback": "要回退“{title}”吗？剩余步骤将永久停止。之后所有人重新获得旧变体（需要审批的环境在审批后生效）。定向规则保持不变。",
   "schedules.progress": "灰度已达 {percent} %，剩余步骤：{steps}",
   "schedules.resumedNotice": "已继续",
   "schedules.pausedNotice": "已暂停",

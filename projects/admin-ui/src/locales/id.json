@@ -481,7 +481,7 @@
   "schedules.rollbackStopped": "Rollout dihentikan, tetapi flag tidak berubah: {reason}",
   "schedules.rolledBack": "Sudah dikembalikan",
   "schedules.rollback": "Kembalikan",
-  "schedules.confirmRollback": "Kembalikan “{title}”? Langkah yang tersisa dihentikan untuk selamanya. Lalu semua orang mendapat varian lama lagi, setelah persetujuan bila diperlukan.",
+  "schedules.confirmRollback": "Kembalikan “{title}”? Langkah yang tersisa dihentikan untuk selamanya. Lalu semua orang mendapat varian lama lagi, setelah persetujuan bila diperlukan. Aturan penargetan tetap seperti semula.",
   "schedules.progress": "Rollout mencapai {percent} %, sisa langkah: {steps}",
   "schedules.resumedNotice": "Dilanjutkan",
   "schedules.pausedNotice": "Dijeda",

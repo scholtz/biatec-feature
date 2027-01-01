@@ -481,7 +481,7 @@
   "schedules.rollbackStopped": "ロールアウトは停止しましたが、フラグは変更されていません: {reason}",
   "schedules.rolledBack": "元に戻しました",
   "schedules.rollback": "元に戻す",
-  "schedules.confirmRollback": "「{title}」を元に戻しますか？残りのステップは完全に停止します。その後、全員に再び以前のバリアントが配信されます（必要な場合は承認後）。",
+  "schedules.confirmRollback": "「{title}」を元に戻しますか？残りのステップは完全に停止します。その後、全員に再び以前のバリアントが配信されます（必要な場合は承認後）。ターゲティングルールは変わりません。",
   "schedules.progress": "ロールアウトは {percent} % まで進行、残りのステップ: {steps}",
   "schedules.resumedNotice": "再開しました",
   "schedules.pausedNotice": "一時停止しました",

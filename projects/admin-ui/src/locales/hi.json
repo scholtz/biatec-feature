@@ -485,7 +485,7 @@
   "schedules.rollbackStopped": "रोलआउट रुक गया है, पर फ़्लैग नहीं बदला: {reason}",
   "schedules.rolledBack": "पहले जैसा कर दिया गया",
   "schedules.rollback": "पहले जैसा करें",
-  "schedules.confirmRollback": "“{title}” को पहले जैसा करें? बाकी चरण हमेशा के लिए रुक जाएँगे। फिर सभी को पुराना वेरिएंट मिलेगा, जहाँ ज़रूरी हो वहाँ स्वीकृति के बाद।",
+  "schedules.confirmRollback": "“{title}” को पहले जैसा करें? बाकी चरण हमेशा के लिए रुक जाएँगे। फिर सभी को पुराना वेरिएंट मिलेगा, जहाँ ज़रूरी हो वहाँ स्वीकृति के बाद। टार्गेटिंग नियम जैसे हैं वैसे रहते हैं।",
   "schedules.progress": "रोलआउट {percent} % तक पहुँचा, बाकी चरण: {steps}",
   "schedules.resumedNotice": "फिर शुरू किया गया",
   "schedules.pausedNotice": "रोक दिया गया",
