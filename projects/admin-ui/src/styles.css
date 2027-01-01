@@ -86,7 +86,7 @@ label.check { display: flex; gap: 8px; align-items: baseline; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: start; font-size: 0.8rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
 th, td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-tr:last-child > td { border-bottom: 0; }
+table > :last-child > tr:last-child > td { border-bottom: 0; }
 td.actions { text-align: end; white-space: nowrap; }
 .number { text-align: end; font-variant-numeric: tabular-nums; }
 

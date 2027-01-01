@@ -60,7 +60,9 @@ async function plan() {
 }
 
 async function act(group: Group, method: string, action: string, done: string) {
-  await attempt(() => request(method, `/projects/${props.project}/schedules/${group.steps[0].id}${action}`), done);
+  // The last step: the earlier ones may have run since the list was loaded.
+  const { id } = group.steps[group.steps.length - 1];
+  await attempt(() => request(method, `/projects/${props.project}/schedules/${id}${action}`), done);
   await attempt(load);
 }
 const pause = (group: Group) => act(group, 'POST', '/pause', t('schedules.pausedNotice'));
@@ -82,7 +84,7 @@ async function cancel(group: Group) {
             <span v-if="g.paused" class="tag warn">{{ t('scheduleStatus.paused') }}</span>
             <div v-if="g.share !== null" class="hint">{{ t('schedules.progress', { percent: number(g.share), steps: number(g.steps.length) }) }}</div>
           </td>
-          <td><template v-if="g.share === null">{{ time(g.steps[0].due_at) }} <span v-if="g.steps[0].retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(g.steps[0].retry_at) }) }}</span></template></td>
+          <td><template v-if="!g.steps[0].series">{{ time(g.steps[0].due_at) }} <span v-if="g.steps[0].retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(g.steps[0].retry_at) }) }}</span></template></td>
           <td>{{ g.steps[0].author }}</td>
           <td>
             <div v-if="can('editor', project)" class="row">
@@ -92,7 +94,7 @@ async function cancel(group: Group) {
             </div>
           </td>
         </tr>
-        <template v-if="g.share !== null">
+        <template v-if="g.steps[0].series">
           <tr v-for="s in g.steps" :key="s.id">
             <td class="hint">{{ s.title }}</td>
             <td>{{ time(s.due_at) }} <span v-if="s.retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>

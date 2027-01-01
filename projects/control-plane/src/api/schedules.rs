@@ -129,12 +129,14 @@ pub async fn schedule(
 }
 
 /// Whoever may schedule it may cancel, pause and resume it: this checks that, and returns the
-/// series of the change.
+/// series of the change. To let an approved change run again needs the approver role, or a pause
+/// would let an editor choose when it goes live.
 async fn managed(
     tx: &mut dyn Transaction,
     principal: &Principal,
     project: &str,
     id: Uuid,
+    resuming: bool,
 ) -> Result<Option<Uuid>> {
     lock_project(tx, project).await?;
     let waiting = tx.waiting_schedule(project, id).await?;
@@ -144,9 +146,10 @@ async fn managed(
         waiting.filter(|waiting| super::reaches(principal, project, &waiting.changes.to_string()));
     let waiting = waiting.map(|waiting| {
         let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
-        (waiting.series, changes)
+        let role = if resuming && waiting.approved { Role::Approver } else { Role::Editor };
+        (waiting.series, role, changes)
     });
-    let (series, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let (series, role, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     // As for scheduling it: the role in the environments that it changes. What cannot be read
     // can change any of them, so it needs the role in the whole project.
     let scopes: Vec<_> = match &changes {
@@ -154,8 +157,8 @@ async fn managed(
         None => vec![None],
     };
     for environment in scopes {
-        principal.require(Role::Editor, Some(project), environment)?;
-        principal.recheck(tx, Role::Editor, Some(project), environment).await?;
+        principal.require(role, Some(project), environment)?;
+        principal.recheck(tx, role, Some(project), environment).await?;
     }
     Ok(series)
 }
@@ -168,7 +171,7 @@ pub async fn cancel(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
-    let series = managed(&mut *tx, &principal, &project, id).await?;
+    let series = managed(&mut *tx, &principal, &project, id, false).await?;
     // What is paused is cancelled like what waits.
     tx.set_paused(&project, id, series, false).await?;
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
@@ -214,7 +217,7 @@ async fn set_paused(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
-    let series = managed(&mut *tx, &principal, &project, id).await?;
+    let series = managed(&mut *tx, &principal, &project, id, !paused).await?;
     if tx.set_paused(&project, id, series, paused).await? == 0 {
         let message = if paused { Message::ScheduleNotWaiting } else { Message::ScheduleNotPaused };
         return Err(Error::Conflict(message));

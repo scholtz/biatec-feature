@@ -35,4 +35,9 @@ test('changes that another version wrote do not break the list', () => {
     expect(groups([odd])[0].share).toBeNull();
   }
   expect(environments(step(1))).toEqual(['production']);
+  // A single scheduled step of a rollout is not a rollout, and a share has to be a number.
+  const [lone] = groups([{ ...step(1), series: null }]);
+  expect(lone).toMatchObject({ share: null, title: 'Rollout of banner (1/3)' });
+  const [odd] = groups([{ ...step(1), changes: [{ kind: 'rollout' }] as never }]);
+  expect(odd.share).toBeNull();
 });

@@ -6433,6 +6433,11 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     assert_eq!(all.len(), 2);
     assert!(all.iter().all(|s| s["approved"] == true && s["status"] == "waiting"));
     let ids: Vec<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    // An editor can hold it, and cannot choose when it goes live.
+    let schedule = format!("/projects/shop/schedules/{}", ids[0]);
+    test.ok(&editor, "POST", &format!("{schedule}/pause"), json!({})).await;
+    test.fails(&editor, "POST", &format!("{schedule}/resume"), json!({}), "forbidden").await;
+    test.ok(&approver, "POST", &format!("{schedule}/resume"), json!({})).await;
     test.make_due(&ids[..1]).await;
     assert!(scheduler.apply_one().await.unwrap());
     // The second step is late with the first one, and keeps its distance from it.

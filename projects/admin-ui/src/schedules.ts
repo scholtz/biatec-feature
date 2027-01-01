@@ -4,7 +4,7 @@ import type { Change, Schedule } from './api';
 export interface Group {
   key: string;
   title: string;
-  /** By time. The actions of any of them are those of all. */
+  /** By time. The actions of any of them are those of all that wait. */
   steps: Schedule[];
   paused: boolean;
   /** For a rollout: the share in percent that the flag has before the next step. */
@@ -29,7 +29,8 @@ export function groups(schedules: Schedule[]): Group[] {
   }
   return [...found].map(([key, steps]) => {
     const next = listed(steps[0].changes)[0];
-    const share = next?.kind === 'rollout' ? next.previous / 1000 : null;
+    // Only the steps of a series are a rollout, and another version can have written anything.
+    const share = steps[0].series && next?.kind === 'rollout' && Number.isFinite(next.previous) ? next.previous / 1000 : null;
     // The number of a step is not the name of its rollout.
     const title = share === null ? steps[0].title : steps[0].title.replace(/ \(\d+\/\d+\)$/, '');
     return { key, title, steps, paused: steps.some((s) => s.status === 'paused'), share };
