@@ -165,7 +165,7 @@ fn unique(entry: &SearchEntry) -> Vec<String> {
         let name = filled("sAMAccountName").or_else(|| filled("uid"))?;
         Some(format!("created:{}:{name}", filled("createTimestamp")?))
     };
-    let ids = [filled("entryUUID"), guid(), filled("nsUniqueId"), filled("ipaUniqueID"), created()];
+    let ids = [filled("entryUUID"), guid(), created()];
     ids.into_iter().flatten().collect()
 }
 
@@ -201,8 +201,8 @@ mod tests {
         let none = entry(&[("entryUUID", "")], &[("objectGUID", &[])]);
         assert_eq!(best(&none), None);
         // What an account may have followed before stays known, the best first.
-        let both = entry(&[("nsuniqueid", "1a-2b"), ("objectGUID", "ab")], &[]);
-        assert_eq!(unique(&both), ["6162", "1a-2b"]);
+        let attributes = [("entryUUID", "0b"), ("uid", "eva"), ("createTimestamp", "x")];
+        assert_eq!(unique(&entry(&attributes, &[])), ["0b", "created:x:eva"]);
         // A new entry of the same name is another person.
         let made = |at| unique(&entry(&[("uid", "eva"), ("createTimestamp", at)], &[]));
         assert_eq!(made("20270101000000Z"), ["created:20270101000000Z:eva"]);
