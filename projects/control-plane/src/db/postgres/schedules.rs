@@ -67,7 +67,7 @@ impl Schedules for Session {
         outcome: Option<&str>,
     ) -> Result<bool> {
         let done = sqlx::query(
-            "update scheduled_changes set status = $2, outcome = $3, resolved_at = now()
+            "update scheduled_changes set status = $2, outcome = $3, resolved_at = now(), retry_at = null
              where id = $1 and status = 'waiting'",
         )
         .bind(id)
@@ -80,7 +80,7 @@ impl Schedules for Session {
 
     async fn stop_series(&mut self, series: Uuid, but: Uuid, outcome: &str) -> Result<u64> {
         let done = sqlx::query(
-            "update scheduled_changes set status = 'cancelled', outcome = $3, resolved_at = now()
+            "update scheduled_changes set status = 'cancelled', outcome = $3, resolved_at = now(), retry_at = null
              where series = $1 and id <> $2 and status = 'waiting'",
         )
         .bind(series)

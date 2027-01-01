@@ -110,16 +110,17 @@ impl Scheduler {
         }
         // Also when it is given up: if that cannot be recorded, it stays out of the way.
         tx.commit().await?;
-        if attempts >= ATTEMPTS {
-            // The log of the server has why. What the database says is not for everybody.
-            return self.fail(next, "it could not be applied for a day").await;
-        }
+        // With `?`: the details of a fault are not in what `Display` says to people.
         if attempts > 0 {
             warn!(schedule = %next.id, project = %next.project, ?error, attempts,
                 "scheduled change has to wait");
         } else {
             // It was settled or held back by another replica meanwhile.
             warn!(schedule = %next.id, project = %next.project, ?error, "applying failed");
+        }
+        if attempts >= ATTEMPTS {
+            // The log of the server has why. What the database says is not for everybody.
+            return self.fail(next, "it could not be applied for a day").await;
         }
         Ok(())
     }

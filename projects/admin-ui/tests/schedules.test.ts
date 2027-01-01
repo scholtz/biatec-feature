@@ -23,5 +23,8 @@ test('a later step whose time has come waits with it, and the others do not', ()
 
 test('nothing holds a step back after it worked for the earlier one', () => {
   const overdue = step('2027-01-01T11:00:00Z');
-  expect(heldUntil(overdue, [overdue])).toBeNull();
+  expect(heldUntil(overdue, [overdue], now)).toBeNull();
+  // A pause that is over is not announced.
+  const past = step('2027-01-01T10:00:00Z', '2027-01-01T11:59:00Z');
+  expect(heldUntil(past, [past], now)).toBeNull();
 });

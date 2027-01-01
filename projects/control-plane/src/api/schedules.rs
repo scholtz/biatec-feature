@@ -138,20 +138,27 @@ pub async fn cancel(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let waiting = tx.waiting_schedule(&project, id).await?;
+    let waiting = waiting.map(|waiting| {
+        let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
+        (waiting.series, changes)
+    });
     // One for an environment that the caller cannot see is answered like one that is not there.
     let seen =
         |change: &Change| super::flags::scope(change).is_none_or(|e| principal.sees(&project, e));
-    let waiting = waiting.filter(|waiting| waiting.changes.iter().all(seen));
-    let waiting = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
-    // As for scheduling it: the role in the environments that it changes.
-    require_editor(&principal, &project, &waiting.changes)?;
-    for change in &waiting.changes {
-        principal
-            .recheck(&mut *tx, Role::Editor, Some(&project), super::flags::scope(change))
-            .await?;
+    let waiting = waiting.filter(|(_, changes)| changes.iter().flatten().all(seen));
+    let (series, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    // As for scheduling it: the role in the environments that it changes. What cannot be read
+    // can change any of them, so it needs the role in the whole project.
+    let scopes: Vec<_> = match &changes {
+        Some(changes) => changes.iter().map(super::flags::scope).collect(),
+        None => vec![None],
+    };
+    for environment in scopes {
+        principal.require(Role::Editor, Some(&project), environment)?;
+        principal.recheck(&mut *tx, Role::Editor, Some(&project), environment).await?;
     }
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
-    if let Some(series) = waiting.series {
+    if let Some(series) = series {
         tx.stop_series(series, id, "a step of the rollout was cancelled").await?;
     }
     let entry = AuditEntry {

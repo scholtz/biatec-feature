@@ -64,14 +64,14 @@ impl Schedules for Session {
         outcome: Option<&str>,
     ) -> Result<bool> {
         let query = sql("update scheduled_changes
-             set status = @P2, outcome = @P3, resolved_at = sysutcdatetime()
+             set status = @P2, outcome = @P3, resolved_at = sysutcdatetime(), retry_at = null
              where id = @P1 and status = 'waiting'");
         Ok(query.bind(id).bind(status).bind(outcome.map(Text)).run(&mut self.db).await? > 0)
     }
 
     async fn stop_series(&mut self, series: Uuid, but: Uuid, outcome: &str) -> Result<u64> {
         let query = sql("update scheduled_changes
-             set status = 'cancelled', outcome = @P3, resolved_at = sysutcdatetime()
+             set status = 'cancelled', outcome = @P3, resolved_at = sysutcdatetime(), retry_at = null
              where series = @P1 and id <> @P2 and status = 'waiting'");
         query.bind(series).bind(but).bind(Text(outcome)).run(&mut self.db).await
     }

@@ -6535,6 +6535,15 @@ async fn later_steps_wait_for_a_step_that_is_held_back() {
     // Due as well, and not applied before the first one.
     assert!(!scheduler.apply_one().await.unwrap());
     assert!(test.schedules(&admin).await.iter().all(|s| s["status"] == "waiting"));
+
+    // What cannot be read can still be cancelled, by whoever may change the whole project.
+    let narrow = test
+        .user(&admin, "nils", "editor", json!({"project": "shop", "environment": "development"}))
+        .await;
+    let path = format!("/projects/shop/schedules/{}", ids[0]);
+    test.fails(&narrow, "DELETE", &path, json!({}), "forbidden").await;
+    test.ok(&admin, "DELETE", &path, json!({})).await;
+    assert!(test.schedules(&admin).await.iter().all(|s| s["status"] == "cancelled"));
 }
 
 #[tokio::test]

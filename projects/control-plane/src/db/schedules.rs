@@ -89,7 +89,9 @@ pub struct DueSchedule {
 #[derive(Debug, Clone)]
 pub struct Waiting {
     pub series: Option<Uuid>,
-    pub changes: Vec<Change>,
+    /// As stored: another version may have written what this one cannot read, and it still has
+    /// to be possible to cancel it.
+    pub changes: serde_json::Value,
 }
 
 #[derive(Debug, Serialize)]
