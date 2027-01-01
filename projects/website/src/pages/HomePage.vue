@@ -24,8 +24,8 @@ const reasons = Object.entries({ cost: Wallet, lockin: PlugZap, outage: ShieldCh
   text: t(`home.why.${id}.text` as TextKey),
 }));
 const included = [
-  // Claimed only as long as the results say so.
-  ...(ours > next ? [{ icon: Gauge, title: t('home.included.speed.title'), text: speed, to: link('/docs/benchmarks') }] : []),
+  // Claimed only as long as the results say so: below 25 % we call nothing faster (projects/benchmarks).
+  ...(ours > next * 1.25 ? [{ icon: Gauge, title: t('home.included.speed.title'), text: speed, to: link('/docs/benchmarks') }] : []),
   ...Object.entries(icons).map(([id, icon]) => ({
     icon,
     title: t(`home.included.${id}.title` as TextKey),
