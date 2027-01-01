@@ -3,12 +3,14 @@ import { ArrowRight, Bot, CalendarClock, FileCheck, FileUp, FolderTree, Gauge, H
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import benchmarks from '../benchmarks.json';
 import ChangeStory from '../components/ChangeStory.vue';
+import CopyBox from '../components/CopyBox.vue';
 import OutageModel from '../components/OutageModel.vue';
 import WavingFlag from '../components/WavingFlag.vue';
 import { samples } from '../code';
 import { useSite } from '../i18n';
 import type { TextKey } from '../i18n';
 import { repository, service, sponsors } from '../site';
+import { RichText } from '../text';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
@@ -104,7 +106,24 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
       <p>{{ t('home.provider.leave') }}</p>
       <p><a :href="link('/openfeature')">{{ t('home.provider.status') }}</a></p>
     </div>
-    <pre><code>{{ samples.provider }}</code></pre>
+    <CopyBox :text="samples.provider" />
+  </section>
+
+  <section class="wrap split agents">
+    <div>
+      <h2>{{ t('home.agents.title') }}</h2>
+      <p>{{ t('home.agents.text') }}</p>
+      <p>{{ t('home.agents.try') }}</p>
+      <CopyBox :text="t('home.agents.example')" prose />
+      <p><a :href="link('/docs/assistants')">{{ t('home.agents.link') }}</a></p>
+    </div>
+    <div class="connect">
+      <p>Claude Code:</p>
+      <CopyBox :text="samples.mcp" />
+      <p><RichText :text="t('home.agents.replace')" /></p>
+      <p><RichText :text="t('home.agents.file')" /></p>
+      <CopyBox :text="samples.mcpfile" />
+    </div>
   </section>
 
   <section class="wrap">
@@ -165,8 +184,10 @@ const percent = (value: number) => number(value, { style: 'percent', minimumFrac
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 section.wrap { padding-block: clamp(52px, 8vw, 96px) 0; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 56px; align-items: center; }
-.split > div { display: grid; gap: 16px; color: var(--muted); }
+.split > div:not(.copybox) { display: grid; gap: 16px; color: var(--muted); }
 .split h2 { color: var(--ink); }
+/* The whole command can be read without scrolling. */
+.agents .connect :deep(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
 section > .lead { margin-top: 14px; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 28px 44px; margin: 36px 0 0; }
 dt { font-weight: 650; display: flex; align-items: center; gap: 10px; }

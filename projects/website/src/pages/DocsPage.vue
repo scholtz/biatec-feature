@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Heart } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
+import AgentPrompt from '../components/AgentPrompt.vue';
 import { useSite } from '../i18n';
 import { guides } from '../pages';
 import { onStage, repository, service, sponsors, stageApp } from '../site';
@@ -9,6 +10,11 @@ import { Article, headings } from '../text';
 const props = defineProps<{ path: string }>();
 const { t, article, link } = useSite();
 const blocks = computed(() => article(guides[props.path].article));
+// The prompt for an AI agent follows the title and the introduction.
+const start = computed(() => {
+  const first = blocks.value.findIndex((block) => !/^(# |> )/.test(block));
+  return first < 0 ? blocks.value.length : first;
+});
 const order = Object.keys(guides);
 // As in the header: the stage website leads to the stage service.
 const app = ref(service.app);
@@ -34,7 +40,9 @@ const next = computed(() => order[order.indexOf(props.path) + 1]);
           <a class="button plain" :href="sponsors"><Heart :size="17" aria-hidden="true" />{{ t('sponsor.button') }}</a>
         </div>
       </aside>
-      <Article :blocks="blocks" />
+      <Article :blocks="blocks.slice(0, start)" />
+      <AgentPrompt :path="path" />
+      <Article :blocks="blocks.slice(start)" />
       <p v-if="next" class="next">{{ t('docs.next') }} <a :href="link(next)">{{ t(guides[next].title) }}</a></p>
     </article>
   </div>

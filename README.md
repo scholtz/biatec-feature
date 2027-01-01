@@ -28,6 +28,24 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 
 [Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 
+## AI agents (MCP)
+
+The control plane has a [Model Context Protocol](https://modelcontextprotocol.io) server at `/api/v1/mcp`. With the role of its own API token, an agent reads flags and tries out which variant a user gets, and with the role for it creates and changes them. Where an environment requires approval, it can only propose a change; starting or stopping an experiment never needs approval, and neither does switching a flag off with the role *Approver* or *Admin*. The MCP server offers no way to see keys, give access, approve changes or delete anything; what the token can do over the API depends on its role. Before you give an agent more than the role *Viewer*, protect production and switch the approval on under *Organization*. Create a token under *API tokens* and set it in the variable `BIATEC_FEATURE_MCP_TOKEN`. Claude Code then reads this `.mcp.json` in your project, with the address of your installation. Other assistants can name the file and write variables differently:
+
+```json
+{
+  "mcpServers": {
+    "biatec-feature": {
+      "type": "http",
+      "url": "https://feature.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${BIATEC_FEATURE_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+Each page of the [documentation](https://feature.biatec.io/docs) has a prompt that you can copy into your agent. [How to connect](https://feature.biatec.io/docs/assistants)
+
 ## One container
 
 For a small installation: the GUI, the control plane, one edge and PostgreSQL in one image, with one volume.
