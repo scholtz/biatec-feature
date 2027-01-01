@@ -480,7 +480,7 @@
   "schedules.due": "नियत समय",
   "schedules.cancel": "रद्द करें",
   "schedules.cancelled": "रद्द किया गया",
-  "schedules.progress": "अभी {percent} %, बाकी चरण: {steps}",
+  "schedules.progress": "रोलआउट {percent} % तक पहुँचा, बाकी चरण: {steps}",
   "schedules.resumedNotice": "फिर शुरू किया गया",
   "schedules.pausedNotice": "रोक दिया गया",
   "schedules.resume": "फिर शुरू करें",

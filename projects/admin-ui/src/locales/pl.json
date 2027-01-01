@@ -484,7 +484,7 @@
   "schedules.due": "Termin",
   "schedules.cancel": "Anuluj",
   "schedules.cancelled": "Anulowano",
-  "schedules.progress": "Teraz {percent} %, pozostałe kroki: {steps}",
+  "schedules.progress": "Wdrożenie osiągnęło {percent} %, pozostałe kroki: {steps}",
   "schedules.resumedNotice": "Wznowiono",
   "schedules.pausedNotice": "Wstrzymano",
   "schedules.resume": "Wznów",

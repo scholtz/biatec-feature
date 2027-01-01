@@ -480,7 +480,7 @@
   "schedules.due": "Fällig",
   "schedules.cancel": "Abbrechen",
   "schedules.cancelled": "Abgebrochen",
-  "schedules.progress": "Jetzt {percent} %, verbleibende Schritte: {steps}",
+  "schedules.progress": "Rollout bei {percent} %, verbleibende Schritte: {steps}",
   "schedules.resumedNotice": "Wird fortgesetzt",
   "schedules.pausedNotice": "Angehalten",
   "schedules.resume": "Fortsetzen",

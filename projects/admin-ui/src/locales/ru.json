@@ -484,7 +484,7 @@
   "schedules.due": "Срок",
   "schedules.cancel": "Отменить",
   "schedules.cancelled": "Отменено",
-  "schedules.progress": "Сейчас {percent} %, осталось шагов: {steps}",
+  "schedules.progress": "Развёртывание дошло до {percent} %, осталось шагов: {steps}",
   "schedules.resumedNotice": "Возобновлено",
   "schedules.pausedNotice": "Приостановлено",
   "schedules.resume": "Возобновить",

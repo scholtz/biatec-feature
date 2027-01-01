@@ -171,7 +171,12 @@ async fn managed(
         principal.require(role, Some(project), environment)?;
         principal.recheck(tx, role, Some(project), environment).await?;
     }
-    Ok((waiting.series, waiting.title))
+    // A rollout is named without the number of the step that was used to reach it.
+    let title = match (waiting.series, waiting.title.rsplit_once(" (")) {
+        (Some(_), Some((name, _))) => name.to_owned(),
+        _ => waiting.title,
+    };
+    Ok((waiting.series, title))
 }
 
 /// The rest of a rollout is cancelled with its step.
@@ -194,6 +199,7 @@ pub async fn cancel(
         action: "schedule.cancel",
         project: Some(&project),
         target: &title,
+        after: Some(json!({ "id": id })),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -239,6 +245,7 @@ async fn set_paused(
         action: if paused { "schedule.pause" } else { "schedule.resume" },
         project: Some(&project),
         target: &title,
+        after: Some(json!({ "id": id })),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;

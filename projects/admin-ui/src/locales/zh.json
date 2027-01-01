@@ -476,7 +476,7 @@
   "schedules.due": "到期时间",
   "schedules.cancel": "取消",
   "schedules.cancelled": "已取消",
-  "schedules.progress": "当前 {percent} %，剩余步骤：{steps}",
+  "schedules.progress": "灰度已达 {percent} %，剩余步骤：{steps}",
   "schedules.resumedNotice": "已继续",
   "schedules.pausedNotice": "已暂停",
   "schedules.resume": "继续",

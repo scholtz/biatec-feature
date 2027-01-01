@@ -496,7 +496,7 @@
   "schedules.due": "الموعد",
   "schedules.cancel": "إلغاء",
   "schedules.cancelled": "أُلغي",
-  "schedules.progress": "الآن {percent} %، الخطوات المتبقية: {steps}",
+  "schedules.progress": "بلغ الإطلاق {percent} %، الخطوات المتبقية: {steps}",
   "schedules.resumedNotice": "تم الاستئناف",
   "schedules.pausedNotice": "تم الإيقاف المؤقت",
   "schedules.resume": "استئناف",

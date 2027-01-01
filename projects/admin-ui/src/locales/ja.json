@@ -476,7 +476,7 @@
   "schedules.due": "予定時刻",
   "schedules.cancel": "キャンセル",
   "schedules.cancelled": "キャンセルしました",
-  "schedules.progress": "現在 {percent} %、残りのステップ: {steps}",
+  "schedules.progress": "ロールアウトは {percent} % まで進行、残りのステップ: {steps}",
   "schedules.resumedNotice": "再開しました",
   "schedules.pausedNotice": "一時停止しました",
   "schedules.resume": "再開",

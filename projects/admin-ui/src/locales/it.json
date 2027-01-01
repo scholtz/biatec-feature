@@ -480,7 +480,7 @@
   "schedules.due": "Scadenza",
   "schedules.cancel": "Annulla",
   "schedules.cancelled": "Annullato",
-  "schedules.progress": "Ora {percent} %, passi rimanenti: {steps}",
+  "schedules.progress": "Rilascio arrivato al {percent} %, passi rimanenti: {steps}",
   "schedules.resumedNotice": "Ripreso",
   "schedules.pausedNotice": "In pausa",
   "schedules.resume": "Riprendi",

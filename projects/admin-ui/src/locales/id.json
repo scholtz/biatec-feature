@@ -476,7 +476,7 @@
   "schedules.due": "Jatuh tempo",
   "schedules.cancel": "Batalkan",
   "schedules.cancelled": "Dibatalkan",
-  "schedules.progress": "Sekarang {percent} %, sisa langkah: {steps}",
+  "schedules.progress": "Rollout mencapai {percent} %, sisa langkah: {steps}",
   "schedules.resumedNotice": "Dilanjutkan",
   "schedules.pausedNotice": "Dijeda",
   "schedules.resume": "Lanjutkan",

@@ -6655,8 +6655,10 @@ async fn a_paused_rollout_waits_until_it_is_resumed() {
     test.ok(&admin, "DELETE", &format!("/projects/shop/schedules/{}", ids[2]), json!({})).await;
     assert_eq!(states().await, ["applied", "cancelled", "cancelled"]);
     let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
-    for action in ["schedule.pause", "schedule.resume"] {
-        assert!(log.as_array().unwrap().iter().any(|e| e["action"] == action), "{log}");
+    for action in ["schedule.pause", "schedule.resume", "schedule.cancel"] {
+        let entry = log.as_array().unwrap().iter().find(|e| e["action"] == action).unwrap();
+        // The rollout, not one of its steps.
+        assert!(!entry["target"].as_str().unwrap().contains('('), "{entry}");
     }
 }
 

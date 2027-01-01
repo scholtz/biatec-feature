@@ -480,7 +480,7 @@
   "schedules.due": "Zamanı",
   "schedules.cancel": "İptal",
   "schedules.cancelled": "İptal edildi",
-  "schedules.progress": "Şu an %{percent}, kalan adım: {steps}",
+  "schedules.progress": "Sunum %{percent} düzeyine ulaştı, kalan adım: {steps}",
   "schedules.resumedNotice": "Sürdürüldü",
   "schedules.pausedNotice": "Duraklatıldı",
   "schedules.resume": "Sürdür",

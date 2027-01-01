@@ -480,7 +480,7 @@
   "schedules.due": "Échéance",
   "schedules.cancel": "Annuler",
   "schedules.cancelled": "Annulé",
-  "schedules.progress": "Actuellement {percent} %, étapes restantes : {steps}",
+  "schedules.progress": "Déploiement arrivé à {percent} %, étapes restantes : {steps}",
   "schedules.resumedNotice": "Repris",
   "schedules.pausedNotice": "Mis en pause",
   "schedules.resume": "Reprendre",

@@ -476,7 +476,7 @@
   "schedules.due": "예정 시각",
   "schedules.cancel": "취소",
   "schedules.cancelled": "취소됨",
-  "schedules.progress": "현재 {percent} %, 남은 단계: {steps}",
+  "schedules.progress": "롤아웃 {percent} %까지 진행, 남은 단계: {steps}",
   "schedules.resumedNotice": "재개했습니다",
   "schedules.pausedNotice": "일시 중지했습니다",
   "schedules.resume": "재개",

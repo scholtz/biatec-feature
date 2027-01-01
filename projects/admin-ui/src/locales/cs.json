@@ -484,7 +484,7 @@
   "schedules.due": "Termín",
   "schedules.cancel": "Zrušit",
   "schedules.cancelled": "Zrušeno",
-  "schedules.progress": "Nyní {percent} %, zbývající kroky: {steps}",
+  "schedules.progress": "Nasazení dosáhlo {percent} %, zbývající kroky: {steps}",
   "schedules.resumedNotice": "Pokračuje se",
   "schedules.pausedNotice": "Pozastaveno",
   "schedules.resume": "Pokračovat",
