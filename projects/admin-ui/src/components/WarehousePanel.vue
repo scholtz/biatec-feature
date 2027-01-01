@@ -51,7 +51,11 @@ const save = () =>
     // Also when the server stored the same as before, only written another way.
     reset();
   }, t('common.saved'));
-const test = () => run(() => request('POST', `${path}/test`), t('export.works'));
+const test = () => run(async () => {
+  await request('POST', `${path}/test`);
+  // What failed before is no longer shown.
+  await props.reload();
+}, t('export.works'));
 function remove() {
   if (!confirm(t('export.confirmStop'))) return;
   void run(async () => {

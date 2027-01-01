@@ -134,5 +134,12 @@
   "FeedbackInvalid": "wiadomość ma od 1 do 2000 znaków",
   "FeedbackLimit": "w ciągu 24 godzin można wysłać {limit} wiadomości",
   "WarehouseField": "pole {field} jest nieprawidłowe",
-  "WarehouseFailed": "hurtownia danych nie działa: {problem}"
+  "WarehouseFailed": "hurtownia danych nie działa: {problem}",
+  "WarehouseSettingsRefused": "ustawienia lub adres nie są dozwolone",
+  "WarehouseUnreachable": "nie można połączyć się z hurtownią danych",
+  "WarehouseRefused": "hurtownia danych odrzuciła żądanie ze statusem {status}",
+  "WarehouseMissingTable": "tabela {table} tam nie istnieje albo baza lub zbiór danych są błędne",
+  "WarehouseColumns": "tabela {table} nie ma oczekiwanych kolumn",
+  "WarehouseRows": "hurtownia danych nie przyjęła wierszy",
+  "WarehouseInternal": "nie można teraz odczytać danych"
 }

@@ -134,5 +134,12 @@
   "FeedbackInvalid": "留言长度为 1 至 2000 个字符",
   "FeedbackLimit": "24 小时内最多发送 {limit} 条留言",
   "WarehouseField": "字段 {field} 无效",
-  "WarehouseFailed": "数据仓库无法使用：{problem}"
+  "WarehouseFailed": "数据仓库无法使用：{problem}",
+  "WarehouseSettingsRefused": "不允许使用这些设置或地址",
+  "WarehouseUnreachable": "无法访问数据仓库",
+  "WarehouseRefused": "数据仓库拒绝了请求，状态为 {status}",
+  "WarehouseMissingTable": "该处不存在表 {table}，或数据库或数据集有误",
+  "WarehouseColumns": "表 {table} 缺少所需的列",
+  "WarehouseRows": "数据仓库未接受这些行",
+  "WarehouseInternal": "目前无法读取数据"
 }

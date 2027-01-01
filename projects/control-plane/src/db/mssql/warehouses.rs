@@ -59,6 +59,14 @@ impl Warehouses for SqlServer {
         Ok(())
     }
 
+    async fn resume_warehouse(&self, id: Uuid) -> Result<()> {
+        let resume = sql(
+            "update warehouses set lease_until = 0, problem = '' where id = @P1 and holder = ''",
+        );
+        resume.bind(id).run(&mut self.connection().await?).await?;
+        Ok(())
+    }
+
     async fn mark_multiple(&self, organization: &str) -> Result<()> {
         // In parts, as what is removed: a large change would lock the whole table.
         self.remove_all(|| {

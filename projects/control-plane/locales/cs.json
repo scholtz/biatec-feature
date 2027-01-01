@@ -134,5 +134,12 @@
   "FeedbackInvalid": "zpráva má 1 až 2000 znaků",
   "FeedbackLimit": "za 24 hodin můžete poslat {limit} zpráv",
   "WarehouseField": "pole {field} není platné",
-  "WarehouseFailed": "datový sklad nefunguje: {problem}"
+  "WarehouseFailed": "datový sklad nefunguje: {problem}",
+  "WarehouseSettingsRefused": "nastavení nebo adresa nejsou povoleny",
+  "WarehouseUnreachable": "datový sklad je nedostupný",
+  "WarehouseRefused": "datový sklad odmítl požadavek se stavem {status}",
+  "WarehouseMissingTable": "tabulka {table} tam neexistuje, nebo je chybná databáze či datová sada",
+  "WarehouseColumns": "tabulka {table} nemá očekávané sloupce",
+  "WarehouseRows": "datový sklad nepřijal řádky",
+  "WarehouseInternal": "data teď nelze přečíst"
 }

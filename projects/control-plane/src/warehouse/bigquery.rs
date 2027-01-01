@@ -173,7 +173,21 @@ impl Warehouse for BigQuery {
             if answer.status() == reqwest::StatusCode::NOT_FOUND {
                 return Err(WarehouseError::MissingTable(table.name()));
             }
-            accepted(answer)?;
+            let found = start_of(accepted(answer)?, ANSWER).await?;
+            let found: Value = serde_json::from_slice(&found)
+                .map_err(|_| WarehouseError::Columns(table.name()))?;
+            let fields = found["schema"]["fields"].as_array().map(Vec::as_slice);
+            let has = |column: &str| {
+                // BigQuery takes names without regard to case.
+                fields.unwrap_or_default().iter().any(|field| {
+                    field["name"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(column))
+                })
+            };
+            // And those that name a row and tell when it was sent.
+            let columns = table.columns().iter().chain(&["row_id", "sent_at"]);
+            if !columns.copied().all(has) {
+                return Err(WarehouseError::Columns(table.name()));
+            }
         }
         Ok(())
     }

@@ -24,6 +24,7 @@ pub use self::clickhouse::ClickHouse;
 use crate::billing;
 use crate::db::{Database, WarehouseRecord};
 use crate::error::Result;
+use crate::messages::Message;
 use crate::webhooks::Targets;
 
 const EVERY: Duration = Duration::from_secs(600);
@@ -61,6 +62,25 @@ impl Table {
             Self::Evaluations => "biatec_evaluations",
         }
     }
+
+    /// The columns that rows have.
+    pub fn columns(self) -> &'static [&'static str] {
+        match self {
+            Self::Exposures => &[
+                "project",
+                "environment",
+                "experiment",
+                "experiment_id",
+                "flag",
+                "unit",
+                "variant",
+                "multiple",
+                "at",
+            ],
+            Self::Events => &["project", "environment", "name", "unit", "value", "at"],
+            Self::Evaluations => &["project", "environment", "flag", "variant", "day", "count"],
+        }
+    }
 }
 
 /// What went wrong, without what the other side wrote: that could come from any address.
@@ -74,15 +94,52 @@ pub enum WarehouseError {
     Refused(u16),
     #[error("the table {0} does not exist there, or the database or dataset is wrong")]
     MissingTable(&'static str),
+    #[error("the table {0} does not have the expected columns")]
+    Columns(&'static str),
     #[error("the warehouse did not accept the rows")]
     Rows,
     #[error("the data cannot be read at the moment")]
     Internal,
 }
 
+impl WarehouseError {
+    /// What is stored, so that it can be told later in the language of the reader.
+    pub fn code(&self) -> String {
+        match self {
+            Self::Settings => "settings".into(),
+            Self::Unreachable => "unreachable".into(),
+            Self::Refused(status) => format!("refused {status}"),
+            Self::MissingTable(table) => format!("table {table}"),
+            Self::Columns(table) => format!("columns {table}"),
+            Self::Rows => "rows".into(),
+            Self::Internal => "internal".into(),
+        }
+    }
+
+    pub fn message(&self) -> Message {
+        message_of(&self.code()).unwrap_or(Message::WarehouseInternal)
+    }
+}
+
+/// `None` for what an earlier version stored, which is its text.
+pub fn message_of(code: &str) -> Option<Message> {
+    let (name, about) = code.split_once(' ').unwrap_or((code, ""));
+    Some(match name {
+        "settings" if about.is_empty() => Message::WarehouseSettingsRefused,
+        "unreachable" if about.is_empty() => Message::WarehouseUnreachable,
+        "refused" => Message::WarehouseRefused { status: about.to_owned().into() },
+        "table" => Message::WarehouseMissingTable { table: about.to_owned().into() },
+        "columns" => Message::WarehouseColumns { table: about.to_owned().into() },
+        "rows" if about.is_empty() => Message::WarehouseRows,
+        "internal" if about.is_empty() => Message::WarehouseInternal,
+        _ => return None,
+    })
+}
+
 #[async_trait]
 pub trait Warehouse: Send + Sync {
-    /// Whether it can be signed in to, and has the tables.
+    /// Whether it can be signed in to, has the tables with their columns, and, where that can
+    /// be asked without writing, may be written to.
     async fn check(&self) -> std::result::Result<(), WarehouseError>;
 
     /// Appends rows. The same token is used when the same rows are sent again, so that the
@@ -238,7 +295,7 @@ impl Exporter {
             Ok(current) => current,
             Err(error) => {
                 let through = &warehouse.exported_through;
-                let problem = WarehouseError::Internal.to_string();
+                let problem = WarehouseError::Internal.code();
                 self.db.settle_warehouse(warehouse.id, &holder, through, &problem, 0).await?;
                 return Err(error.into());
             }
@@ -253,8 +310,8 @@ impl Exporter {
             Ok(()) => (String::new(), None),
             // Releases only a right that is still held, as when the organization is blocked.
             Err(Ok(Stop::Revoked)) => (String::new(), None),
-            Err(Ok(Stop::Failed(error))) => (error.to_string(), None),
-            Err(Err(error)) => (WarehouseError::Internal.to_string(), Some(error)),
+            Err(Ok(Stop::Failed(error))) => (error.code(), None),
+            Err(Err(error)) => (WarehouseError::Internal.code(), Some(error)),
         };
         // Only a warehouse that failed waits: a failure of this program's own is tried next round.
         let retry_at = match problem.is_empty() || failure.is_some() {

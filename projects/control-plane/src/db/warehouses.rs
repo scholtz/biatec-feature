@@ -37,6 +37,10 @@ pub trait Warehouses: Send + Sync {
         retry_at: i64,
     ) -> Result<()>;
 
+    /// Forgets what went wrong, and ends the wait that follows it. Does nothing while
+    /// somebody sends.
+    async fn resume_warehouse(&self, id: Uuid) -> Result<()>;
+
     /// Notes now as the time of the second variant of those that have none: from before
     /// this was noted, or reported to a replica of the previous version.
     async fn mark_multiple(&self, organization: &str) -> Result<()>;

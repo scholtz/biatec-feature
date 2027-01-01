@@ -134,5 +134,12 @@
   "FeedbackInvalid": "a message has 1 to 2000 characters",
   "FeedbackLimit": "you can send {limit} messages in 24 hours",
   "WarehouseField": "the field {field} is not valid",
-  "WarehouseFailed": "the warehouse does not work: {problem}"
+  "WarehouseFailed": "the warehouse does not work: {problem}",
+  "WarehouseSettingsRefused": "the settings or the address are not allowed",
+  "WarehouseUnreachable": "the warehouse cannot be reached",
+  "WarehouseRefused": "the warehouse refused the request with status {status}",
+  "WarehouseMissingTable": "the table {table} does not exist there, or the database or dataset is wrong",
+  "WarehouseColumns": "the table {table} does not have the expected columns",
+  "WarehouseRows": "the warehouse did not accept the rows",
+  "WarehouseInternal": "the data cannot be read at the moment"
 }

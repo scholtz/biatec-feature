@@ -134,5 +134,12 @@
   "FeedbackInvalid": "pesan berisi 1 sampai 2000 karakter",
   "FeedbackLimit": "Anda dapat mengirim {limit} pesan dalam 24 jam",
   "WarehouseField": "bidang {field} tidak valid",
-  "WarehouseFailed": "gudang data tidak berfungsi: {problem}"
+  "WarehouseFailed": "gudang data tidak berfungsi: {problem}",
+  "WarehouseSettingsRefused": "pengaturan atau alamat tidak diizinkan",
+  "WarehouseUnreachable": "gudang data tidak dapat dijangkau",
+  "WarehouseRefused": "gudang data menolak permintaan dengan status {status}",
+  "WarehouseMissingTable": "tabel {table} tidak ada di sana, atau basis data atau dataset salah",
+  "WarehouseColumns": "tabel {table} tidak memiliki kolom yang diharapkan",
+  "WarehouseRows": "gudang data tidak menerima baris",
+  "WarehouseInternal": "data tidak dapat dibaca saat ini"
 }

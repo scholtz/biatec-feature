@@ -55,6 +55,15 @@ impl ClickHouse {
     }
 
     async fn run(&self, query: &[(&str, &str)], body: String) -> Result<Response, WarehouseError> {
+        let answer = self.send(query, body).await?;
+        if !answer.status().is_success() {
+            return Err(WarehouseError::Refused(answer.status().as_u16()));
+        }
+        Ok(answer)
+    }
+
+    /// The answer, whatever its status is.
+    async fn send(&self, query: &[(&str, &str)], body: String) -> Result<Response, WarehouseError> {
         let request = self
             .client
             .post(self.url.clone())
@@ -65,11 +74,7 @@ impl ClickHouse {
             // ClickHouse refuses a request without it, and none is sent for an empty body.
             .header(CONTENT_LENGTH, body.len())
             .body(body);
-        let answer = request.send().await.map_err(|_| WarehouseError::Unreachable)?;
-        if !answer.status().is_success() {
-            return Err(WarehouseError::Refused(answer.status().as_u16()));
-        }
-        Ok(answer)
+        request.send().await.map_err(|_| WarehouseError::Unreachable)
     }
 }
 
@@ -81,6 +86,25 @@ impl Warehouse for ClickHouse {
             let answer = self.run(&[("query", &query)], String::new()).await?;
             if start_of(answer, 100).await?.trim_ascii() != b"1" {
                 return Err(WarehouseError::MissingTable(table.name()));
+            }
+            // Inserts nothing, but only with the right to insert and with these columns. Null
+            // stands for a value of any type.
+            let columns = table.columns();
+            let query = format!(
+                "INSERT INTO {} ({}) SELECT {} WHERE 0",
+                table.name(),
+                columns.join(", "),
+                vec!["NULL"; columns.len()].join(", ")
+            );
+            let parameters = [("query", query.as_str()), ("insert_null_as_default", "1")];
+            let answer = self.send(&parameters, String::new()).await?;
+            if !answer.status().is_success() {
+                // No such column, or a name that it does not know.
+                let code = answer.headers().get("x-clickhouse-exception-code");
+                return Err(match code.and_then(|code| code.to_str().ok()) {
+                    Some("16" | "47") => WarehouseError::Columns(table.name()),
+                    _ => WarehouseError::Refused(answer.status().as_u16()),
+                });
             }
         }
         Ok(())

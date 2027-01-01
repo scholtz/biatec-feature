@@ -134,5 +134,12 @@
   "FeedbackInvalid": "メッセージは 1 ～ 2000 文字です",
   "FeedbackLimit": "24 時間に送れるメッセージは {limit} 件です",
   "WarehouseField": "項目 {field} が正しくありません",
-  "WarehouseFailed": "データウェアハウスが動作しません: {problem}"
+  "WarehouseFailed": "データウェアハウスが動作しません: {problem}",
+  "WarehouseSettingsRefused": "設定またはアドレスは許可されていません",
+  "WarehouseUnreachable": "データウェアハウスに接続できません",
+  "WarehouseRefused": "データウェアハウスがステータス {status} でリクエストを拒否しました",
+  "WarehouseMissingTable": "テーブル {table} が存在しないか、データベースまたはデータセットが誤っています",
+  "WarehouseColumns": "テーブル {table} に必要な列がありません",
+  "WarehouseRows": "データウェアハウスが行を受け付けませんでした",
+  "WarehouseInternal": "現在データを読み取れません"
 }

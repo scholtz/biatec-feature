@@ -4404,8 +4404,30 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
     );
     assert_eq!(listed[0]["exported_through"], yesterday.as_str());
     sent.refuse.store(false, Ordering::SeqCst);
+    // A correction while sending fails keeps the days that wait.
+    let mut moved = settings_again(&url);
+    moved["database"] = "elsewhere".into();
+    // Also a second one, after the first has cleared what went wrong.
+    let waiting = "update warehouses set exported_through = '2000-01-01'";
+    test.direct.run(waiting).await.unwrap();
+    for settings in [moved.clone(), settings_again(&url)] {
+        test.ok(&operator, "PUT", path, settings).await;
+        let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+        assert_eq!(listed[0]["exported_through"], "2000-01-01");
+    }
+    let restored = format!("update warehouses set exported_through = '{yesterday}'");
+    test.direct.run(&restored).await.unwrap();
     exporter(fake(), 2).export().await.unwrap();
     assert!(sent.rows.lock().unwrap().iter().any(|r| r.0 == Table::Exposures));
+    // Another place than one that works starts anew, the same place keeps what was sent.
+    let through =
+        test.ok(&operator, "GET", "/warehouses", none.clone()).await[0]["exported_through"].clone();
+    test.ok(&operator, "PUT", path, settings_again(&url)).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["exported_through"], through);
+    test.ok(&operator, "PUT", path, moved).await;
+    let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+    assert_eq!(listed[0]["exported_through"], "");
 
     // Nothing more goes to a warehouse that is changed, deleted or blocked meanwhile.
     for what in [Meanwhile::Changed, Meanwhile::Blocked, Meanwhile::Deleted] {
@@ -4456,6 +4478,16 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
             run(statement).await;
         }
         test.ok(&operator, "POST", test_path, none.clone()).await;
+        // A column that is missing is found before anything is sent.
+        run("ALTER TABLE biatec_events DROP COLUMN value").await;
+        test.fails(&operator, "POST", test_path, none.clone(), "conflict").await;
+        run("ALTER TABLE biatec_events ADD COLUMN value Float64 AFTER unit").await;
+        test.ok(&operator, "POST", test_path, none.clone()).await;
+        // Stricter types than those of the documentation do not stop it.
+        run("ALTER TABLE biatec_evaluations MODIFY COLUMN environment Enum8('development' = 1)")
+            .await;
+        test.ok(&operator, "POST", test_path, none.clone()).await;
+        run("ALTER TABLE biatec_evaluations MODIFY COLUMN environment String").await;
         let real = || {
             Arc::new(biatec_control_plane::warehouse::Http {
                 google: Default::default(),
@@ -4525,9 +4557,14 @@ async fn fake_google(public_key: Vec<u8>) -> (Arc<FakeGoogle>, String) {
     let looked = move |headers: HeaderMap, Path((project, table)): Path<(String, String)>| async move {
         bearer(&headers);
         assert_eq!(project, "acme-data");
-        match table.starts_with("biatec_") {
-            true => StatusCode::OK,
-            false => StatusCode::NOT_FOUND,
+        let table = Table::ALL.into_iter().find(|known| known.name() == table);
+        match table {
+            Some(table) => {
+                let columns = table.columns().iter().chain(&["row_id", "sent_at"]);
+                let fields: Vec<Value> = columns.map(|name| json!({ "name": name })).collect();
+                Ok(axum::Json(json!({ "schema": { "fields": fields } })))
+            }
+            None => Err(StatusCode::NOT_FOUND),
         }
     };
     let insert = move |State(fake): State<Arc<FakeGoogle>>,

@@ -134,5 +134,12 @@
   "FeedbackInvalid": "uma mensagem tem de 1 a 2000 caracteres",
   "FeedbackLimit": "pode enviar {limit} mensagens em 24 horas",
   "WarehouseField": "o campo {field} não é válido",
-  "WarehouseFailed": "o armazém de dados não funciona: {problem}"
+  "WarehouseFailed": "o armazém de dados não funciona: {problem}",
+  "WarehouseSettingsRefused": "as configurações ou o endereço não são permitidos",
+  "WarehouseUnreachable": "não é possível acessar o armazém de dados",
+  "WarehouseRefused": "o armazém de dados recusou a solicitação com o status {status}",
+  "WarehouseMissingTable": "a tabela {table} não existe lá, ou o banco de dados ou o conjunto de dados está errado",
+  "WarehouseColumns": "a tabela {table} não tem as colunas esperadas",
+  "WarehouseRows": "o armazém de dados não aceitou as linhas",
+  "WarehouseInternal": "não é possível ler os dados no momento"
 }
