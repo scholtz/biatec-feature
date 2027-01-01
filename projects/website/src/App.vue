@@ -16,10 +16,18 @@ const app = ref(service.app);
 onMounted(() => { if (onStage()) app.value = stageApp; });
 // On a narrow screen the links are a popover, which works before this script has loaded.
 const menu = ref<HTMLElement>();
+const closeLanguages = () => menu.value?.querySelector('details')?.removeAttribute('open');
 function closeMenu() {
-  menu.value?.querySelector('details')?.removeAttribute('open');
+  closeLanguages();
   menu.value?.hidePopover?.();
 }
+// Also when the browser closes the menu itself, as on a tap outside or on the back gesture.
+const toggled = (event: Event) => { if ((event as ToggleEvent).newState === 'closed') closeLanguages(); };
+// The keyboard must not move on to what the open menu covers.
+const leave = (event: FocusEvent) => {
+  const next = event.relatedTarget as Node | null;
+  if (next && !menu.value!.closest('header')!.contains(next)) closeMenu();
+};
 // A wider window shows the links in the header, and a link of the same page keeps the page.
 let wide: MediaQueryList | undefined;
 onMounted(() => { wide = matchMedia('(min-width: 1100px)'); wide.addEventListener('change', closeMenu); });
@@ -43,7 +51,7 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
     <div class="wrap">
       <a :href="link('/')" class="brand"><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="185" height="44" /></a>
       <button class="toggle" type="button" popovertarget="menu" :aria-label="t('nav.menu')"><Menu :size="24" class="open" aria-hidden="true" /><X :size="24" class="close" aria-hidden="true" /></button>
-      <nav id="menu" ref="menu" popover :aria-label="t('nav.main')" @click="follow">
+      <nav id="menu" ref="menu" popover :aria-label="t('nav.main')" @click="follow" @focusout="leave" @toggle="toggled">
         <a v-for="[to, label] in links" :key="to" :href="link(to)" :aria-current="active(to) ? 'page' : undefined">{{ t(label) }}</a>
         <a :href="link(assistants)" :aria-current="active(assistants) ? 'page' : undefined">MCP</a>
         <a :href="repository">GitHub</a>
