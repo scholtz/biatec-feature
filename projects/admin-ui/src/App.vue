@@ -66,7 +66,7 @@ async function logout() {
   <div v-else class="shell">
     <header class="rail">
       <div class="brand">
-        <RouterLink to="/"><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="181" height="42" /></RouterLink>
+        <RouterLink to="/"><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="176" height="42" /></RouterLink>
         <button class="menu" :aria-expanded="open" @click="open = !open">{{ t('nav.menu') }}</button>
       </div>
       <nav :class="{ open }" :aria-label="t('nav.main')">

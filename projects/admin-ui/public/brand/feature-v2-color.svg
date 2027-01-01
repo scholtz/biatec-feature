@@ -1,19 +1,19 @@
 <svg
   width="100%"
   height="100%"
-  viewBox="0 0 775.7 180"
+  viewBox="0 0 755.9 180"
   version="1.1"
   role="img"
   aria-label="Biatec Feature"
   xmlns="http://www.w3.org/2000/svg"
 >
   <defs>
-    <linearGradient id="feature-v2c-bg" x1="0" y1="0" x2="775.7" y2="180" gradientUnits="userSpaceOnUse">
+    <linearGradient id="feature-v2c-bg" x1="0" y1="0" x2="755.9" y2="180" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#1a2405" />
       <stop offset="0.55" stop-color="#41600e" />
       <stop offset="1" stop-color="#7fb51c" />
     </linearGradient>
-    <radialGradient id="feature-v2c-glow" cx="685.7" cy="-20" r="426.6" gradientUnits="userSpaceOnUse">
+    <radialGradient id="feature-v2c-glow" cx="665.9" cy="-20" r="426.6" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.22" />
       <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
     </radialGradient>
@@ -25,12 +25,12 @@
       <stop offset="0" stop-color="#fafff0" />
       <stop offset="1" stop-color="#c5ec74" />
     </linearGradient>
-    <clipPath id="feature-v2c-clip"><rect width="775.7" height="180" rx="22" /></clipPath>
+    <clipPath id="feature-v2c-clip"><rect width="755.9" height="180" rx="22" /></clipPath>
   </defs>
   <g id="background" clip-path="url(#feature-v2c-clip)">
-    <rect width="775.7" height="180" fill="url(#feature-v2c-bg)" />
-    <rect width="775.7" height="180" fill="url(#feature-v2c-halo)" />
-    <rect width="775.7" height="180" fill="url(#feature-v2c-glow)" />
+    <rect width="755.9" height="180" fill="url(#feature-v2c-bg)" />
+    <rect width="755.9" height="180" fill="url(#feature-v2c-halo)" />
+    <rect width="755.9" height="180" fill="url(#feature-v2c-glow)" />
     <path d="M445.7 180L565.7 0H625.7L505.7 180Z" fill="#ffffff" fill-opacity="0.045" />
     <path d="M540.7 180L660.7 0H755.7L635.7 180Z" fill="#ffffff" fill-opacity="0.06" />
   </g>
@@ -53,10 +53,10 @@
       <g aria-hidden="true" transform="translate(0 0)"><path d="M42 0H127V26H46Q31 26 31 41V47H119V71H31V118H0V40C0 16 16 0 42 0Z" /></g>
       <g aria-hidden="true" transform="translate(151 0)"><path d="M42 0H127V26H46Q31 26 31 41V47H119V71H31V78Q31 93 46 93H127V118H42C16 118 0 103 0 79V40C0 16 16 0 42 0Z" /></g>
       <g aria-hidden="true" transform="translate(302 0)"><path d="M0 118L76 9Q82 -1 92 -1Q101 -1 108 9L183 118H147L91 35L35 118Z" /><path d="M61 118L91 73L122 118Z" /></g>
-      <g aria-hidden="true" transform="translate(509 0)"><path d="M0 0H137V26H89V118H58V26H16Z" /></g>
-      <g aria-hidden="true" transform="translate(670 0)"><path d="M0 0H31V60C31 80 44 93 63 93H73C92 93 105 80 105 60V0H136V59C136 92 110 118 75 118H61C26 118 0 92 0 59Z" /></g>
-      <g aria-hidden="true" transform="translate(830 0)"><path d="M0 0H110C134 0 150 14 150 36C150 55 138 68 119 70.5L153 118H115L82 71H35V118H4V46H105C114 46 119 42 119 35.5C119 29 114 25 105 25H16Z" /></g>
-      <g aria-hidden="true" transform="translate(1007 0)"><path d="M42 0H127V26H46Q31 26 31 41V47H119V71H31V78Q31 93 46 93H127V118H42C16 118 0 103 0 79V40C0 16 16 0 42 0Z" /></g>
+      <g aria-hidden="true" transform="translate(465 0)"><path d="M0 0H137V26H89V118H58V26H16Z" /></g>
+      <g aria-hidden="true" transform="translate(626 0)"><path d="M0 0H31V60C31 80 44 93 63 93H73C92 93 105 80 105 60V0H136V59C136 92 110 118 75 118H61C26 118 0 92 0 59Z" /></g>
+      <g aria-hidden="true" transform="translate(786 0)"><path d="M0 0H110C134 0 150 14 150 36C150 55 138 68 119 70.5L153 118H115L82 71H35V118H4V46H105C114 46 119 42 119 35.5C119 29 114 25 105 25H16Z" /></g>
+      <g aria-hidden="true" transform="translate(963 0)"><path d="M42 0H127V26H46Q31 26 31 41V47H119V71H31V78Q31 93 46 93H127V118H42C16 118 0 103 0 79V40C0 16 16 0 42 0Z" /></g>
     </g>
   </g>
 </svg>

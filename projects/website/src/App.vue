@@ -23,7 +23,7 @@ const target = computed(() => (props.path === '/404' ? '/' : props.path));
 <template>
   <header>
     <div class="wrap">
-      <a :href="link('/')" class="brand"><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="190" height="44" /></a>
+      <a :href="link('/')" class="brand"><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="185" height="44" /></a>
       <nav :aria-label="t('nav.main')">
         <a v-for="[to, label] in links" :key="to" :href="link(to)" :aria-current="active(to) ? 'page' : undefined">{{ t(label) }}</a>
         <a :href="repository">GitHub</a>

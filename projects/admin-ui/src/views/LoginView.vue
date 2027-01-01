@@ -52,7 +52,7 @@ async function login() {
 <template>
   <main class="full">
     <form class="panel stack" @submit.prevent="login">
-      <h1><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="241" height="56" /></h1>
+      <h1><img src="/brand/feature-v2-color.svg" alt="Biatec Feature" width="235" height="56" /></h1>
       <p v-if="error" class="note bad" role="alert">{{ error }}</p>
       <template v-if="loaded">
       <a v-if="methods.oidc" class="button" href="/api/v1/auth/oidc/start">{{ t('signIn.oidc') }}</a>
