@@ -30,7 +30,7 @@ const clients = computed((): Record<string, { label: string; where: string; code
   vscode: {
     label: 'VS Code',
     where: t('assistants.vscode'),
-    code: JSON.stringify({ inputs: [{ type: 'promptString', id: 'biatec-feature-token', description: 'Biatec Feature API token', password: true }], servers: { 'biatec-feature': { type: 'http', url: address, headers: { Authorization: 'Bearer ${input:biatec-feature-token}' } } } }, null, 2),
+    code: JSON.stringify({ mcpServers: { 'biatec-feature': { type: 'http', url: address, headers: { Authorization: 'Bearer ${BIATEC_FEATURE_MCP_TOKEN}' } } } }, null, 2),
   },
   other: {
     label: t('assistants.other'),
