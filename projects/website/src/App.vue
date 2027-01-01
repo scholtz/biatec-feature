@@ -24,7 +24,11 @@ function closeMenu() {
 let wide: MediaQueryList | undefined;
 onMounted(() => { wide = matchMedia('(min-width: 1100px)'); wide.addEventListener('change', closeMenu); });
 onBeforeUnmount(() => wide?.removeEventListener('change', closeMenu));
-const follow = (event: MouseEvent) => { if ((event.target as Element).closest('a')) closeMenu(); };
+// A link opened in another tab leaves the menu of this page open.
+const follow = (event: MouseEvent) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if ((event.target as Element).closest('a')) closeMenu();
+};
 const page = computed(() => pages[props.path].component);
 const links: [string, TextKey][] = [['/docs', 'nav.docs'], ['/openfeature', 'nav.openfeature'], ['/compare', 'nav.compare']];
 // The guide for AI agents has its own entry in the menu.
@@ -79,9 +83,10 @@ nav > a.signin::after { display: none; }
 nav > a.signin:hover { color: var(--deep); filter: brightness(1.08); }
 nav > a:hover, nav > a[aria-current] { color: #fff; }
 nav > a:is(:hover, [aria-current])::after { scale: 1; }
+@supports not selector(:popover-open) { header .wrap { position: relative; } }
 /* A browser without popovers keeps the links in the header, where they wrap. */
 @supports selector(:popover-open) {
-  @media (max-width: 1099px) {
+  @media screen and (width < 1100px) {
     header .wrap { flex-wrap: nowrap; }
     .brand img { max-width: 100%; height: auto; }
     .toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: #fff; background: none; border: 1px solid var(--deep-line); border-radius: 8px; cursor: pointer; }
@@ -98,7 +103,7 @@ nav > a:is(:hover, [aria-current])::after { scale: 1; }
     nav > a.signin[aria-current] { color: var(--deep); }
   }
 }
-@media (max-width: 1099px) and (prefers-reduced-motion: no-preference) {
+@media screen and (width < 1100px) and (prefers-reduced-motion: no-preference) {
   nav:popover-open { animation: drop 0.18s ease-out; }
   @keyframes drop { from { opacity: 0; translate: 0 -8px; } }
 }

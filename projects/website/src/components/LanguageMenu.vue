@@ -45,10 +45,19 @@ a:hover, a[aria-current] { background: #ffffff14; color: #fff; }
   @keyframes open { from { opacity: 0; translate: 0 -6px; } }
 }
 /* In the collapsed menu of a narrow screen the languages open in place. */
-@media (max-width: 1099px) {
-  details { position: static; }
-  summary { justify-content: center; padding-block: 10px; }
-  div { position: static; width: auto; max-width: none; margin-top: 10px; box-shadow: none; }
+@supports selector(:popover-open) {
+  @media screen and (width < 1100px) {
+    details { position: static; }
+    summary { justify-content: center; padding-block: 10px; }
+    div { position: static; width: auto; max-width: none; margin-top: 10px; box-shadow: none; }
+  }
+}
+/* Without popovers the links wrap, so the languages belong to the header and not to their button. */
+@supports not selector(:popover-open) {
+  @media (max-width: 1099px) {
+    details { position: static; }
+    div { top: calc(100% - 4px); }
+  }
 }
 @media (prefers-reduced-motion: reduce) { summary svg { transition: none; } }
 </style>
