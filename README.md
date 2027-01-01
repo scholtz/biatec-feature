@@ -30,7 +30,7 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 
 ## AI agents (MCP)
 
-The control plane has a [Model Context Protocol](https://modelcontextprotocol.io) server at `/api/v1/mcp`. With the role of its own API token, an agent reads flags and tries out which variant a user gets, and with the role for it creates and changes them. Where an environment requires approval, it can only propose a change; switching a flag off and starting or stopping an experiment never need approval. It cannot see keys, give access, approve changes or delete anything. Before you give an agent more than the role *Viewer*, protect production and switch the approval on under *Organization*. Create a token under *API tokens* and set it in the variable `BIATEC_FEATURE_TOKEN`. Claude Code then reads this `.mcp.json` in your project, with the address of your installation:
+The control plane has a [Model Context Protocol](https://modelcontextprotocol.io) server at `/api/v1/mcp`. With the role of its own API token, an agent reads flags and tries out which variant a user gets, and with the role for it creates and changes them. Where an environment requires approval, it can only propose a change; switching a flag off and starting or stopping an experiment never need approval. It cannot see keys, give access, approve changes or delete anything. Before you give an agent more than the role *Viewer*, protect production and switch the approval on under *Organization*. Create a token under *API tokens* and set it in the variable `BIATEC_FEATURE_MCP_TOKEN`. Claude Code then reads this `.mcp.json` in your project, with the address of your installation. Other assistants can name the file and write variables differently:
 
 ```json
 {
@@ -38,7 +38,7 @@ The control plane has a [Model Context Protocol](https://modelcontextprotocol.io
     "biatec-feature": {
       "type": "http",
       "url": "https://feature.example.com/api/v1/mcp",
-      "headers": { "Authorization": "Bearer ${BIATEC_FEATURE_TOKEN}" }
+      "headers": { "Authorization": "Bearer ${BIATEC_FEATURE_MCP_TOKEN}" }
     }
   }
 }

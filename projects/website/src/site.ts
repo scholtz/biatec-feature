@@ -17,4 +17,4 @@ export const service = { app: 'https://app.feature.biatec.io', live: false as bo
 /** The stage website (stage.feature.biatec.io) leads to the stage service. Chosen in the browser, after the page is shown, so that the prerendered page and the first render are the same. */
 export const stageApp = 'https://stage.app.feature.biatec.io';
 export const stageSite = 'https://stage.feature.biatec.io';
-export const onStage = () => location.origin === stageSite;
+export const onStage = () => location.hostname === 'stage.feature.biatec.io';

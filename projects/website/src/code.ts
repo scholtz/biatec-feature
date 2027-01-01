@@ -58,13 +58,13 @@ events.track('purchase', user.id);`,
   -H "Authorization: Bearer bft_…" -H 'Content-Type: application/json' \\
   -d '{"owner": "Team shop"}'`,
   mcp: `claude mcp add --transport http biatec-feature https://feature.example.com/api/v1/mcp \\
-  --header "Authorization: Bearer $BIATEC_FEATURE_TOKEN"`,
+  --header "Authorization: Bearer bft_…"`,
   mcpfile: `{
   "mcpServers": {
     "biatec-feature": {
       "type": "http",
       "url": "https://feature.example.com/api/v1/mcp",
-      "headers": { "Authorization": "Bearer \${BIATEC_FEATURE_TOKEN}" }
+      "headers": { "Authorization": "Bearer \${BIATEC_FEATURE_MCP_TOKEN}" }
     }
   }
 }`,
