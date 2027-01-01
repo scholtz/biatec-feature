@@ -17,8 +17,8 @@ onMounted(() => { if (onStage()) base.value = stageSite; });
 const prompt = computed(() => [
   t(guides[props.path].prompt),
   t('docs.prompt.common' as TextKey)
-    .replace('{url}', base.value + link(props.path))
-    .replace('{assistants}', base.value + link(assistants)),
+    .replaceAll('{url}', base.value + link(props.path))
+    .replaceAll('{assistants}', base.value + link(assistants)),
 ].join('\n\n'));
 </script>
 

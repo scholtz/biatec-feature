@@ -11,7 +11,10 @@ const props = defineProps<{ path: string }>();
 const { t, article, link } = useSite();
 const blocks = computed(() => article(guides[props.path].article));
 // The prompt for an AI agent follows the title and the introduction.
-const start = computed(() => blocks.value.findIndex((block) => !/^(# |> )/.test(block)));
+const start = computed(() => {
+  const first = blocks.value.findIndex((block) => !/^(# |> )/.test(block));
+  return first < 0 ? blocks.value.length : first;
+});
 const order = Object.keys(guides);
 // As in the header: the stage website leads to the stage service.
 const app = ref(service.app);
