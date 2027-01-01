@@ -95,7 +95,17 @@ impl Bound {
 impl Connection for Bound {
     async fn find(&mut self, username: &str) -> Result<Option<Entry>> {
         let filter = self.config.user_filter.replace("{username}", &ldap_escape(username));
-        let attributes = ["sAMAccountName", "uid", "displayName", "cn", "objectGUID", "entryUUID"];
+        let attributes = [
+            "sAMAccountName",
+            "uid",
+            "displayName",
+            "cn",
+            "objectGUID",
+            "entryUUID",
+            "nsUniqueId",
+            "ipaUniqueID",
+            "createTimestamp",
+        ];
         let mut users = self.search(&filter, &attributes).await?.into_iter();
         let (Some(user), None) = (users.next(), users.next()) else { return Ok(None) };
         Ok(Some(Entry {
@@ -136,18 +146,29 @@ impl Connection for Bound {
     }
 }
 
-/// Active Directory has the `objectGUID` as bytes, other directories the `entryUUID` as text.
-/// Bytes that happen to be text are still bytes: the id is always hex or the `entryUUID`.
+/// Active Directory has the `objectGUID` as bytes, other directories the `entryUUID`, the
+/// `nsUniqueId` or the `ipaUniqueID` as text. Bytes that happen to be text are still bytes:
+/// the `objectGUID` is always hex.
+///
+/// A directory with none of them has when the entry was made, which together with the name
+/// tells a new person from a deleted one of the same name.
 fn unique(entry: &SearchEntry) -> Option<String> {
-    let text = first(entry, "entryUUID").filter(|value| !value.is_empty());
-    text.or_else(|| {
+    let filled = |name| first(entry, name).filter(|value| !value.is_empty());
+    let text = ["entryUUID", "nsUniqueId", "ipaUniqueID"].into_iter().find_map(filled);
+    let guid = || {
         let bytes =
             entry.bin_attrs.iter().find(|(name, _)| name.eq_ignore_ascii_case("objectGUID"));
         let bytes = bytes.and_then(|(_, values)| values.first().cloned());
         let text = first(entry, "objectGUID").map(String::into_bytes);
         let bytes = bytes.or(text).filter(|bytes| !bytes.is_empty())?;
         Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-    })
+    };
+    let created = || {
+        let name = filled("sAMAccountName").or_else(|| filled("uid"));
+        let name = name.unwrap_or_else(|| entry.dn.clone());
+        Some(format!("created:{}:{name}", filled("createTimestamp")?))
+    };
+    text.or_else(guid).or_else(created)
 }
 
 fn first(entry: &SearchEntry, attribute: &str) -> Option<String> {
@@ -180,5 +201,11 @@ mod tests {
         assert_eq!(unique(&text).as_deref(), Some("610062"));
         let none = entry(&[("entryUUID", "")], &[("objectGUID", &[])]);
         assert_eq!(unique(&none), None);
+        let other = entry(&[("nsuniqueid", "1a-2b"), ("createTimestamp", "x")], &[]);
+        assert_eq!(unique(&other).as_deref(), Some("1a-2b"));
+        // A new entry of the same name is another person.
+        let made = |at| unique(&entry(&[("uid", "eva"), ("createTimestamp", at)], &[]));
+        assert_eq!(made("20270101000000Z").as_deref(), Some("created:20270101000000Z:eva"));
+        assert_ne!(made("20270101000000Z"), made("20280101000000Z"));
     }
 }

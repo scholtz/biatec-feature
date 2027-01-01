@@ -38,8 +38,9 @@ pub trait Connection: Send {
 pub struct Entry {
     /// Where the directory has the entry.
     pub id: String,
-    /// A value that no other entry of the directory has, and that stays when the person is
-    /// renamed or moved: `objectGUID` or `entryUUID`. Without it, accounts follow the name.
+    /// A value that no other entry of the directory has, such as `objectGUID` or
+    /// `entryUUID`, which stays when the person is renamed or moved. Without any, accounts
+    /// follow the name.
     pub unique: Option<String>,
     /// The short name for sign-ins.
     pub name: Option<String>,
