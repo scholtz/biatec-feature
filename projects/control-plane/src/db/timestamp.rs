@@ -15,10 +15,6 @@ impl Timestamp {
 }
 
 impl Timestamp {
-    pub fn is_ahead(&self) -> bool {
-        self.0 > OffsetDateTime::now_utc()
-    }
-
     /// Whether it is at least this long ago.
     pub fn is_older_than(&self, age: std::time::Duration) -> bool {
         OffsetDateTime::now_utc() - self.0 >= age

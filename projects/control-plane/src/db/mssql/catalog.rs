@@ -238,7 +238,14 @@ impl Catalog for SqlServer {
 
     async fn schedules(&self, project: &str) -> Result<Vec<ScheduleRecord>> {
         let rows = sql("select id, project, title, changes, due_at, series, approved,
-                 author, status, outcome, created_at, resolved_at, retry_at
+                 author, status, outcome, created_at, resolved_at,
+                 -- Until when it is held back: by its own pause, or for a step whose time has
+                 -- come by the pause of an earlier one. Judged here, by the clock that counts.
+                 coalesce(case when retry_at > sysutcdatetime() then retry_at end,
+                     case when status = 'waiting' and due_at <= sysutcdatetime() then
+                         (select min(e.retry_at) from scheduled_changes e
+                          where e.series = t.series and e.status = 'waiting'
+                              and e.due_at < t.due_at and e.retry_at > sysutcdatetime()) end) as retry_at
              from (select *, row_number() over (partition by iif(status = 'waiting', 0, 1)
                        order by resolved_at desc, due_at) as n
                    from scheduled_changes where project = @P1) t

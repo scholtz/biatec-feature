@@ -51,20 +51,21 @@ impl Scheduler {
             tx.rollback().await?;
             return Ok(false);
         };
+        let mut refused = None;
         // The transaction ends with `apply`, also when it fails.
         let outcome = match self.apply(tx, &next).await {
             Err(error) if permanent(&error) => {
                 let reason = error.message().to_string();
                 // Also in the log: recording it may fail, and then only that fault is seen.
                 info!(schedule = %next.id, project = %next.project, %reason, "cannot be applied");
-                self.fail(&next, &reason).await
+                self.fail(&next, refused.insert(reason)).await
             }
             other => other,
         };
         // Others must not wait behind one that does not work for now, also when it is the
         // failure that cannot be recorded.
         if let Err(error) = outcome {
-            self.retry_later(&next, &error).await?;
+            self.retry_later(&next, &error, refused.as_deref()).await?;
         }
         Ok(true)
     }
@@ -103,7 +104,12 @@ impl Scheduler {
         Ok(())
     }
 
-    async fn retry_later(&self, next: &NextDue, error: &Error) -> Result<()> {
+    async fn retry_later(
+        &self,
+        next: &NextDue,
+        error: &Error,
+        refused: Option<&str>,
+    ) -> Result<()> {
         // Without the lock of the project: it may be that very lock that cannot be had.
         let mut tx = self.db.begin().await?;
         let attempts = tx.count_attempt(next.id).await?;
@@ -123,7 +129,7 @@ impl Scheduler {
         }
         if attempts >= ATTEMPTS {
             // The log of the server has why. What the database says is not for everybody.
-            return self.fail(next, "it could not be applied for a day").await;
+            return self.fail(next, refused.unwrap_or("it could not be applied for a day")).await;
         }
         Ok(())
     }

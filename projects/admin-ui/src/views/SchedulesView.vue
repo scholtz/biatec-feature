@@ -5,7 +5,6 @@ import { ApiError, get, request } from '../api';
 import type { Flag, FlagSummary, Schedule } from '../api';
 import { attempt, can, environmentsOf, notify } from '../state';
 import { t, time } from '../i18n';
-import { heldUntil } from '../schedules';
 
 const props = defineProps<{ project: string }>();
 const schedules = ref<Schedule[] | null>(null);
@@ -73,7 +72,7 @@ const environmentName = (c: Schedule['changes'][number]) => ('environment' in c 
       <tbody>
         <tr v-for="s in waiting" :key="s.id">
           <td>{{ s.title }} <span class="hint">{{ s.changes.map(environmentName).filter(Boolean).join(', ') }}</span></td>
-          <td>{{ time(s.due_at) }} <span v-if="heldUntil(s, waiting)" class="tag warn">{{ t('schedules.retrying', { time: time(heldUntil(s, waiting)) }) }}</span></td>
+          <td>{{ time(s.due_at) }} <span v-if="s.retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
           <td>{{ s.author }}</td>
           <td><button v-if="can('editor', project)" @click="cancel(s)">{{ t('schedules.cancel') }}</button></td>
         </tr>

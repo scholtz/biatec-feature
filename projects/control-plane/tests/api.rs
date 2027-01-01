@@ -6518,6 +6518,10 @@ async fn a_change_that_does_not_work_for_now_holds_nothing_up() {
     assert!(failed["outcome"].as_str().unwrap().contains("a day"), "{failed}");
 }
 
+fn until_of(all: &[Value], id: &str) -> Value {
+    all.iter().find(|s| s["id"] == id).unwrap()["retry_at"].clone()
+}
+
 #[tokio::test]
 async fn later_steps_wait_for_a_step_that_is_held_back() {
     let (test, admin) = Test::new().await;
@@ -6541,6 +6545,9 @@ async fn later_steps_wait_for_a_step_that_is_held_back() {
         all.iter().find(|s| s["id"] == ids[0].as_str()).unwrap()["retry_at"].clone()
     };
     assert!(until().await.is_string());
+    // The later steps whose time has come say the same.
+    let all = test.schedules(&admin).await;
+    assert!(all.iter().all(|s| s["retry_at"] == until_of(&all, &ids[0])), "{all:?}");
     let passed = format!(
         "update scheduled_changes set retry_at = '2000-01-01 00:00:00' where {}",
         schedule_id(&ids[0])
