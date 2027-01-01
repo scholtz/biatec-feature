@@ -127,6 +127,7 @@
   "action.schedule.apply": "طُبّق تغيير مجدول",
   "action.schedule.cancel": "أُلغي تغيير مجدول",
   "action.schedule.create": "جُدول تغيير",
+  "action.schedule.delay": "تأجيل الإطلاق التدريجي",
   "action.schedule.fail": "فشل تغيير مجدول",
   "action.schedule.rollout": "خُطط طرح تدريجي",
   "action.segment.create": "إنشاء شريحة",

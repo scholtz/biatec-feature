@@ -127,6 +127,7 @@
   "action.schedule.apply": "予約した変更を適用しました",
   "action.schedule.cancel": "予約した変更をキャンセルしました",
   "action.schedule.create": "変更を予約しました",
+  "action.schedule.delay": "ロールアウトを延期",
   "action.schedule.fail": "予約した変更が失敗しました",
   "action.schedule.rollout": "ロールアウトを計画しました",
   "action.segment.create": "セグメントを作成",

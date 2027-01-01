@@ -127,6 +127,7 @@
   "action.schedule.apply": "Cambio programado aplicado",
   "action.schedule.cancel": "Cambio programado cancelado",
   "action.schedule.create": "Cambio programado",
+  "action.schedule.delay": "Despliegue aplazado",
   "action.schedule.fail": "Cambio programado fallido",
   "action.schedule.rollout": "Despliegue planificado",
   "action.segment.create": "Segmento creado",

@@ -127,6 +127,7 @@
   "action.schedule.apply": "Alteração agendada aplicada",
   "action.schedule.cancel": "Alteração agendada cancelada",
   "action.schedule.create": "Alteração agendada",
+  "action.schedule.delay": "Implementação adiada",
   "action.schedule.fail": "Alteração agendada falhou",
   "action.schedule.rollout": "Lançamento gradual planeado",
   "action.segment.create": "Segmento criado",

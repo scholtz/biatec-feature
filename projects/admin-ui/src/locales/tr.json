@@ -127,6 +127,7 @@
   "action.schedule.apply": "Zamanlanmış değişiklik uygulandı",
   "action.schedule.cancel": "Zamanlanmış değişiklik iptal edildi",
   "action.schedule.create": "Değişiklik zamanlandı",
+  "action.schedule.delay": "Kademeli yayın ertelendi",
   "action.schedule.fail": "Zamanlanmış değişiklik başarısız oldu",
   "action.schedule.rollout": "Kademeli yayın planlandı",
   "action.segment.create": "Segment oluşturuldu",

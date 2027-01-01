@@ -1973,7 +1973,7 @@ async fn replicas_take_different_schedules() {
     tx.commit().await.unwrap();
 
     let mut one = db.begin().await.unwrap();
-    assert_eq!(one.due_project().await.unwrap().as_deref(), Some("a"));
+    assert_eq!(one.next_due().await.unwrap().unwrap().project, "a");
     let taken = one.due_schedule("a").await.unwrap().unwrap().id;
     let mut two = db.begin().await.unwrap();
     // Not the one that the other replica has, and not the one that is not due.
@@ -1991,7 +1991,7 @@ async fn replicas_take_different_schedules() {
     assert_eq!(one.stop_series(first, taken, "stopped").await.unwrap(), 2);
     one.commit().await.unwrap();
     let mut tx = db.begin().await.unwrap();
-    assert!(tx.due_project().await.unwrap().is_none());
+    assert!(tx.next_due().await.unwrap().is_none());
     tx.rollback().await.unwrap();
 }
 

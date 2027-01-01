@@ -127,6 +127,7 @@
   "action.schedule.apply": "Zaplanowana zmiana zastosowana",
   "action.schedule.cancel": "Zaplanowana zmiana anulowana",
   "action.schedule.create": "Zmiana zaplanowana",
+  "action.schedule.delay": "Wdrożenie przesunięte",
   "action.schedule.fail": "Zaplanowana zmiana nie powiodła się",
   "action.schedule.rollout": "Stopniowe włączanie zaplanowane",
   "action.segment.create": "Utworzono segment",

@@ -127,6 +127,7 @@
   "action.schedule.apply": "Changement planifié appliqué",
   "action.schedule.cancel": "Changement planifié annulé",
   "action.schedule.create": "Changement planifié",
+  "action.schedule.delay": "Déploiement reporté",
   "action.schedule.fail": "Changement planifié échoué",
   "action.schedule.rollout": "Déploiement planifié",
   "action.segment.create": "Segment créé",

@@ -4,7 +4,7 @@ use uuid::Uuid;
 use super::row::Json;
 use super::statement::Text;
 use super::{Session, sql};
-use crate::db::{DueSchedule, NewSchedule, Result, Schedules, Waiting};
+use crate::db::{DueSchedule, NewSchedule, NextDue, Result, Schedules, Waiting};
 
 #[async_trait]
 impl Schedules for Session {
@@ -28,13 +28,16 @@ impl Schedules for Session {
         Ok(())
     }
 
-    async fn due_project(&mut self) -> Result<Option<String>> {
-        let row = sql("select top (1) s.project from scheduled_changes s
+    async fn next_due(&mut self) -> Result<Option<NextDue>> {
+        let row = sql(
+            "select top (1) s.id, s.project, s.series, s.title, s.author from scheduled_changes s
              where status = 'waiting'
                  -- Those of a blocked organization wait: blocking is undone without loss.
                  and not exists (select 1 from projects p
                      join organizations o on o.[key] = p.organization
-                     where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime() order by due_at, id");
+                     where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime()
+                 and (s.retry_at is null or s.retry_at <= sysutcdatetime()) order by due_at, id",
+        );
         row.optional(&mut self.db).await
     }
 
@@ -42,6 +45,7 @@ impl Schedules for Session {
         let row = sql("select top (1) id, project, title, changes, series, approved, author_id, person, author
              from scheduled_changes with (updlock, readpast, rowlock)
              where project = @P1 and status = 'waiting' and due_at <= sysutcdatetime()
+                 and (retry_at is null or retry_at <= sysutcdatetime())
              order by due_at, id");
         row.bind(project).optional(&mut self.db).await
     }
@@ -63,6 +67,38 @@ impl Schedules for Session {
              set status = 'cancelled', outcome = @P3, resolved_at = sysutcdatetime()
              where series = @P1 and id <> @P2 and status = 'waiting'");
         query.bind(series).bind(but).bind(Text(outcome)).run(&mut self.db).await
+    }
+
+    async fn count_attempt(&mut self, id: Uuid) -> Result<i64> {
+        let query = sql("update scheduled_changes set attempts = attempts + 1
+             output cast(inserted.attempts as bigint)
+             where id = @P1 and status = 'waiting'");
+        Ok(query.bind(id).optional(&mut self.db).await?.unwrap_or(0))
+    }
+
+    async fn hold_back(&mut self, id: Uuid, series: Option<Uuid>, seconds: i64) -> Result<()> {
+        sql("update scheduled_changes
+             set retry_at = dateadd(second, cast(@P3 as int), sysutcdatetime())
+             where status = 'waiting' and (id = @P1 or series = @P2)")
+        .bind(id)
+        .bind(series)
+        .bind(seconds)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn lateness(&mut self, id: Uuid) -> Result<i64> {
+        let query = sql("select datediff_big(second, due_at, sysutcdatetime())
+             from scheduled_changes where id = @P1");
+        query.bind(id).one(&mut self.db).await
+    }
+
+    async fn delay_series(&mut self, series: Uuid, but: Uuid, seconds: i64) -> Result<u64> {
+        let query = sql("update scheduled_changes
+             set due_at = dateadd(second, cast(@P3 as int), due_at)
+             where series = @P1 and id <> @P2 and status = 'waiting'");
+        query.bind(series).bind(but).bind(seconds).run(&mut self.db).await
     }
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {

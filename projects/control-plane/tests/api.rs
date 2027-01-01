@@ -6435,11 +6435,169 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     let ids: Vec<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
     test.make_due(&ids).await;
     assert!(scheduler.apply_one().await.unwrap());
+    // The second step is late with the first one, and keeps its distance from it.
+    assert!(!scheduler.apply_one().await.unwrap());
+    test.make_due(&ids[1..]).await;
     assert!(scheduler.apply_one().await.unwrap());
     assert_eq!(
         test.served("production", json!({"targetingKey": "u"})).await.1.as_deref(),
         Some("on")
     );
+}
+
+/// A rollout of three steps in development, which serves `off` before it.
+async fn rollout_of_three(test: &Test, admin: &User) -> Vec<String> {
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(admin, "PUT", &format!("{DEVELOPMENT}?version=0"), off).await;
+    let steps: Vec<Value> = [(1, 10.0), (2, 50.0), (3, 100.0)]
+        .iter()
+        .map(|(hours, percent)| json!({"at": test.in_hours(*hours), "percent": percent}))
+        .collect();
+    let plan = json!({"title": "Checkout", "flag": "checkout", "environment": "development",
+                      "to": "on", "steps": steps});
+    test.ok(admin, "POST", "/projects/shop/rollouts", plan).await;
+    test.schedules(admin).await.iter().map(|s| s["id"].as_str().unwrap().to_owned()).collect()
+}
+
+/// The condition that finds one schedule, as each database writes an id.
+fn schedule_id(id: &str) -> String {
+    match database::engine() {
+        database::Engine::MySql => format!("id = uuid_to_bin('{id}')"),
+        _ => format!("id = '{id}'"),
+    }
+}
+
+/// Unix time of the `due_at` of a schedule.
+fn due_at(schedule: &Value) -> i64 {
+    let format = &time::format_description::well_known::Rfc3339;
+    time::OffsetDateTime::parse(schedule["due_at"].as_str().unwrap(), format)
+        .unwrap()
+        .unix_timestamp()
+}
+
+#[tokio::test]
+async fn a_change_that_does_not_work_for_now_holds_nothing_up() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                        "config": on(), "version": 0});
+    let body = json!({"title": "Open", "at": test.in_hours(1), "changes": [change]});
+    let broken = test.ok(&admin, "POST", "/projects/shop/schedules", body.clone()).await;
+    let good = test.ok(&admin, "POST", "/projects/shop/schedules", body).await;
+    let [broken, good] = [&broken, &good].map(|s| s["id"].as_str().unwrap().to_owned());
+    // Changes that this version cannot read are an internal error, as a fault of the server is.
+    let spoil = format!(
+        "update scheduled_changes set changes = '[{{\"kind\": \"nope\"}}]' where {}",
+        schedule_id(&broken)
+    );
+    assert_eq!(test.direct.run(&spoil).await.unwrap(), 1);
+    test.make_due(&[&broken, &good]).await;
+
+    // The older one is tried, held back, and the next one is applied.
+    assert!(scheduler.apply_one().await.unwrap());
+    assert!(scheduler.apply_one().await.unwrap());
+    assert!(!scheduler.apply_one().await.unwrap());
+    assert_eq!(test.served("development", json!({})).await.1.as_deref(), Some("on"));
+    let status = async |id: &str| {
+        let all = test.schedules(&admin).await;
+        all.into_iter().find(|s| s["id"] == id).unwrap()
+    };
+    assert_eq!(status(&good).await["status"], "applied");
+    assert_eq!(status(&broken).await["status"], "waiting");
+
+    // After a day of attempts it is given up.
+    let last = format!(
+        "update scheduled_changes set attempts = 99, retry_at = null where {}",
+        schedule_id(&broken)
+    );
+    assert_eq!(test.direct.run(&last).await.unwrap(), 1);
+    assert!(scheduler.apply_one().await.unwrap());
+    let failed = status(&broken).await;
+    assert_eq!(failed["status"], "failed");
+    assert!(failed["outcome"].as_str().unwrap().contains("a day"), "{failed}");
+}
+
+#[tokio::test]
+async fn a_late_rollout_keeps_the_time_between_its_steps() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let ids = rollout_of_three(&test, &admin).await;
+    // All three were due long ago, an hour apart, as after an outage.
+    for (hour, id) in ids.iter().enumerate() {
+        let update = format!(
+            "update scheduled_changes set due_at = '2000-01-01 0{hour}:00:00' where {}",
+            schedule_id(id)
+        );
+        assert_eq!(test.direct.run(&update).await.unwrap(), 1);
+    }
+    assert!(scheduler.apply_one().await.unwrap());
+    // The others wait: an hour and two hours from now.
+    assert!(!scheduler.apply_one().await.unwrap());
+    let all = test.schedules(&admin).await;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    for (number, id) in ids.iter().enumerate().skip(1) {
+        let step = all.iter().find(|s| s["id"] == id.as_str()).unwrap();
+        assert_eq!(step["status"], "waiting");
+        let wait = due_at(step) - now - 3600 * number as i64;
+        assert!(wait.abs() < 120, "step {number}: {wait}");
+    }
+    let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
+    assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "schedule.delay"), "{log}");
+}
+
+#[tokio::test]
+async fn cancelling_a_step_cancels_the_rest_of_its_rollout() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let ids = rollout_of_three(&test, &admin).await;
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let path = format!("/projects/shop/schedules/{}", ids[1]);
+    test.ok(&admin, "DELETE", &path, json!({})).await;
+    let all = test.schedules(&admin).await;
+    let states =
+        ids.iter().map(|id| &all.iter().find(|s| s["id"] == id.as_str()).unwrap()["status"]);
+    assert_eq!(states.collect::<Vec<_>>(), ["applied", "cancelled", "cancelled"]);
+}
+
+#[tokio::test]
+async fn an_environment_that_became_protected_is_not_changed_by_an_old_schedule() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                        "config": on(), "version": 0});
+    let body = json!({"title": "Open", "at": test.in_hours(1), "changes": [change]});
+    let id = test.ok(&admin, "POST", "/projects/shop/schedules", body).await["id"].clone();
+    test.ok(&admin, "PATCH", "/environments/development", json!({"protected": true})).await;
+    test.make_due(&[id.as_str().unwrap()]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(test.schedules(&admin).await[0]["status"], "failed");
+    assert_eq!(test.served("development", json!({})).await.1, None);
+}
+
+#[tokio::test]
+async fn changes_of_a_blocked_organization_wait() {
+    let (test, operator) = Test::new().await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let flag = json!({"key": "checkout", "type": "boolean"});
+    test.ok(&acme, "POST", "/projects/acme.web/flags", flag).await;
+    let change = json!({"kind": "flag_config", "flag": "checkout", "environment": "development",
+                        "config": on(), "version": 0});
+    let body = json!({"title": "Open", "at": test.in_hours(1), "changes": [change]});
+    let id = test.ok(&acme, "POST", "/projects/acme.web/schedules", body).await["id"].clone();
+    let block = |blocked: bool| json!({"blocked": blocked});
+    test.ok(&operator, "PATCH", "/all-organizations/acme", block(true)).await;
+    test.make_due(&[id.as_str().unwrap()]).await;
+    let scheduler = test.scheduler();
+    assert!(!scheduler.apply_one().await.unwrap());
+    test.ok(&operator, "PATCH", "/all-organizations/acme", block(false)).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let all = test.ok(&acme, "GET", "/projects/acme.web/schedules", json!({})).await;
+    assert_eq!(all[0]["status"], "applied");
 }
 
 /// A server with one flag file, and what was asked of it.

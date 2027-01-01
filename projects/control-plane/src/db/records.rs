@@ -27,6 +27,7 @@ macro_rules! records {
             DeliveryRecord { id, message, event, created_at, next_at, attempts, sent_at, delivered, status,
                 problem }
                 json { data };
+            NextDue { id, project, series, title, author };
             DueSchedule { id, project, title, series, approved, author_id, person, author } json { changes };
             CustomRoleRecord { name, description, updated_by, updated_at }
                 json { permissions };

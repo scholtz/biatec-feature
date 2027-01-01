@@ -127,6 +127,7 @@
   "action.schedule.apply": "已应用计划的更改",
   "action.schedule.cancel": "已取消计划的更改",
   "action.schedule.create": "已计划更改",
+  "action.schedule.delay": "发布已推迟",
   "action.schedule.fail": "计划的更改失败",
   "action.schedule.rollout": "已规划逐步发布",
   "action.segment.create": "创建分群",

@@ -127,6 +127,7 @@
   "action.schedule.apply": "Naplánovaná zmena použitá",
   "action.schedule.cancel": "Naplánovaná zmena zrušená",
   "action.schedule.create": "Zmena naplánovaná",
+  "action.schedule.delay": "Zavádzanie posunuté",
   "action.schedule.fail": "Naplánovaná zmena zlyhala",
   "action.schedule.rollout": "Postupné zapnutie naplánované",
   "action.segment.create": "Vytvorenie segmentu",

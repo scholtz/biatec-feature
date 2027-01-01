@@ -127,6 +127,7 @@
   "action.schedule.apply": "Perubahan terjadwal diterapkan",
   "action.schedule.cancel": "Perubahan terjadwal dibatalkan",
   "action.schedule.create": "Perubahan dijadwalkan",
+  "action.schedule.delay": "Rollout ditunda",
   "action.schedule.fail": "Perubahan terjadwal gagal",
   "action.schedule.rollout": "Rollout direncanakan",
   "action.segment.create": "Segmen dibuat",

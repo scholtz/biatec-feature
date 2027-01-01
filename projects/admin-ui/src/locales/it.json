@@ -127,6 +127,7 @@
   "action.schedule.apply": "Modifica pianificata applicata",
   "action.schedule.cancel": "Modifica pianificata annullata",
   "action.schedule.create": "Modifica pianificata",
+  "action.schedule.delay": "Rollout rinviato",
   "action.schedule.fail": "Modifica pianificata fallita",
   "action.schedule.rollout": "Rilascio pianificato",
   "action.segment.create": "Segmento creato",

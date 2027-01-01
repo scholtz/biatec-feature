@@ -127,6 +127,7 @@
   "action.schedule.apply": "Scheduled change applied",
   "action.schedule.cancel": "Scheduled change cancelled",
   "action.schedule.create": "Change scheduled",
+  "action.schedule.delay": "Rollout delayed",
   "action.schedule.fail": "Scheduled change failed",
   "action.schedule.rollout": "Rollout planned",
   "action.segment.create": "Segment created",

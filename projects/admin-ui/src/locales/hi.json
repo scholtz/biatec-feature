@@ -127,6 +127,7 @@
   "action.schedule.apply": "निर्धारित बदलाव लागू हुआ",
   "action.schedule.cancel": "निर्धारित बदलाव रद्द हुआ",
   "action.schedule.create": "बदलाव शेड्यूल किया गया",
+  "action.schedule.delay": "रोलआउट टाला गया",
   "action.schedule.fail": "निर्धारित बदलाव विफल रहा",
   "action.schedule.rollout": "रोलआउट की योजना बनी",
   "action.segment.create": "सेगमेंट बनाया गया",

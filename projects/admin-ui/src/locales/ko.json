@@ -127,6 +127,7 @@
   "action.schedule.apply": "예약된 변경 적용됨",
   "action.schedule.cancel": "예약된 변경 취소됨",
   "action.schedule.create": "변경 예약됨",
+  "action.schedule.delay": "롤아웃 연기",
   "action.schedule.fail": "예약된 변경 실패",
   "action.schedule.rollout": "롤아웃 계획됨",
   "action.segment.create": "세그먼트 생성",

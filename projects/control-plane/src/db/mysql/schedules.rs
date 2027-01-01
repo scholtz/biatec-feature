@@ -3,7 +3,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::Session;
-use crate::db::{DueSchedule, NewSchedule, Result, Schedules, Waiting};
+use crate::db::{DueSchedule, NewSchedule, NextDue, Result, Schedules, Waiting};
 
 #[async_trait]
 impl Schedules for Session {
@@ -28,13 +28,14 @@ impl Schedules for Session {
         Ok(())
     }
 
-    async fn due_project(&mut self) -> Result<Option<String>> {
-        let row = sqlx::query_scalar(
-            "select s.project from scheduled_changes s where status = 'waiting'
+    async fn next_due(&mut self) -> Result<Option<NextDue>> {
+        let row = sqlx::query_as(
+            "select s.id, s.project, s.series, s.title, s.author from scheduled_changes s where status = 'waiting'
                  -- Those of a blocked organization wait: blocking is undone without loss.
                  and not exists (select 1 from projects p
                      join organizations o on o.`key` = p.organization
                      where p.`key` = s.project and o.blocked) and due_at <= now(6)
+                 and (s.retry_at is null or s.retry_at <= now(6))
              order by due_at, id limit 1",
         );
         Ok(row.fetch_optional(&mut *self.0).await?)
@@ -45,6 +46,7 @@ impl Schedules for Session {
             "select id, project, title, changes, series, approved, author_id, person, author
              from scheduled_changes
              where project = ? and status = 'waiting' and due_at <= now(6)
+                 and (retry_at is null or retry_at <= now(6))
              order by due_at, id limit 1 for update skip locked",
         );
         Ok(row.bind(project).fetch_optional(&mut *self.0).await?)
@@ -74,6 +76,56 @@ impl Schedules for Session {
              where series = ? and id <> ? and status = 'waiting'",
         )
         .bind(outcome)
+        .bind(series)
+        .bind(but)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    async fn count_attempt(&mut self, id: Uuid) -> Result<i64> {
+        let done = sqlx::query(
+            "update scheduled_changes set attempts = attempts + 1
+             where id = ? and status = 'waiting'",
+        )
+        .bind(id)
+        .execute(&mut *self.0)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Ok(0);
+        }
+        let count = sqlx::query_scalar(
+            "select cast(attempts as signed) from scheduled_changes where id = ?",
+        );
+        Ok(count.bind(id).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn hold_back(&mut self, id: Uuid, series: Option<Uuid>, seconds: i64) -> Result<()> {
+        sqlx::query(
+            "update scheduled_changes set retry_at = now(6) + interval ? second
+             where status = 'waiting' and (id = ? or series = ?)",
+        )
+        .bind(seconds)
+        .bind(id)
+        .bind(series)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn lateness(&mut self, id: Uuid) -> Result<i64> {
+        let seconds = sqlx::query_scalar(
+            "select timestampdiff(second, due_at, now(6)) from scheduled_changes where id = ?",
+        );
+        Ok(seconds.bind(id).fetch_one(&mut *self.0).await?)
+    }
+
+    async fn delay_series(&mut self, series: Uuid, but: Uuid, seconds: i64) -> Result<u64> {
+        let done = sqlx::query(
+            "update scheduled_changes set due_at = due_at + interval ? second
+             where series = ? and id <> ? and status = 'waiting'",
+        )
+        .bind(seconds)
         .bind(series)
         .bind(but)
         .execute(&mut *self.0)

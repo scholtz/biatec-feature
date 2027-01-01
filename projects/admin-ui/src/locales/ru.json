@@ -127,6 +127,7 @@
   "action.schedule.apply": "Запланированное изменение применено",
   "action.schedule.cancel": "Запланированное изменение отменено",
   "action.schedule.create": "Изменение запланировано",
+  "action.schedule.delay": "Раскатка перенесена",
   "action.schedule.fail": "Запланированное изменение не удалось",
   "action.schedule.rollout": "Поэтапное включение запланировано",
   "action.segment.create": "Сегмент создан",
