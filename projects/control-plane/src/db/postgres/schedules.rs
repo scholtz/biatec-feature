@@ -37,6 +37,10 @@ impl Schedules for Session {
                      join organizations o on o.key = p.organization
                      where p.key = s.project and o.blocked) and due_at <= now()
                  and (s.retry_at is null or s.retry_at <= now())
+                 -- The steps of a rollout keep their order, also while one is held back.
+                 and not exists (select 1 from scheduled_changes e
+                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
+                         and e.retry_at > now())
              order by due_at, id limit 1",
         );
         Ok(row.fetch_optional(&mut *self.0).await?)
@@ -45,9 +49,12 @@ impl Schedules for Session {
     async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
         let row = sqlx::query_as(
             "select id, project, title, changes, series, approved, author_id, person, author
-             from scheduled_changes
+             from scheduled_changes s
              where project = $1 and status = 'waiting' and due_at <= now()
                  and (retry_at is null or retry_at <= now())
+                 and not exists (select 1 from scheduled_changes e
+                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
+                         and e.retry_at > now())
              order by due_at, id limit 1 for update skip locked",
         );
         Ok(row.bind(project).fetch_optional(&mut *self.0).await?)
@@ -93,13 +100,12 @@ impl Schedules for Session {
         Ok(count.bind(id).fetch_optional(&mut *self.0).await?.unwrap_or(0))
     }
 
-    async fn hold_back(&mut self, id: Uuid, series: Option<Uuid>, seconds: i64) -> Result<()> {
+    async fn hold_back(&mut self, id: Uuid, seconds: i64) -> Result<()> {
         sqlx::query(
-            "update scheduled_changes set retry_at = now() + make_interval(secs => $3::double precision)
-             where status = 'waiting' and (id = $1 or series = $2)",
+            "update scheduled_changes set retry_at = now() + make_interval(secs => $2::double precision)
+             where id = $1 and status = 'waiting'",
         )
         .bind(id)
-        .bind(series)
         .bind(seconds)
         .execute(&mut *self.0)
         .await?;

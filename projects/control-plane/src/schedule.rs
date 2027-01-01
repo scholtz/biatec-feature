@@ -104,17 +104,16 @@ impl Scheduler {
         // Without the lock of the project: it may be that very lock that cannot be had.
         let mut tx = self.db.begin().await?;
         let attempts = tx.count_attempt(next.id).await?;
+        if attempts > 0 {
+            let pause = (5_i64 << attempts.min(8)).min(LONGEST_PAUSE);
+            tx.hold_back(next.id, pause).await?;
+        }
+        // Also when it is given up: if that cannot be recorded, it stays out of the way.
+        tx.commit().await?;
         if attempts >= ATTEMPTS {
-            tx.rollback().await?;
             // The log of the server has why. What the database says is not for everybody.
             return self.fail(next, "it could not be applied for a day").await;
         }
-        if attempts > 0 {
-            let pause = (5_i64 << attempts.min(8)).min(LONGEST_PAUSE);
-            tx.hold_back(next.id, next.series, pause).await?;
-        }
-        tx.commit().await?;
-        // With `?`: the details of a fault are not in what `Display` says to people.
         warn!(schedule = %next.id, project = %next.project, ?error, attempts,
             "scheduled change has to wait");
         Ok(())

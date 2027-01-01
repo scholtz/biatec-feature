@@ -35,8 +35,9 @@ pub trait Schedules: Send {
     /// wait any more, or another replica has just noted it and held it back.
     async fn count_attempt(&mut self, id: Uuid) -> Result<i64>;
 
-    /// Nothing tries it, or what waits in its series, for this long.
-    async fn hold_back(&mut self, id: Uuid, series: Option<Uuid>, seconds: i64) -> Result<()>;
+    /// Nothing tries it for this long. The later steps of its series wait for it: neither
+    /// `next_due` nor `due_schedule` returns one while an earlier step is held back.
+    async fn hold_back(&mut self, id: Uuid, seconds: i64) -> Result<()>;
 
     /// How many seconds ago its time was.
     async fn lateness(&mut self, id: Uuid) -> Result<i64>;

@@ -6519,6 +6519,25 @@ async fn a_change_that_does_not_work_for_now_holds_nothing_up() {
 }
 
 #[tokio::test]
+async fn later_steps_wait_for_a_step_that_is_held_back() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let ids = rollout_of_three(&test, &admin).await;
+    let spoil = format!(
+        "update scheduled_changes set changes = '[{{\"kind\": \"nope\"}}]' where {}",
+        schedule_id(&ids[0])
+    );
+    assert_eq!(test.direct.run(&spoil).await.unwrap(), 1);
+    let all: Vec<&str> = ids.iter().map(String::as_str).collect();
+    test.make_due(&all).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    // Due as well, and not applied before the first one.
+    assert!(!scheduler.apply_one().await.unwrap());
+    assert!(test.schedules(&admin).await.iter().all(|s| s["status"] == "waiting"));
+}
+
+#[tokio::test]
 async fn a_late_rollout_keeps_the_time_between_its_steps() {
     let (test, admin) = Test::new().await;
     test.shop(&admin).await;
