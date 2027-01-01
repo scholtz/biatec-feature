@@ -12,18 +12,20 @@ import { repository, service, sponsors } from '../site';
 
 const { t, link, number } = useSite();
 const icons = { projects: FolderTree, directory: UsersRound, approval: UserCheck, emergency: OctagonX, audit: ScrollText, api: Workflow };
-// The fastest server of the benchmark, which is ours, against the next one.
-const [fastest, next] = benchmarks.servers.map((x) => x.best).sort((a, b) => b - a);
+// Our edge against the fastest of the others, in the best run of each.
+const ours = benchmarks.servers.find((x) => x.server === 'Biatec Feature edge')!.best;
+const next = Math.max(...benchmarks.servers.filter((x) => x.server !== 'Biatec Feature edge').map((x) => x.best));
 const speed = t('home.included.speed.text')
-  .replace('{requests}', number(fastest))
-  .replace('{factor}', number(fastest / next, { maximumFractionDigits: 1 }));
+  .replace('{requests}', number(ours))
+  .replace('{factor}', number(ours / next, { maximumFractionDigits: 1 }));
 const reasons = Object.entries({ cost: Wallet, lockin: PlugZap, outage: ShieldCheck, control: UserCheck, data: ServerCog, move: FileUp }).map(([id, icon]) => ({
   icon,
   title: t(`home.why.${id}.title` as TextKey),
   text: t(`home.why.${id}.text` as TextKey),
 }));
 const included = [
-  { icon: Gauge, title: t('home.included.speed.title'), text: speed, to: link('/docs/benchmarks') },
+  // Claimed only as long as the results say so.
+  ...(ours > next ? [{ icon: Gauge, title: t('home.included.speed.title'), text: speed, to: link('/docs/benchmarks') }] : []),
   ...Object.entries(icons).map(([id, icon]) => ({
     icon,
     title: t(`home.included.${id}.title` as TextKey),
