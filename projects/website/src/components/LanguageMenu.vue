@@ -19,9 +19,15 @@ function close(event: Event) {
   menu.value.open = false;
 }
 // In the collapsed menu the list opens in place, which may be below the visible part of the menu.
+// Only the menu scrolls: `scrollIntoView` would also move the page, and the header off the screen.
 function reveal() {
   const list = menu.value!.querySelector('div')!;
-  if (menu.value!.open && getComputedStyle(list).position === 'static') list.scrollIntoView({ block: 'nearest' });
+  const nav = menu.value!.closest('nav');
+  if (!nav || !menu.value!.open || getComputedStyle(list).position !== 'static') return;
+  const view = nav.getBoundingClientRect();
+  const below = list.getBoundingClientRect().bottom - view.bottom;
+  // As far as needed, but the button of the languages stays visible.
+  if (below > 0) nav.scrollTop += Math.min(below, menu.value!.getBoundingClientRect().top - view.top);
 }
 onMounted(() => { document.addEventListener('click', close); document.addEventListener('keydown', close); });
 onBeforeUnmount(() => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); });
@@ -59,7 +65,7 @@ a:hover, a[aria-current] { background: #ffffff14; color: #fff; }
 }
 /* Without popovers the links wrap, so the languages belong to the header and not to their button. */
 @supports not selector(:popover-open) {
-  @media (max-width: 1099px) {
+  @media (max-width: 1099.98px) {
     details { position: static; }
     div { top: calc(100% - 4px); }
   }

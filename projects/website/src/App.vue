@@ -17,9 +17,13 @@ onMounted(() => { if (onStage()) app.value = stageApp; });
 // On a narrow screen the links are a popover, which works before this script has loaded.
 const menu = ref<HTMLElement>();
 const closeLanguages = () => menu.value?.querySelector('details')?.removeAttribute('open');
+// Early versions of popovers throw for a menu that is closed already.
+function hideMenu() {
+  try { menu.value?.hidePopover?.(); } catch { /* It is closed. */ }
+}
 function closeMenu() {
   closeLanguages();
-  menu.value?.hidePopover?.();
+  hideMenu();
 }
 // Also when the browser closes the menu itself, as on a tap outside or on the back gesture.
 const toggled = (event: Event) => { if ((event as ToggleEvent).newState === 'closed') closeLanguages(); };
@@ -45,9 +49,8 @@ onMounted(() => {
   document.addEventListener('pointerdown', press);
   document.addEventListener('pointerup', release);
   // The menu may have been opened, and the window widened, before this script ran. The languages
-  // stay as they are: in the header of a wide window they are not a part of it. Last, because
-  // early versions of popovers may throw here for a menu that is closed.
-  if (wide.matches) menu.value?.hidePopover?.();
+  // stay as they are: in the header of a wide window they are not a part of it.
+  if (wide.matches) hideMenu();
 });
 onBeforeUnmount(() => {
   wide?.removeEventListener('change', closeMenu);
