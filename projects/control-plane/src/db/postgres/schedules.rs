@@ -114,7 +114,7 @@ impl Schedules for Session {
 
     async fn lateness(&mut self, id: Uuid) -> Result<i64> {
         let seconds = sqlx::query_scalar(
-            "select floor(extract(epoch from now() - due_at))::bigint from scheduled_changes
+            "select floor(extract(epoch from clock_timestamp() - due_at))::bigint from scheduled_changes
              where id = $1",
         );
         Ok(seconds.bind(id).fetch_one(&mut *self.0).await?)
