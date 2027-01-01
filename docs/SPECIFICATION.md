@@ -361,6 +361,14 @@ A month is priced as it was configured when it began, so a change of prices appl
 
 **Invoices** are issued once for each finished month, from the third day of the next one, also for up to six months that were missed. A lock makes replicas issue them one after the other, so that the numbers of a year have no gaps. An invoice keeps seller, buyer and prices as they were and never changes; only its payment is noted. A mistake is corrected with a credit note for the whole of it. Invoices are never deleted. When an organization is deleted, its account and request counts are kept under a name that no organization can have, so that the last month is still billed and a new organization with the same key starts anew.
 
+### 4.19 Known limits
+
+- A change between the first bulk evaluation of a browser and the first connection of its change stream is announced only by the next change.
+- The flagd operator `resolve` is not supported.
+- A webhook receives every change of its organization, for anyone who may manage webhooks. Administrators who are configured only by the environment do not see the history of project access.
+- The figures of organizations under **Oversight** do not count people whose role comes only from a directory group.
+- Every replica reads all invoices when it looks for alerts. Failing e-mail is noticed by the replica that sends it.
+
 ## 5. Non-functional requirements
 
 - **High availability**: control plane 2+ replicas behind a service, coordinated only through the database (`LISTEN/NOTIFY` of PostgreSQL, or a question twice a second with the others, with polling as fallback). Edge 3 replicas. All components spread over nodes and zones and have a disruption budget.
