@@ -138,17 +138,13 @@ pub async fn cancel(
     let mut tx = app.db.begin().await?;
     lock_project(&mut *tx, &project).await?;
     let waiting = tx.waiting_schedule(&project, id).await?;
+    // One for an environment that the caller cannot see is answered like one that is not there,
+    // and the list shows the same ones.
+    let waiting = waiting
+        .filter(|waiting| super::reaches(&principal, &project, &waiting.changes.to_string()));
     let waiting = waiting.map(|waiting| {
         let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
         (waiting.series, changes)
-    });
-    // One for an environment that the caller cannot see is answered like one that is not there.
-    let seen =
-        |change: &Change| super::flags::scope(change).is_none_or(|e| principal.sees(&project, e));
-    let waiting = waiting.filter(|(_, changes)| match changes {
-        Some(changes) => changes.iter().all(seen),
-        // It may be for any environment.
-        None => principal.environments_of(&project).is_none(),
     });
     let (series, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     // As for scheduling it: the role in the environments that it changes. What cannot be read

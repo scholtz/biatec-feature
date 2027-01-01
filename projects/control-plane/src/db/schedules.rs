@@ -18,7 +18,8 @@ pub trait Schedules: Send {
     async fn next_due(&mut self) -> Result<Option<NextDue>>;
 
     /// This one of the project, when its time has come and it is not held back. Locks it, and is
-    /// nothing when another holds it. No other row is read, so no other one can make it fail.
+    /// nothing when another holds it. The changes of no other one are
+    /// decoded, so no other one can make it fail: of earlier steps only `retry_at` is looked at.
     async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>>;
 
     /// `applied`, `failed` or `cancelled`. Only what is waiting changes: false when it does not.

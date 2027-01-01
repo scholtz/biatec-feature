@@ -53,7 +53,12 @@ impl Scheduler {
         };
         // The transaction ends with `apply`, also when it fails.
         let outcome = match self.apply(tx, &next).await {
-            Err(error) if permanent(&error) => self.fail(&next, &error.message().to_string()).await,
+            Err(error) if permanent(&error) => {
+                let reason = error.message().to_string();
+                // Also in the log: recording it may fail, and then only that fault is seen.
+                info!(schedule = %next.id, project = %next.project, %reason, "cannot be applied");
+                self.fail(&next, &reason).await
+            }
             other => other,
         };
         // Others must not wait behind one that does not work for now, also when it is the
