@@ -45,16 +45,16 @@ impl Schedules for Session {
         row.optional(&mut self.db).await
     }
 
-    async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
-        let row = sql("select top (1) id, project, title, changes, series, approved, author_id, person, author
+    async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>> {
+        let row =
+            sql("select id, project, title, changes, series, approved, author_id, person, author
              from scheduled_changes s with (updlock, readpast, rowlock)
-             where project = @P1 and status = 'waiting' and due_at <= sysutcdatetime()
+             where project = @P1 and id = @P2 and status = 'waiting' and due_at <= sysutcdatetime()
                  and (retry_at is null or retry_at <= sysutcdatetime())
                  and not exists (select 1 from scheduled_changes e
                      where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
-                         and e.retry_at > sysutcdatetime())
-             order by due_at, id");
-        row.bind(project).optional(&mut self.db).await
+                         and e.retry_at > sysutcdatetime())");
+        row.bind(project).bind(id).optional(&mut self.db).await
     }
 
     async fn settle_schedule(

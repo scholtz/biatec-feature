@@ -145,7 +145,11 @@ pub async fn cancel(
     // One for an environment that the caller cannot see is answered like one that is not there.
     let seen =
         |change: &Change| super::flags::scope(change).is_none_or(|e| principal.sees(&project, e));
-    let waiting = waiting.filter(|(_, changes)| changes.iter().flatten().all(seen));
+    let waiting = waiting.filter(|(_, changes)| match changes {
+        Some(changes) => changes.iter().all(seen),
+        // It may be for any environment.
+        None => principal.environments_of(&project).is_none(),
+    });
     let (series, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     // As for scheduling it: the role in the environments that it changes. What cannot be read
     // can change any of them, so it needs the role in the whole project.

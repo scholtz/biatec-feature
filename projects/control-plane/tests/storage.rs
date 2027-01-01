@@ -1974,15 +1974,14 @@ async fn replicas_take_different_schedules() {
 
     let mut one = db.begin().await.unwrap();
     assert_eq!(one.next_due().await.unwrap().unwrap().project, "a");
-    let taken = one.due_schedule("a").await.unwrap().unwrap().id;
+    let taken = one.next_due().await.unwrap().unwrap().id;
+    let other = if taken == first { second } else { first };
+    assert_eq!(one.due_schedule("a", taken).await.unwrap().unwrap().id, taken);
     let mut two = db.begin().await.unwrap();
     // Not the one that the other replica has, and not the one that is not due.
-    let other = two.due_schedule("a").await.unwrap().unwrap().id;
-    assert_ne!(taken, other);
-    assert!([first, second].contains(&taken) && [first, second].contains(&other));
-    let mut three = db.begin().await.unwrap();
-    assert!(three.due_schedule("a").await.unwrap().is_none());
-    three.rollback().await.unwrap();
+    assert!(two.due_schedule("a", taken).await.unwrap().is_none());
+    assert!(two.due_schedule("a", later).await.unwrap().is_none());
+    assert_eq!(two.due_schedule("a", other).await.unwrap().unwrap().id, other);
     two.rollback().await.unwrap();
 
     assert!(one.settle_schedule(taken, "applied", None).await.unwrap());

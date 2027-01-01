@@ -6541,7 +6541,10 @@ async fn later_steps_wait_for_a_step_that_is_held_back() {
         .user(&admin, "nils", "editor", json!({"project": "shop", "environment": "development"}))
         .await;
     let path = format!("/projects/shop/schedules/{}", ids[0]);
-    test.fails(&narrow, "DELETE", &path, json!({}), "forbidden").await;
+    // It may be for an environment that they cannot see, so they are told it is not there.
+    test.fails(&narrow, "DELETE", &path, json!({}), "conflict").await;
+    let reader = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
+    test.fails(&reader, "DELETE", &path, json!({}), "forbidden").await;
     test.ok(&admin, "DELETE", &path, json!({})).await;
     assert!(test.schedules(&admin).await.iter().all(|s| s["status"] == "cancelled"));
 }

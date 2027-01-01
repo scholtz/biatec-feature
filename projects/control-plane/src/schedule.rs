@@ -67,10 +67,8 @@ impl Scheduler {
     async fn apply(&self, mut tx: Box<dyn Transaction>, next: &NextDue) -> Result<()> {
         let project = next.project.as_str();
         lock_project(&mut *tx, project).await?;
-        // Another replica may have been first.
-        // Or it was held back meanwhile, and what is due now is another one: that one is
-        // taken in the next round, so that a failure is never recorded for the wrong one.
-        let Some(due) = tx.due_schedule(project).await?.filter(|due| due.id == next.id) else {
+        // Another replica may have been first, or it was held back meanwhile.
+        let Some(due) = tx.due_schedule(project, next.id).await? else {
             return tx.rollback().await.map_err(Into::into);
         };
         let approval = if due.approved { Approval::Given } else { Approval::Missing };

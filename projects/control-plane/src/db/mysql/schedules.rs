@@ -45,18 +45,18 @@ impl Schedules for Session {
         Ok(row.fetch_optional(&mut *self.0).await?)
     }
 
-    async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>> {
+    async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>> {
         let row = sqlx::query_as(
             "select id, project, title, changes, series, approved, author_id, person, author
              from scheduled_changes s
-             where project = ? and status = 'waiting' and due_at <= now(6)
+             where project = ? and id = ? and status = 'waiting' and due_at <= now(6)
                  and (retry_at is null or retry_at <= now(6))
                  and not exists (select 1 from scheduled_changes e
                      where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
                          and e.retry_at > now(6))
-             order by due_at, id limit 1 for update skip locked",
+             for update skip locked",
         );
-        Ok(row.bind(project).fetch_optional(&mut *self.0).await?)
+        Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)
     }
 
     async fn settle_schedule(

@@ -17,8 +17,9 @@ pub trait Schedules: Send {
     /// nothing: take the lock of its project before `due_schedule`, as everything else does.
     async fn next_due(&mut self) -> Result<Option<NextDue>>;
 
-    /// The one of the project that has waited longest, when its time has come. Locks it.
-    async fn due_schedule(&mut self, project: &str) -> Result<Option<DueSchedule>>;
+    /// This one of the project, when its time has come and it is not held back. Locks it, and is
+    /// nothing when another holds it. No other row is read, so no other one can make it fail.
+    async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>>;
 
     /// `applied`, `failed` or `cancelled`. Only what is waiting changes: false when it does not.
     async fn settle_schedule(
