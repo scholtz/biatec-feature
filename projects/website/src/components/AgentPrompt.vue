@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { Bot } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useSite } from '../i18n';
 import type { TextKey } from '../i18n';
 import { guides } from '../pages';
-import { site } from '../site';
+import { onStage, site, stageSite } from '../site';
 import CopyBox from './CopyBox.vue';
 
 const props = defineProps<{ path: string }>();
 const { t, link } = useSite();
 const assistants = '/docs/assistants';
+// The stage website sends the agent to its own pages. Known only in the browser.
+const base = ref(site);
+onMounted(() => { if (onStage()) base.value = stageSite; });
 // What to do, and then what every agent should know, with the address of this page.
 const prompt = computed(() => [
   t(guides[props.path].prompt),
   t('docs.prompt.common' as TextKey)
-    .replace('{url}', site + link(props.path))
-    .replace('{assistants}', site + link(assistants)),
+    .replace('{url}', base.value + link(props.path))
+    .replace('{assistants}', base.value + link(assistants)),
 ].join('\n\n'));
 </script>
 
