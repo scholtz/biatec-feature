@@ -264,7 +264,7 @@ pub async fn audit(tx: &mut dyn AuditLog, entry: AuditEntry<'_>) -> Result<()> {
     // What a schedule does has entries of its own, and must be settled whatever the limit.
     let free = [
         "disable", "stop", "archive", "delete", "revoke", "approve", "reject", "apply", "fail",
-        "cancel", "delay",
+        "cancel", "delay", "pause",
     ];
     let quota = match free.contains(&verb) {
         true => None,

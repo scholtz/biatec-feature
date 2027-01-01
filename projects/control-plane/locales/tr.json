@@ -67,6 +67,7 @@
   "ScheduleInPast": "zaman gelecekte olmalı",
   "ScheduleTooFar": "zaman bir yıl içinde olmalı",
   "ScheduleNotWaiting": "bu değişiklik artık beklemiyor",
+  "ScheduleNotPaused": "bu değişiklik duraklatılmış değil",
   "RolloutSteps": "kademeli yayının bir başlığı ve 1 ile {max} arasında adımı olur",
   "RolloutBase": "kademeli yayın başlamadan önce '{flag}' bayrağı bu ortamda bölünme olmadan tek bir varyant sunmalı",
   "RolloutVariant": "bayrakta '{variant}' varyantı yok",

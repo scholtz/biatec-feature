@@ -128,20 +128,20 @@ pub async fn schedule(
     Ok(created(json!({ "id": id })))
 }
 
-/// Whoever may schedule it may cancel it. The rest of a rollout is cancelled with its step.
-pub async fn cancel(
-    State(app): State<App>,
-    principal: Principal,
-    Path((project, id)): Path<(String, Uuid)>,
-) -> Result<StatusCode> {
-    principal.require_view(&project)?;
-    let mut tx = app.db.begin().await?;
-    lock_project(&mut *tx, &project).await?;
-    let waiting = tx.waiting_schedule(&project, id).await?;
+/// Whoever may schedule it may cancel, pause and resume it: this checks that, and returns the
+/// series of the change.
+async fn managed(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+) -> Result<Option<Uuid>> {
+    lock_project(tx, project).await?;
+    let waiting = tx.waiting_schedule(project, id).await?;
     // One for an environment that the caller cannot see is answered like one that is not there,
     // and the list shows the same ones.
-    let waiting = waiting
-        .filter(|waiting| super::reaches(&principal, &project, &waiting.changes.to_string()));
+    let waiting =
+        waiting.filter(|waiting| super::reaches(principal, project, &waiting.changes.to_string()));
     let waiting = waiting.map(|waiting| {
         let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
         (waiting.series, changes)
@@ -154,9 +154,23 @@ pub async fn cancel(
         None => vec![None],
     };
     for environment in scopes {
-        principal.require(Role::Editor, Some(&project), environment)?;
-        principal.recheck(&mut *tx, Role::Editor, Some(&project), environment).await?;
+        principal.require(Role::Editor, Some(project), environment)?;
+        principal.recheck(tx, Role::Editor, Some(project), environment).await?;
     }
+    Ok(series)
+}
+
+/// The rest of a rollout is cancelled with its step.
+pub async fn cancel(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    let series = managed(&mut *tx, &principal, &project, id).await?;
+    // What is paused is cancelled like what waits.
+    tx.set_paused(&project, id, series, false).await?;
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
     if let Some(series) = series {
         tx.stop_series(series, id, "a step of the rollout was cancelled").await?;
@@ -164,6 +178,50 @@ pub async fn cancel(
     let entry = AuditEntry {
         actor: &principal.name,
         action: "schedule.cancel",
+        project: Some(&project),
+        target: &id.to_string(),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Nothing of it is applied until it is resumed. A step of a rollout pauses the rest of it.
+pub async fn pause(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    set_paused(app, principal, project, id, true).await
+}
+
+/// A step whose time has passed is applied at once, and the later ones keep their distance.
+pub async fn resume(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    set_paused(app, principal, project, id, false).await
+}
+
+async fn set_paused(
+    app: App,
+    principal: Principal,
+    project: String,
+    id: Uuid,
+    paused: bool,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    let series = managed(&mut *tx, &principal, &project, id).await?;
+    if tx.set_paused(&project, id, series, paused).await? == 0 {
+        let message = if paused { Message::ScheduleNotWaiting } else { Message::ScheduleNotPaused };
+        return Err(Error::Conflict(message));
+    }
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: if paused { "schedule.pause" } else { "schedule.resume" },
         project: Some(&project),
         target: &id.to_string(),
         ..Default::default()

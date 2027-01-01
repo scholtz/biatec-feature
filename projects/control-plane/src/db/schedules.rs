@@ -48,7 +48,18 @@ pub trait Schedules: Send {
     async fn delay_series(&mut self, series: Uuid, but: Uuid, seconds: i64) -> Result<u64>;
 
     /// The series of a schedule that waits, `None` when it does not wait or is not in this project.
+    /// One that has not been applied, failed or been cancelled: waiting, or paused. Locks it.
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>>;
+
+    /// Pauses this one and the steps of its series that wait, or lets them wait again, and
+    /// returns how many. A pause forgets the attempts that did not work.
+    async fn set_paused(
+        &mut self,
+        project: &str,
+        id: Uuid,
+        series: Option<Uuid>,
+        paused: bool,
+    ) -> Result<u64>;
 }
 
 pub struct NewSchedule<'a> {

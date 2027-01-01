@@ -131,7 +131,7 @@ export interface Schedule {
   series: string | null;
   approved: boolean;
   author: string;
-  status: 'waiting' | 'applied' | 'failed' | 'cancelled';
+  status: 'waiting' | 'paused' | 'applied' | 'failed' | 'cancelled';
   /** Why it failed or stopped, in English. */
   outcome: string | null;
   created_at: string;

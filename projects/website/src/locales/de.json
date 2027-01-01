@@ -625,7 +625,7 @@
     "1. Bearbeiten Sie ein Flag wie gewohnt und wählen Sie **Später anwenden…** statt zu veröffentlichen.",
     "1. Geben Sie die Zeit ein und wählen Sie **Planen**. Der Server wendet die Änderung zu dieser Zeit an, wenn niemand das Flag inzwischen geändert hat.",
     "1. Wo die Umgebung eine Genehmigung verlangt, genehmigt sie zuerst eine zweite Person, und danach wird sie zu ihrer Zeit angewendet.",
-    "Unter **Zeitpläne** sehen Sie, was wartet, und **Abbrechen** entfernt es. Kann eine Änderung aus einem vorübergehenden Grund nicht angewendet werden, versucht es der Server etwa einen Tag lang erneut, und andere Änderungen warten nicht darauf.",
+    "Unter **Zeitpläne** sehen Sie, was wartet, und **Abbrechen** entfernt es. Kann eine Änderung aus einem vorübergehenden Grund nicht angewendet werden, versucht es der Server etwa einen Tag lang erneut, und andere Änderungen warten nicht darauf. Mit **Anhalten** halten Sie eine Änderung oder einen ganzen Rollout vorübergehend an, mit **Fortsetzen** geht es weiter: Ein Schritt, dessen Zeit vorbei ist, wird sofort angewendet.",
     "## {#rollout} Eine Variante schrittweise ausrollen",
     "Nutzen Sie unter **Zeitpläne** **Eine Variante schrittweise ausrollen**. Wählen Sie Flag, Umgebung und Variante und geben Sie für jeden Schritt eine Zeit und einen Anteil ein. Wählen Sie dann **Rollout planen**.",
     "- Das Flag muss in der Umgebung jetzt eine Variante liefern.",

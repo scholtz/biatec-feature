@@ -67,6 +67,7 @@
   "ScheduleInPast": "czas musi być w przyszłości",
   "ScheduleTooFar": "czas musi mieścić się w ciągu roku",
   "ScheduleNotWaiting": "ta zmiana już nie czeka",
+  "ScheduleNotPaused": "ta zmiana nie jest wstrzymana",
   "RolloutSteps": "stopniowe włączanie ma tytuł i od 1 do {max} kroków",
   "RolloutBase": "flaga '{flag}' musi w tym środowisku zwracać jeden wariant, bez podziału, zanim zacznie się stopniowe włączanie",
   "RolloutVariant": "flaga nie ma wariantu '{variant}'",

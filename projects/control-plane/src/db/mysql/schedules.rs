@@ -142,8 +142,30 @@ impl Schedules for Session {
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
             "select series, changes from scheduled_changes
-             where project = ? and id = ? and status = 'waiting' for update",
+             where project = ? and id = ? and status in ('waiting', 'paused') for update",
         );
         Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn set_paused(
+        &mut self,
+        project: &str,
+        id: Uuid,
+        series: Option<Uuid>,
+        paused: bool,
+    ) -> Result<u64> {
+        let (to, from) = if paused { ("paused", "waiting") } else { ("waiting", "paused") };
+        let done = sqlx::query(
+            "update scheduled_changes set status = ?, retry_at = null, attempts = 0
+             where project = ? and (id = ? or series = ?) and status = ?",
+        )
+        .bind(to)
+        .bind(project)
+        .bind(id)
+        .bind(series)
+        .bind(from)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(done.rows_affected())
     }
 }

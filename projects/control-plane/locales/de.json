@@ -67,6 +67,7 @@
   "ScheduleInPast": "die Zeit muss in der Zukunft liegen",
   "ScheduleTooFar": "die Zeit muss innerhalb eines Jahres liegen",
   "ScheduleNotWaiting": "diese Änderung wartet nicht mehr",
+  "ScheduleNotPaused": "diese Änderung ist nicht angehalten",
   "RolloutSteps": "ein Rollout hat einen Titel und 1 bis {max} Schritte",
   "RolloutBase": "Flag '{flag}' muss in dieser Umgebung eine Variante ohne Aufteilung liefern, bevor ein Rollout beginnt",
   "RolloutVariant": "das Flag hat keine Variante '{variant}'",

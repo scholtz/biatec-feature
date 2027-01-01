@@ -625,7 +625,7 @@
     "1. Modifichi un flag come al solito e scelga **Applica più tardi…** invece di pubblicare.",
     "1. Inserisca l'ora e scelga **Pianifica**. Il server applica la modifica a quell'ora, se nel frattempo nessuno ha cambiato il flag.",
     "1. Dove l'ambiente richiede approvazione, prima la approva una seconda persona e poi viene applicata a suo tempo.",
-    "Sotto **Pianificazioni** vede ciò che attende, e **Annulla** lo toglie. Se una modifica non può essere applicata per un motivo temporaneo, il server riprova per circa un giorno e le altre modifiche non la aspettano.",
+    "Sotto **Pianificazioni** vede ciò che attende, e **Annulla** lo toglie. Se una modifica non può essere applicata per un motivo temporaneo, il server riprova per circa un giorno e le altre modifiche non la aspettano. **Metti in pausa** sospende per un po’ una modifica, o un intero rilascio, e **Riprendi** lo continua: un passo il cui orario è passato viene applicato subito.",
     "## {#rollout} Rilasciare una variante per passi",
     "Sotto **Pianificazioni** usi **Rilascia una variante per passi**. Scelga il flag, l'ambiente e la variante, e inserisca un'ora e una quota per ogni passo. Poi scelga **Pianifica il rilascio**.",
     "- Il flag deve servire ora una sola variante nell'ambiente.",

@@ -174,6 +174,7 @@ messages! {
     ScheduleInPast,
     ScheduleTooFar,
     ScheduleNotWaiting,
+    ScheduleNotPaused,
     RolloutSteps { max },
     RolloutBase { flag },
     RolloutVariant { variant },

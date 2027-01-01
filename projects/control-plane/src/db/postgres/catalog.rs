@@ -256,11 +256,11 @@ impl Catalog for Postgres {
                          (select min(e.retry_at) from scheduled_changes e
                           where e.series = t.series and e.status = 'waiting'
                               and e.due_at < t.due_at and e.retry_at > now()) end) as retry_at
-             from (select *, row_number() over (partition by status = 'waiting'
+             from (select *, row_number() over (partition by status in ('waiting', 'paused')
                        order by resolved_at desc nulls last, due_at) as n
                    from scheduled_changes where project = $1) t
-             where status = 'waiting' or n <= 50
-             order by status = 'waiting' desc, case when status = 'waiting' then due_at end,
+             where status in ('waiting', 'paused') or n <= 50
+             order by status in ('waiting', 'paused') desc, case when status in ('waiting', 'paused') then due_at end,
                  resolved_at desc nulls last",
         );
         Ok(rows.bind(project).fetch_all(&self.pool).await?)

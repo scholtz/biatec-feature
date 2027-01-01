@@ -263,11 +263,11 @@ impl Catalog for MySql {
                          (select min(e.retry_at) from scheduled_changes e
                           where e.series = t.series and e.status = 'waiting'
                               and e.due_at < t.due_at and e.retry_at > now(6)) end) as retry_at
-             from (select *, row_number() over (partition by status = 'waiting'
+             from (select *, row_number() over (partition by status in ('waiting', 'paused')
                        order by resolved_at desc, due_at) as n
                    from scheduled_changes where project = ?) t
-             where status = 'waiting' or n <= 50
-             order by status = 'waiting' desc, if(status = 'waiting', due_at, null),
+             where status in ('waiting', 'paused') or n <= 50
+             order by status in ('waiting', 'paused') desc, if(status in ('waiting', 'paused'), due_at, null),
                  resolved_at desc",
         );
         Ok(rows.bind(project).fetch_all(&self.pool).await?)

@@ -246,11 +246,11 @@ impl Catalog for SqlServer {
                          (select min(e.retry_at) from scheduled_changes e
                           where e.series = t.series and e.status = 'waiting'
                               and e.due_at < t.due_at and e.retry_at > sysutcdatetime()) end) as retry_at
-             from (select *, row_number() over (partition by iif(status = 'waiting', 0, 1)
+             from (select *, row_number() over (partition by iif(status in ('waiting', 'paused'), 0, 1)
                        order by resolved_at desc, due_at) as n
                    from scheduled_changes where project = @P1) t
-             where status = 'waiting' or n <= 50
-             order by iif(status = 'waiting', 0, 1), iif(status = 'waiting', due_at, null),
+             where status in ('waiting', 'paused') or n <= 50
+             order by iif(status in ('waiting', 'paused'), 0, 1), iif(status in ('waiting', 'paused'), due_at, null),
                  resolved_at desc");
         rows.bind(project).all(&mut self.connection().await?).await
     }

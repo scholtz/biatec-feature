@@ -6602,6 +6602,47 @@ async fn a_late_rollout_keeps_the_time_between_its_steps() {
 }
 
 #[tokio::test]
+async fn a_paused_rollout_waits_until_it_is_resumed() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let ids = rollout_of_three(&test, &admin).await;
+    let all: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let path = |id: &str, what: &str| format!("/projects/shop/schedules/{id}/{what}");
+    let states = async || {
+        let all = test.schedules(&admin).await;
+        let state = |id| all.iter().find(|s| s["id"] == id).unwrap()["status"].clone();
+        ids.iter().map(|id| state(id.as_str())).collect::<Vec<_>>()
+    };
+    let reader = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
+    test.fails(&reader, "POST", &path(&ids[0], "pause"), json!({}), "forbidden").await;
+    test.fails(&admin, "POST", &path(&ids[0], "resume"), json!({}), "conflict").await;
+
+    // One step of a rollout pauses all that wait, and none of them is applied at its time.
+    test.ok(&admin, "POST", &path(&ids[1], "pause"), json!({})).await;
+    assert_eq!(states().await, ["paused", "paused", "paused"]);
+    test.make_due(&all).await;
+    assert!(!scheduler.apply_one().await.unwrap());
+    test.fails(&admin, "POST", &path(&ids[0], "pause"), json!({}), "conflict").await;
+
+    test.ok(&admin, "POST", &path(&ids[2], "resume"), json!({})).await;
+    assert_eq!(states().await, ["waiting", "waiting", "waiting"]);
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(states().await[0], "applied");
+
+    // What is paused can be cancelled, and what is done stays as it is.
+    test.ok(&admin, "POST", &path(&ids[1], "pause"), json!({})).await;
+    assert_eq!(states().await, ["applied", "paused", "paused"]);
+    test.fails(&admin, "POST", &path(&ids[0], "resume"), json!({}), "conflict").await;
+    test.ok(&admin, "DELETE", &format!("/projects/shop/schedules/{}", ids[2]), json!({})).await;
+    assert_eq!(states().await, ["applied", "cancelled", "cancelled"]);
+    let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
+    for action in ["schedule.pause", "schedule.resume"] {
+        assert!(log.as_array().unwrap().iter().any(|e| e["action"] == action), "{log}");
+    }
+}
+
+#[tokio::test]
 async fn cancelling_a_step_cancels_the_rest_of_its_rollout() {
     let (test, admin) = Test::new().await;
     test.shop(&admin).await;
