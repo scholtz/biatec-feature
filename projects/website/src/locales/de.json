@@ -632,7 +632,7 @@
     "- Jeder Schritt erhöht den Anteil der neuen Variante. Einheiten, die sie haben, behalten sie.",
     "- Ändert jemand das Flag von Hand, hält der Rollout an und spätere Schritte laufen nicht.",
     "- Wo eine Genehmigung nötig ist, genehmigt eine zweite Person alle Schritte gemeinsam.",
-    "- Ein verspäteter Schritt, etwa nach einem Ausfall oder einer späten Freigabe, verschiebt die folgenden Schritte um dieselbe Zeit, sodass der Abstand erhalten bleibt.",
+    "- Ein um mehr als eine Minute verspäteter Schritt, etwa nach einem Ausfall oder einer späten Freigabe, verschiebt die folgenden Schritte um dieselbe Zeit, sodass der Abstand erhalten bleibt.",
     "## {#limits} Was er nicht tut",
     "Ein Rollout richtet sich nur nach der Zeit. Er sieht keine Metriken an, beobachten Sie also die Ergebnisse Ihres Experiments und brechen Sie ihn bei Bedarf ab."
   ],

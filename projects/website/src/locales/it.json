@@ -632,7 +632,7 @@
     "- Ogni passo aumenta la quota della nuova variante. Le unità che l'hanno la mantengono.",
     "- Se qualcuno cambia il flag a mano, il rilascio si ferma e i passi successivi non vengono eseguiti.",
     "- Dove serve l'approvazione, una seconda persona approva tutti i passi insieme.",
-    "- Un passo in ritardo, per esempio dopo un’interruzione o un’approvazione tardiva, sposta di altrettanto i passi successivi, così l’intervallo tra loro resta.",
+    "- Un passo in ritardo di oltre un minuto, per esempio dopo un’interruzione o un’approvazione tardiva, sposta di altrettanto i passi successivi, così l’intervallo tra loro resta.",
     "## {#limits} Cosa non fa",
     "Un rilascio graduale segue solo il tempo. Non guarda le metriche: tenga d'occhio i risultati dell'esperimento e lo annulli se serve."
   ],

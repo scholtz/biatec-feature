@@ -632,7 +632,7 @@
     "- Setiap langkah menaikkan bagian varian baru. Unit yang sudah memilikinya tetap memilikinya.",
     "- Jika seseorang mengubah flag secara manual, rollout berhenti dan langkah berikutnya tidak berjalan.",
     "- Jika perlu persetujuan, orang kedua menyetujui semua langkah sekaligus.",
-    "- Langkah yang terlambat, misalnya setelah gangguan atau persetujuan yang terlambat, menggeser langkah berikutnya sebanyak itu juga, sehingga jarak antarlangkah tetap.",
+    "- Langkah yang terlambat lebih dari satu menit, misalnya setelah gangguan atau persetujuan yang terlambat, menggeser langkah berikutnya sebanyak itu juga, sehingga jarak antarlangkah tetap.",
     "## {#limits} Yang tidak dilakukannya",
     "Rollout hanya berjalan menurut waktu. Ia tidak melihat metrik, jadi pantau hasil eksperimen Anda dan batalkan bila perlu."
   ],

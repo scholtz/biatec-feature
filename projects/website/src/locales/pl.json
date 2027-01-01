@@ -632,7 +632,7 @@
     "- Każdy krok zwiększa udział nowego wariantu. Jednostki, które go mają, zachowują go.",
     "- Jeśli ktoś zmieni flagę ręcznie, proces się zatrzyma i kolejne kroki nie zostaną wykonane.",
     "- Tam, gdzie potrzebna jest akceptacja, druga osoba akceptuje wszystkie kroki razem.",
-    "- Spóźniony krok, na przykład po awarii lub późnym zatwierdzeniu, przesuwa o tyle samo kolejne kroki, więc odstęp między nimi zostaje zachowany.",
+    "- Krok spóźniony o ponad minutę, na przykład po awarii lub późnym zatwierdzeniu, przesuwa o tyle samo kolejne kroki, więc odstęp między nimi zostaje zachowany.",
     "## {#limits} Czego nie robi",
     "Proces kieruje się tylko czasem. Nie patrzy na metryki, więc obserwuj wyniki eksperymentu i w razie potrzeby anuluj go."
   ],

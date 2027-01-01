@@ -632,7 +632,7 @@
     "- Her adım yeni varyantın payını artırır. Onu alan birimler onu korur.",
     "- Biri bayrağı elle değiştirirse yayın durur ve sonraki adımlar çalışmaz.",
     "- Onay gereken yerde ikinci bir kişi tüm adımları birlikte onaylar.",
-    "- Geciken bir adım, örneğin bir kesintiden veya geç gelen bir onaydan sonra, sonraki adımları da aynı süre kadar erteler; böylece aralarındaki süre korunur.",
+    "- Bir dakikadan fazla geciken bir adım, örneğin bir kesintiden veya geç gelen bir onaydan sonra, sonraki adımları da aynı süre kadar erteler; böylece aralarındaki süre korunur.",
     "## {#limits} Yapmadıkları",
     "Yayın yalnızca zamana göre ilerler. Metriklere bakmaz; bu yüzden deney sonuçlarınızı izleyin ve gerekirse iptal edin."
   ],

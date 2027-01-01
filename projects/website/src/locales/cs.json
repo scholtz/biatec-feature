@@ -632,7 +632,7 @@
     "- Každý krok zvýší podíl nové varianty. Jednotky, které ji mají, si ji ponechají.",
     "- Pokud někdo příznak změní ručně, postup se zastaví a další kroky se neprovedou.",
     "- Kde je potřeba schválení, druhá osoba schválí všechny kroky společně.",
-    "- Opožděný krok, například po výpadku nebo pozdním schválení, posune o stejnou dobu i další kroky, takže odstup mezi nimi zůstane.",
+    "- Krok opožděný o více než minutu, například po výpadku nebo pozdním schválení, posune o stejnou dobu i další kroky, takže odstup mezi nimi zůstane.",
     "## {#limits} Co nedělá",
     "Postup se řídí jen časem. Nesleduje metriky, proto sledujte výsledky experimentu a v případě potřeby ho zrušte."
   ],

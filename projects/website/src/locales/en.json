@@ -617,7 +617,7 @@
     "- Each step raises the share of the new variant. Units that have it keep it.",
     "- If somebody changes the flag by hand, the rollout stops, and later steps do not run.",
     "- Where approval is needed, a second person approves all steps together.",
-    "- A step that is late, for example after an outage or a late approval, moves the later steps by as much, so the time between them stays.",
+    "- A step that is more than a minute late, for example after an outage or a late approval, moves the later steps by as much, so the time between them stays.",
     "## {#limits} What it does not do",
     "A rollout goes by time only. It does not look at metrics, so watch your experiment results and cancel it when needed."
   ],

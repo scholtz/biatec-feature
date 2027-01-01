@@ -632,7 +632,7 @@
     "- Chaque étape augmente la part de la nouvelle variante. Les unités qui l'ont la gardent.",
     "- Si quelqu'un modifie le drapeau à la main, le déploiement s'arrête et les étapes suivantes ne s'exécutent pas.",
     "- Là où une approbation est nécessaire, une seconde personne approuve toutes les étapes ensemble.",
-    "- Une étape en retard, par exemple après une panne ou une approbation tardive, décale d’autant les étapes suivantes : l’intervalle entre elles est conservé.",
+    "- Une étape en retard de plus d’une minute, par exemple après une panne ou une approbation tardive, décale d’autant les étapes suivantes : l’intervalle entre elles est conservé.",
     "## {#limits} Ce qu'il ne fait pas",
     "Un déploiement progressif suit seulement l'heure. Il ne regarde pas les métriques : surveillez les résultats de votre expérience et annulez-le au besoin."
   ],

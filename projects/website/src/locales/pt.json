@@ -632,7 +632,7 @@
     "- Cada passo aumenta a parcela da nova variante. As unidades que a têm mantêm-na.",
     "- Se alguém mudar a flag à mão, o lançamento para e os passos seguintes não correm.",
     "- Onde é preciso aprovação, uma segunda pessoa aprova todos os passos em conjunto.",
-    "- Um passo atrasado, por exemplo após uma interrupção ou uma aprovação tardia, adia os passos seguintes na mesma medida, mantendo o intervalo entre eles.",
+    "- Um passo atrasado mais de um minuto, por exemplo após uma interrupção ou uma aprovação tardia, adia os passos seguintes na mesma medida, mantendo o intervalo entre eles.",
     "## {#limits} O que não faz",
     "Um lançamento gradual segue apenas o tempo. Não olha para métricas; acompanhe os resultados da experiência e cancele-o se for preciso."
   ],
