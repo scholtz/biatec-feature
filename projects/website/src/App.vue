@@ -16,7 +16,10 @@ const app = ref(service.app);
 onMounted(() => { if (onStage()) app.value = stageApp; });
 // On a narrow screen the links are a popover, which works before this script has loaded.
 const menu = ref<HTMLElement>();
-const closeMenu = () => menu.value?.hidePopover?.();
+function closeMenu() {
+  menu.value?.querySelector('details')?.removeAttribute('open');
+  menu.value?.hidePopover?.();
+}
 // A wider window shows the links in the header, and a link of the same page keeps the page.
 let wide: MediaQueryList | undefined;
 onMounted(() => { wide = matchMedia('(min-width: 1100px)'); wide.addEventListener('change', closeMenu); });
@@ -76,21 +79,24 @@ nav > a.signin::after { display: none; }
 nav > a.signin:hover { color: var(--deep); filter: brightness(1.08); }
 nav > a:hover, nav > a[aria-current] { color: #fff; }
 nav > a:is(:hover, [aria-current])::after { scale: 1; }
-@media (max-width: 1099px) {
-  header .wrap { flex-wrap: nowrap; }
-  .brand img { max-width: 100%; height: auto; }
-  .toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: #fff; background: none; border: 1px solid var(--deep-line); border-radius: 8px; cursor: pointer; }
-  .toggle .close, header:has(nav:popover-open) .toggle .open { display: none; }
-  header:has(nav:popover-open) .toggle .close { display: block; }
-  header:has(nav:popover-open) .toggle { background: #ffffff14; }
-  /* Below the header: 44px of the logo and 12px above and below it. It scrolls with the page. */
-  nav:popover-open { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; position: absolute; inset: 68px 0 auto; width: 100%; max-height: calc(100dvh - 68px); overflow-y: auto; padding: 8px 20px 20px; background: var(--deep); color: #fff; border-block-start: 1px solid var(--deep-line); box-shadow: 0 24px 40px #0007; }
-  nav:not(:popover-open) { display: none; }
-  nav > a { flex: none; padding: 13px 4px; font-size: 1.05rem; border-bottom: 1px solid var(--deep-line); }
-  nav > a::after { display: none; }
-  nav > a[aria-current] { color: var(--tint); font-weight: 600; }
-  nav > a.signin { margin-block: 16px 12px; padding: 12px 16px; border: 0; text-align: center; }
-  nav > a.signin[aria-current] { color: var(--deep); }
+/* A browser without popovers keeps the links in the header, where they wrap. */
+@supports selector(:popover-open) {
+  @media (max-width: 1099px) {
+    header .wrap { flex-wrap: nowrap; }
+    .brand img { max-width: 100%; height: auto; }
+    .toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: #fff; background: none; border: 1px solid var(--deep-line); border-radius: 8px; cursor: pointer; }
+    .toggle .close, header:has(nav:popover-open) .toggle .open { display: none; }
+    header:has(nav:popover-open) .toggle .close { display: block; }
+    header:has(nav:popover-open) .toggle { background: #ffffff14; }
+    /* Below the header: 44px of the logo and 12px above and below it. It scrolls with the page. */
+    nav:popover-open { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; position: absolute; inset: 68px 0 auto; width: 100%; max-height: calc(100dvh - 68px); overflow-y: auto; padding: 8px 20px 20px; background: var(--deep); color: #fff; border-block-start: 1px solid var(--deep-line); box-shadow: 0 24px 40px #0007; }
+    nav:not(:popover-open) { display: none; }
+    nav > a { flex: none; padding: 13px 4px; font-size: 1.05rem; border-bottom: 1px solid var(--deep-line); }
+    nav > a::after { display: none; }
+    nav > a[aria-current] { color: var(--tint); font-weight: 600; }
+    nav > a.signin { margin-block: 16px 12px; padding: 12px 16px; border: 0; text-align: center; }
+    nav > a.signin[aria-current] { color: var(--deep); }
+  }
 }
 @media (max-width: 1099px) and (prefers-reduced-motion: no-preference) {
   nav:popover-open { animation: drop 0.18s ease-out; }

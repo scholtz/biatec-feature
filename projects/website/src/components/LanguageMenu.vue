@@ -12,6 +12,8 @@ function close(event: Event) {
   if (!menu.value?.open) return;
   if (event instanceof KeyboardEvent) {
     if (event.key !== 'Escape') return;
+    // Only the languages close, not also the collapsed menu around them.
+    event.preventDefault();
     menu.value.querySelector('summary')!.focus();
   } else if (menu.value.contains(event.target as Node)) return;
   menu.value.open = false;
