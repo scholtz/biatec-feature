@@ -3,14 +3,16 @@ import { CalendarClock } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { ApiError, get, request } from '../api';
 import type { Flag, FlagSummary, Schedule } from '../api';
-import { attempt, can, environmentsOf, notify } from '../state';
-import { t, time } from '../i18n';
+import { attempt, can, environmentsOf, notify, state } from '../state';
+import { number, t, time } from '../i18n';
+import { environments, groups, scopes, unfinished } from '../schedules';
+import type { Group } from '../schedules';
 
 const props = defineProps<{ project: string }>();
 const schedules = ref<Schedule[] | null>(null);
 const flags = ref<FlagSummary[]>([]);
-const waiting = computed(() => schedules.value?.filter((s) => s.status === 'waiting') ?? []);
-const done = computed(() => schedules.value?.filter((s) => s.status !== 'waiting') ?? []);
+const waiting = computed(() => groups(schedules.value ?? []));
+const done = computed(() => schedules.value?.filter((s) => !unfinished(s)) ?? []);
 
 const flag = ref('');
 const environment = ref('');
@@ -57,11 +59,26 @@ async function plan() {
   busy.value = false;
 }
 
-async function cancel(s: Schedule) {
-  await attempt(() => request('DELETE', `/projects/${props.project}/schedules/${s.id}`), t('schedules.cancelled'));
+// A role can be limited to environments: it is needed in each that the change is about.
+function may(role: 'editor' | 'approver', group: Group) {
+  return scopes(group.steps[0]).every((e) => can(role, props.project, e));
+}
+// As for approving: an approved change is resumed by an approver who is not its author.
+const mayResume = (group: Group) => {
+  const { approved, person } = group.steps[0];
+  return !approved || (person !== state.me?.id && may('approver', group));
+};
+async function act(group: Group, method: string, action: string, done: string) {
+  // The last step: the earlier ones may have run since the list was loaded.
+  const { id } = group.steps[group.steps.length - 1];
+  await attempt(() => request(method, `/projects/${props.project}/schedules/${id}${action}`), done);
   await attempt(load);
 }
-const environmentName = (c: Schedule['changes'][number]) => ('environment' in c ? c.environment : '');
+const pause = (group: Group) => act(group, 'POST', '/pause', t('schedules.pausedNotice'));
+const resume = (group: Group) => act(group, 'POST', '/resume', t('schedules.resumedNotice'));
+async function cancel(group: Group) {
+  if (confirm(t('schedules.confirmCancel', { title: group.title }))) await act(group, 'DELETE', '', t('schedules.cancelled'));
+}
 </script>
 
 <template>
@@ -69,13 +86,31 @@ const environmentName = (c: Schedule['changes'][number]) => ('environment' in c 
   <div v-if="waiting.length" class="panel scroll">
     <table>
       <thead><tr><th>{{ t('schedules.change') }}</th><th>{{ t('schedules.due') }}</th><th>{{ t('requests.author') }}</th><th></th></tr></thead>
-      <tbody>
-        <tr v-for="s in waiting" :key="s.id">
-          <td>{{ s.title }} <span class="hint">{{ s.changes.map(environmentName).filter(Boolean).join(', ') }}</span></td>
-          <td>{{ time(s.due_at) }} <span v-if="s.retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
-          <td>{{ s.author }}</td>
-          <td><button v-if="can('editor', project)" @click="cancel(s)">{{ t('schedules.cancel') }}</button></td>
+      <tbody v-for="g in waiting" :key="g.key">
+        <tr>
+          <td>
+            <strong>{{ g.title }}</strong> <span class="hint">{{ environments(g.steps[0]).join(', ') }}</span>
+            <span v-if="g.paused" class="tag warn">{{ t('scheduleStatus.paused') }}</span>
+            <div v-if="g.share !== null" class="hint">{{ t('schedules.progress', { percent: number(g.share), steps: number(g.steps.length) }) }}</div>
+          </td>
+          <td><template v-if="!g.steps[0].series">{{ time(g.steps[0].due_at) }} <span v-if="g.steps[0].retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(g.steps[0].retry_at) }) }}</span></template></td>
+          <td>{{ g.steps[0].author }}</td>
+          <td>
+            <div v-if="may('editor', g)" class="row">
+              <button v-if="g.paused && mayResume(g)" @click="resume(g)">{{ t('schedules.resume') }}</button>
+              <button v-if="!g.paused" @click="pause(g)">{{ t('schedules.pause') }}</button>
+              <button @click="cancel(g)">{{ t('schedules.cancel') }}</button>
+            </div>
+          </td>
         </tr>
+        <template v-if="g.steps[0].series">
+          <tr v-for="s in g.steps" :key="s.id">
+            <td class="hint">{{ s.title }}</td>
+            <td>{{ time(s.due_at) }} <span v-if="s.retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
+            <td></td>
+            <td></td>
+          </tr>
+        </template>
       </tbody>
     </table>
   </div>

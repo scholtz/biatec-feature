@@ -625,7 +625,7 @@
     "1. Bir bayrağı her zamanki gibi düzenleyin ve yayınlamak yerine **Daha sonra uygula…** seçin.",
     "1. Zamanı girin ve **Zamanla** seçin. Bu arada kimse bayrağı değiştirmediyse sunucu değişikliği o zamanda uygular.",
     "1. Ortam onay gerektiriyorsa önce ikinci bir kişi onaylar, sonra değişiklik zamanında uygulanır.",
-    "**Zamanlamalar** altında bekleyenleri görürsünüz, **İptal** onları kaldırır. Bir değişiklik geçici bir nedenle uygulanamazsa sunucu yaklaşık bir gün boyunca yeniden dener ve diğer değişiklikler onu beklemez.",
+    "**Zamanlamalar** altında bekleyenleri görürsünüz, **İptal** onları kaldırır. Bir değişiklik geçici bir nedenle uygulanamazsa sunucu yaklaşık bir gün boyunca yeniden dener ve diğer değişiklikler onu beklemez. **Duraklat** bir değişikliği ya da tüm bir kademeli sunumu bir süre bekletir, **Sürdür** devam ettirir: zamanı geçmiş bir adım hemen uygulanır.",
     "## {#rollout} Bir varyantı adım adım yayınla",
     "**Zamanlamalar** altında **Bir varyantı adım adım yayınla** kullanın. Bayrağı, ortamı ve varyantı seçin, her adım için bir zaman ve pay girin. Sonra **Yayını planla** seçin.",
     "- Bayrak şu anda ortamda tek bir varyant sunmalı.",

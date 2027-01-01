@@ -67,6 +67,8 @@
   "ScheduleInPast": "the time has to be in the future",
   "ScheduleTooFar": "the time has to be within a year",
   "ScheduleNotWaiting": "this change is not waiting any more",
+  "ScheduleNotPaused": "this change is not paused",
+  "ScheduleAlreadyPaused": "this change is already paused",
   "RolloutSteps": "a rollout has a title and from 1 to {max} steps",
   "RolloutBase": "flag '{flag}' has to serve one variant in this environment, without a split, before a rollout starts",
   "RolloutVariant": "the flag has no variant '{variant}'",

@@ -610,7 +610,7 @@
     "1. Edit a flag as usual, and choose **Apply later…** instead of publishing.",
     "1. Enter the time and choose **Schedule**. The server applies the change at that time, if nobody has changed the flag meanwhile.",
     "1. Where the environment needs approval, a second person approves it first, and it is applied at its time afterwards.",
-    "Under **Schedules** you see what waits, and **Cancel** removes it. If a change cannot be applied for a passing reason, the server tries again for about a day, and other changes do not wait for it.",
+    "Under **Schedules** you see what waits, and **Cancel** removes it. If a change cannot be applied for a passing reason, the server tries again for about a day, and other changes do not wait for it. **Pause** holds a change, or a whole rollout, for a while, and **Resume** continues it: a step whose time has passed is then applied at once.",
     "## {#rollout} Roll out a variant in steps",
     "Under **Schedules**, use **Roll out a variant in steps**. Choose the flag, the environment and the variant, and enter a time and a share for each step. Then choose **Plan the rollout**.",
     "- The flag has to serve one variant in the environment now.",

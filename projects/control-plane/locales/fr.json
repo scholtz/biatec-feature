@@ -67,6 +67,8 @@
   "ScheduleInPast": "l'heure doit être dans le futur",
   "ScheduleTooFar": "l'heure doit être dans l'année qui vient",
   "ScheduleNotWaiting": "ce changement n'attend plus",
+  "ScheduleNotPaused": "ce changement n’est pas en pause",
+  "ScheduleAlreadyPaused": "ce changement est déjà en pause",
   "RolloutSteps": "un déploiement progressif a un titre et de 1 à {max} étapes",
   "RolloutBase": "le drapeau '{flag}' doit servir une seule variante, sans répartition, dans cet environnement avant le début d'un déploiement progressif",
   "RolloutVariant": "le drapeau n'a pas de variante '{variant}'",

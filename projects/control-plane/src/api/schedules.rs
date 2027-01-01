@@ -128,25 +128,39 @@ pub async fn schedule(
     Ok(created(json!({ "id": id })))
 }
 
-/// Whoever may schedule it may cancel it. The rest of a rollout is cancelled with its step.
-pub async fn cancel(
-    State(app): State<App>,
-    principal: Principal,
-    Path((project, id)): Path<(String, Uuid)>,
-) -> Result<StatusCode> {
-    principal.require_view(&project)?;
-    let mut tx = app.db.begin().await?;
-    lock_project(&mut *tx, &project).await?;
-    let waiting = tx.waiting_schedule(&project, id).await?;
+/// Whoever may schedule it may cancel, pause and resume it: this checks that, and returns the
+/// series of the change. To let an approved change run again needs what approving it does, an
+/// approver who is not its author, or a pause would let one person choose when it goes live.
+async fn managed(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+    resuming: bool,
+) -> Result<(Option<Uuid>, String)> {
+    lock_project(tx, project).await?;
+    let waiting = tx.waiting_schedule(project, id).await?;
     // One for an environment that the caller cannot see is answered like one that is not there,
     // and the list shows the same ones.
-    let waiting = waiting
-        .filter(|waiting| super::reaches(&principal, &project, &waiting.changes.to_string()));
-    let waiting = waiting.map(|waiting| {
-        let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
-        (waiting.series, changes)
-    });
-    let (series, changes) = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let waiting =
+        waiting.filter(|waiting| super::reaches(principal, project, &waiting.changes.to_string()));
+    let waiting = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    // Before the roles: nobody else could resume it either.
+    if resuming && waiting.status != "paused" {
+        return Err(Error::Conflict(Message::ScheduleNotPaused));
+    }
+    let role = if resuming && waiting.approved {
+        // The rule of approving: a person who is known, and another one than the author.
+        let author = super::flags::person_of(&waiting.author_id, waiting.person.as_deref());
+        match (author, &principal.person) {
+            (Some(author), Some(person)) if author != person => Role::Approver,
+            (Some(_), Some(_)) => return Err(Error::Forbidden(Message::SecondPersonRequired)),
+            _ => return Err(Error::Forbidden(Message::PersonUnknown)),
+        }
+    } else {
+        Role::Editor
+    };
+    let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
     // As for scheduling it: the role in the environments that it changes. What cannot be read
     // can change any of them, so it needs the role in the whole project.
     let scopes: Vec<_> = match &changes {
@@ -154,9 +168,28 @@ pub async fn cancel(
         None => vec![None],
     };
     for environment in scopes {
-        principal.require(Role::Editor, Some(&project), environment)?;
-        principal.recheck(&mut *tx, Role::Editor, Some(&project), environment).await?;
+        principal.require(role, Some(project), environment)?;
+        principal.recheck(tx, role, Some(project), environment).await?;
     }
+    // A rollout is named without the number of the step that was used to reach it.
+    let title = match (waiting.series, waiting.title.rsplit_once(" (")) {
+        (Some(_), Some((name, _))) => name.to_owned(),
+        _ => waiting.title,
+    };
+    Ok((waiting.series, title))
+}
+
+/// The rest of a rollout is cancelled with its step.
+pub async fn cancel(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
+    // What is paused is cancelled like what waits.
+    tx.set_paused(&project, id, series, false).await?;
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
     if let Some(series) = series {
         tx.stop_series(series, id, "a step of the rollout was cancelled").await?;
@@ -165,7 +198,54 @@ pub async fn cancel(
         actor: &principal.name,
         action: "schedule.cancel",
         project: Some(&project),
-        target: &id.to_string(),
+        target: &title,
+        after: Some(json!({ "id": id })),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Nothing of it is applied until it is resumed. A step of a rollout pauses the rest of it.
+pub async fn pause(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    set_paused(app, principal, project, id, true).await
+}
+
+/// A step whose time has passed is applied at once, and the later ones keep their distance.
+pub async fn resume(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode> {
+    set_paused(app, principal, project, id, false).await
+}
+
+async fn set_paused(
+    app: App,
+    principal: Principal,
+    project: String,
+    id: Uuid,
+    paused: bool,
+) -> Result<StatusCode> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    let (series, title) = managed(&mut *tx, &principal, &project, id, !paused).await?;
+    if tx.set_paused(&project, id, series, paused).await? == 0 {
+        let message =
+            if paused { Message::ScheduleAlreadyPaused } else { Message::ScheduleNotPaused };
+        return Err(Error::Conflict(message));
+    }
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: if paused { "schedule.pause" } else { "schedule.resume" },
+        project: Some(&project),
+        target: &title,
+        after: Some(json!({ "id": id })),
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;

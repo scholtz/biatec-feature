@@ -625,7 +625,7 @@
     "1. Modifiez un drapeau comme d'habitude et choisissez **Appliquer plus tard…** au lieu de publier.",
     "1. Indiquez l'heure et choisissez **Planifier**. Le serveur applique le changement à cette heure, si personne n'a modifié le drapeau entre-temps.",
     "1. Là où l'environnement exige une approbation, une seconde personne l'approuve d'abord, puis il est appliqué à son heure.",
-    "Sous **Planifications**, vous voyez ce qui attend, et **Annuler** le retire. Si une modification ne peut pas être appliquée pour une raison passagère, le serveur réessaie pendant environ un jour, et les autres modifications ne l’attendent pas.",
+    "Sous **Planifications**, vous voyez ce qui attend, et **Annuler** le retire. Si une modification ne peut pas être appliquée pour une raison passagère, le serveur réessaie pendant environ un jour, et les autres modifications ne l’attendent pas. **Mettre en pause** suspend pour un temps un changement, ou un déploiement entier, et **Reprendre** le poursuit : une étape dont l’heure est passée est alors appliquée aussitôt.",
     "## {#rollout} Déployer une variante par étapes",
     "Sous **Planifications**, utilisez **Déployer une variante par étapes**. Choisissez le drapeau, l'environnement et la variante, et indiquez une heure et une part pour chaque étape. Choisissez ensuite **Planifier le déploiement**.",
     "- Le drapeau doit servir une seule variante dans l'environnement actuellement.",

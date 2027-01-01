@@ -625,7 +625,7 @@
     "1. Upravte příznak jako obvykle a místo zveřejnění zvolte **Použít později…**.",
     "1. Zadejte čas a zvolte **Naplánovat**. Server změnu v ten čas použije, pokud mezitím nikdo příznak nezměnil.",
     "1. Kde prostředí vyžaduje schválení, nejdřív ji schválí druhá osoba a pak se v daný čas použije.",
-    "Pod **Plány** vidíte, co čeká, a **Zrušit** to odstraní. Když změnu nelze použít z přechodného důvodu, server to zkouší znovu zhruba den a ostatní změny na ni nečekají.",
+    "Pod **Plány** vidíte, co čeká, a **Zrušit** to odstraní. Když změnu nelze použít z přechodného důvodu, server to zkouší znovu zhruba den a ostatní změny na ni nečekají. Tlačítkem **Pozastavit** změnu nebo celé postupné nasazení na čas zastavíte a tlačítkem **Pokračovat** je obnovíte: krok, jehož čas už uplynul, se použije hned.",
     "## {#rollout} Postupně zapnout variantu",
     "Pod **Plány** použijte **Postupně zapnout variantu**. Zvolte příznak, prostředí a variantu a pro každý krok zadejte čas a podíl. Pak zvolte **Naplánovat zapnutí**.",
     "- Příznak teď musí v prostředí nabízet jednu variantu.",

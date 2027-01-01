@@ -169,7 +169,7 @@ impl Quotas for Session {
                 "select count(*) from change_requests where project = @P1 and status = 'open'"
             }
             Limit::Schedules => {
-                "select count(*) from scheduled_changes where project = @P1 and status = 'waiting'"
+                "select count(*) from scheduled_changes where project = @P1 and status in ('waiting', 'paused')"
             }
         };
         sql(query).bind(owner).one(&mut self.db).await

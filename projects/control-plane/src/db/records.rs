@@ -87,7 +87,7 @@ macro_rules! records {
                 organization, created_at };
             RunningExperiment { id, project } lists { variants, events };
             RunningRecord { environment, id, key, flag, status };
-            ScheduleRecord { id, project, title, due_at, series, approved, author, status, outcome,
+            ScheduleRecord { id, project, title, due_at, series, approved, person, author, status, outcome,
                 created_at, resolved_at, retry_at }
                 json { changes };
             SdkKeyRecord { id, project, environment, kind, name, hint, created_by,
@@ -98,7 +98,7 @@ macro_rules! records {
             StoredToken { name, project, environment, owner };
             Stop { organization, until_at };
             StoredSnapshot { schema_version, checksum, content, published_at };
-            Waiting { series } json { changes };
+            Waiting { series, approved, author_id, person, title, status } json { changes };
             Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } optional { permissions } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,

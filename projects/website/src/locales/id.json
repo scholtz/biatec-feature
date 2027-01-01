@@ -625,7 +625,7 @@
     "1. Ubah flag seperti biasa, dan pilih **Terapkan nanti…** alih-alih memublikasikan.",
     "1. Masukkan waktu dan pilih **Jadwalkan**. Server menerapkan perubahan pada waktu itu, jika tidak ada yang mengubah flag sementara itu.",
     "1. Jika lingkungan perlu persetujuan, orang kedua menyetujuinya lebih dulu, lalu perubahan diterapkan pada waktunya.",
-    "Di bawah **Jadwal** Anda melihat apa yang menunggu, dan **Batalkan** menghapusnya. Jika sebuah perubahan tidak dapat diterapkan karena alasan sementara, server mencobanya lagi selama kira-kira sehari, dan perubahan lain tidak menunggunya.",
+    "Di bawah **Jadwal** Anda melihat apa yang menunggu, dan **Batalkan** menghapusnya. Jika sebuah perubahan tidak dapat diterapkan karena alasan sementara, server mencobanya lagi selama kira-kira sehari, dan perubahan lain tidak menunggunya. **Jeda** menahan sebuah perubahan, atau seluruh rollout, untuk sementara, dan **Lanjutkan** meneruskannya: langkah yang waktunya sudah lewat langsung diterapkan.",
     "## {#rollout} Rollout varian secara bertahap",
     "Di bawah **Jadwal**, gunakan **Rollout varian secara bertahap**. Pilih flag, lingkungan, dan varian, lalu masukkan waktu dan bagian untuk setiap langkah. Kemudian pilih **Rencanakan rollout**.",
     "- Flag harus menyajikan satu varian di lingkungan sekarang.",

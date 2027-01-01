@@ -625,7 +625,7 @@
     "1. Edite uma flag como de costume e escolha **Aplicar mais tarde…** em vez de publicar.",
     "1. Indique a hora e escolha **Agendar**. O servidor aplica a alteração a essa hora, se entretanto ninguém mudou a flag.",
     "1. Onde o ambiente precisa de aprovação, uma segunda pessoa aprova primeiro e depois a alteração é aplicada à sua hora.",
-    "Em **Agendamentos** vê o que está à espera, e **Cancelar** remove-o. Se uma alteração não puder ser aplicada por um motivo passageiro, o servidor volta a tentar durante cerca de um dia, e as outras alterações não esperam por ela.",
+    "Em **Agendamentos** vê o que está à espera, e **Cancelar** remove-o. Se uma alteração não puder ser aplicada por um motivo passageiro, o servidor volta a tentar durante cerca de um dia, e as outras alterações não esperam por ela. **Pausar** segura por um tempo uma alteração, ou um rollout inteiro, e **Retomar** continua: um passo cuja hora já passou é aplicado de imediato.",
     "## {#rollout} Lançar uma variante por passos",
     "Em **Agendamentos**, use **Lançar uma variante por passos**. Escolha a flag, o ambiente e a variante, e indique uma hora e uma parcela para cada passo. Depois escolha **Planear o lançamento**.",
     "- A flag tem de servir agora uma única variante no ambiente.",

@@ -47,8 +47,18 @@ pub trait Schedules: Send {
     /// Moves the times of what waits in a series, except `but`. Returns how many.
     async fn delay_series(&mut self, series: Uuid, but: Uuid, seconds: i64) -> Result<u64>;
 
-    /// The series of a schedule that waits, `None` when it does not wait or is not in this project.
+    /// One that has not been applied, failed or been cancelled: waiting, or paused. Locks it.
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>>;
+
+    /// Pauses this one and the steps of its series that wait, or lets them wait again, and
+    /// returns how many. A pause forgets the attempts that did not work.
+    async fn set_paused(
+        &mut self,
+        project: &str,
+        id: Uuid,
+        series: Option<Uuid>,
+        paused: bool,
+    ) -> Result<u64>;
 }
 
 pub struct NewSchedule<'a> {
@@ -91,6 +101,13 @@ pub struct DueSchedule {
 #[derive(Debug, Clone)]
 pub struct Waiting {
     pub series: Option<Uuid>,
+    /// A second person has approved it.
+    pub approved: bool,
+    /// Who scheduled it, and the person behind it, as in `DueSchedule`.
+    pub author_id: String,
+    pub person: Option<String>,
+    pub title: String,
+    pub status: String,
     /// As stored: another version may have written what this one cannot read, and it still has
     /// to be possible to cancel it.
     pub changes: serde_json::Value,
@@ -105,6 +122,8 @@ pub struct ScheduleRecord {
     pub due_at: Timestamp,
     pub series: Option<Uuid>,
     pub approved: bool,
+    /// The person behind the author, when it is a token, as for a change request.
+    pub person: Option<String>,
     pub author: String,
     pub status: String,
     pub outcome: Option<String>,

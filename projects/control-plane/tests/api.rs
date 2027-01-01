@@ -6433,6 +6433,11 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     assert_eq!(all.len(), 2);
     assert!(all.iter().all(|s| s["approved"] == true && s["status"] == "waiting"));
     let ids: Vec<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    // An editor can hold it, and cannot choose when it goes live.
+    let schedule = format!("/projects/shop/schedules/{}", ids[0]);
+    test.ok(&editor, "POST", &format!("{schedule}/pause"), json!({})).await;
+    test.fails(&editor, "POST", &format!("{schedule}/resume"), json!({}), "forbidden").await;
+    test.ok(&approver, "POST", &format!("{schedule}/resume"), json!({})).await;
     test.make_due(&ids[..1]).await;
     assert!(scheduler.apply_one().await.unwrap());
     // The second step is late with the first one, and keeps its distance from it.
@@ -6443,6 +6448,19 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
         test.served("production", json!({"targetingKey": "u"})).await.1.as_deref(),
         Some("on")
     );
+    // Whoever proposed a change cannot resume it alone, also as an approver.
+    let proposal = json!({"title": "Later", "apply_at": test.in_hours(3),
+        "changes": [{"kind": "flag_config", "flag": "checkout", "environment": "production",
+                     "config": off, "version": 3}]});
+    let own =
+        test.ok(&approver, "POST", "/projects/shop/change-requests", proposal).await["id"].clone();
+    let own = own.as_str().unwrap();
+    let approve = format!("/projects/shop/change-requests/{own}/approve");
+    test.ok(&admin, "POST", &approve, json!({})).await;
+    let held = format!("/projects/shop/schedules/{own}");
+    test.ok(&approver, "POST", &format!("{held}/pause"), json!({})).await;
+    test.fails(&approver, "POST", &format!("{held}/resume"), json!({}), "forbidden").await;
+    test.ok(&admin, "POST", &format!("{held}/resume"), json!({})).await;
 }
 
 /// A rollout of three steps in development, which serves `off` before it.
@@ -6599,6 +6617,49 @@ async fn a_late_rollout_keeps_the_time_between_its_steps() {
     }
     let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
     assert!(log.as_array().unwrap().iter().any(|e| e["action"] == "schedule.delay"), "{log}");
+}
+
+#[tokio::test]
+async fn a_paused_rollout_waits_until_it_is_resumed() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let ids = rollout_of_three(&test, &admin).await;
+    let all: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let path = |id: &str, what: &str| format!("/projects/shop/schedules/{id}/{what}");
+    let states = async || {
+        let all = test.schedules(&admin).await;
+        let state = |id| all.iter().find(|s| s["id"] == id).unwrap()["status"].clone();
+        ids.iter().map(|id| state(id.as_str())).collect::<Vec<_>>()
+    };
+    let reader = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
+    test.fails(&reader, "POST", &path(&ids[0], "pause"), json!({}), "forbidden").await;
+    test.fails(&admin, "POST", &path(&ids[0], "resume"), json!({}), "conflict").await;
+
+    // One step of a rollout pauses all that wait, and none of them is applied at its time.
+    test.ok(&admin, "POST", &path(&ids[1], "pause"), json!({})).await;
+    assert_eq!(states().await, ["paused", "paused", "paused"]);
+    test.make_due(&all).await;
+    assert!(!scheduler.apply_one().await.unwrap());
+    test.fails(&admin, "POST", &path(&ids[0], "pause"), json!({}), "conflict").await;
+
+    test.ok(&admin, "POST", &path(&ids[2], "resume"), json!({})).await;
+    assert_eq!(states().await, ["waiting", "waiting", "waiting"]);
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(states().await[0], "applied");
+
+    // What is paused can be cancelled, and what is done stays as it is.
+    test.ok(&admin, "POST", &path(&ids[1], "pause"), json!({})).await;
+    assert_eq!(states().await, ["applied", "paused", "paused"]);
+    test.fails(&admin, "POST", &path(&ids[0], "resume"), json!({}), "conflict").await;
+    test.ok(&admin, "DELETE", &format!("/projects/shop/schedules/{}", ids[2]), json!({})).await;
+    assert_eq!(states().await, ["applied", "cancelled", "cancelled"]);
+    let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
+    for action in ["schedule.pause", "schedule.resume", "schedule.cancel"] {
+        let entry = log.as_array().unwrap().iter().find(|e| e["action"] == action).unwrap();
+        // The rollout, not one of its steps.
+        assert!(!entry["target"].as_str().unwrap().contains('('), "{entry}");
+    }
 }
 
 #[tokio::test]

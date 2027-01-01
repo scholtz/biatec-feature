@@ -67,6 +67,8 @@
   "ScheduleInPast": "l'ora deve essere nel futuro",
   "ScheduleTooFar": "l'ora deve essere entro un anno",
   "ScheduleNotWaiting": "questa modifica non è più in attesa",
+  "ScheduleNotPaused": "questa modifica non è in pausa",
+  "ScheduleAlreadyPaused": "questa modifica è già in pausa",
   "RolloutSteps": "un rilascio graduale ha un titolo e da 1 a {max} passi",
   "RolloutBase": "il flag '{flag}' deve servire una sola variante, senza suddivisione, in questo ambiente prima dell'inizio di un rilascio graduale",
   "RolloutVariant": "il flag non ha la variante '{variant}'",
