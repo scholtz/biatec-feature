@@ -3,6 +3,7 @@ import { h } from 'vue';
 import type { FunctionalComponent, VNodeChild } from 'vue';
 import { samples } from './code';
 import BenchmarkTable from './components/BenchmarkTable.vue';
+import CopyBox from './components/CopyBox.vue';
 import { useSite } from './i18n';
 import { repository } from './site';
 
@@ -74,7 +75,7 @@ export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> =
       ]));
     } else if (block.startsWith('# ')) out.push(h('h1', block.slice(2)));
     else if (block.startsWith('> ')) out.push(h('p', { class: 'lead' }, format(block.slice(2), link)));
-    else if (block.startsWith('$')) out.push(h('pre', h('code', samples[block.slice(1)])));
+    else if (block.startsWith('$')) out.push(h(CopyBox, { text: samples[block.slice(1)] }));
     else if (block.startsWith('@')) out.push(h(BenchmarkTable, { name: block.slice(1) }));
     else out.push(h('p', format(block, link)));
   }

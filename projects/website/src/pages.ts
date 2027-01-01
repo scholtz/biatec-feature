@@ -15,23 +15,23 @@ interface Page {
 }
 
 /** Guides in the order of the menu. */
-export const guides: Record<string, { article: ArticleKey } & Omit<Page, 'component'>> = {
-  '/docs': { article: 'docs.start', title: 'docs.start.title', description: 'docs.start.description' },
+export const guides: Record<string, { article: ArticleKey; prompt: TextKey } & Omit<Page, 'component'>> = {
+  '/docs': { article: 'docs.start', prompt: 'docs.start.prompt', title: 'docs.start.title', description: 'docs.start.description' },
   ...(service.live && {
-    '/docs/hosted': { article: 'docs.hosted', title: 'docs.hosted.title', description: 'docs.hosted.description' },
+    '/docs/hosted': { article: 'docs.hosted', prompt: 'docs.hosted.prompt', title: 'docs.hosted.title', description: 'docs.hosted.description' },
   }),
-  '/docs/first-flag': { article: 'docs.flag', title: 'docs.flag.title', description: 'docs.flag.description' },
-  '/docs/targeting': { article: 'docs.targeting', title: 'docs.targeting.title', description: 'docs.targeting.description' },
-  '/docs/connect': { article: 'docs.connect', title: 'docs.connect.title', description: 'docs.connect.description' },
-  '/docs/approvals': { article: 'docs.approvals', title: 'docs.approvals.title', description: 'docs.approvals.description' },
-  '/docs/experiments': { article: 'docs.experiments', title: 'docs.experiments.title', description: 'docs.experiments.description' },
-  '/docs/access': { article: 'docs.access', title: 'docs.access.title', description: 'docs.access.description' },
-  '/docs/scim': { article: 'docs.scim', title: 'docs.scim.title', description: 'docs.scim.description' },
-  '/docs/schedules': { article: 'docs.schedules', title: 'docs.schedules.title', description: 'docs.schedules.description' },
-  '/docs/import': { article: 'docs.import', title: 'docs.import.title', description: 'docs.import.description' },
-  '/docs/assistants': { article: 'docs.assistants', title: 'docs.assistants.title', description: 'docs.assistants.description' },
-  '/docs/webhooks': { article: 'docs.webhooks', title: 'docs.webhooks.title', description: 'docs.webhooks.description' },
-  '/docs/benchmarks': { article: 'docs.benchmarks', title: 'docs.benchmarks.title', description: 'docs.benchmarks.description' },
+  '/docs/assistants': { article: 'docs.assistants', prompt: 'docs.assistants.prompt', title: 'docs.assistants.title', description: 'docs.assistants.description' },
+  '/docs/first-flag': { article: 'docs.flag', prompt: 'docs.flag.prompt', title: 'docs.flag.title', description: 'docs.flag.description' },
+  '/docs/targeting': { article: 'docs.targeting', prompt: 'docs.targeting.prompt', title: 'docs.targeting.title', description: 'docs.targeting.description' },
+  '/docs/connect': { article: 'docs.connect', prompt: 'docs.connect.prompt', title: 'docs.connect.title', description: 'docs.connect.description' },
+  '/docs/approvals': { article: 'docs.approvals', prompt: 'docs.approvals.prompt', title: 'docs.approvals.title', description: 'docs.approvals.description' },
+  '/docs/experiments': { article: 'docs.experiments', prompt: 'docs.experiments.prompt', title: 'docs.experiments.title', description: 'docs.experiments.description' },
+  '/docs/access': { article: 'docs.access', prompt: 'docs.access.prompt', title: 'docs.access.title', description: 'docs.access.description' },
+  '/docs/scim': { article: 'docs.scim', prompt: 'docs.scim.prompt', title: 'docs.scim.title', description: 'docs.scim.description' },
+  '/docs/schedules': { article: 'docs.schedules', prompt: 'docs.schedules.prompt', title: 'docs.schedules.title', description: 'docs.schedules.description' },
+  '/docs/import': { article: 'docs.import', prompt: 'docs.import.prompt', title: 'docs.import.title', description: 'docs.import.description' },
+  '/docs/webhooks': { article: 'docs.webhooks', prompt: 'docs.webhooks.prompt', title: 'docs.webhooks.title', description: 'docs.webhooks.description' },
+  '/docs/benchmarks': { article: 'docs.benchmarks', prompt: 'docs.benchmarks.prompt', title: 'docs.benchmarks.title', description: 'docs.benchmarks.description' },
 };
 
 export const pages: Record<string, Page> = {

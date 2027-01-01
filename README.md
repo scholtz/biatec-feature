@@ -28,6 +28,24 @@ Self-hosted feature flags and A/B tests for [OpenFeature](https://openfeature.de
 
 [Specification](docs/SPECIFICATION.md) · [Operations](docs/OPERATIONS.md) · [Website](https://feature.biatec.io)
 
+## AI agents (MCP)
+
+The control plane has a [Model Context Protocol](https://modelcontextprotocol.io) server at `/api/v1/mcp`. With the role of its own API token, an agent reads flags, tries out which variant a user gets, creates flags and proposes changes. It cannot see keys, give access, approve changes or delete anything. Create a token under *API tokens* and set it in the variable `BIATEC_FEATURE_TOKEN`. Claude Code and GitHub Copilot then read this `.mcp.json` in your project, with the address of your installation:
+
+```json
+{
+  "mcpServers": {
+    "biatec-feature": {
+      "type": "http",
+      "url": "https://feature.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${BIATEC_FEATURE_TOKEN}" }
+    }
+  }
+}
+```
+
+Each page of the [documentation](https://feature.biatec.io/docs) has a prompt that you can copy into your agent. [How to connect](https://feature.biatec.io/docs/assistants)
+
 ## One container
 
 For a small installation: the GUI, the control plane, one edge and PostgreSQL in one image, with one volume.

@@ -64,7 +64,7 @@ events.track('purchase', user.id);`,
     "biatec-feature": {
       "type": "http",
       "url": "https://feature.example.com/api/v1/mcp",
-      "headers": { "Authorization": "Bearer bft_…" }
+      "headers": { "Authorization": "Bearer \${BIATEC_FEATURE_TOKEN}" }
     }
   }
 }`,
