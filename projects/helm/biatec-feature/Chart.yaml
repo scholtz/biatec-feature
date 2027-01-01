@@ -2,8 +2,8 @@ apiVersion: v2
 name: biatec-feature
 description: "Self-hosted feature flags and A/B tests for OpenFeature: control plane and admin GUI"
 type: application
-version: 1.0.0
-appVersion: "1.0.0"
+version: 1.0.1
+appVersion: "1.0.1"
 # preStop.sleep needs 1.30.
 kubeVersion: ">=1.30.0-0"
 home: https://feature.biatec.io

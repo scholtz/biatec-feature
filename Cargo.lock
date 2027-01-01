@@ -259,7 +259,7 @@ checksum = "3a8241f3ebb85c056b509d4327ad0358fbbba6ffb340bf388f26350aeda225b1"
 
 [[package]]
 name = "biatec-control-plane"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "biatec-edge"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "biatec-engine"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "semver",
  "serde",
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "biatec-proto"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "prost",
  "prost-types",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "biatec-signing"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "algo-falcon",
  "base64 0.22.1",
