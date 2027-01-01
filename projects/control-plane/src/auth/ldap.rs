@@ -102,8 +102,6 @@ impl Connection for Bound {
             "cn",
             "objectGUID",
             "entryUUID",
-            "nsUniqueId",
-            "ipaUniqueID",
             "createTimestamp",
         ];
         let mut users = self.search(&filter, &attributes).await?.into_iter();
@@ -147,8 +145,8 @@ impl Connection for Bound {
 }
 
 /// The ids of the entry, the best first. Active Directory has the `objectGUID` as bytes,
-/// other directories the `entryUUID`, the `nsUniqueId` or the `ipaUniqueID` as text. Bytes
-/// that happen to be text are still bytes: the `objectGUID` is always hex.
+/// other directories the `entryUUID` as text. Bytes that happen to be text are still bytes:
+/// the `objectGUID` is always hex.
 ///
 /// The last is when the entry was made, which together with the name tells a new person from
 /// a deleted one of the same name. Without a name to go with it, there is none: where the
