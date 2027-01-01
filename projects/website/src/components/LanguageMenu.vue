@@ -61,6 +61,8 @@ a:hover, a[aria-current] { background: #ffffff14; color: #fff; }
     details { position: static; }
     summary { justify-content: center; padding-block: 10px; }
     div { position: static; width: auto; max-width: none; margin-top: 10px; box-shadow: none; }
+    /* The list must not move while `reveal` measures it. */
+    [open] div { animation: none; }
   }
 }
 /* Without popovers the links wrap, so the languages belong to the header and not to their button. */
