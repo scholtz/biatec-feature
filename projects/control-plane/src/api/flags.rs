@@ -600,8 +600,11 @@ async fn visible_request(
 
 /// The person who made a proposal, with whatever.
 fn proposer(request: &OpenRequest) -> Option<&str> {
-    let signed_in = || Some(&*request.author_id).filter(|id| id.starts_with("user:"));
-    request.person.as_deref().or_else(signed_in)
+    person_of(&request.author_id, request.person.as_deref())
+}
+
+pub(super) fn person_of<'a>(author_id: &'a str, person: Option<&'a str>) -> Option<&'a str> {
+    person.or_else(|| Some(author_id).filter(|id| id.starts_with("user:")))
 }
 
 pub async fn approve(

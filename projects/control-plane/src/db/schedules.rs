@@ -103,8 +103,11 @@ pub struct Waiting {
     pub series: Option<Uuid>,
     /// A second person has approved it.
     pub approved: bool,
-    /// The person behind whoever scheduled it.
+    /// Who scheduled it, and the person behind it, as in `DueSchedule`.
+    pub author_id: String,
     pub person: Option<String>,
+    pub title: String,
+    pub status: String,
     /// As stored: another version may have written what this one cannot read, and it still has
     /// to be possible to cancel it.
     pub changes: serde_json::Value,

@@ -137,41 +137,41 @@ async fn managed(
     project: &str,
     id: Uuid,
     resuming: bool,
-) -> Result<Option<Uuid>> {
+) -> Result<(Option<Uuid>, String)> {
     lock_project(tx, project).await?;
     let waiting = tx.waiting_schedule(project, id).await?;
     // One for an environment that the caller cannot see is answered like one that is not there,
     // and the list shows the same ones.
     let waiting =
         waiting.filter(|waiting| super::reaches(principal, project, &waiting.changes.to_string()));
-    let waiting = waiting.map(|waiting| {
-        let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
-        (waiting.series, (resuming && waiting.approved).then_some(waiting.person), changes)
-    });
-    let (series, approval, changes) =
-        waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let waiting = waiting.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    // Before the roles: nobody else could resume it either.
+    if resuming && waiting.status != "paused" {
+        return Err(Error::Conflict(Message::ScheduleNotPaused));
+    }
+    let role = if resuming && waiting.approved {
+        // The rule of approving: a person who is known, and another one than the author.
+        let author = super::flags::person_of(&waiting.author_id, waiting.person.as_deref());
+        match (author, &principal.person) {
+            (Some(author), Some(person)) if author != person => Role::Approver,
+            (Some(_), Some(_)) => return Err(Error::Forbidden(Message::SecondPersonRequired)),
+            _ => return Err(Error::Forbidden(Message::PersonUnknown)),
+        }
+    } else {
+        Role::Editor
+    };
+    let changes = serde_json::from_value::<Vec<Change>>(waiting.changes).ok();
     // As for scheduling it: the role in the environments that it changes. What cannot be read
     // can change any of them, so it needs the role in the whole project.
     let scopes: Vec<_> = match &changes {
         Some(changes) => changes.iter().map(super::flags::scope).collect(),
         None => vec![None],
     };
-    let role = match approval {
-        None => Role::Editor,
-        Some(author) => {
-            match &principal.person {
-                Some(person) if author.as_ref() != Some(person) => {}
-                Some(_) => return Err(Error::Forbidden(Message::SecondPersonRequired)),
-                None => return Err(Error::Forbidden(Message::PersonUnknown)),
-            }
-            Role::Approver
-        }
-    };
     for environment in scopes {
         principal.require(role, Some(project), environment)?;
         principal.recheck(tx, role, Some(project), environment).await?;
     }
-    Ok(series)
+    Ok((waiting.series, waiting.title))
 }
 
 /// The rest of a rollout is cancelled with its step.
@@ -182,7 +182,7 @@ pub async fn cancel(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
-    let series = managed(&mut *tx, &principal, &project, id, false).await?;
+    let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
     // What is paused is cancelled like what waits.
     tx.set_paused(&project, id, series, false).await?;
     tx.settle_schedule(id, "cancelled", Some("cancelled by a person")).await?;
@@ -193,7 +193,7 @@ pub async fn cancel(
         actor: &principal.name,
         action: "schedule.cancel",
         project: Some(&project),
-        target: &id.to_string(),
+        target: &title,
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
@@ -228,7 +228,7 @@ async fn set_paused(
 ) -> Result<StatusCode> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
-    let series = managed(&mut *tx, &principal, &project, id, !paused).await?;
+    let (series, title) = managed(&mut *tx, &principal, &project, id, !paused).await?;
     if tx.set_paused(&project, id, series, paused).await? == 0 {
         let message =
             if paused { Message::ScheduleAlreadyPaused } else { Message::ScheduleNotPaused };
@@ -238,7 +238,7 @@ async fn set_paused(
         actor: &principal.name,
         action: if paused { "schedule.pause" } else { "schedule.resume" },
         project: Some(&project),
-        target: &id.to_string(),
+        target: &title,
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;

@@ -110,7 +110,7 @@ impl Schedules for Session {
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row =
-            sql("select series, approved, person, changes from scheduled_changes with (updlock, rowlock)
+            sql("select series, approved, author_id, person, title, status, changes from scheduled_changes with (updlock, rowlock)
              where project = @P1 and id = @P2 and status in ('waiting', 'paused')");
         row.bind(project).bind(id).optional(&mut self.db).await
     }
