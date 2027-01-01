@@ -34,9 +34,15 @@ onMounted(() => {
   wide = matchMedia('(min-width: 1100px)');
   wide.addEventListener('change', closeMenu);
   // The menu may have been opened, and the window widened, before this script ran.
-  if (wide.matches) closeMenu();
+  // The languages stay as they are: in the header of a wide window they are not a part of it.
+  if (wide.matches) menu.value?.hidePopover?.();
+  // An open menu is above the page and would be printed over it.
+  addEventListener('beforeprint', closeMenu);
 });
-onBeforeUnmount(() => wide?.removeEventListener('change', closeMenu));
+onBeforeUnmount(() => {
+  wide?.removeEventListener('change', closeMenu);
+  removeEventListener('beforeprint', closeMenu);
+});
 // A link opened in another tab leaves the menu of this page open.
 const follow = (event: MouseEvent) => {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -107,7 +113,7 @@ nav > a:is(:hover, [aria-current])::after { scale: 1; }
     header:has(nav:popover-open) .toggle .close { display: block; }
     header:has(nav:popover-open) .toggle { background: #ffffff14; }
     /* Below the header: 44px of the logo and 12px above and below it. It scrolls with the page. */
-    nav:popover-open { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; position: absolute; inset: 68px 0 auto; width: 100%; max-height: calc(100dvh - 68px); overflow-y: auto; padding: 8px 20px 20px; background: var(--deep); color: #fff; border-block-start: 1px solid var(--deep-line); box-shadow: 0 24px 40px #0007; }
+    nav:popover-open { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; position: absolute; inset: 68px 0 auto; width: 100%; max-height: calc(100dvh - 68px); overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 20px; background: var(--deep); color: #fff; border-block-start: 1px solid var(--deep-line); box-shadow: 0 24px 40px #0007; }
     nav:not(:popover-open) { display: none; }
     nav > a { flex: none; padding: 13px 4px; font-size: 1.05rem; border-bottom: 1px solid var(--deep-line); }
     nav > a::after { display: none; }
