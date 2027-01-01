@@ -634,7 +634,7 @@
     "- Là où une approbation est nécessaire, une seconde personne approuve toutes les étapes ensemble.",
     "- Une étape en retard de plus d’une minute, par exemple après une panne ou une approbation tardive, décale d’autant les étapes suivantes : l’intervalle entre elles est conservé.",
     "## {#limits} Ce qu'il ne fait pas",
-    "Un déploiement progressif suit seulement l'heure. Il ne regarde pas les métriques : surveillez les résultats de votre expérience et annulez-le au besoin."
+    "Un déploiement progressif suit seulement l'heure. Il ne regarde pas les métriques : surveillez les résultats de votre expérience et annulez-le au besoin. **Revenir en arrière** arrête les étapes restantes et sert de nouveau l’ancienne variante à tout le monde."
   ],
   "docs.assistants.title": "Connecter un assistant IA",
   "docs.assistants.description": "Laissez un assistant IA lire, essayer et modifier les feature flags avec le Model Context Protocol (MCP), avec les droits de son propre jeton d’API.",

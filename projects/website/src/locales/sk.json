@@ -634,7 +634,7 @@
     "- Kde je potrebné schválenie, druhá osoba schváli všetky kroky spoločne.",
     "- Krok oneskorený o viac ako minútu, napríklad po výpadku alebo neskorom schválení, posunie o rovnaký čas aj ďalšie kroky, takže odstup medzi nimi zostane.",
     "## {#limits} Čo nerobí",
-    "Postup sa riadi len časom. Nesleduje metriky, preto sledujte výsledky experimentu a v prípade potreby ho zrušte."
+    "Postup sa riadi len časom. Nesleduje metriky, preto sledujte výsledky experimentu a v prípade potreby ho zrušte. Tlačidlo **Vrátiť späť** zastaví zostávajúce kroky a všetkým opäť podáva starý variant."
   ],
   "docs.assistants.title": "Pripojte AI asistenta",
   "docs.assistants.description": "Umožnite AI asistentovi čítať, skúšať a meniť feature flagy cez Model Context Protocol (MCP), s oprávneniami jeho vlastného API tokenu.",

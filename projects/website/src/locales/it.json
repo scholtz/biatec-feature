@@ -634,7 +634,7 @@
     "- Dove serve l'approvazione, una seconda persona approva tutti i passi insieme.",
     "- Un passo in ritardo di oltre un minuto, per esempio dopo un’interruzione o un’approvazione tardiva, sposta di altrettanto i passi successivi, così l’intervallo tra loro resta.",
     "## {#limits} Cosa non fa",
-    "Un rilascio graduale segue solo il tempo. Non guarda le metriche: tenga d'occhio i risultati dell'esperimento e lo annulli se serve."
+    "Un rilascio graduale segue solo il tempo. Non guarda le metriche: tenga d'occhio i risultati dell'esperimento e lo annulli se serve. **Torna indietro** ferma i passi rimanenti e serve di nuovo a tutti la variante precedente."
   ],
   "docs.assistants.title": "Collegare un assistente IA",
   "docs.assistants.description": "Permetti a un assistente IA di leggere, provare e modificare i feature flag tramite il Model Context Protocol (MCP), con i permessi del proprio token API.",

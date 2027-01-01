@@ -15,7 +15,7 @@ use super::{Body, created};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
-    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project,
+    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, share_of,
 };
 use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Transaction};
 use crate::error::{Error, Result};
@@ -205,6 +205,94 @@ pub async fn cancel(
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Stops the rest of a rollout and serves the old variant to everybody again, when the flag is
+/// as the last step left it. Where that needs approval, the rest stops at once and turning back
+/// is a change request.
+pub async fn rollback(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<Json<serde_json::Value>> {
+    principal.require_view(&project)?;
+    // First as a change of the flag. When that needs approval, as a proposal, from the start.
+    for propose in [false, true] {
+        let mut tx = app.db.begin().await?;
+        let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
+        let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
+        let back = back(&mut *tx, &project, series).await?;
+        // What is paused is cancelled like what waits.
+        tx.set_paused(&project, id, Some(series), false).await?;
+        tx.settle_schedule(id, "cancelled", Some("the rollout was turned back")).await?;
+        tx.stop_series(series, id, "the rollout was turned back").await?;
+        let mut mode = "unchanged";
+        if let Some(change) = back {
+            if propose {
+                let person = principal.person.as_deref();
+                person.ok_or(Error::Forbidden(Message::PersonUnknown))?;
+                let request = NewRequest {
+                    id: Uuid::new_v4(),
+                    project: &project,
+                    title: &format!("{title} (rollback)"),
+                    changes: std::slice::from_ref(&change),
+                    author_id: &principal.id,
+                    person,
+                    author: &principal.name,
+                    apply_in_seconds: None,
+                    series: None,
+                };
+                tx.insert_request(&request).await?;
+                limits::in_project(&mut *tx, &project, Limit::ChangeRequests).await?;
+                mode = "proposed";
+            } else {
+                let changes = vec![change];
+                match execute(&mut *tx, &principal.name, &project, changes, Approval::Missing).await
+                {
+                    Err(Error::ApprovalRequired) => {
+                        tx.rollback().await?;
+                        continue;
+                    }
+                    other => other?,
+                }
+                mode = "applied";
+            }
+        }
+        let entry = AuditEntry {
+            actor: &principal.name,
+            action: "schedule.rollback",
+            project: Some(&project),
+            target: &title,
+            after: Some(json!({ "id": id, "mode": mode })),
+            ..Default::default()
+        };
+        audit(&mut *tx, entry).await?;
+        tx.commit().await?;
+        return Ok(Json(json!({ "mode": mode })));
+    }
+    Err(Error::ApprovalRequired)
+}
+
+/// The change that turns the rollout back, none when no step has changed the flag.
+async fn back(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Result<Option<Change>> {
+    let next = tx.next_step(project, series).await?;
+    let next = next.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let changes = serde_json::from_value::<Vec<Change>>(next.changes).ok();
+    let Some([Change::Rollout { flag, environment, from, to, previous, .. }]) = changes.as_deref()
+    else {
+        return Err(Error::Conflict(Message::ScheduleNotRollout));
+    };
+    let (mut config, version) = current_config(tx, project, flag, environment).await?;
+    // Somebody changed it by hand: that is not undone by turning the rollout back.
+    if share_of(&config.fallthrough, from, to) != Some(*previous) {
+        return Err(Error::Conflict(Message::RolloutChanged { flag: flag.into() }));
+    }
+    if *previous == 0 {
+        return Ok(None);
+    }
+    config.fallthrough = Serve::Variant { variant: Some(from.clone()) };
+    let (flag, environment) = (flag.clone(), environment.clone());
+    Ok(Some(Change::FlagConfig { flag, environment, config, version }))
 }
 
 /// Nothing of it is applied until it is resumed. A step of a rollout pauses the rest of it.

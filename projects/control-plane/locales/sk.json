@@ -68,6 +68,7 @@
   "ScheduleTooFar": "čas musí byť do jedného roka",
   "ScheduleNotWaiting": "táto zmena už nečaká",
   "ScheduleNotPaused": "táto zmena nie je pozastavená",
+  "ScheduleNotRollout": "táto zmena nie je súčasťou postupného nasadenia",
   "ScheduleAlreadyPaused": "táto zmena je už pozastavená",
   "RolloutSteps": "postupné zapínanie má názov a 1 až {max} krokov",
   "RolloutBase": "príznak '{flag}' musí v tomto prostredí ponúkať jednu variantu, bez rozdelenia, kým postupné zapínanie začne",

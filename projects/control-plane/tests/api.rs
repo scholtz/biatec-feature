@@ -6461,6 +6461,31 @@ async fn a_rollout_in_a_protected_environment_is_approved_as_a_whole() {
     test.ok(&approver, "POST", &format!("{held}/pause"), json!({})).await;
     test.fails(&approver, "POST", &format!("{held}/resume"), json!({}), "forbidden").await;
     test.ok(&admin, "POST", &format!("{held}/resume"), json!({})).await;
+
+    // Turning back where approval is needed stops the rest and proposes the change.
+    let plan = json!({"title": "Back", "flag": "checkout", "environment": "production",
+        "to": "off", "steps": [{"at": test.in_hours(1), "percent": 25.0},
+                               {"at": test.in_hours(2), "percent": 100.0}]});
+    test.ok(&editor, "POST", "/projects/shop/rollouts", plan).await;
+    let list = test.ok(&editor, "GET", "/projects/shop/change-requests", json!({})).await;
+    let step = list.as_array().unwrap().iter().find(|r| r["title"] == "Back (1/2)").unwrap();
+    let first = step["id"].as_str().unwrap().to_owned();
+    let approve = format!("/projects/shop/change-requests/{first}/approve");
+    test.ok(&approver, "POST", &approve, json!({})).await;
+    test.make_due(&[&first]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let path = format!("/projects/shop/schedules/{first}/rollback");
+    // The applied step no longer names the rollout.
+    test.fails(&editor, "POST", &path, json!({}), "conflict").await;
+    let all = test.schedules(&admin).await;
+    let rest = all.iter().find(|s| s["title"] == "Back (2/2)").unwrap();
+    let path = format!("/projects/shop/schedules/{}/rollback", rest["id"].as_str().unwrap());
+    assert_eq!(test.ok(&editor, "POST", &path, json!({})).await["mode"], "proposed");
+    let all = test.schedules(&admin).await;
+    assert_eq!(all.iter().find(|s| s["title"] == "Back (2/2)").unwrap()["status"], "cancelled");
+    let list = test.ok(&editor, "GET", "/projects/shop/change-requests", json!({})).await;
+    let mut open = list.as_array().unwrap().iter().filter(|r| r["status"] == "open");
+    assert!(open.any(|r| r["title"] == "Back (rollback)"), "{list}");
 }
 
 /// A rollout of three steps in development, which serves `off` before it.
@@ -6660,6 +6685,31 @@ async fn a_paused_rollout_waits_until_it_is_resumed() {
         // The rollout, not one of its steps.
         assert!(!entry["target"].as_str().unwrap().contains('('), "{entry}");
     }
+}
+
+#[tokio::test]
+async fn a_rollout_can_be_turned_back() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let ids = rollout_of_three(&test, &admin).await;
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let rollback = |id: &str| format!("/projects/shop/schedules/{id}/rollback");
+    let reader = test.user(&admin, "vera", "viewer", json!({"project": "shop"})).await;
+    test.fails(&reader, "POST", &rollback(&ids[2]), json!({}), "forbidden").await;
+    test.ok(&admin, "POST", &format!("/projects/shop/schedules/{}/pause", ids[2]), json!({})).await;
+
+    let done = test.ok(&admin, "POST", &rollback(&ids[2]), json!({})).await;
+    assert_eq!(done["mode"], "applied");
+    let all = test.schedules(&admin).await;
+    let states =
+        ids.iter().map(|id| &all.iter().find(|s| s["id"] == id.as_str()).unwrap()["status"]);
+    assert_eq!(states.collect::<Vec<_>>(), ["applied", "cancelled", "cancelled"]);
+    let flag = test.ok(&admin, "GET", "/projects/shop/flags/checkout", json!({})).await;
+    let fallthrough = &flag["environments"]["development"]["config"]["fallthrough"];
+    assert_eq!(*fallthrough, json!({"variant": "off"}), "{flag}");
+    test.fails(&admin, "POST", &rollback(&ids[2]), json!({}), "conflict").await;
 }
 
 #[tokio::test]
