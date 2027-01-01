@@ -677,8 +677,9 @@ pub trait Provider: Send + Sync {
 pub struct Identity {
     pub provider: &'static str,
     pub external_id: String,
-    /// What the account was known by before the operator chose another claim.
-    pub former_id: Option<String>,
+    /// What the account may be known by from before: the first of them that exists is moved
+    /// to `external_id`, unless an account with that one exists.
+    pub former_ids: Vec<String>,
     pub username: String,
     pub display_name: String,
     pub groups: Vec<String>,
@@ -788,7 +789,7 @@ async fn login_local(guess: &Guess<'_>) -> Result<SignedIn> {
 /// Creates or updates the account of a directory user.
 pub async fn register(accounts: &dyn Accounts, identity: Identity) -> Result<SignedIn> {
     let groups: Vec<String> = identity.groups.iter().map(|g| g.to_lowercase()).collect();
-    if let Some(former) = &identity.former_id {
+    for former in &identity.former_ids {
         accounts.rename_identity(identity.provider, former, &identity.external_id).await?;
     }
     let account = NewIdentity {

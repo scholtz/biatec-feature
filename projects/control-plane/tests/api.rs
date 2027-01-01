@@ -3035,7 +3035,7 @@ impl Provider for Stranger {
 
     async fn finish(&self, _: &Flow, code: &str) -> Result<Identity, Error> {
         let identity = Identity {
-            former_id: None,
+            former_ids: vec![],
             provider: "github",
             external_id: "7".into(),
             username: "admin".into(),
@@ -5459,7 +5459,7 @@ impl Test {
         let identity = Identity {
             provider: "oidc",
             external_id: id.into(),
-            former_id: Some(format!("former {id}")),
+            former_ids: vec![format!("former {id}")],
             username: name.into(),
             display_name: name.into(),
             groups: groups.iter().map(|&group| group.into()).collect(),
@@ -5731,7 +5731,7 @@ async fn a_wrong_external_id_can_be_corrected() {
     let identity = |id: &str, former: &str| Identity {
         provider: "oidc",
         external_id: claim.key(id),
-        former_id: Some(former.into()),
+        former_ids: vec![former.into()],
         username: "eva".into(),
         display_name: "eva".into(),
         groups: vec![],

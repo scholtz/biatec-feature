@@ -38,9 +38,10 @@ pub trait Connection: Send {
 pub struct Entry {
     /// Where the directory has the entry.
     pub id: String,
-    /// A value that no other entry of the directory has, and that stays when the person is
-    /// renamed or moved: `objectGUID` or `entryUUID`. Without it, accounts follow the name.
-    pub unique: Option<String>,
+    /// Values that tell this entry from all others, the best first: `entryUUID`,
+    /// `objectGUID` and the like stay when the person is renamed or moved, the last resort
+    /// only as long as the name does. Without any, accounts follow the name.
+    pub unique: Vec<String>,
     /// The short name for sign-ins.
     pub name: Option<String>,
     pub display_name: Option<String>,
@@ -104,13 +105,18 @@ async fn check(
     let right = answer(end, directory.accepts(&entry, guess.password)).await?;
     guess.settle(&account, right).await?;
 
-    // Accounts used to follow the name. The first sign-in with the stable id moves them.
-    let (external_id, former_id) = match &entry.unique {
-        Some(unique) => (format!("guid:{}", unique.to_lowercase()), Some(username.clone())),
-        None => (username.clone(), None),
-    };
+    // Such a name would be taken for the id of another account.
+    if username.to_lowercase().starts_with("guid:") {
+        return Err(Error::InvalidCredentials);
+    }
+    // The account moves to the best id from what it followed before: a lesser one, as a
+    // directory can gain attributes or let more of them be read, or the name.
+    let mut ids = entry.unique.iter().map(|unique| format!("guid:{}", unique.to_lowercase()));
+    let best = ids.next();
+    let former_ids = best.iter().flat_map(|_| ids.clone().chain([username.clone()])).collect();
+    let external_id = best.unwrap_or_else(|| username.clone());
     let identity = Identity {
-        former_id,
+        former_ids,
         provider: "ldap",
         external_id,
         display_name: entry.display_name.clone().unwrap_or_else(|| username.clone()),
@@ -181,13 +187,16 @@ mod tests {
             Ok(match username {
                 "alice" | "alice@biatec.test" => Some(Entry {
                     id: "CN=Alice".into(),
-                    unique: Some("A-1".into()),
+                    unique: vec!["A-1".into()],
                     name: Some("Alice".into()),
                     display_name: Some("Alice A.".into()),
                 }),
-                "unnamed" => {
-                    Some(Entry { id: "CN=X".into(), unique: None, name: None, display_name: None })
-                }
+                "unnamed" => Some(Entry {
+                    id: "CN=X".into(),
+                    unique: vec![],
+                    name: None,
+                    display_name: None,
+                }),
                 _ => None,
             })
         }

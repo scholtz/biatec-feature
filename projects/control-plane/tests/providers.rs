@@ -70,7 +70,7 @@ async fn github() {
     assert!(!asked.contains_key("scope"), "only the public profile");
 
     let person = Identity {
-        former_id: None,
+        former_ids: vec![],
         provider: "github",
         external_id: "7".into(),
         username: "octo".into(),
@@ -169,7 +169,7 @@ async fn openid_connect() {
     let hand_out = |next: String| *token.0.lock().unwrap() = next;
     hand_out(key.sign(&claims));
     let person = Identity {
-        former_id: None,
+        former_ids: vec![],
         provider: "oidc",
         external_id: "7".into(),
         username: "carol".into(),
@@ -189,13 +189,13 @@ async fn openid_connect() {
     let entra = Oidc::new(OidcConfig { id_claim: "oid".parse().unwrap(), ..config });
     assert!(matches!(entra.finish(&flow, "good").await, Err(Error::Unavailable(_))));
     hand_out(changed("oid", json!("o7")));
-    let known = Identity { external_id: "oid=o7".into(), former_id: Some("7".into()), ..person };
+    let known = Identity { external_id: "oid=o7".into(), former_ids: vec!["7".into()], ..person };
     assert_eq!(entra.finish(&flow, "good").await.unwrap(), known);
     // Such a `sub` could be the id of somebody else.
     let mut other = claims.clone();
     (other["oid"], other["sub"]) = (json!("o7"), json!("oid=o8"));
     hand_out(key.sign(&other));
-    assert_eq!(entra.finish(&flow, "good").await.unwrap().former_id, None);
+    assert_eq!(entra.finish(&flow, "good").await.unwrap().former_ids, Vec::<String>::new());
 
     // Whoever has the public key could sign with it, if this algorithm was accepted.
     let symmetric = Header { kid: Some("k".into()), ..Header::new(Algorithm::HS256) };
