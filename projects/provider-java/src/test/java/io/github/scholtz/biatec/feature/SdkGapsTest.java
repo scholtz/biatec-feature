@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.openfeature.sdk.Client;
+import dev.openfeature.sdk.ErrorCode;
 import dev.openfeature.sdk.EvaluationContext;
 import dev.openfeature.sdk.EventProvider;
 import dev.openfeature.sdk.FlagEvaluationOptions;
@@ -16,10 +17,12 @@ import dev.openfeature.sdk.OpenFeatureAPI;
 import dev.openfeature.sdk.ProviderEvaluation;
 import dev.openfeature.sdk.ProviderEvent;
 import dev.openfeature.sdk.Value;
+import dev.openfeature.sdk.exceptions.FatalError;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -138,5 +141,21 @@ class SdkGapsTest {
         OpenFeatureAPI two = OpenFeatureAPI.createIsolated();
         assertThrows(RuntimeException.class, () -> two.setProviderAndWait(provider));
         two.shutdown();
+    }
+
+    /** 5.1.5: the event that the SDK makes when a start fails has the error code too. */
+    @Test
+    void errorEventOfAFailedStartHasACode() {
+        OpenFeatureAPI api = OpenFeatureAPI.createIsolated();
+        List<ErrorCode> codes = new CopyOnWriteArrayList<>();
+        api.on(ProviderEvent.PROVIDER_ERROR, details -> codes.add(details.getErrorCode()));
+        assertThrows(RuntimeException.class, () -> api.setProviderAndWait(new Plain() {
+            @Override
+            public void initialize(EvaluationContext context) {
+                throw new FatalError("no");
+            }
+        }));
+        Fakes.until(() -> codes.contains(ErrorCode.PROVIDER_FATAL));
+        api.shutdown();
     }
 }
