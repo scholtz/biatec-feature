@@ -166,7 +166,7 @@ async function cancel(group: Group) {
         <template v-if="g.steps[0].series">
           <tr v-for="s in g.steps" :key="s.id">
             <td class="hint">{{ s.title }}</td>
-            <td>{{ time(s.due_at) }} <span v-if="s.retry_at && !(g.guard && s.outcome?.startsWith('waiting'))" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
+            <td>{{ time(s.due_at) }} <span v-if="s.retry_at && !(g.guard && g.steps[0].outcome?.startsWith('waiting'))" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
             <td></td>
             <td></td>
           </tr>

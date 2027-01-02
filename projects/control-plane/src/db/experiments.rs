@@ -74,6 +74,15 @@ impl NewGuard<'_> {
         format!("rollout-{}-{}", self.series.simple(), &measurement[..8])
     }
 
+    /// Whether a key is of a measurement, and not of an experiment that a person has made.
+    pub fn is_key(key: &str) -> bool {
+        let hex = |part: &str, length| {
+            part.len() == length && part.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        let parts = key.strip_prefix("rollout-").and_then(|rest| rest.split_once('-'));
+        parts.is_some_and(|(series, window)| hex(series, 32) && hex(window, 8))
+    }
+
     pub fn allocation(&self) -> BTreeMap<&str, u32> {
         BTreeMap::from([(self.from, 100_000 - self.share), (self.to, self.share)])
     }

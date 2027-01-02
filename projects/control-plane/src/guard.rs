@@ -21,7 +21,7 @@ use crate::api::turning_back;
 use crate::auth::OPERATOR;
 use crate::change::{
     Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, republish,
-    share_of,
+    republish_within_limits, share_of,
 };
 use crate::db::{
     Database, ExperimentPlan, GuardWindow, NewGuard, NextDue, Results, Transaction, Waiting,
@@ -42,6 +42,7 @@ const JUDGE: Duration = Duration::from_secs(60);
 const AT_ONCE: usize = 4;
 /// How long a step that lacks data waits before it is looked at again, in seconds.
 const WAIT: i64 = 60;
+const UNREAD: &str = "waiting: the metrics cannot be read, and harm is not noticed meanwhile";
 /// Who the audit log says has stopped a rollout.
 const ACTOR: &str = "metric guard";
 
@@ -230,7 +231,19 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     if !changed {
         return Ok(tx.rollback().await?);
     }
-    republish(&mut *tx, project).await?;
+    // A window makes the snapshot larger, as a started experiment does. Without one it only
+    // gets smaller, which nothing may stop.
+    if tx.guard(series).await?.is_some() {
+        republish_within_limits(&mut *tx, project).await?;
+    } else {
+        // A window makes the snapshot larger, as a started experiment does. Without one it only
+        // gets smaller, which nothing may stop.
+        if tx.guard(series).await?.is_some() {
+            republish_within_limits(&mut *tx, project).await?;
+        } else {
+            republish(&mut *tx, project).await?;
+        }
+    }
     Ok(tx.commit().await?)
 }
 
@@ -694,15 +707,25 @@ async fn judge_one(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     let step = pending(&mut *tx, project, series, false).await?;
     tx.rollback().await?;
     // Stopped already, and a person knows why: nothing more to find out.
-    let stopped =
-        step.is_some_and(|step| step.next.status == "paused" && step.next.outcome.is_some());
-    if !stopped
-        && let Some((window, reading)) = current(db, project, series).await?
-        && reading.state == State::Harm
-    {
-        act(db, project, series, window, reading.reason.as_deref().unwrap_or_default()).await?;
+    let Some(step) = step else { return Ok(()) };
+    if step.next.status == "paused" && step.next.outcome.is_some() {
+        return Ok(());
     }
-    Ok(())
+    let id = step.next.id;
+    match current(db, project, series).await {
+        Ok(Some((window, reading))) if reading.state == State::Harm => {
+            act(db, project, series, window, reading.reason.as_deref().unwrap_or_default()).await
+        }
+        Ok(Some(_)) if step.next.outcome.as_deref() == Some(UNREAD) => {
+            note_while_waiting(db, project, series, id, "", false).await
+        }
+        Ok(_) => Ok(()),
+        // The step may be due only in days: whoever planned it has to hear of this now.
+        Err(error) => {
+            note_while_waiting(db, project, series, id, UNREAD, false).await?;
+            Err(error)
+        }
+    }
 }
 
 /// One round over all guarded rollouts. With `judging`, their metrics are looked at as well.

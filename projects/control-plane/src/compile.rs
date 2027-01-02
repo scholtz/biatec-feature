@@ -6,6 +6,7 @@ use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
 use biatec_proto::sync::SnapshotContent;
 use serde_json::{Map, Value, json};
 
+use crate::db::NewGuard;
 use crate::messages::Message;
 use crate::model::{
     Condition, FULL_WEIGHT, FlagConfig, FlagType, MatchMode, Matcher, Operator, Serve,
@@ -80,7 +81,7 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
             compiled["metadata"][biatec_engine::EXPOSURE_MARKER] = true.into();
             // A provider that remembers whom it has reported starts anew when this changes: the
             // windows of guarded rollouts, which are replaced with every step.
-            if experiment.key.starts_with("rollout-") {
+            if NewGuard::is_key(&experiment.key) {
                 compiled["metadata"][biatec_engine::MEASUREMENT_MARKER] =
                     experiment.key.clone().into();
             }

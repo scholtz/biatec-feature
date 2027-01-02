@@ -13,6 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use tracing::{error, warn};
 use uuid::Uuid;
 
+use super::installation::own_flag;
 use super::{Body, created};
 use crate::App;
 use crate::auth::{Checked, Principal, Role};
@@ -582,6 +583,10 @@ async fn plan(
         return Err(Error::Invalid(Message::RolloutSteps { max: MAX_STEPS.to_string().into() }));
     }
     if let Some(guard) = &body.guard {
+        // It measures as an experiment does.
+        if !own_flag(app, "experiments", true) {
+            return Err(Error::Forbidden(Message::ExperimentsOff));
+        }
         check_guard(guard, &body.steps)?;
     }
     let flag = find_flag(tx, project, &body.flag).await?;
