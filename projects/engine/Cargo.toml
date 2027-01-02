@@ -1,7 +1,9 @@
 [package]
 name = "biatec-engine"
 description = "flagd-compatible feature flag evaluation engine"
-version.workspace = true
+# Not the version of the release: it is part of the bytes of the WebAssembly module, which is
+# committed (docs/ENGINE-WASM.md).
+version = "1.0.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true

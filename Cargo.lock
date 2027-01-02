@@ -339,12 +339,21 @@ dependencies = [
 
 [[package]]
 name = "biatec-engine"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "semver",
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "biatec-engine-wasm"
+version = "1.0.0"
+dependencies = [
+ "biatec-engine",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -7,8 +7,8 @@ use std::cmp::Ordering;
 use semver::Version;
 use serde_json::{Map, Number, Value};
 
-use crate::RuleError;
 use crate::bucketing::fractional;
+use crate::{RuleError, short};
 
 /// Deepest accepted rule nesting. Bounds recursion during evaluation.
 pub const MAX_DEPTH: usize = 64;
@@ -113,7 +113,7 @@ fn prepare_at(
         Value::Object(map) => {
             if let Some(name) = map.get("$ref").and_then(Value::as_str) {
                 let target =
-                    refs.get(name).ok_or_else(|| RuleError::UnknownEvaluator(name.to_owned()))?;
+                    refs.get(name).ok_or_else(|| RuleError::UnknownEvaluator(short(name)))?;
                 return prepare_at(target, refs, depth + 1, budget);
             }
             let mut entries = map.iter();
@@ -121,7 +121,7 @@ fn prepare_at(
                 return Err(RuleError::NotOneOperator);
             };
             if !OPERATORS.contains(&op.as_str()) {
-                return Err(RuleError::UnknownOperator(op.clone()));
+                return Err(RuleError::UnknownOperator(short(op)));
             }
             let mut out = Map::new();
             out.insert(op.clone(), prepare_at(args, refs, depth + 1, budget)?);
@@ -303,7 +303,9 @@ impl<'a> Scope<'a> {
                 own(self.missing(&keys))
             }
             "missing_some" => {
-                let needed = arg(0).as_u64().unwrap_or(1) as usize;
+                // More than fits is more than there are keys, also where `usize` has 32 bits.
+                let needed =
+                    arg(0).as_u64().map_or(1, |n| usize::try_from(n).unwrap_or(usize::MAX));
                 let keys = match self.take(Cow::Borrowed(arg(1))) {
                     Value::Array(keys) => keys,
                     _ => vec![],
