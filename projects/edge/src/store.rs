@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -142,6 +141,9 @@ pub struct State {
     ready: bool,
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
+    /// The last of those lists, also after the connection is lost. A cache or a
+    /// peer that is behind must not bring back what is not in it.
+    last_list: Option<Vec<String>>,
     /// The upstream itself may be out of date.
     uncertain: bool,
     /// Projects whose last snapshot from the upstream was not usable.
@@ -188,8 +190,6 @@ pub struct Store {
     changes: watch::Sender<u64>,
     cache: Option<Box<dyn Cache>>,
     trust: Trust,
-    /// Stays true: see `has_list`.
-    listed: AtomicBool,
     /// By `id` of the project. An empty one stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
 }
@@ -203,7 +203,6 @@ impl Store {
             changes: watch::Sender::new(0),
             cache,
             trust,
-            listed: AtomicBool::new(false),
             errors: Mutex::default(),
         }
     }
@@ -309,11 +308,6 @@ impl Store {
         }));
     }
 
-    /// Whether the upstream has ever sent which projects exist.
-    pub fn has_list(&self) -> bool {
-        self.listed.load(Ordering::Relaxed)
-    }
-
     /// Waits until the cache has what it was told. Blocks. False if it gave up.
     pub fn flush_cache(&self, within: Duration) -> bool {
         self.cache.as_ref().is_none_or(|cache| cache.flush(within))
@@ -369,7 +363,7 @@ impl Store {
         let name = project.snapshot.project.clone();
         let mut added = false;
         self.update(|state| {
-            let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
+            let deleted = state.last_list.as_ref().is_some_and(|names| !names.contains(&name));
             if !deleted && !state.projects.contains_key(&name) {
                 if persist {
                     self.persist(&project.snapshot);
@@ -418,7 +412,7 @@ impl Store {
             let missing: HashSet<String> = names.iter().filter(missing).map(|n| id(n)).collect();
             lock(&self.errors).retain(|id, _| missing.contains(id));
             state.expected = Some(names.to_vec());
-            self.listed.store(true, Ordering::Relaxed);
+            state.last_list = Some(names.to_vec());
             state.uncertain = !certain;
             state.synced = true;
             Ok(())
@@ -518,6 +512,7 @@ pub fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     use biatec_proto::sync::SdkKey;
     use biatec_signing::Signer;
@@ -784,6 +779,23 @@ pub mod tests {
         assert!(store.project("b").is_some() && store.project("gone").is_none());
         assert!(store.state().is_complete() && store.is_ready());
         assert!(Store::empty().restore(), "without a cache there is nothing to repeat");
+    }
+
+    #[test]
+    fn a_cache_read_later_does_not_bring_back_a_removed_project() {
+        let cache = Memory::default();
+        let writer = Store::with(cache.clone());
+        writer.install(snapshot("a", 1, FLAGS), true).unwrap();
+        writer.install(snapshot("removed", 1, FLAGS), true).unwrap();
+        cache.down.store(true, Ordering::Relaxed);
+        let store = Store::new(Some(Box::new(cache.clone())), Trust::default());
+        assert!(!store.restore());
+        // The upstream answers and is lost again before the cache is back.
+        store.retain(&["a".into()]).unwrap();
+        store.disconnected();
+        cache.down.store(false, Ordering::Relaxed);
+        assert!(store.restore());
+        assert!(store.project("a").is_some() && store.project("removed").is_none());
     }
 
     #[test]
