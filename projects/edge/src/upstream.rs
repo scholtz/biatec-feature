@@ -179,7 +179,7 @@ impl Upstream {
                 let before = self.store.projects().len();
                 match self.copy_from(&*peer).await {
                     Ok(complete) => {
-                        let copied = self.store.projects().len() - before;
+                        let copied = self.store.projects().len().saturating_sub(before);
                         if copied > 0 {
                             info!(address, projects = copied, "state copied from peer");
                         }

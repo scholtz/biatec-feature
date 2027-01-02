@@ -295,6 +295,7 @@ mod tests {
         settle();
         assert_eq!(memory.entries.lock().unwrap().len(), 1, "the list of projects is missing");
         follow(&store, &[("a", 1), ("b", 1)]);
+        assert!(store.flush_cache(LONG));
         until(&memory, &[("a", 1), ("b", 1)]);
         follow(&store, &[("a", 2)]);
         until(&memory, &[("a", 2)]);
