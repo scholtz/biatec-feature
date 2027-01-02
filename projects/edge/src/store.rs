@@ -17,7 +17,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use tracing::{error, info, warn};
 
-use crate::cache::Cache;
+use crate::cache::{Cache, Mirror};
 
 pub struct Experiment {
     pub id: String,
@@ -141,6 +141,9 @@ pub struct State {
     ready: bool,
     /// Projects that the upstream has, once it has sent all of them.
     expected: Option<Vec<String>>,
+    /// The last of those lists, also after the connection is lost. A cache or a
+    /// peer that is behind must not bring back what is not in it.
+    last_list: Option<Vec<String>>,
     /// The upstream itself may be out of date.
     uncertain: bool,
     /// Projects whose last snapshot from the upstream was not usable.
@@ -286,13 +289,23 @@ impl Store {
         Ok(())
     }
 
-    /// A shared cache is only written with a state that is whole and current. A
-    /// state without projects is not: it must not empty the cache.
+    /// A shared cache is only written by a replica that knows from its upstream
+    /// which projects exist. A list without any must not empty the cache.
     fn mirror(&self, state: &State) {
         let Some(cache) = &self.cache else { return };
-        let certain = state.is_complete() && !state.projects.is_empty();
-        let entry = |(name, p): (&String, &Arc<Project>)| (id(name), p.snapshot.clone());
-        cache.mirror(certain.then(|| state.projects.iter().map(entry).collect()));
+        let list = state.expected.as_ref().filter(|names| !state.uncertain && !names.is_empty());
+        cache.mirror(list.map(|names| {
+            let current = |name: &&String| !state.rejected.contains(*name);
+            let entry =
+                |name: &String| Some((id(name), state.projects.get(name)?.snapshot.clone()));
+            let mut refused: Vec<String> = state.rejected.iter().cloned().collect();
+            refused.sort();
+            Mirror {
+                entries: state.projects.keys().filter(current).filter_map(entry).collect(),
+                listed: names.iter().chain(&refused).map(|name| id(name)).collect(),
+                refused,
+            }
+        }));
     }
 
     /// Waits until the cache has what it was told. Blocks. False if it gave up.
@@ -350,7 +363,7 @@ impl Store {
         let name = project.snapshot.project.clone();
         let mut added = false;
         self.update(|state| {
-            let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
+            let deleted = state.last_list.as_ref().is_some_and(|names| !names.contains(&name));
             if !deleted && !state.projects.contains_key(&name) {
                 if persist {
                     self.persist(&project.snapshot);
@@ -399,6 +412,7 @@ impl Store {
             let missing: HashSet<String> = names.iter().filter(missing).map(|n| id(n)).collect();
             lock(&self.errors).retain(|id, _| missing.contains(id));
             state.expected = Some(names.to_vec());
+            state.last_list = Some(names.to_vec());
             state.uncertain = !certain;
             state.synced = true;
             Ok(())
@@ -765,6 +779,23 @@ pub mod tests {
         assert!(store.project("b").is_some() && store.project("gone").is_none());
         assert!(store.state().is_complete() && store.is_ready());
         assert!(Store::empty().restore(), "without a cache there is nothing to repeat");
+    }
+
+    #[test]
+    fn a_cache_read_later_does_not_bring_back_a_removed_project() {
+        let cache = Memory::default();
+        let writer = Store::with(cache.clone());
+        writer.install(snapshot("a", 1, FLAGS), true).unwrap();
+        writer.install(snapshot("removed", 1, FLAGS), true).unwrap();
+        cache.down.store(true, Ordering::Relaxed);
+        let store = Store::new(Some(Box::new(cache.clone())), Trust::default());
+        assert!(!store.restore());
+        // The upstream answers and is lost again before the cache is back.
+        store.retain(&["a".into()]).unwrap();
+        store.disconnected();
+        cache.down.store(false, Ordering::Relaxed);
+        assert!(store.restore());
+        assert!(store.project("a").is_some() && store.project("removed").is_none());
     }
 
     #[test]

@@ -168,6 +168,7 @@ impl Upstream {
     /// Gets the first state from another replica while the upstream is down. An
     /// edge may have only a part of it, from its cache or from a peer, so it goes
     /// on until it has all: from the upstream, or from a peer that says so.
+    /// Projects that the upstream no longer listed are not taken from a peer.
     pub async fn bootstrap_from(self: Arc<Self>, peers: Arc<dyn Peers>) {
         let mut delay = Duration::from_secs(2);
         loop {
@@ -452,6 +453,38 @@ pub mod tests {
         assert_eq!(start.elapsed().as_secs(), 7, "2 before the start and 5 for the silent one");
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
         assert!(replica.store.is_ready());
+    }
+
+    /// A peer that has these projects and says that this is all.
+    fn neighbour(projects: &[&str]) -> Arc<Neighbours> {
+        let mut answer: Vec<_> =
+            projects.iter().map(|p| Message::Snapshot(snapshot(p, 1, FLAGS))).collect();
+        answer.push(complete(projects));
+        let watches = Mutex::new([Ok(answer)].into());
+        Neighbours(vec![Arc::new(Script { watches, ..Default::default() })]).into()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_does_not_bring_back_what_the_upstream_no_longer_listed() {
+        let replica = upstream(Arc::new(Script::default()));
+        replica.store.install(snapshot("a", 1, FLAGS), false).unwrap();
+        // One project of the list is refused, so the state is not complete.
+        replica.store.install(snapshot("b", 1, "{"), false).unwrap_err();
+        replica.store.retain(&["a".into(), "b".into()]).unwrap();
+        replica.store.disconnected();
+        replica.clone().bootstrap_from(neighbour(&["a", "b", "removed"])).await;
+        assert!(replica.store.project("b").is_some());
+        assert!(replica.store.project("removed").is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_replica_gets_refused_projects_from_its_peers() {
+        let replica = upstream(Arc::new(Script::default()));
+        replica.store.install(snapshot("a", 1, "{"), false).unwrap_err();
+        replica.store.retain(&["a".into()]).unwrap();
+        assert!(!replica.store.is_ready());
+        replica.clone().bootstrap_from(neighbour(&["a"])).await;
+        assert!(replica.store.is_ready() && replica.store.project("a").is_some());
     }
 
     /// A cache can give a part of the projects. The edge then serves them, and
