@@ -498,7 +498,7 @@
   "schedules.cancel": "إلغاء",
   "schedules.cancelled": "أُلغي",
   "schedules.rollbackProposed": "تم إيقاف الإطلاق، والتراجع ينتظر الموافقة",
-  "schedules.rollbackStopped": "توقف الإطلاق، لكن العلم لم يتغير: {reason}",
+  "schedules.rollbackFailed": "تم إيقاف الإطلاق مؤقتًا، ولم يتم التراجع: {reason}",
   "schedules.rolledBack": "تم التراجع",
   "schedules.rollback": "تراجع",
   "schedules.confirmRollback": "التراجع عن «{title}»؟ تتوقف الخطوات المتبقية نهائيًا. ثم يُقدَّم المتغير القديم للجميع من جديد، بعد الموافقة حيثما كانت مطلوبة. تبقى قواعد الاستهداف كما هي.",

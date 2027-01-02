@@ -482,7 +482,7 @@
   "schedules.cancel": "İptal",
   "schedules.cancelled": "İptal edildi",
   "schedules.rollbackProposed": "Sunum durduruldu, geri alma onay bekliyor",
-  "schedules.rollbackStopped": "Sunum durduruldu, ancak bayrak değişmedi: {reason}",
+  "schedules.rollbackFailed": "Sunum duraklatıldı, ancak geri alınamadı: {reason}",
   "schedules.rolledBack": "Geri alındı",
   "schedules.rollback": "Geri al",
   "schedules.confirmRollback": "“{title}” geri alınsın mı? Kalan adımlar kalıcı olarak durur. Ardından herkes yeniden eski varyantı alır; gereken yerlerde onaydan sonra. Hedefleme kuralları olduğu gibi kalır.",

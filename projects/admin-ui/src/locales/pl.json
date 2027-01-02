@@ -486,7 +486,7 @@
   "schedules.cancel": "Anuluj",
   "schedules.cancelled": "Anulowano",
   "schedules.rollbackProposed": "Wdrożenie zatrzymano, a cofnięcie czeka na zatwierdzenie",
-  "schedules.rollbackStopped": "Wdrożenie zatrzymano, ale flaga się nie zmieniła: {reason}",
+  "schedules.rollbackFailed": "Wdrożenie wstrzymano, ale nie zostało cofnięte: {reason}",
   "schedules.rolledBack": "Cofnięto",
   "schedules.rollback": "Cofnij",
   "schedules.confirmRollback": "Cofnąć „{title}”? Pozostałe kroki zostaną zatrzymane na dobre. Wszyscy znów otrzymają stary wariant, tam gdzie trzeba po zatwierdzeniu. Reguły targetowania pozostają bez zmian.",

@@ -482,7 +482,7 @@
   "schedules.cancel": "Abbrechen",
   "schedules.cancelled": "Abgebrochen",
   "schedules.rollbackProposed": "Der Rollout ist gestoppt, die Rücknahme wartet auf Freigabe",
-  "schedules.rollbackStopped": "Der Rollout ist gestoppt, aber das Flag ist unverändert: {reason}",
+  "schedules.rollbackFailed": "Der Rollout ist angehalten, wurde aber nicht zurückgenommen: {reason}",
   "schedules.rolledBack": "Zurückgenommen",
   "schedules.rollback": "Zurücknehmen",
   "schedules.confirmRollback": "„{title}“ zurücknehmen? Die verbleibenden Schritte werden endgültig gestoppt. Danach erhalten alle wieder die alte Variante, wo nötig erst nach der Freigabe. Die Targeting-Regeln bleiben unverändert.",

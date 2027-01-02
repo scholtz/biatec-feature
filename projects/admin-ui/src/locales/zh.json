@@ -478,7 +478,7 @@
   "schedules.cancel": "取消",
   "schedules.cancelled": "已取消",
   "schedules.rollbackProposed": "灰度发布已停止，回退等待审批",
-  "schedules.rollbackStopped": "灰度发布已停止，但开关未改变：{reason}",
+  "schedules.rollbackFailed": "灰度发布已暂停，但未能回退：{reason}",
   "schedules.rolledBack": "已回退",
   "schedules.rollback": "回退",
   "schedules.confirmRollback": "要回退“{title}”吗？剩余步骤将永久停止。之后所有人重新获得旧变体（需要审批的环境在审批后生效）。定向规则保持不变。",

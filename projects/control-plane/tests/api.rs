@@ -6727,9 +6727,9 @@ async fn a_rollout_can_be_turned_back() {
     test.fails(&admin, "POST", &rollback(&ids[2]), json!({}), "conflict").await;
 }
 
-/// The limit of open proposals is reached: the rollout stops all the same.
+/// The limit of open proposals is reached: the rollout is held, and can be turned back later.
 #[tokio::test]
-async fn turning_back_stops_also_when_the_change_cannot_be_proposed() {
+async fn a_rollout_that_cannot_be_turned_back_stays_paused() {
     let (test, admin) = Test::new().await;
     let acme = stranger(&test, &admin, "acme").await;
     let flag = json!({"key": "checkout", "type": "boolean"});
@@ -6754,10 +6754,11 @@ async fn turning_back_stops_also_when_the_change_cannot_be_proposed() {
 
     let path = format!("/projects/acme.web/schedules/{}/rollback", ids[1]);
     let done = test.ok(&acme, "POST", &path, json!({})).await;
-    assert_eq!(done["mode"], "stopped", "{done}");
+    assert_eq!(done["mode"], "paused", "{done}");
     assert!(done["reason"].as_str().is_some_and(|r| !r.is_empty()), "{done}");
     let list = test.ok(&acme, "GET", "/projects/acme.web/schedules", json!({})).await;
-    assert!(list.as_array().unwrap().iter().all(|s| s["status"] != "waiting"), "{list}");
+    let states = list.as_array().unwrap().iter().filter(|s| s["status"] == "paused");
+    assert_eq!(states.count(), 1, "{list}");
 }
 
 #[tokio::test]

@@ -1,7 +1,5 @@
 //! Changes that wait for their time, and rollouts that raise the share of a variant in steps.
 
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -211,129 +209,88 @@ pub async fn cancel(
 }
 
 /// Stops the rest of a rollout and serves the old variant again, when the flag is as the last
-/// step left it. Where that needs approval, it is a change request. The steps are stopped first
-/// and for good: whatever happens to the flag then, none of them runs, and the answer says why
-/// the flag could not be changed.
+/// step left it. Where that needs approval, it is a change request.
+///
+/// The steps are paused first, so that none of them runs meanwhile. Then they are cancelled and
+/// the flag is changed together. When that does not work, for whatever reason, they stay paused:
+/// turning back can be tried again, and the answer says why it did not work this time.
 pub async fn rollback(
     State(app): State<App>,
     principal: Principal,
     Path((project, id)): Path<(String, Uuid)>,
 ) -> Result<Json<serde_json::Value>> {
     principal.require_view(&project)?;
-    // Its own task: a caller who goes away must not leave the steps stopped and the flag as it
-    // is. Only the answer is put into the language of the caller here.
-    let task = tokio::spawn(stop_and_turn_back(app, principal, project, id));
-    let (mode, failure) = task.await.map_err(|error| Error::Internal(error.to_string()))??;
-    Ok(Json(match failure {
-        None => json!({ "mode": mode }),
-        Some(error) => json!({ "mode": mode, "reason": error.message().localized() }),
-    }))
-}
-
-/// How it went, and why the flag is unchanged when it could not be changed.
-async fn stop_and_turn_back(
-    app: App,
-    principal: Principal,
-    project: String,
-    id: Uuid,
-) -> Result<(&'static str, Option<Error>)> {
-    // Proposing needs a person. Without one, and where approval is needed, nothing is stopped.
-    if principal.person.is_none() {
-        refuse_without_person(&app, &principal, &project, id).await?;
-    }
     let mut tx = app.db.begin().await?;
     let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
     let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
-    let back = back(&mut *tx, &project, series).await?;
-    // What is paused is cancelled like what waits.
-    tx.set_paused(&project, id, Some(series), false).await?;
-    tx.settle_schedule(id, "cancelled", Some("stopped to turn back")).await?;
-    tx.stop_series(series, id, "stopped to turn back").await?;
-    let entry = AuditEntry {
-        actor: &principal.name,
-        action: "schedule.cancel",
-        project: Some(&project),
-        target: &title,
-        after: Some(json!({ "id": id, "turningBack": back.is_some() })),
-        ..Default::default()
-    };
-    audit(&mut *tx, entry).await?;
-    tx.commit().await?;
-
-    let Some(change) = back else { return Ok(("unchanged", None)) };
-    let mut propose = false;
-    let mut attempts = 0;
-    loop {
-        match turn_back(&app, &principal, &project, id, &title, &change, propose).await {
-            Ok(mode) => return Ok((mode, None)),
-            Err(Error::ApprovalRequired) if !propose => propose = true,
-            // It cannot be asked for again, so a passing fault is waited out.
-            Err(Error::Unavailable(_) | Error::Internal(_)) if attempts < 3 => {
-                attempts += 1;
-                tokio::time::sleep(Duration::from_millis(200 * attempts)).await;
-            }
-            Err(error) => {
-                warn!(%project, ?error, "the rollout is stopped, but the flag is unchanged");
-                return Ok(("stopped", Some(error)));
-            }
-        }
-    }
-}
-
-async fn refuse_without_person(
-    app: &App,
-    principal: &Principal,
-    project: &str,
-    id: Uuid,
-) -> Result<()> {
-    let mut trial = app.db.begin().await?;
-    let (series, _) = managed(&mut *trial, principal, project, id, false).await?;
-    let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
-    let outcome = match back(&mut *trial, project, series).await? {
-        Some(change) => {
-            execute(&mut *trial, &principal.name, project, vec![change], Approval::Missing).await
-        }
-        None => Ok(()),
-    };
-    trial.rollback().await?;
-    match outcome {
-        Err(Error::ApprovalRequired) => Err(Error::Forbidden(Message::PersonUnknown)),
-        // Anything else is found again, and answered, when it is done.
-        _ => Ok(()),
-    }
-}
-
-/// Changes the flag back, or proposes to, and returns which it was.
-async fn turn_back(
-    app: &App,
-    principal: &Principal,
-    project: &str,
-    id: Uuid,
-    title: &str,
-    change: &Change,
-    propose: bool,
-) -> Result<&'static str> {
-    let mut tx = app.db.begin().await?;
-    lock_project(&mut *tx, project).await?;
-    let environment = super::flags::scope(change);
-    principal.recheck(&mut *tx, Role::Editor, Some(project), environment).await?;
-    if propose {
-        propose_back(&mut *tx, principal, project, title, change).await?;
-    } else {
-        let changes = vec![change.clone()];
-        execute(&mut *tx, &principal.name, project, changes, Approval::Missing).await?;
+    // Where turning back is refused, nothing is paused either.
+    back(&mut *tx, &project, series).await?;
+    if tx.set_paused(&project, id, Some(series), true).await? > 0 {
         let entry = AuditEntry {
             actor: &principal.name,
-            action: "schedule.rollback",
-            project: Some(project),
-            target: title,
-            after: Some(json!({ "id": id })),
+            action: "schedule.pause",
+            project: Some(&project),
+            target: &title,
+            after: Some(json!({ "id": id, "turningBack": true })),
             ..Default::default()
         };
         audit(&mut *tx, entry).await?;
     }
     tx.commit().await?;
-    Ok(if propose { "proposed" } else { "applied" })
+
+    let turned = match turn_back(&app, &principal, &project, id, false).await {
+        Err(Error::ApprovalRequired) => turn_back(&app, &principal, &project, id, true).await,
+        other => other,
+    };
+    Ok(Json(match turned {
+        Ok(mode) => json!({ "mode": mode }),
+        Err(error) => {
+            warn!(%project, ?error, "the rollout is paused, and could not be turned back");
+            json!({ "mode": "paused", "reason": error.message().localized() })
+        }
+    }))
+}
+
+/// Cancels the steps and changes the flag back, or proposes to, all in one. Returns which it was.
+async fn turn_back(
+    app: &App,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+    propose: bool,
+) -> Result<&'static str> {
+    let mut tx = app.db.begin().await?;
+    let (series, title) = managed(&mut *tx, principal, project, id, false).await?;
+    let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
+    let change = back(&mut *tx, project, series).await?;
+    // What is paused is cancelled like what waits.
+    tx.set_paused(project, id, Some(series), false).await?;
+    tx.settle_schedule(id, "cancelled", Some("stopped to turn back")).await?;
+    tx.stop_series(series, id, "stopped to turn back").await?;
+    let (action, mode) = match change {
+        // With no step run, or the old variant served already, there is nothing to turn back.
+        None => ("schedule.cancel", "unchanged"),
+        Some(change) if propose => {
+            propose_back(&mut *tx, principal, project, &title, &change).await?;
+            ("schedule.rollback", "proposed")
+        }
+        Some(change) => {
+            let changes = vec![change];
+            execute(&mut *tx, &principal.name, project, changes, Approval::Missing).await?;
+            ("schedule.rollback", "applied")
+        }
+    };
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action,
+        project: Some(project),
+        target: &title,
+        after: Some(json!({ "id": id, "mode": mode })),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(mode)
 }
 
 async fn propose_back(

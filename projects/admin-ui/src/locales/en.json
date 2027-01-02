@@ -482,7 +482,7 @@
   "schedules.cancel": "Cancel",
   "schedules.cancelled": "Cancelled",
   "schedules.rollbackProposed": "The rollout is stopped, and turning back waits for approval",
-  "schedules.rollbackStopped": "The rollout is stopped, but the flag is unchanged: {reason}",
+  "schedules.rollbackFailed": "The rollout is paused, but was not turned back: {reason}",
   "schedules.rolledBack": "Turned back",
   "schedules.rollback": "Turn back",
   "schedules.confirmRollback": "Turn “{title}” back? The remaining steps stop for good. Everybody then gets the old variant again, where needed after approval. Targeting rules stay as they are.",
