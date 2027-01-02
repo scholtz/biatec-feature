@@ -39,9 +39,8 @@ impl Schedules for Session {
                  and (s.retry_at is null or s.retry_at <= now(6))
                  -- The steps of a rollout keep their order, also while one is held back.
                  and not exists (select 1 from scheduled_changes e
-                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
-                         and e.retry_at > now(6))
-             order by due_at, id limit 1",
+                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at)
+             order by coalesce(s.retry_at, s.due_at), s.id limit 1",
         );
         Ok(row.bind(guarded).fetch_optional(&mut *self.0).await?)
     }

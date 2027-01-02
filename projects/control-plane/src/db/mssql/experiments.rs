@@ -230,4 +230,11 @@ impl Results for Session {
         .all(&mut self.db)
         .await
     }
+
+    async fn events_today(&mut self, project: &str) -> Result<i64> {
+        let count = sql("select cast(count as bigint) from stored_events
+             where project = @P1 and day = cast(sysutcdatetime() as date)");
+        let count: Option<i64> = count.bind(project).optional(&mut self.db).await?;
+        Ok(count.unwrap_or(0))
+    }
 }

@@ -6,7 +6,7 @@ import type { Change, ChangeRequest, Flag, Guard } from '../api';
 import { attempt, can, loadShared, state } from '../state';
 import PersonBadge from '../components/PersonBadge.vue';
 import ChangeDiff from '../components/ChangeDiff.vue';
-import { t, time } from '../i18n';
+import { number, t, time } from '../i18n';
 
 const props = defineProps<{ project: string }>();
 const requests = ref<ChangeRequest[] | null>(null);
@@ -49,7 +49,7 @@ async function resolve(r: ChangeRequest, action: 'approve' | 'reject', message: 
 }
 // Whoever approves the rollout also approves what it does by itself.
 const watches = (guard: Guard) =>
-  t(guard.action === 'rollback' ? 'schedules.watchesRollback' : 'schedules.watchesPause', { events: guard.metrics.map((m) => m.event).join(', ') });
+  `${t(guard.action === 'rollback' ? 'schedules.watchesRollback' : 'schedules.watchesPause', { events: guard.metrics.map((m) => `${m.event} (${t(m.kind === 'mean' ? 'experiments.average' : 'experiments.share')}) ${m.lower_is_better ? '↓' : '↑'}`).join(', ') })} ${t('schedules.minUnits')}: ${number(guard.min_units)}.`;
 function subject(c: Change) {
   switch (c.kind) {
     case 'flag_config':

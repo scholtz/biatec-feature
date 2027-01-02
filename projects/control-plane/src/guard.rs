@@ -26,7 +26,7 @@ use crate::db::{
     Database, ExperimentPlan, GuardWindow, NewGuard, NextDue, Results, Transaction, Waiting,
 };
 use crate::error::{Error, Result};
-use crate::limits::RESULTS_TIME;
+use crate::limits::{EVENTS_PER_DAY, RESULTS_TIME};
 use crate::model::{Change, Guard, GuardAction};
 use crate::schedule::permanent;
 use crate::stats::{MIN_UNITS, SRM_THRESHOLD, Sample, compare, sample_ratio};
@@ -286,8 +286,12 @@ pub async fn read(
     let harmed: Vec<&str> = metrics.iter().filter(|m| m.harm).map(|m| m.event.as_str()).collect();
     let min = i64::from(guard.min_units);
     // Harm counts also while the next step would still have to wait.
+    // What is not stored any more cannot show harm.
+    let full = results.events_today(project).await? >= EVENTS_PER_DAY;
     let (state, reason) = if !harmed.is_empty() {
         (State::Harm, Some(format!("significantly worse: {}", harmed.join(", "))))
+    } else if full {
+        (State::Waiting, Some("waiting: the daily limit of events is reached".to_owned()))
     } else if control_units < min || treatment_units < min {
         let reason = format!(
             "waiting for data: {control_units} and {treatment_units} of {min} units per variant"
@@ -558,17 +562,25 @@ async fn note_while_waiting(
     Ok(tx.commit().await?)
 }
 
-/// Under the lock of the project, before a step is applied: whether the flag is still on and the
-/// measurement that allowed it still the one. A person may have acted while it was read.
+/// Under the lock of the project, before a step is applied: whether what the gate saw still
+/// holds. A person may have acted while the metrics were read, also so that a step that could not
+/// run then can run now. A step that watches metrics never runs without them.
 pub async fn still_open(
     tx: &mut dyn Transaction,
     project: &str,
     series: Uuid,
-    window: Uuid,
+    window: Option<Uuid>,
 ) -> Result<bool> {
-    let Some(step) = pending(tx, project, series).await? else { return Ok(false) };
-    let same = tx.guard(series).await?.is_some_and(|current| current.id == window);
-    Ok(same && flag_of(tx, project, &step).await? != Flag::Off)
+    let Some(step) = pending(tx, project, series).await? else { return Ok(true) };
+    match flag_of(tx, project, &step).await? {
+        // Applying it says why it cannot run.
+        Flag::Other => Ok(true),
+        Flag::Off => Ok(false),
+        Flag::Ready => {
+            let current = tx.guard(series).await?.map(|current| current.id);
+            Ok(window.is_some() && current == window)
+        }
+    }
 }
 
 /// The guarded rollouts, and those whose windows are left over from before.

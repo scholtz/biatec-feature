@@ -538,7 +538,8 @@ const MIN_UNITS: u32 = 30;
 const MAX_UNITS: u32 = 1_000_000;
 
 fn check_guard(guard: &Guard, steps: &[RolloutStep]) -> Result<()> {
-    let named = |event: &str| !event.trim().is_empty() && event.len() <= 100;
+    // As applications track it: a space that nobody sees would watch nothing.
+    let named = |event: &str| !event.is_empty() && event == event.trim() && event.len() <= 100;
     if guard.metrics.is_empty()
         || guard.metrics.len() > MAX_METRICS
         || !guard.metrics.iter().all(|metric| named(&metric.event))

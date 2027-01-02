@@ -78,8 +78,12 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
             && let Some(experiment) = running().next()
         {
             compiled["metadata"][biatec_engine::EXPOSURE_MARKER] = true.into();
-            // A provider that remembers whom it has reported starts anew when this changes.
-            compiled["metadata"][biatec_engine::MEASUREMENT_MARKER] = experiment.key.clone().into();
+            // A provider that remembers whom it has reported starts anew when this changes: the
+            // windows of guarded rollouts, which are replaced with every step.
+            if experiment.key.starts_with("rollout-") {
+                compiled["metadata"][biatec_engine::MEASUREMENT_MARKER] =
+                    experiment.key.clone().into();
+            }
         }
         flags.insert(flag.key.clone(), compiled);
         for experiment in running() {

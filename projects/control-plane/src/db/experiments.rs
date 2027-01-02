@@ -90,6 +90,8 @@ pub trait Results: Send {
     /// fails with `Error::Unavailable`.
     async fn limit_time(&mut self, time: Duration) -> Result<()>;
     async fn plan(&mut self, project: &str, key: &str) -> Result<Option<ExperimentPlan>>;
+    /// The events of the project that were stored today, counted only where there is a limit.
+    async fn events_today(&mut self, project: &str) -> Result<i64>;
     /// Units by variant, without the excluded ones.
     async fn units(&mut self, experiment: Uuid) -> Result<BTreeMap<String, i64>>;
     /// The units after `after`, in order, for programs that join them with other data.

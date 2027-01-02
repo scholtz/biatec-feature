@@ -35,7 +35,7 @@ async function measure(group: Group) {
   });
 }
 const watches = (g: Guard) =>
-  t(g.action === 'rollback' ? 'schedules.watchesRollback' : 'schedules.watchesPause', { events: g.metrics.map((m) => m.event).join(', ') });
+  `${t(g.action === 'rollback' ? 'schedules.watchesRollback' : 'schedules.watchesPause', { events: g.metrics.map((m) => `${m.event} (${t(m.kind === 'mean' ? 'experiments.average' : 'experiments.share')}) ${m.lower_is_better ? '↓' : '↑'}`).join(', ') })} ${t('schedules.minUnits')}: ${number(g.min_units)}.`;
 
 async function load() {
   schedules.value = await get<Schedule[]>(`/projects/${props.project}/schedules`);

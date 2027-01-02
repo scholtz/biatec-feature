@@ -243,4 +243,12 @@ impl Results for Session {
         .bind(before_days);
         Ok(rows.fetch_all(&mut *self.0).await?)
     }
+
+    async fn events_today(&mut self, project: &str) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count::bigint from stored_events
+             where project = $1 and day = (now() at time zone 'UTC')::date",
+        );
+        Ok(count.bind(project).fetch_optional(&mut *self.0).await?.unwrap_or(0))
+    }
 }

@@ -109,7 +109,7 @@ impl Scheduler {
             return tx.rollback().await.map_err(Into::into);
         };
         // It stays due, and is looked at again.
-        if let (Some(series), Some(window)) = (next.series, window)
+        if let Some(series) = next.series
             && !guard::still_open(&mut *tx, project, series, window).await?
         {
             return tx.rollback().await.map_err(Into::into);

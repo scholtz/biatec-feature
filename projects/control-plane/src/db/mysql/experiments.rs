@@ -272,4 +272,12 @@ impl Results for Session {
         .bind(plan.id);
         Ok(rows.fetch_all(&mut *self.0).await?)
     }
+
+    async fn events_today(&mut self, project: &str) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select cast(count as signed) from stored_events
+             where project = ? and day = cast(utc_timestamp() as date)",
+        );
+        Ok(count.bind(project).fetch_optional(&mut *self.0).await?.unwrap_or(0))
+    }
 }
