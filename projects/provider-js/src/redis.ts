@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Logger } from '@openfeature/server-sdk';
-import type { CopyStore, Saved } from './copy.js';
+import { type CopyStore, isSavedAt, type Saved } from './copy.js';
 import { Deletions } from './deletions.js';
 import type { Snapshot } from './source.js';
 
@@ -110,7 +110,7 @@ export class RedisCopy implements CopyStore {
         return undefined;
       }
       const content = JSON.parse(body) as Partial<Saved> & { id?: unknown };
-      if (content.id !== this.id || typeof content.flags !== 'string' || typeof content.savedAt !== 'number') return undefined;
+      if (content.id !== this.id || typeof content.flags !== 'string' || !isSavedAt(content.savedAt)) return undefined;
       const context = content.context && typeof content.context === 'object' && !Array.isArray(content.context) ? content.context : undefined;
       return { flags: content.flags, context, savedAt: content.savedAt };
     } catch (error) {

@@ -84,18 +84,29 @@ function fingerprint(text: string): number {
   return hash >>> 0;
 }
 
-/** A copy that the edge can read, or nothing if it would be too large. */
+/**
+ * Whether the text has no half of a surrogate pair. The edge cannot read one, and refuses the whole
+ * batch with it, so that all other events of it would be lost.
+ */
+const wellFormed = (text: string) => !/\p{Surrogate}/u.test(text);
+
+/** A copy that the edge can read, or nothing if it would be too large or unreadable. */
 function readable(context: Readonly<Record<string, unknown>>): Record<string, unknown> | undefined {
   try {
-    const text = JSON.stringify(context);
-    return utf8.encode(text).length <= MAX_CONTEXT ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+    let broken = false;
+    // Looks at every name and text that is written, after `toJSON`.
+    const text = JSON.stringify(context, (name, value: unknown) => {
+      broken ||= !wellFormed(name) || (typeof value === 'string' && !wellFormed(value));
+      return value;
+    });
+    return !broken && utf8.encode(text).length <= MAX_CONTEXT ? (JSON.parse(text) as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Whether the edge can read the text. The databases know no NUL, and JSON no half of a pair. */
-const writable = (text: string) => !text.includes('\0') && !/\p{Surrogate}/u.test(text);
+/** Whether the edge can keep the text: the databases know no NUL either. */
+const writable = (text: string) => !text.includes('\0') && wellFormed(text);
 
 function within(value: unknown, depth: number): boolean {
   if (typeof value === 'string') return writable(value);
@@ -132,7 +143,7 @@ export class FeatureEvents {
   private readonly seen = new Set<string>();
   private readonly tries = new Map<string, number>();
   private queuedContexts = 0;
-  /** Evaluations whose context was too large or unreadable, so that no exposure was sent. */
+  /** Evaluations whose context or names were too large or unreadable, so that no exposure was sent. */
   dropped = 0;
   /** Tracked events that were sent without their custom fields, because those were beyond the limits. */
   droppedFields = 0;
@@ -154,6 +165,10 @@ export class FeatureEvents {
     after: (context: Readonly<HookContext>, details: EvaluationDetails<FlagValue>) => {
       const { targetingKey } = context.context;
       if (!details.variant || !targetingKey || typeof targetingKey !== 'string') return;
+      if (!wellFormed(targetingKey) || !wellFormed(details.flagKey) || !wellFormed(details.variant)) {
+        this.dropped++;
+        return;
+      }
       // The edge has decided if the answer says so. An in-process provider
       // only knows that an experiment is running, and the edge decides on the
       // context that it gets here.
@@ -164,9 +179,11 @@ export class FeatureEvents {
       // every step anew.
       const measured = details.flagMetadata?.experiment ?? details.flagMetadata?.biatecMeasurement;
       const base = JSON.stringify([details.flagKey, details.variant, targetingKey, measured]);
+      // Not remembered as reported while there is no room: a later evaluation reports it.
+      if (this.exposures.length >= MAX_QUEUE) return;
       if (!decided) {
         // Cheap checks first, because this runs for every evaluation.
-        if ((this.tries.get(base) ?? 0) >= MAX_TRIES || this.queuedContexts >= MAX_QUEUED_CONTEXTS || this.exposures.length >= MAX_QUEUE) return;
+        if ((this.tries.get(base) ?? 0) >= MAX_TRIES || this.queuedContexts >= MAX_QUEUED_CONTEXTS) return;
         const attributes = readable(context.context);
         if (!attributes) {
           this.dropped++;
@@ -199,7 +216,7 @@ export class FeatureEvents {
    */
   track(name: string, targetingKey: string, value = 1, fields?: Readonly<Record<string, unknown>>): void {
     // The edge refuses a whole batch for one unreadable event.
-    if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !Number.isFinite(value) || Math.abs(value) > MAX_VALUE) return;
+    if (typeof targetingKey !== 'string' || !wellFormed(targetingKey) || !name || !writable(name) || utf8.encode(name).length > 100 || !Number.isFinite(value) || Math.abs(value) > MAX_VALUE) return;
     const metric: Metric = { name, targetingKey, value };
     const copy = fields && custom(fields);
     if (copy === null) this.droppedFields++;

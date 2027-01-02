@@ -252,3 +252,34 @@ test('timer ticks do not pile up behind a delivery that does not finish', async 
   delay = 0;
   await events.close();
 });
+
+test('text that the edge cannot read costs no other event its delivery', async () => {
+  const events = create();
+  const half = '\ud800';
+  evaluated(events, `u${half}`);
+  evaluated(events, 'u1', { variant: half });
+  evaluated(events, 'u1', { flagKey: half });
+  for (const context of [{ targetingKey: 'u2', note: half }, { targetingKey: 'u2', [half]: 1 }, { targetingKey: 'u2', list: [{ deep: half }] }]) {
+    events.hook.after({ context }, { flagKey: 'f', variant: 'on', flagMetadata: { biatecExposure: true } });
+  }
+  evaluated(events, 'u3');
+  events.track('paid', `u${half}`);
+  events.track(half, 'u4');
+  events.track('paid', 'u4', 1, { note: half });
+  // A whole pair is an ordinary character.
+  events.track('paid', 'u\u{1F600}');
+  await events.close();
+  assert.deepEqual(requests[0].exposures.map((e) => e.targetingKey), ['u3']);
+  assert.deepEqual(requests[0].metrics.map((m) => [m.targetingKey, m.fields]), [['u4', undefined], ['u\u{1F600}', undefined]]);
+  assert.deepEqual([events.dropped, events.droppedFields], [6, 1]);
+});
+
+test('an exposure that found the queue full is reported later', async () => {
+  const events = create();
+  for (let i = 0; i < 10_000; i++) evaluated(events, `u${i}`);
+  evaluated(events, 'late');
+  await events.flush();
+  evaluated(events, 'late');
+  await events.close();
+  assert.equal(requests.flatMap((r) => r.exposures).filter((e) => e.targetingKey === 'late').length, 1);
+});

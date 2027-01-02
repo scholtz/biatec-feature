@@ -140,12 +140,19 @@ function withDates(context: EvaluationContext): EvaluationContext {
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
 
 function deferred() {
-  let resolve!: () => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+  let yes!: () => void;
+  let no!: (error: Error) => void;
+  const promise = new Promise<void>((resolve, reject) => { yes = resolve; no = reject; });
   // Rejected before anybody waits, when the start has timed out.
   promise.catch(() => undefined);
-  return { promise, resolve, reject };
+  const start = {
+    promise,
+    /** Whether the start has ended, one way or the other. */
+    settled: false,
+    resolve: () => { start.settled = true; yes(); },
+    reject: (error: Error) => { start.settled = true; no(error); },
+  };
+  return start;
 }
 
 type Phase =
@@ -208,7 +215,7 @@ export class BiatecFeatureProvider implements Provider {
     if (copy && Boolean(copy.directory) === Boolean(copy.redis)) throw new Error('copy needs either directory or redis');
     this.openStore();
     if (cache) this.cache = new EvaluationCache(cache === true ? {} : cache);
-    this.flags = new Flags(this.logger);
+    this.flags = this.noFlags();
     const { url, key, flushInterval } = options;
     this.createCollector = parts.collector ?? (url ? () => new FeatureEvents({ baseUrl: url, key: String(key).trim(), flushInterval }) as Collector : undefined);
     this.hooks = [
@@ -222,6 +229,10 @@ export class BiatecFeatureProvider implements Provider {
         },
       },
     ];
+  }
+
+  private noFlags(): Flags {
+    return new Flags(this.logger, this.cache !== undefined);
   }
 
   get domainScoped(): boolean {
@@ -266,7 +277,14 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   async initialize(_context?: EvaluationContext, domain?: string): Promise<void> {
-    if (this.abort) return this.first.promise;
+    if (this.abort) {
+      // Called again. A start under way is shared, and a fatal one stays as it ended.
+      if (!this.first.settled || this.phase === 'fatal') return this.first.promise;
+      // Flags have arrived, perhaps after the start had failed.
+      if (this.phase !== 'error') return;
+      // There is nothing to evaluate: a new attempt. A run is closed before `onClose` first waits.
+      void this.onClose();
+    }
     const run = new AbortController();
     this.abort = run;
     const scope = this.domainScoped ? domain : undefined;
@@ -328,7 +346,7 @@ export class BiatecFeatureProvider implements Provider {
     clearInterval(this.refresher);
     clearTimeout(this.connectTimer);
     this.cache?.clear();
-    this.flags = new Flags(this.logger);
+    this.flags = this.noFlags();
     this.context = {};
     this.current = undefined;
     this.phase = 'starting';
@@ -428,14 +446,14 @@ export class BiatecFeatureProvider implements Provider {
       this.phase = failure.fatal ? 'fatal' : 'error';
       if (failure.fatal) this.abort?.abort();
       this.cache?.clear();
-      this.flags = new Flags(this.logger);
+      this.flags = this.noFlags();
       this.context = {};
       this.current = undefined;
       this.lastSaved = '';
       this.writer?.clear();
       if (before === 'starting') {
         const message = `the edge refuses this key: ${failure.message}`;
-        this.first.reject(failure.fatal ? new ProviderFatalError(message) : new GeneralError(message));
+        void this.failStart(this.first, failure.fatal ? new ProviderFatalError(message) : new GeneralError(message));
       } else if (before !== this.phase) {
         this.events.emit(ProviderEvents.Error, { message: failure.message, errorCode: failure.fatal ? ErrorCode.PROVIDER_FATAL : ErrorCode.GENERAL });
       }
@@ -445,6 +463,24 @@ export class BiatecFeatureProvider implements Provider {
       this.phase = 'stale';
       this.events.emit(ProviderEvents.Stale, { message: failure.message });
     }
+  }
+
+  /**
+   * Fails the start, but not before the copy is deleted: an application may end its process as soon as
+   * the start has failed, and the flags of a key that was refused must not stay. A store that does not
+   * answer is not waited for longer than closing waits.
+   */
+  private async failStart(start: ReturnType<typeof deferred>, error: Error): Promise<void> {
+    if (!this.writer) return start.reject(error);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.writer.idle(),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.closeTimeout ?? DEFAULT_CLOSE_TIMEOUT); }),
+    ]);
+    clearTimeout(timer);
+    // The edge may have accepted the key in the meantime.
+    if (this.first === start && this.phase === 'ready') start.resolve();
+    else start.reject(error);
   }
 
   /** The start has waited long enough. */

@@ -37,7 +37,10 @@ export interface GrpcSourceOptions {
   key: string;
   /** Name of the project. Not needed when the key belongs to one. */
   project?: string;
-  /** `true` for the certificates of the system, or the certificates that the edge uses. */
+  /**
+   * `true` trusts the certificate authorities that Node.js trusts: its own list, with `NODE_EXTRA_CA_CERTS`,
+   * and that of the operating system only with `--use-system-ca`. Or the certificates that the edge uses.
+   */
   tls?: boolean | { rootCerts?: Buffer };
   /** Pause before the first retry, in milliseconds. Doubles up to `maxBackoff`. */
   backoff?: number;

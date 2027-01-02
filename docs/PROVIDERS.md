@@ -23,7 +23,7 @@ Names follow the conventions of the language. Durations are in milliseconds here
 | `address` | required | `host:port` of the flagd sync port of the edge, usually 8013 |
 | `key` | required | Server SDK key |
 | `project` | none | Name of the project, sent as a selector. Not needed when the key belongs to one |
-| `tls` | off | System certificates, or the root certificates given |
+| `tls` | off | TLS with the certificate authorities that the platform trusts by default, or with only the root certificates given. For Node.js these are the list that comes with Node.js and `NODE_EXTRA_CA_CERTS`, not the store of the operating system (unless Node.js is started with `--use-system-ca`, or `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` names other ones). A port says in its README which ones it uses |
 | `url` | none | Base address of the HTTP port of the edge, usually `http://…:8080`, for exposure and tracking. Without it nothing is sent, and the provider logs that once when something would have been sent |
 | `flushInterval` | 5000 | Between deliveries of events |
 | `closeTimeout` | 5000 | Longest wait for the last events on shutdown |
@@ -94,6 +94,10 @@ While running:
 
 Error events have a message and an error code. `FATAL` is terminal.
 
+**A refusal and the saved copy.** An `initialize` that fails because the edge refuses MUST NOT fail before the deletion of the copy is done, or has failed: an application may end its process as soon as it has the error. The wait is limited (Node.js: `closeTimeout`), so that a store that does not answer cannot hold the start.
+
+**`initialize` again.** While one is under way, another call shares its outcome. After one that ended: with flags loaded (also flags that arrived after a failed start) it returns at once; when fatal it fails as before; in the state `ERROR` without flags it starts a new attempt from nothing, as after a shutdown. It MUST NOT answer with a failure that is kept from an earlier attempt once flags have arrived.
+
 **The time of `initialize`.** `connectTimeout` is not its longest duration when the copy is slow. The copy is read at once when the connection fails, otherwise at `connectTimeout`. A read that was begun early and gave nothing is tried once more at `connectTimeout`. So `initialize` takes at most `connectTimeout` plus two reads. A read from Redis is limited by `timeout` for the connection and for each command: up to twice `timeout`, also when a deletion that failed is done instead. A directory has no time limit of its own.
 
 **`initialize` during shutdown.** The SDK does not wait for a provider that it replaces, and may initialize it again at once. A shutdown therefore resets the provider before it waits for anything, and an `initialize` that is called while it is under way starts a new run from nothing, which shares no state and no connection with the run that is closing. The writes of the closing run, and a deletion of the copy, are done before the new run writes or reads it. The closing run emits nothing on behalf of the new one, and its timers and answers do not touch it.
@@ -121,6 +125,8 @@ Flags are in the [flagd format](https://flagd.dev/reference/flag-definitions/), 
 | `DISABLED` | The flag is switched off; the default value of the application, no variant, no error code |
 | `CACHED` | The answer is from the cache of the provider |
 | `ERROR` | With an error code; the default value of the application |
+
+The walks of a port over a definition, such as this one and that of section 7, MUST take time in proportion to the document, not to what it is with every `$ref` written out. The flagd libraries may write references out in full (that of Node.js does); the edge limits what it accepts.
 
 Where flagd libraries say `TARGETING_MATCH` for a split, the provider finds `SPLIT` so: when the flags are loaded, make a second copy of the definitions of the flags whose targeting uses `fractional` (also through `$evaluators` and `$ref`; a circle of references counts as none), in which every `{"fractional": …}` is replaced by the string `"\u0000biatec:split"`, and add a variant with that name. After an answer with `TARGETING_MATCH` from such a flag, evaluate the copy with the same context: if its variant is the marker, the reason is `SPLIT`. Where `fractional` only takes part in a condition, or another operator changes its result, the reason stays `TARGETING_MATCH`.
 
@@ -151,9 +157,9 @@ The metadata of the flag set and of the flag, as the flagd library gives it: val
 
 Opt-in. It is used **only** when the edge is unreachable at the start, never after a refusal. It holds the flags and `sync_context`, never the key.
 
-**When it is written:** after each snapshot that differs from the one written (snapshots that arrive while a write is under way replace one another: only the latest waits); after the first snapshot that follows a start from the copy or an outage; and every `refresh` while ready (default: the smaller of 5 minutes and `maxAge / 4`, at least 1 s). Writes run one after another. A refusal deletes it, after the writes that are under way.
+**When it is written:** after each snapshot that differs from the one written (snapshots that arrive while a write is under way replace one another: only the latest waits); after the first snapshot that follows a start from the copy or an outage; and every `refresh` while ready (default: the smaller of 5 minutes and `maxAge / 4`, at least 1 s). Writes run one after another. A refusal deletes it, after the writes that are under way (see 4 for a refusal at the start).
 
-**Age:** `savedAt` is when it was written, in milliseconds since 1970. With `maxAge`, a copy older than that, or more than 60 s in the future, is not used.
+**Age:** `savedAt` is when it was written, in milliseconds since 1970: a whole number from 0 to 253402300799999 (the end of the year 9999). A copy with anything else is no copy, with or without `maxAge`; it MUST NOT make the reader fail. With `maxAge`, a copy older than that, or more than 60 s in the future, is not used.
 
 **Identity:** `id` is the SHA-256, in hex, of the compact JSON text (no spaces, see below) of `[address, project or "", sha256hex(trimmed key)]`, with the domain as a fourth item when domain-scoped. A copy with another `id` is not used.
 
@@ -209,7 +215,7 @@ Opt-in, in memory, bounded: at most `max` entries, the least recently used is dr
 
 - **Key:** the type asked for, the flag key, and a canonical text of the whole merged context (map keys sorted). Not cached: a context that cannot be written faithfully (functions, instances of classes, numbers that are not finite, circles), one whose canonical text, with its names, brackets and escapes, is longer than 4096 characters, and one with maps or lists nested more than 32 deep, the context itself counted. The walk stops as soon as the limit is passed.
 - **Not cached either:** errors; answers without a variant, and `DISABLED` answers (they hold the default of the caller); flags whose targeting may depend on the time.
-- **Which targeting may depend on the time:** walk the targeting, every item of a list and every member (operator and argument) of an object, and follow `{"$ref": "name"}` into `$evaluators` (a circle, or a name that is not there, adds nothing). It may depend on the time when it holds
+- **Which targeting may depend on the time:** walk the targeting, every item of a list and every member (operator and argument) of an object, and follow `{"$ref": "name"}` into `$evaluators` (a circle, or a name that is not there, adds nothing). Each evaluator is looked at once, not once for each reference: written out, a document of a few kilobytes can be millions of times larger. The walk is needed only with the cache. It may depend on the time when it holds
   - an operator that is none of `var`, `missing`, `missing_some`, `if`, `==`, `===`, `!=`, `!==`, `!`, `!!`, `or`, `and`, `>`, `>=`, `<`, `<=`, `max`, `min`, `+`, `-`, `*`, `/`, `%`, `map`, `filter`, `reduce`, `all`, `none`, `some`, `merge`, `in`, `cat`, `substr`, `log`, `starts_with`, `ends_with`, `sem_ver`, `fractional`, `resolve` (every other member name of an object counts as an operator), or
   - a `var` whose name (the argument, or its first item when it is a list) is not a number and not a literal non-empty string: `{"var": ""}`, an empty list, `null` or a computed name read or may read everything, also the time; or
   - a `var` whose name begins with `$flagd` and is not exactly `$flagd.flagKey`.
@@ -233,6 +239,8 @@ The edge answers 202. It refuses the whole batch (400) for an unknown member at 
 
 **Exposure**, in an `after` hook, when there is a variant and a non-empty string `targetingKey`, and the flag metadata has `experiment` (the edge decided: no `context`) or `biatecExposure` = `true` (in-process: send the context, and the edge decides who takes part). A context longer than 8192 bytes of JSON, or that cannot be written, means no exposure.
 
+- A flag key, variant or targeting key with half of a surrogate pair, or a context with one in a name or a text, means no exposure; so does a metric with one in its name or targeting key: the event is left out, and the others are delivered. The edge cannot read such a text and refuses the whole batch.
+- An exposure counts as reported only once it is in the queue: while the queue is full, it is not remembered.
 - Report each combination of flag, variant, targeting key and measurement (`experiment`, otherwise `biatecMeasurement`) once; with a context, each different context, at most 3 times per combination. Keep at most 10,000 remembered and queued events, and 1000 queued contexts.
 
 **Metric**, from `track` of the SDK: the name, the targeting key and the value (1 when none is given). Events without a targeting key are left out. A name must be 1 to 100 bytes and the value finite and within ±1e15. What else the application gives to `track` are the custom fields of the event (requirement 6.2.2).
