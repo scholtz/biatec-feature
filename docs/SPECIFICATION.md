@@ -55,7 +55,7 @@ What works well elsewhere and is kept: local evaluation (Unleash, LaunchDarkly),
 | Evaluation engine | `projects/engine` | Rust library | none |
 | Protocol | `projects/proto` | Protobuf, tonic | none |
 | Control plane | `projects/control-plane` | Rust, axum, tonic, sqlx, mssql-rs | PostgreSQL, MySQL or SQL Server |
-| Edge | `projects/edge` | Rust, axum, tonic | snapshot cache on disk, rebuildable |
+| Edge | `projects/edge` | Rust, axum, tonic | snapshot cache on disk or in Redis, rebuildable |
 | Admin GUI | `projects/admin-ui` | Vue 3, TypeScript | none |
 | Website | `projects/website` | Vue 3, prerendered | none |
 | Helm charts | `projects/helm` | Helm 3 | none |
@@ -71,13 +71,13 @@ What works well elsewhere and is kept: local evaluation (Unleash, LaunchDarkly),
 
 **D4. Edges dial out.** The control plane never connects into an environment. Only outbound 443 or 9090 is required from production.
 
-**D5. The edge is its own upstream.** The edge serves the same `biatec.sync.v1` service it consumes. A new replica gets state from, in order: its disk, the control plane, a peer.
+**D5. The edge is its own upstream.** The edge serves the same `biatec.sync.v1` service it consumes. A new replica gets state from, in order: its cache, the control plane, a peer. The cache is its disk or, if set up, Redis or Valkey shared by the replicas. It is never needed: the edge writes to it in the background, waits for it only for a few seconds at its start, and reads it again while it has no complete state.
 
 **D6. One write path.** Every mutation that can alter evaluation is a `Change` value. Direct edits, imports and approved change requests all execute the same code, so four-eyes protection cannot be bypassed through a less obvious endpoint such as editing a shared segment.
 
 **D7. REST for people and automation, gRPC between components.** Browsers, `curl` and Terraform get JSON and OpenAPI. Component traffic is Protobuf over HTTP/2.
 
-**D8. Snapshots are signed with Falcon-1024.** Falcon also resists attacks with quantum computers. We use the deterministic variant of Algorand (`projects/signing`): replicas sign the same snapshot with the same result, and nothing about signatures is stored. The signature covers the project, the environment, the revision, the version of the schema, the hash of the content, and the hash of the flag definition alone, so that a provider which receives only the definition can check it too. Edges with `TRUSTED_KEYS` refuse everything else, from the control plane, a parent edge, a peer or their own disk, and keep the last good state. This protects the content on the way from the control plane to the evaluation, not its age: an old snapshot with a valid signature stays valid, because a restored backup has older revisions too, and neither the list of existing projects nor the time of publishing, which clients see as `lastModified`, is signed. It does not protect against somebody who controls the control plane or its database.
+**D8. Snapshots are signed with Falcon-1024.** Falcon also resists attacks with quantum computers. We use the deterministic variant of Algorand (`projects/signing`): replicas sign the same snapshot with the same result, and nothing about signatures is stored. The signature covers the project, the environment, the revision, the version of the schema, the hash of the content, and the hash of the flag definition alone, so that a provider which receives only the definition can check it too. Edges with `TRUSTED_KEYS` refuse everything else, from the control plane, a parent edge, a peer or their own cache, and keep the last good state. This protects the content on the way from the control plane to the evaluation, not its age: an old snapshot with a valid signature stays valid, because a restored backup has older revisions too, and neither the list of existing projects nor the time of publishing, which clients see as `lastModified`, is signed. It does not protect against somebody who controls the control plane or its database.
 
 **D9. The control plane knows its storage only through interfaces.** `src/db` in `projects/control-plane` defines them by purpose, for example what the hub reads or what an edge report changes. `main` chooses the implementation and passes it to each part as the narrowest interface that part needs. A database engine is one module in `src/db` with all of its statements; an operation that it does not have is a compile error. Rules such as limits, approvals and which events count stay outside, so they cannot differ between engines, and are tested with replacements in memory. `tests/storage.rs` describes what every engine has to do, and `scripts/check-storage.sh` refuses database code anywhere else.
 
@@ -94,6 +94,7 @@ What works well elsewhere and is kept: local evaluation (Unleash, LaunchDarkly),
 |---|---|---|
 | All control planes down | None. Edges serve the last snapshot indefinitely, including new and restarted replicas | No changes possible |
 | Database down | None | API returns 503, readiness fails |
+| Redis of the edges down or slow | None. Edges start from the control plane or a peer | A warning in the log of the edge |
 | One edge replica down | Kubernetes routes to others | Visible in Connected edges |
 | All edges down | OpenFeature provider uses its cache or in-code defaults | Alert |
 | Invalid snapshot, or one without a trusted signature | None, previous revision stays active | Error shown for that edge |
@@ -408,7 +409,7 @@ This table is the source of truth for claims on the website.
 | Custom JsonLogic, flagd import | ✔ | |
 | Flags that follow a flagd file in Git | ✔ | |
 | OFREP including SSE; flagd sync and RPC | ✔ | |
-| Edge with disk cache, peer bootstrap, chaining | ✔ | |
+| Edge with cache on disk or in Redis, peer bootstrap, chaining | ✔ | |
 | Local, LDAP/AD and OIDC sign-in; scoped roles; API tokens | ✔ | |
 | Protected environments, change requests, kill switch, audit | ✔ | |
 | Experiments with sequential testing and SRM | ✔ | |

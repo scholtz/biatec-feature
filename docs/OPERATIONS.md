@@ -194,6 +194,33 @@ An installation has one organization. With `signUp.enabled=true`, everybody who 
 
 You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `edge.rateLimitPerSecond` and the open browser tabs with `edge.streamsPerProject`. Sign-up closes at `signUp.maxOrganizations`; give every edge 10 MiB of memory for each organization, 2 GiB for the default of 200, and every replica of the control plane 5 MiB. After 10 wrong passwords an account is locked for 15 minutes, and everybody knows the name `admin`. Before you open the sign-in page to the public, create a second local administrator with a name that nobody can guess, or sign in with OIDC. To stop abuse, block an organization with an administrator token of `default`: `GET /api/v1/all-organizations` lists them, and `PATCH /api/v1/all-organizations/{key}` with `{"blocked": true}` blocks one. Its tokens and SDK keys stop working too, and nothing is deleted. `DELETE` with the same address deletes a blocked organization with everything in it, also the block: disable the accounts of people who should not open a new one (`PATCH /api/v1/users/{id}` with `{"disabled": true}`). The tokens of a person end with their rights: when you disable an account, or it loses all roles, its tokens stop working at once, and when it loses a role they get smaller. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
 
+### Redis or Valkey for the edge
+
+Each edge keeps the last state of its flags, so that it starts when nobody else can give it one: on its disk (`DATA_DIR`), or, if you set it, in Redis or Valkey. The replicas then share one copy, and an edge needs no volume of its own. It is off by default. The edge does not depend on it: evaluations never ask Redis, and with Redis down or slow the edge starts from the control plane or a peer and serves.
+
+| Setting of the edge | Meaning |
+|---|---|
+| `REDIS_URL` | `redis://user:password@host:6379/0`, or `rediss://` for TLS. Percent-encode `@`, `:`, `/`, `#` and `%` in the password. With it, `DATA_DIR` is not used |
+| `REDIS_CA_FILE` | PEM file of a private certificate authority. It is then trusted instead of those of the system |
+| `REDIS_PREFIX` | Start of the names in Redis, `biatec-feature` if empty |
+
+With the chart:
+
+```sh
+kubectl -n production create secret generic biatec-feature-redis --from-literal=REDIS_URL='rediss://edge:password@redis.example.com:6379'
+helm upgrade biatec-feature-edge oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature -n production \
+  --reset-then-reuse-values --set edge.redis.existingSecret=biatec-feature-redis
+```
+
+`edge.redis.caConfigMap` and `edge.redis.prefix` set the other two. The chart installs no Redis. You can switch `edge.persistence.enabled` off too, in a new release: Kubernetes does not let an existing one change its volumes.
+
+- **Protect Redis like the database.** It holds the flags, their rules and the hashes of the SDK keys. Whoever can write there can give flags to an edge that starts without the control plane. Use a password and TLS, and [sign the flag data](#signed-flag-data): an edge with `TRUSTED_KEYS` refuses everything else, also from Redis.
+- One hash holds the flags of one edge key, `REDIS_PREFIX:<hash of the key>`, so installations and environments that share a Redis do not see each other. Give the user of the edge only `~biatec-feature:*` and the commands `+auth +hello +select +hget +hset +hkeys +hdel`.
+- Replicas write what they receive; the last write wins.
+- Writes happen in the background and are repeated until they work. The edge looks once a minute for entries that Redis has lost, for example after a restart without persistence, and writes them again. The log says when Redis cannot be written and when it can again.
+- After a new edge key the hash has a new name. Delete the old one, it does not expire.
+- Redis Cluster and Sentinel are not supported: give the address of one server, or of a service that leads to the primary.
+
 ### Signed flag data
 
 The control plane can sign all flag data with Falcon-1024. An edge that knows the public key then uses nothing else, so nobody between the control plane and the evaluation can invent flags or change their rules: not on a parent edge, not in the network and not on a disk.
@@ -297,7 +324,7 @@ Versions up to 0.1.2 did not store who created an API token, so such a token can
 
 ## Backup
 
-Back up the database. The disks of the edges are caches and need no backup.
+Back up the database. The disks of the edges and Redis are caches and need no backup.
 
 When you restore an older database, all edges take over its state as soon as they connect, so flags return to the values of the backup. Compare the flags with the audit log of the lost period before you restore, if the old database is still readable. An empty database does not delete the flags of the edges.
 

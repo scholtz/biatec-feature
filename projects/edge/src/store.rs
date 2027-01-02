@@ -1,6 +1,7 @@
 //! In-memory state with a last-known-good copy in a cache.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -190,43 +191,73 @@ pub struct Store {
 }
 
 impl Store {
-    /// Starts with what is in the cache.
+    /// Starts empty. `restore` reads the cache.
     pub fn new(cache: Option<Box<dyn Cache>>, trust: Trust) -> Self {
-        let store = Self {
+        Self {
             state: ArcSwap::default(),
             write: Mutex::new(()),
             changes: watch::Sender::new(0),
             cache,
             trust,
             errors: Mutex::default(),
-        };
-        store.load_from_cache();
-        store
+        }
     }
 
-    fn load_from_cache(&self) {
-        let Some(cache) = &self.cache else { return };
+    pub fn has_cache(&self) -> bool {
+        self.cache.is_some()
+    }
+
+    /// Takes from the cache the projects that are missing here. Blocks as long as
+    /// the cache does. Returns whether everything could be read; if not, it is
+    /// worth trying again.
+    pub fn restore(&self) -> bool {
+        let Some(cache) = &self.cache else { return true };
         let ids = match cache.ids() {
             Ok(ids) => ids,
             Err(error) => {
                 error!(%error, "stored snapshots are not usable, continuing without them");
-                return;
+                return false;
             }
         };
+        let (mut restored, mut failures, mut complete) = (0, 0, true);
         for id in ids {
-            let loaded = cache
-                .read(&id)
-                .context("read")
-                .and_then(|bytes| Snapshot::decode(bytes.as_slice()).context("decode"))
+            let bytes = match cache.read(&id) {
+                Ok(bytes) => bytes,
+                // Removed in the meantime.
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(error) => {
+                    warn!(id, %error, "stored snapshot cannot be read");
+                    complete = false;
+                    failures += 1;
+                    // A cache that does not answer takes its time for each entry.
+                    if failures == 3 {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            failures = 0;
+            let loaded = Snapshot::decode(bytes.as_slice())
+                .context("decode")
                 .and_then(|snapshot| Project::load(snapshot, &self.trust))
-                .and_then(|project| self.activate(project, false));
-            if let Err(error) = loaded {
-                warn!(id, "ignoring stored snapshot: {error:#}");
-                lock(&self.errors).insert(id, format!("stored snapshot refused: {error:#}"));
+                .and_then(|project| self.fill(Arc::new(project), false));
+            match loaded {
+                Ok(added) => restored += usize::from(added),
+                Err(error) => {
+                    warn!(id, "ignoring stored snapshot: {error:#}");
+                    // Of no interest if the project has come another way.
+                    if !self.state().projects.keys().any(|name| self::id(name) == id) {
+                        let message = format!("stored snapshot refused: {error:#}");
+                        lock(&self.errors).insert(id, message);
+                    }
+                }
             }
         }
-        self.set_ready();
-        info!(projects = self.projects().len(), "loaded stored snapshots");
+        if restored > 0 {
+            self.set_ready();
+            info!(projects = restored, "loaded stored snapshots");
+        }
+        complete
     }
 
     pub fn state(&self) -> Arc<State> {
@@ -293,18 +324,29 @@ impl Store {
     /// project or a list without it. Its state is at least as recent.
     pub fn install_missing(&self, snapshot: Snapshot) -> Result<()> {
         let project = Arc::new(Project::load(snapshot, &self.trust)?);
+        self.fill(project, true)?;
+        Ok(())
+    }
+
+    /// Adds the project if it is missing and still exists. Returns whether it did.
+    fn fill(&self, project: Arc<Project>, persist: bool) -> Result<bool> {
         let name = project.snapshot.project.clone();
+        let mut added = false;
         self.update(|state| {
             let deleted = state.expected.as_ref().is_some_and(|names| !names.contains(&name));
             if !deleted && !state.projects.contains_key(&name) {
-                self.persist(&project.snapshot);
+                if persist {
+                    self.persist(&project.snapshot);
+                }
                 if !state.rejected.contains(&name) {
                     lock(&self.errors).remove(&id(&name));
                 }
                 state.projects.insert(name, project);
+                added = true;
             }
             Ok(())
-        })
+        })?;
+        Ok(added)
     }
 
     #[cfg(test)]
@@ -350,11 +392,9 @@ impl Store {
     /// would come back.
     fn forget_except(&self, names: &[String]) {
         let Some(cache) = self.cache.as_ref().filter(|_| !names.is_empty()) else { return };
-        let kept: HashSet<String> = names.iter().map(|name| id(name)).collect();
-        for id in cache.ids().unwrap_or_default() {
-            if !kept.contains(&id) {
-                let _ = cache.remove(&id);
-            }
+        let kept: Vec<String> = names.iter().map(|name| id(name)).collect();
+        if let Err(error) = cache.keep(&kept) {
+            warn!(%error, "stored snapshots of removed projects could not be deleted");
         }
     }
 
@@ -455,7 +495,9 @@ pub mod tests {
         }
 
         fn with(cache: impl Cache + 'static) -> Self {
-            Self::new(Some(Box::new(cache)), Trust::default())
+            let store = Self::new(Some(Box::new(cache)), Trust::default());
+            store.restore();
+            store
         }
     }
 
@@ -506,7 +548,9 @@ pub mod tests {
     fn trusting(signer: &Signer, cache: &Memory) -> Store {
         let keys = signer.public_key().to_string().parse().unwrap();
         let trust = Trust { keys, environment: Some("test".into()) };
-        Store::new(Some(Box::new(cache.clone())), trust)
+        let store = Store::new(Some(Box::new(cache.clone())), trust);
+        store.restore();
+        store
     }
 
     #[test]
@@ -678,6 +722,42 @@ pub mod tests {
         cache.full.store(false, Ordering::Relaxed);
         store.install(snapshot("a", 3, FLAGS), true).unwrap();
         assert_eq!(Store::with(cache).project("a").unwrap().snapshot.revision, 3);
+    }
+
+    #[test]
+    fn the_cache_only_fills_gaps_and_can_be_read_later() {
+        let cache = Memory::default();
+        let writer = Store::with(cache.clone());
+        writer.install(snapshot("a", 1, FLAGS), true).unwrap();
+        writer.install(snapshot("b", 1, FLAGS), true).unwrap();
+        writer.install(snapshot("gone", 1, FLAGS), true).unwrap();
+
+        cache.down.store(true, Ordering::Relaxed);
+        let store = Store::new(Some(Box::new(cache.clone())), Trust::default());
+        assert!(!store.restore() && !store.is_ready(), "the cache does not answer");
+        // The upstream answers first, and the cache comes back after it.
+        store.install(snapshot("a", 5, FLAGS), false).unwrap();
+        store.retain_from(&["a".into(), "b".into()], true).unwrap();
+        cache.down.store(false, Ordering::Relaxed);
+        cache.unreadable.store(true, Ordering::Relaxed);
+        assert!(!store.restore(), "entries cannot be read");
+        cache.unreadable.store(false, Ordering::Relaxed);
+        assert!(store.restore());
+        assert_eq!(store.project("a").unwrap().snapshot.revision, 5);
+        // The entry of "gone" is still there, because it could not be deleted.
+        assert!(store.project("b").is_some() && store.project("gone").is_none());
+        assert!(store.state().is_complete() && store.is_ready());
+        assert!(Store::empty().restore(), "without a cache there is nothing to repeat");
+    }
+
+    #[test]
+    fn a_bad_entry_is_no_error_for_a_project_that_came_another_way() {
+        let cache = Memory::default();
+        cache.entries.lock().unwrap().insert(id("a"), b"garbage".into());
+        let store = Store::new(Some(Box::new(cache)), Trust::default());
+        store.install(snapshot("a", 1, FLAGS), false).unwrap();
+        assert!(store.restore());
+        assert_eq!(store.last_error(), "");
     }
 
     #[test]

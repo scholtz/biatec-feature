@@ -5,11 +5,13 @@
 
 mod cache;
 mod config;
+mod deferred;
 mod events;
 mod flagd;
 mod grpc;
 mod http;
 mod limit;
+mod redis_cache;
 mod relay;
 mod source;
 mod store;
@@ -31,9 +33,11 @@ use tonic::codec::CompressionEncoding;
 use tonic::transport::Server;
 use tracing::{info, warn};
 
-use cache::Files;
+use cache::{Cache, Files};
 use config::Config;
+use deferred::Deferred;
 use grpc::{Grpc, Replicas};
+use redis_cache::Redis;
 use source::Source;
 
 #[tokio::main]
@@ -46,11 +50,11 @@ async fn main() -> Result<()> {
         .init();
     let config = Config::from_env()?;
     info!(signatures = !config.trusted_keys.is_empty(), "starting");
-    let cache = config.data_dir.clone().map(|dir| Box::new(Files::new(dir)) as _);
     let store = Arc::new(store::Store::new(
-        cache,
+        cache(&config)?,
         store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },
     ));
+    let restoring = restore(store.clone()).await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let events = Arc::new(events::Events::new(clock.clone()));
     let source: Arc<dyn Source> =
@@ -64,6 +68,7 @@ async fn main() -> Result<()> {
     let stop = shutdown_signal();
 
     let mut background = tokio::task::JoinSet::new();
+    background.spawn(retry_restore(store.clone(), restoring));
     background.spawn(upstream.clone().follow());
     background.spawn(upstream.clone().report());
     if let Some(peers) = config.peers.clone() {
@@ -139,6 +144,53 @@ async fn main() -> Result<()> {
     }
     info!("stopped");
     Ok(())
+}
+
+/// Redis if it is set up, otherwise the files in `DATA_DIR`.
+fn cache(config: &Config) -> Result<Option<Box<dyn Cache>>> {
+    if let Some(url) = &config.redis_url {
+        let redis =
+            Redis::new(url, config.redis_ca.as_deref(), &config.redis_prefix, &config.edge_key)?;
+        info!(address = redis.address(), "snapshots are kept in Redis");
+        return Ok(Some(Box::new(Deferred::new(Arc::new(redis)))));
+    }
+    Ok(config.data_dir.clone().map(|dir| Box::new(Files::new(dir)) as _))
+}
+
+/// The first reading of the cache.
+enum Restoring {
+    /// Whether everything could be read.
+    Done(bool),
+    Still(tokio::task::JoinHandle<bool>),
+}
+
+/// Reads the cache before the edge asks anybody else, but does not wait long for
+/// a slow one: the reading goes on, and what comes first wins.
+async fn restore(store: Arc<store::Store>) -> Restoring {
+    let mut reading = tokio::task::spawn_blocking(move || store.restore());
+    match tokio::time::timeout(Duration::from_secs(5), &mut reading).await {
+        Ok(complete) => Restoring::Done(complete.unwrap_or(false)),
+        Err(_) => {
+            warn!("the cache is slow, going on without waiting for it");
+            Restoring::Still(reading)
+        }
+    }
+}
+
+/// A cache that failed is read again, as long as that can help.
+async fn retry_restore(store: Arc<store::Store>, first: Restoring) {
+    let mut complete = match first {
+        Restoring::Done(complete) => complete,
+        Restoring::Still(reading) => reading.await.unwrap_or(false),
+    };
+    let mut delay = Duration::from_secs(2);
+    // An edge without flags also looks whether another replica has written some.
+    while store.has_cache() && !store.state().is_complete() && !(complete && store.is_ready()) {
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(Duration::from_secs(30));
+        let store = store.clone();
+        complete = tokio::task::spawn_blocking(move || store.restore()).await.unwrap_or(false);
+    }
 }
 
 async fn stopped(mut stop: watch::Receiver<bool>) {

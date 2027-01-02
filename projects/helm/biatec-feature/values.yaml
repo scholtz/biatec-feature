@@ -162,6 +162,16 @@ edge:
     size: 1Gi
     storageClass: ""
 
+  # Keeps the last state in Redis or Valkey instead of on the disk. The edge starts and
+  # serves also when Redis is down.
+  redis:
+    # Secret with the key REDIS_URL: redis://user:password@host:6379 or rediss://. Empty: off.
+    existingSecret: ""
+    # ConfigMap with the key ca.crt, for a private CA.
+    caConfigMap: ""
+    # Start of the names in Redis. Empty means biatec-feature.
+    prefix: ""
+
   # gRPC for flagd providers. The flagd protocol has no authentication and the
   # providers cannot send a key in every mode. Before you enable it, limit
   # edge.networkPolicy.flagdFrom to the applications that need it.

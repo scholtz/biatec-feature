@@ -35,7 +35,12 @@ jobs:
         env: { CLICKHOUSE_USER: biatec, CLICKHOUSE_PASSWORD: test-only-password }
         ports: ["8123:8123"]
         options: --health-cmd "wget -q --spider http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 60
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
     env:
+      REDIS_URL: redis://127.0.0.1:6379
       CLICKHOUSE_URL: http://127.0.0.1:8123
       DATABASE_URL: postgres://postgres:ci@127.0.0.1/postgres
       MYSQL_URL: mysql://root:ci@127.0.0.1/mysql
@@ -285,6 +290,9 @@ jobs:
       - name: Lose the management zone
         run: npm run test:outage
         working-directory: projects/e2e
+      - name: Edges that keep their flags in Redis
+        run: npm run test:redis
+        working-directory: projects/e2e
       # Two control planes tell each other about changes in another way there.
       - name: The same with MySQL
         run: npm run down && npm run up && npm run test:outage
@@ -295,7 +303,7 @@ jobs:
         working-directory: projects/e2e
         env: { DATABASE: mssql }
       - if: failure()
-        run: docker compose --profile directory --profile late logs --tail 200
+        run: docker compose --profile directory --profile late --profile redis logs --tail 200
       - run: npm run down
         working-directory: projects/e2e
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
