@@ -74,13 +74,13 @@ test('1.1.8, 2.4.3 and 2.4.4: one instance serves one domain', async () => {
 });
 
 test('1.7.2.1 and 5.3.4.1: RECONCILING while the context changes, and the handlers of it run', async () => {
-  const { edge, client } = await ready();
+  const { edge, client } = await ready(undefined, { targetingKey: 'u' });
   const statuses = [];
   client.addHandler(ProviderEvents.Reconciling, () => statuses.push(client.providerStatus));
   const open = gate(edge);
-  const change = OpenFeature.setContext({ plan: 'pro' });
+  const change = OpenFeature.setContext({ targetingKey: 'u', plan: 'pro' });
   assert.equal(client.providerStatus, ProviderStatus.RECONCILING);
-  // The values stay until the new ones arrive.
+  // The values of the same user stay until the new ones arrive.
   assert.equal(client.getStringValue('text', 'z'), 'A');
   open();
   await change;

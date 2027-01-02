@@ -449,3 +449,152 @@ test('localStorage is the store, where there is one', async () => {
     else delete globalThis.localStorage;
   }
 });
+
+const held = () => {
+  let open;
+  const promise = new Promise((resolve) => { open = resolve; });
+  return { promise, open };
+};
+
+test('the values of another user are gone as soon as the context is set, and no exposure is sent for them', async () => {
+  const edge = await startEdge({ ab: { variants: { a: 'A' }, defaultVariant: 'a', experiment: 'checkout' } });
+  // A store that answers when the test says.
+  const store = memory();
+  let wait;
+  const cache = { ...store, getItem: async (key) => { await wait?.promise; return store.getItem(key); } };
+  await OpenFeature.setProviderAndWait(edge.provider({ cache }), { targetingKey: 'alice' });
+  const client = OpenFeature.getClient();
+  wait = held();
+  const change = OpenFeature.setContext({ targetingKey: 'bob' });
+  const details = client.getStringDetails('ab', 'z');
+  assert.deepEqual([details.value, details.errorCode], ['z', ErrorCode.PROVIDER_NOT_READY]);
+  wait.open();
+  await change;
+  await pause(80);
+  assert.deepEqual(edge.events.flatMap((batch) => batch.exposures), []);
+});
+
+test('without a targeting key the values are those of the whole context', async () => {
+  const edge = await startEdge(flags());
+  const cache = memory();
+  await OpenFeature.setProviderAndWait(edge.provider({ cache }), { userId: 'alice', plan: 'pro' });
+  const client = OpenFeature.getClient();
+  edge.fail = { status: 500 };
+  await OpenFeature.setContext({ userId: 'bob', plan: 'pro' });
+  assert.equal(client.getStringDetails('text', 'z').errorCode, ErrorCode.PROVIDER_NOT_READY);
+  // The same context in another order of its names.
+  await OpenFeature.setContext({ plan: 'pro', userId: 'alice' });
+  assert.deepEqual([client.getStringValue('text', 'z'), client.getStringDetails('text', 'z').reason], ['B', 'CACHED']);
+});
+
+test('the cache holds a SHA-256 of the targeting key, and a shorter hash without crypto.subtle', async () => {
+  const edge = await startEdge(flags());
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const who = async () => {
+    const cache = memory();
+    const provider = edge.provider({ cache });
+    await provider.initialize({ targetingKey: 'alice@example.com' });
+    await provider.onClose();
+    const [stored] = cache.items.values();
+    assert.ok(!stored.includes('alice'));
+    return JSON.parse(stored)[0].who;
+  };
+  assert.equal((await who()).length, 64);
+  try {
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+    assert.equal((await who()).length, 16);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', original);
+  }
+});
+
+test('a stream that the edge keeps refusing leaves polling, which confirms the values', async () => {
+  for (const status of [429, 503, 404]) {
+    const edge = await startEdge(flags());
+    edge.streamFail = { status };
+    const seen = record();
+    await OpenFeature.setProviderAndWait(edge.provider({ pollInterval: 100 }));
+    const client = OpenFeature.getClient();
+    edge.flags = { ...flags(), num: { variants: { n: 7 }, defaultVariant: 'n' } };
+    await until(() => client.getNumberValue('num', 0) === 7, 2000);
+    await until(() => edge.connections.length >= 2, 5000);
+    await pause(150);
+    // Once stale at the most: another refusal does not undo what a poll has confirmed.
+    assert.equal(client.providerStatus, ProviderStatus.READY);
+    assert.ok(seen.count('STALE') <= 1);
+    edge.streamFail = undefined;
+    await until(() => edge.streams.size === 1, 10_000);
+    const requests = edge.requests.length;
+    await pause(300);
+    assert.ok(edge.requests.length <= requests + 1, 'polling stops with the stream');
+    await OpenFeature.clearProviders();
+    OpenFeature.clearHandlers();
+  }
+});
+
+test('change events during Retry-After do not make the pause longer', async () => {
+  const edge = await startEdge(flags());
+  await OpenFeature.setProviderAndWait(edge.provider());
+  await until(() => edge.streams.size === 1);
+  edge.fail = { status: 429, retryAfter: 2 };
+  edge.change(flags());
+  await until(() => edge.requests.length === 2);
+  const refused = Date.now();
+  edge.fail = undefined;
+  for (let i = 0; i < 10; i++) {
+    edge.change(flags());
+    await pause(20);
+  }
+  await until(() => edge.requests.length === 3, 10_000);
+  assert.ok(Date.now() - refused < 3500, `${Date.now() - refused} ms`);
+  assert.equal(edge.requests[2].query.flagConfigEtag, String(edge.revision));
+});
+
+test('a change between the values and the start of the stream is announced', async () => {
+  const edge = await startEdge(flags());
+  const answer = edge.answer.bind(edge);
+  let published = false;
+  // Published right after the values were computed.
+  edge.answer = (context) => {
+    const body = answer(context);
+    if (!published) {
+      published = true;
+      edge.change({ ...flags(), num: { variants: { n: 7 }, defaultVariant: 'n' } });
+    }
+    return body;
+  };
+  await OpenFeature.setProviderAndWait(edge.provider());
+  await until(() => OpenFeature.getClient().getNumberValue('num', 0) === 7, 5000);
+  assert.equal(edge.connections[0].last, '1');
+});
+
+test('an answer that is no event stream is not asked for every second', async () => {
+  const edge = await startEdge(flags());
+  edge.streamPage = true;
+  await OpenFeature.setProviderAndWait(edge.provider({ pollInterval: 0 }));
+  await until(() => OpenFeature.getClient().providerStatus === ProviderStatus.STALE);
+  await pause(4000);
+  assert.ok(edge.connections.length <= 3, `${edge.connections.length} connections`);
+});
+
+test('a stream that ends without an event is not asked for every second', async () => {
+  let connections = 0;
+  const edge = await startEdge(flags());
+  await OpenFeature.setProviderAndWait(edge.provider({
+    pollInterval: 0,
+    fetch: async (url, options) => {
+      if (!String(url).includes('/stream')) return fetch(url, options);
+      connections++;
+      return new Response(': nothing\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+    },
+  }));
+  await pause(4000);
+  assert.ok(connections <= 3, `${connections} connections`);
+});
+
+test('an edge under a path: the stream is asked under it too', async () => {
+  const edge = await startEdge(flags());
+  await OpenFeature.setProviderAndWait(new BiatecFeatureWebProvider({ baseUrl: `${edge.url}/flags/`, clientKey: KEY, cache: false }));
+  await until(() => edge.streams.size === 1);
+  assert.deepEqual(edge.paths, ['/flags/ofrep/v1/evaluate/flags', '/flags/ofrep/v1/stream']);
+});

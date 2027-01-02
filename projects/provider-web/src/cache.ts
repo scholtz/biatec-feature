@@ -9,7 +9,7 @@ export interface CacheStore {
 
 /** The values of one user. */
 export interface Entry {
-  /** A hash of the targeting key: the key itself is not stored. */
+  /** A digest of whose values these are, see `digest`. */
   who: string;
   savedAt: number;
   etag?: string;
@@ -31,6 +31,39 @@ export function hash(text: string): string {
     high = Math.imul(high ^ text.charCodeAt(i), 0x01000193);
   }
   return [low, high].map((part) => (part >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+/** A value in one order of the names, so that equal contexts have one text. */
+const sorted = (_name: string, value: unknown) => (value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+  : value);
+
+let unreadable = 0;
+
+/**
+ * Whose values a context asks for: its targeting key, or without one the whole context, because
+ * nothing else tells two users apart.
+ */
+export function identity(context: { targetingKey?: string }): string {
+  if (context.targetingKey) return `key:${context.targetingKey}`;
+  try {
+    return `context:${JSON.stringify(context, sorted)}`;
+  } catch {
+    // It cannot be sent either, and is nobody else's.
+    return `unreadable:${unreadable++}`;
+  }
+}
+
+/**
+ * What is stored of an identity: its SHA-256, so that the text does not lie in the storage. A key that
+ * can be guessed, such as an e-mail address, can still be found by trying. Pages without TLS have no
+ * `crypto.subtle`, and get a shorter hash.
+ */
+export async function digest(text: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return hash(text);
+  const bytes = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** `localStorage`, where the browser allows it. */
@@ -59,8 +92,9 @@ export class Cache {
     this.name = `biatec-feature:v1:${hash(JSON.stringify(identity))}`;
   }
 
-  async read(who: string): Promise<Entry | undefined> {
+  async read(identity: string): Promise<Entry | undefined> {
     await this.writing;
+    const who = await digest(identity);
     const entry = (await this.entries()).find((each) => each.who === who);
     if (!entry) return undefined;
     const age = Date.now() - entry.savedAt;
@@ -68,8 +102,9 @@ export class Cache {
     return age <= this.maxAge && age >= -FUTURE_TOLERANCE && Array.isArray(entry.flags) ? entry : undefined;
   }
 
-  write(entry: Entry): void {
+  write(identity: string, values: Omit<Entry, 'who'>): void {
     this.update(async (entries) => {
+      const entry: Entry = { who: await digest(identity), ...values };
       const others = entries.filter((each) => each.who !== entry.who);
       await this.store.setItem(this.name, JSON.stringify([entry, ...others].slice(0, MAX_ENTRIES)));
     });

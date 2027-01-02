@@ -52,6 +52,7 @@ export class Edge {
   /** The connections to the stream that arrived. */
   connections = [];
   events = [];
+  paths = [];
   revision = 1;
   /** `{ status, retryAfter, body }` answers every request with this. */
   fail;
@@ -139,11 +140,18 @@ export class Edge {
 
   async handle(request, response) {
     const url = new URL(request.url, this.url);
+    this.paths.push(url.pathname);
+    // As behind a proxy that serves the edge under a path.
+    url.pathname = url.pathname.replace(/^\/flags(?=\/)/, '');
     let text = '';
     for await (const chunk of request) text += chunk;
     if (url.pathname === '/ofrep/v1/stream') {
       this.connections.push({ at: Date.now(), last: request.headers['last-event-id'] });
       if (this.streamFail) return this.refuse(response, this.streamFail);
+      if (this.streamPage) {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        return response.end('<html>sign in</html>');
+      }
       if (url.searchParams.get('key') !== KEY) return this.refuse(response, { status: 401 });
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       const known = request.headers['last-event-id'];

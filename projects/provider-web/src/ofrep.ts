@@ -25,6 +25,8 @@ export class Failure extends Error {
     readonly retryable = true,
     /** Milliseconds that the edge asks to wait. */
     readonly retryAfter?: number,
+    /** Nothing was sent, because the time that the edge asked for has not passed. */
+    readonly deferred = false,
   ) {
     super(message);
   }
@@ -65,7 +67,12 @@ function streamOf(body: { eventStreams?: unknown }, baseUrl: string): string | u
     try {
       if (stream.url) return new URL(stream.url).href;
       const uri = stream.endpoint?.requestUri;
-      if (uri) return new URL(uri, stream.endpoint?.origin ?? new URL(baseUrl).origin).href;
+      if (!uri) continue;
+      if (stream.endpoint?.origin) return new URL(uri, stream.endpoint.origin).href;
+      // A proxy that serves the edge under a path does not tell the edge, so the path is kept.
+      const base = new URL(baseUrl);
+      const prefix = base.pathname.replace(/\/+$/, '');
+      return new URL(uri.startsWith('/') && !uri.startsWith(`${prefix}/`) ? prefix + uri : uri, base.origin).href;
     } catch {
       // An address that cannot be read is no stream.
     }

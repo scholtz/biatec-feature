@@ -7,6 +7,7 @@ export interface Change {
 }
 
 export interface StreamListener {
+  /** The first event of a connection has arrived. */
   open(): void;
   /** The stream is lost. It connects again by itself. */
   down(): void;
@@ -22,9 +23,13 @@ export interface StreamOptions {
   idle: number;
   /** Milliseconds before the first new attempt; doubled for each further one. */
   delay: number;
+  /** What the client knows of: the edge announces at once what is newer. */
+  lastEventId?: string;
 }
 
 const MAX_DELAY = 60_000;
+/** A connection that stayed this long has worked, also without an event. */
+const LASTING = 30_000;
 
 /**
  * Reads server-sent events with `fetch`. `EventSource` would hide the status and `Retry-After` of a
@@ -39,6 +44,7 @@ export class ChangeStream {
   private wait?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly options: StreamOptions, private readonly listener: StreamListener) {
+    this.lastEventId = options.lastEventId;
     void this.run();
   }
 
@@ -84,28 +90,37 @@ export class ChangeStream {
       if (this.lastEventId) headers['Last-Event-ID'] = this.lastEventId;
       const send = this.options.fetch;
       const response = await send(this.options.url, { headers, signal: connection.signal, cache: 'no-store' });
-      if (!response.ok || !response.body) {
+      // Anything else, such as the page of a proxy, is no stream.
+      if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
         await response.body?.cancel().catch(() => undefined);
         if (response.status === 401 || response.status === 403) this.listener.refused();
         return retryAfter(response.headers);
       }
-      this.listener.open();
+      const since = Date.now();
+      let opened = false;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let rest = '';
       let data: string[] = [];
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) return undefined;
+        if (done) {
+          if (Date.now() - since >= LASTING) this.attempt = 0;
+          return undefined;
+        }
         alive();
-        // A connection that brings something has worked.
-        this.attempt = 0;
         rest += decoder.decode(value, { stream: true });
         const lines = rest.split(/\r\n|\n|\r(?!$)/);
         rest = lines.pop()!;
         for (const line of lines) {
           if (line === '') {
-            if (data.length > 0) this.dispatch(data.join('\n'));
+            const event = data.length > 0 ? parse(data.join('\n')) : undefined;
+            if (event) {
+              this.attempt = 0;
+              if (!opened) this.listener.open();
+              opened = true;
+              this.dispatch(event);
+            }
             data = [];
             continue;
           }
@@ -121,18 +136,23 @@ export class ChangeStream {
     }
   }
 
-  private dispatch(data: string): void {
-    let event: { type?: unknown; etag?: unknown; lastModified?: unknown };
-    try {
-      event = JSON.parse(data);
-    } catch {
-      return;
-    }
+  private dispatch(event: Message): void {
     // Other types are for later versions of the protocol.
-    if (event?.type !== 'refetchEvaluation') return;
+    if (event.type !== 'refetchEvaluation') return;
     const change: Change = {};
     if (event.etag !== undefined) change.flagConfigEtag = String(event.etag);
     if (event.lastModified !== undefined) change.flagConfigLastModified = String(event.lastModified);
     this.listener.change(change);
+  }
+}
+
+type Message = { type?: unknown; etag?: unknown; lastModified?: unknown };
+
+function parse(data: string): Message | undefined {
+  try {
+    const event: unknown = JSON.parse(data);
+    return typeof event === 'object' && event !== null ? event : undefined;
+  } catch {
+    return undefined;
   }
 }

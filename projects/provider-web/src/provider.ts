@@ -13,7 +13,7 @@ import {
   type ResolutionDetails,
   type TrackingEventDetails,
 } from '@openfeature/web-sdk';
-import { Cache, type CacheStore, type Entry, hash, localStore } from './cache.js';
+import { Cache, type CacheStore, type Entry, identity, localStore } from './cache.js';
 import { FeatureEvents } from './events.js';
 import { type Answer, evaluateAll, Failure, type Flag } from './ofrep.js';
 import { resolve } from './resolve.js';
@@ -74,10 +74,8 @@ interface Held {
 
 type Phase = 'starting' | 'ready' | 'stale' | 'error' | 'fatal';
 
-const whoOf = (context: EvaluationContext) => hash(JSON.stringify(context.targetingKey ?? ''));
-
-const heldFrom = (entry: Entry): Held => ({
-  who: entry.who,
+const heldFrom = (entry: Entry, who: string): Held => ({
+  who,
   flags: new Map(entry.flags.map((flag) => [flag.key, flag])),
   etag: entry.etag,
   metadata: entry.metadata,
@@ -136,6 +134,10 @@ export class BiatecFeatureWebProvider implements Provider {
   private pollTimer?: ReturnType<typeof setInterval>;
   private readonly later = new Set<ReturnType<typeof setTimeout>>();
   private stream?: ChangeStream;
+  /** The stream is lost, and has not answered since. */
+  private streamDown = false;
+  /** What the change events said that wait to be fetched. */
+  private deferred?: Change;
   private collector?: FeatureEvents;
   private sink?: { track?: (name: string, context: EvaluationContext, details?: TrackingEventDetails) => void };
   private unlisten?: () => void;
@@ -163,11 +165,12 @@ export class BiatecFeatureWebProvider implements Provider {
     this.listen();
 
     const first = this.generation;
-    const saved = await this.cache?.read(whoOf(context));
+    const who = identity(context);
+    const saved = await this.cache?.read(who);
     this.assertSession(session);
     // A context that was set in the meantime is fetched by its own call.
     if (saved && first === this.generation) {
-      this.held = heldFrom(saved);
+      this.held = heldFrom(saved, who);
       this.phase = 'ready';
       this.emitLifecycle(ClientProviderEvents.Ready, { message: 'the values are from the cache' });
       this.markStale('the values are from the cache');
@@ -192,6 +195,8 @@ export class BiatecFeatureWebProvider implements Provider {
   /** `on context changed`: the values of the new context are fetched. */
   onContextChange(_oldContext: EvaluationContext, newContext: EvaluationContext): Promise<void> {
     this.context = newContext;
+    // Before anything else: nobody gets the values of another user, and no exposure is reported with them.
+    if (this.held && this.held.who !== identity(newContext)) this.held = undefined;
     // After this function has returned: the SDK says `RECONCILING` then, and the status has to be
     // that before the handlers run.
     queueMicrotask(() => this.emitLifecycle(ClientProviderEvents.Reconciling, {}));
@@ -272,18 +277,17 @@ export class BiatecFeatureWebProvider implements Provider {
 
   private async reconcile(generation: number, change: boolean): Promise<void> {
     const current = () => generation === this.generation;
-    const who = whoOf(this.context);
+    const who = identity(this.context);
     this.reconciling = true;
     this.fetching = false;
     try {
-      // Nobody gets the values of another user.
       if (this.held?.who !== who) {
         const saved = await this.cache?.read(who);
         if (!current()) return;
-        this.held = saved && heldFrom(saved);
+        this.held = saved && heldFrom(saved, who);
       }
       if (this.phase === 'fatal') throw new Failure('the edge refuses this key', ErrorCode.PROVIDER_FATAL, false);
-      if (Date.now() < this.notBefore) throw new Failure('the edge asked to wait', ErrorCode.GENERAL, true, this.notBefore - Date.now());
+      if (Date.now() < this.notBefore) throw this.waiting();
       const answer = await this.request();
       if (!current()) return;
       this.apply(answer, who);
@@ -331,13 +335,12 @@ export class BiatecFeatureWebProvider implements Provider {
       this.again = { ...this.again, ...change };
       return;
     }
-    const wait = this.notBefore - Date.now();
-    if (wait > 0) {
-      this.retry(new Failure('the edge asked to wait', ErrorCode.GENERAL, true, wait), change);
+    if (Date.now() < this.notBefore) {
+      this.retry(this.waiting(), change);
       return;
     }
     const generation = this.generation;
-    const who = whoOf(this.context);
+    const who = identity(this.context);
     this.fetching = true;
     try {
       const answer = await this.request(change);
@@ -404,60 +407,96 @@ export class BiatecFeatureWebProvider implements Provider {
     }
     this.failures = 0;
     this.notBefore = 0;
+    this.deferred = undefined;
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     const { flags, etag, metadata, stream } = this.held;
     // Also when nothing changed: the age of the values is the time since the edge confirmed them.
-    this.cache?.write({ who, savedAt: Date.now(), etag, metadata, stream, flags: [...flags.values()] });
+    this.cache?.write(who, { savedAt: Date.now(), etag, metadata, stream, flags: [...flags.values()] });
     this.connect();
   }
 
-  /** Opens the change stream, or polls without one. */
+  /** Opens the change stream, and polls while there is none. */
   private connect(): void {
     if (!this.held) return;
     const url = this.options.stream === false ? undefined : this.held.stream;
     if (url !== this.stream?.url) {
       this.stream?.close();
-      this.stream = url
-        ? new ChangeStream(
-          { url, fetch: this.options.fetch ?? globalThis.fetch, idle: STREAM_IDLE, delay: FIRST_RETRY },
-          {
-            open: () => {
-              clearTimeout(this.staleTimer);
-              this.staleTimer = undefined;
-              if (this.phase === 'stale') void this.refresh();
-            },
-            down: () => {
-              this.staleTimer ??= setTimeout(() => {
-                if (this.phase === 'ready') this.becomeStale('the change stream is lost');
-              }, this.options.staleAfter ?? DEFAULTS.staleAfter);
-            },
-            refused: () => void this.refresh(),
-            change: (change) => void this.refresh(change),
-          })
-        : undefined;
+      this.streamDown = false;
+      this.stream = url ? this.open(url) : undefined;
     }
+    this.poll(!url || this.streamDown);
+  }
+
+  private open(url: string): ChangeStream {
+    // A change between the values and the start of the stream is announced, as after a lost stream.
+    const revision = this.held?.metadata.revision;
+    return new ChangeStream(
+      {
+        url,
+        fetch: this.options.fetch ?? globalThis.fetch,
+        idle: STREAM_IDLE,
+        delay: FIRST_RETRY,
+        lastEventId: typeof revision === 'number' ? String(revision) : undefined,
+      },
+      {
+        open: () => {
+          this.streamDown = false;
+          this.poll(false);
+          clearTimeout(this.staleTimer);
+          this.staleTimer = undefined;
+          if (this.phase === 'stale') void this.refresh();
+        },
+        down: () => {
+          // Only when it is lost, not at each attempt: values that a poll has confirmed since are not stale.
+          if (this.streamDown) return;
+          this.streamDown = true;
+          this.poll(true);
+          this.staleTimer ??= setTimeout(() => {
+            if (this.phase === 'ready') this.becomeStale('the change stream is lost');
+          }, this.options.staleAfter ?? DEFAULTS.staleAfter);
+        },
+        refused: () => void this.refresh(),
+        change: (change) => void this.refresh(change),
+      });
+  }
+
+  private poll(on: boolean): void {
     const interval = this.options.pollInterval ?? DEFAULTS.pollInterval;
-    if (url) {
+    if (on && interval > 0) {
+      this.pollTimer ??= setInterval(() => void this.refresh(), interval);
+    } else {
       clearInterval(this.pollTimer);
       this.pollTimer = undefined;
-    } else if (interval > 0 && this.pollTimer === undefined) {
-      this.pollTimer = setInterval(() => void this.refresh(), interval);
     }
+  }
+
+  private waiting(): Failure {
+    return new Failure('the edge asked to wait', ErrorCode.GENERAL, true, Math.max(0, this.notBefore - Date.now()), true);
   }
 
   /** Tries again later: when the edge says, or after a pause that grows. */
   private retry(failure: Failure, change?: Change): void {
-    this.warn(failure.message);
-    if (failure.retryAfter !== undefined) this.notBefore = Date.now() + failure.retryAfter;
-    const backoff = Math.min(MAX_RETRY, FIRST_RETRY * 2 ** Math.min(this.failures++, 16));
-    // Never sooner than the pause that grows, also when the edge says 0 or a date in the past.
-    const delay = Math.max(failure.retryAfter ?? 0, backoff * (0.5 + Math.random() / 2));
+    if (change) this.deferred = { ...this.deferred, ...change };
+    let delay: number;
+    if (failure.deferred) {
+      // Nothing was asked, so the pause does not grow.
+      if (this.retryTimer !== undefined) return;
+      delay = failure.retryAfter!;
+    } else {
+      this.warn(failure.message);
+      if (failure.retryAfter !== undefined) this.notBefore = Date.now() + failure.retryAfter;
+      const backoff = Math.min(MAX_RETRY, FIRST_RETRY * 2 ** Math.min(this.failures++, 16));
+      // Never sooner than the pause that grows, also when the edge says 0 or a date in the past.
+      delay = Math.max(failure.retryAfter ?? 0, backoff * (0.5 + Math.random() / 2));
+    }
     clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       this.notBefore = 0;
-      void this.refresh(change);
+      const pending = this.deferred;
+      this.deferred = undefined;
+      void this.refresh(pending);
     }, delay);
   }
 
@@ -541,7 +580,8 @@ export class BiatecFeatureWebProvider implements Provider {
     this.running?.abort();
     this.latest = Promise.resolve();
     this.reconciling = this.fetching = false;
-    this.again = undefined;
+    this.again = this.deferred = undefined;
+    this.streamDown = false;
     this.notBefore = this.failures = 0;
     this.stream?.close();
     this.stream = undefined;
