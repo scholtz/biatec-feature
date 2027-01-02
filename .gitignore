@@ -11,6 +11,9 @@ coverage.out
 projects/events-js/tmp/
 projects/provider-js/tmp/
 projects/provider-web/tmp/
+projects/events-js/LICENSE
+projects/importer/LICENSE
+projects/provider-js/LICENSE
 projects/provider-web/LICENSE
 projects/importer/tmp/
 acceptance.out

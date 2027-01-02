@@ -1,9 +1,22 @@
 {
   "name": "@biatec/feature-provider",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "OpenFeature provider for Node.js that evaluates flags in the process, and keeps working when the Biatec Feature edge is not reachable.",
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scholtz/biatec-feature.git",
+    "directory": "projects/provider-js"
+  },
+  "bugs": "https://github.com/scholtz/biatec-feature/issues",
+  "homepage": "https://github.com/scholtz/biatec-feature/tree/main/projects/provider-js#readme",
+  "keywords": [
+    "openfeature",
+    "feature-flags",
+    "provider",
+    "flagd"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -23,12 +36,16 @@
     "proto",
     "!dist/*.map"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
     "test": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/*.js --test-coverage-lines=95 test/*.test.mjs",
     "conformance": "npm run build && node --test conformance/sdk.test.mjs && node conformance/run.mjs",
     "coverage": "tsc --sourceMap && c8 --check-coverage --lines=95 --reporter=lcovonly --reporter=text --report-dir=. --exclude-after-remap --include=\"src/**\" node --test test/*.test.mjs"
