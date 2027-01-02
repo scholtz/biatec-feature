@@ -92,7 +92,7 @@ Most lines above are duties of the SDK. These are the gaps of the parts of Biate
 | 1.4.9 | A failure gives the reason `ERROR` | SHOULD | SDK | ✅ Full | — | Gherkin |  |
 | 1.4.10 | Evaluation never throws, and gives the default value | MUST NOT | SDK | ✅ Full | — | Gherkin, test |  |
 | 1.4.11 | Client methods write no log messages | SHOULD NOT | SDK | ✅ Full | — | test |  |
-| 1.4.12 | Non-blocking evaluation | SHOULD | SDK | ✅ Full | — | Gherkin | Promises |
+| 1.4.12 | Non-blocking evaluation | SHOULD | SDK | ✅ Full | — | code | Promises |
 | 1.4.13 | Details may hold an error message | MAY | SDK | ✅ Full | — | test |  |
 | 1.4.14 | Details hold the flag metadata, or an empty record | MUST | SDK | ✅ Full | — | Gherkin |  |
 | 1.4.15 | Condition: data can be marked immutable | — | SDK | ➖ Applies | — | — |  |
@@ -158,7 +158,7 @@ Most lines above are duties of the SDK. These are the gaps of the parts of Biate
 | Number | Requirement (shortened) | Level | Answered by | Status | Biatec Feature | Checked by | Note |
 |---|---|---|---|---|---|---|---|
 | 3.1.1 | Optional targeting key | MUST | SDK + Provider | ✅ Full | 1.0.0 | Gherkin |  |
-| 3.1.2 | Custom fields: boolean, string, number, datetime, structure | MUST | SDK + Provider | ✅ Full | unreleased | tests of the provider | In 1.0.0 and 1.0.1 partial: a `Date` never met a date condition of the Biatec provider |
+| 3.1.2 | Custom fields: boolean, string, number, datetime, structure | MUST | SDK + Provider | ✅ Full | unreleased | tests of the provider | In 1.0.0 and 1.0.1 partial: a `Date` never met a date condition of the Biatec provider. Dates are found in plain objects and arrays, not inside instances of classes |
 | 3.1.3 | Read fields by key and all at once | MUST | SDK | ✅ Full | — | code | A plain object |
 | 3.1.4 | Keys are unique | MUST | SDK | ✅ Full | — | code | A plain object |
 | 3.2.1 | Condition: dynamic context | — | SDK | ➖ Applies | — | — |  |

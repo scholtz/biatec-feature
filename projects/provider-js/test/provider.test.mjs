@@ -373,3 +373,21 @@ test('a context that contains itself, or cannot be read through, still evaluates
   assert.equal(await client.getBooleanValue('on', false, { request }), true);
   await OpenFeature.close();
 });
+
+test('dates keep their place in sparse arrays and in circles, beside a getter that throws', async () => {
+  const source = new FakeSource();
+  const provider = make(source);
+  const { ready } = await start(provider);
+  const names = ['order.dates.1', 'request.self.at', 'at'];
+  const flag = (name) => ({ state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off', targeting: { if: [{ starts_with: [{ var: name }, '2027-01-02T'] }, 'on', null] } });
+  source.snapshot(JSON.stringify({ flags: Object.fromEntries(names.map((name) => [name, flag(name)])) }));
+  await ready;
+  const date = new Date('2027-01-02T10:00:00Z');
+  const request = { at: date };
+  request.self = request;
+  const dates = [];
+  dates[1] = date;
+  const context = { at: date, order: { dates }, request, lazy: { get relation() { throw new Error('not loaded'); } } };
+  for (const name of names) assert.equal((await provider.resolveBooleanEvaluation(name, false, context, console)).value, true, name);
+  await OpenFeature.close();
+});

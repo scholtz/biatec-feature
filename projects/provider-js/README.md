@@ -76,7 +76,7 @@ A provider whose start failed (key refused, or no edge and no copy) keeps trying
 
 Values that the edge adds to every evaluation (`CONTEXT_VALUES`, for example the region) win over those of your application, as with flagd.
 
-A `Date` in the context is compared as its ISO 8601 text, as over OFREP.
+A `Date` in the context, also inside plain objects and arrays, is compared as its ISO 8601 text, as over OFREP. A `Date` inside an instance of a class is not converted: put its text into the context. To find dates, each evaluation walks the plain objects and arrays of the context, so keep large data out of it.
 
 [OpenFeature compliance](../../docs/OPENFEATURE.md); `npm run conformance` runs the Gherkin suites of the specification.
 

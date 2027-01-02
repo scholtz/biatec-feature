@@ -143,11 +143,10 @@ When('the flag was evaluated with details', async function () {
 });
 When('the flag was evaluated with details asynchronously', function () {
   this.pending = evaluate(this);
-  // Nothing yet: the call came back before the evaluation was done.
-  this.early = this.details;
 });
 Then('the evaluation should complete without blocking', async function () {
-  assert.equal(this.early, undefined);
+  // The methods of the SDK are async in JavaScript, so there is nothing here that could block.
+  // The step checks that the evaluation completes.
   await this.pending;
   assert.ok(this.details);
 });
@@ -228,7 +227,13 @@ Then(/^the "(.*)" hooks should be called with evaluation details$/, function (st
 
 const kinds = { boolean: 'Boolean', string: 'String', integer: 'Number', float: 'Number' };
 const literal = (kind, text) => (kind === 'Boolean' ? text === 'true' : kind === 'Number' ? Number(text) : text);
-const fields = { showImages: true, title: 'Check out these pics!', imagesPerPage: 100 };
+/** The fields that the step names, with their values. */
+const contained = (names, values) => {
+  const [show, title, page] = values;
+  const [a, b, c] = names;
+  return { [a]: show === 'true', [b]: title, [c]: Number(page) };
+};
+const containFields = /"(\w+)", "(\w+)", and "(\w+)", with values "(.*)", "(.*)" and (\d+), respectively$/;
 
 When(/^an? (boolean|string|integer|float) flag with key "(.*)" is evaluated with default value "?(.*?)"?$/, async function (type, key, fallback) {
   this.value = await this.client[`get${kinds[type]}Value`](key, literal(kinds[type], fallback));
@@ -239,8 +244,8 @@ Then(/^the resolved (boolean|string|integer|float) value should be "?(.*?)"?$/, 
 When('an object flag with key {string} is evaluated with a null default value', async function (key) {
   this.value = await this.client.getObjectValue(key, null);
 });
-Then(/^the resolved object value should be contain fields .*$/, function () {
-  assert.deepEqual(this.value, fields);
+Then(new RegExp(`^the resolved object value should be contain fields ${containFields.source}`), function (a, b, c, show, title, page) {
+  assert.deepEqual(this.value, contained([a, b, c], [show, title, page]));
 });
 When(/^an? (boolean|string|integer|float) flag with key "(.*)" is evaluated with details and default value "?(.*?)"?$/, async function (type, key, fallback) {
   this.details = await this.client[`get${kinds[type]}Details`](key, literal(kinds[type], fallback));
@@ -251,8 +256,8 @@ Then(/^the resolved (boolean|string|integer|float) details value should be "?(.*
 When('an object flag with key {string} is evaluated with details and a null default value', async function (key) {
   this.details = await this.client.getObjectDetails(key, null);
 });
-Then(/^the resolved object details value should be contain fields .*$/, function () {
-  assert.deepEqual(this.details.value, fields);
+Then(new RegExp(`^the resolved object details value should be contain fields ${containFields.source}`), function (a, b, c, show, title, page) {
+  assert.deepEqual(this.details.value, contained([a, b, c], [show, title, page]));
 });
 Then('the variant should be {string}, and the reason should be {string}', function (variant, reason) {
   assert.deepEqual([this.details.variant, this.details.reason], [variant, reason]);

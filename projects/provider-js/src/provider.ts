@@ -70,37 +70,53 @@ const FUTURE_TOLERANCE = 60_000;
 // Whatever the settings say, the copy is not written more often than this.
 const MIN_REFRESH = 1000;
 
-/**
- * A `Date` as the ISO 8601 text that date conditions compare, as the edge receives it over OFREP.
- * `@openfeature/flagd-core` would see an object, and no condition would hold. Only plain objects and
- * arrays are looked into: what else is in a context, such as the request of a web server, is not
- * read. What has no `Date` in it is returned as it is, so that most evaluations copy nothing.
- */
-function dated(value: unknown, seen = new Map<object, unknown>()): unknown {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  if (typeof value !== 'object' || value === null) return value;
+/** What is looked into for dates: plain objects and arrays. Anything else, such as a request of a web server, is not read. */
+function isPlain(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return true;
   const prototype = Object.getPrototypeOf(value);
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value;
-  // Also what is on the way, so that an object that contains itself ends.
-  if (seen.has(value)) return seen.get(value);
-  seen.set(value, value);
-  let changed = false;
-  const entries = Object.entries(value).map(([name, item]) => {
-    const next = dated(item, seen);
-    changed ||= next !== item;
-    return [name, next] as const;
-  });
-  if (!changed) return value;
-  const result = Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
-  seen.set(value, result);
-  return result;
+  return prototype === Object.prototype || prototype === null;
 }
 
-/** A context that cannot be read through is evaluated as it is. */
+/** A getter that throws is a value that is not there, and does not keep the others from being read. */
+function read(value: object, name: string): unknown {
+  try {
+    return (value as Record<string, unknown>)[name];
+  } catch {
+    return undefined;
+  }
+}
+
+function holdsDate(value: unknown, seen: Set<object>): boolean {
+  if (value instanceof Date) return true;
+  if (!isPlain(value) || seen.has(value)) return false;
+  seen.add(value);
+  return Object.keys(value).some((name) => holdsDate(read(value, name), seen));
+}
+
+function copyWithText(value: unknown, copies: Map<object, unknown>): unknown {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (!isPlain(value)) return value;
+  if (copies.has(value)) return copies.get(value);
+  // Noted before it is filled, so that an object that contains itself refers to its copy.
+  const copy: object = Array.isArray(value) ? new Array(value.length) : {};
+  copies.set(value, copy);
+  for (const name of Object.keys(value)) {
+    Object.defineProperty(copy, name, { value: copyWithText(read(value, name), copies), enumerable: true, writable: true, configurable: true });
+  }
+  return copy;
+}
+
+/**
+ * The context with each `Date` as the ISO 8601 text that date conditions compare, as the edge receives
+ * it over OFREP. `@openfeature/flagd-core` would see an object, and no condition would hold. A context
+ * without a `Date` is returned as it is, so that most evaluations copy nothing.
+ */
 function withDates(context: EvaluationContext): EvaluationContext {
   try {
-    return dated(context) as EvaluationContext;
+    return (holdsDate(context, new Set()) ? copyWithText(context, new Map()) : context) as EvaluationContext;
   } catch {
+    // Too deep to walk, for example. It is evaluated as it is.
     return context;
   }
 }
