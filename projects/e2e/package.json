@@ -10,8 +10,9 @@
     "screenshots": "node screenshots.mjs",
     "test:terraform": "node terraform.mjs",
     "test:outage": "node --test --test-timeout=180000 --test-force-exit outage.test.mjs",
+    "test:redis": "node --test --test-timeout=180000 --test-force-exit redis.test.mjs",
     "test:kubernetes": "node kubernetes.mjs",
-    "down": "docker compose -f ../../compose.yaml --profile directory --profile late down -v"
+    "down": "docker compose -f ../../compose.yaml --profile directory --profile late --profile redis down -v"
   },
   "dependencies": {
     "@biatec/feature-events": "file:../events-js",

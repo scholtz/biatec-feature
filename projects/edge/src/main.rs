@@ -5,12 +5,15 @@
 
 mod cache;
 mod config;
+mod deferred;
 mod events;
 mod flagd;
 mod grpc;
 mod http;
 mod limit;
+mod redis_cache;
 mod relay;
+mod restore;
 mod source;
 mod store;
 mod upstream;
@@ -31,9 +34,11 @@ use tonic::codec::CompressionEncoding;
 use tonic::transport::Server;
 use tracing::{info, warn};
 
-use cache::Files;
+use cache::{Cache, Files};
 use config::Config;
+use deferred::Deferred;
 use grpc::{Grpc, Replicas};
+use redis_cache::Redis;
 use source::Source;
 
 #[tokio::main]
@@ -46,11 +51,13 @@ async fn main() -> Result<()> {
         .init();
     let config = Config::from_env()?;
     info!(signatures = !config.trusted_keys.is_empty(), "starting");
-    let cache = config.data_dir.clone().map(|dir| Box::new(Files::new(dir)) as _);
     let store = Arc::new(store::Store::new(
-        cache,
+        cache(&config)?,
         store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },
     ));
+    // Before anything that takes time, so that a signal is not lost.
+    let stop = shutdown_signal();
+    let restoring = restore::start(store.clone()).await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let events = Arc::new(events::Events::new(clock.clone()));
     let source: Arc<dyn Source> =
@@ -61,9 +68,9 @@ async fn main() -> Result<()> {
         store.clone(),
         events.clone(),
     ));
-    let stop = shutdown_signal();
 
     let mut background = tokio::task::JoinSet::new();
+    background.spawn(restore::retry(store.clone(), restoring));
     background.spawn(upstream.clone().follow());
     background.spawn(upstream.clone().report());
     if let Some(peers) = config.peers.clone() {
@@ -111,6 +118,7 @@ async fn main() -> Result<()> {
         )
         .serve_with_shutdown(config.sync_addr, stopped(stop.clone()));
 
+    let cached = store.clone();
     let flagd = async {
         let Some(addr) = config.flagd_addr else { return Ok(()) };
         info!(%addr, require_key = config.flagd_require_key, "flagd listening");
@@ -137,8 +145,24 @@ async fn main() -> Result<()> {
     if !matches!(tokio::time::timeout(Duration::from_secs(10), upstream.drain()).await, Ok(true)) {
         warn!("not all events were sent");
     }
+    // What is not written now is written by another replica, or not at all.
+    let flushed = tokio::task::spawn_blocking(move || cached.flush_cache(Duration::from_secs(3)));
+    if !flushed.await.unwrap_or(false) {
+        warn!("the latest flags were not written to the cache");
+    }
     info!("stopped");
     Ok(())
+}
+
+/// Redis if it is set up, otherwise the files in `DATA_DIR`.
+fn cache(config: &Config) -> Result<Option<Box<dyn Cache>>> {
+    if let Some(url) = &config.redis_url {
+        let redis =
+            Redis::new(url, config.redis_ca.as_deref(), &config.redis_prefix, &config.edge_key)?;
+        info!(address = redis.address(), "snapshots are kept in Redis");
+        return Ok(Some(Box::new(Deferred::new(Arc::new(redis)))));
+    }
+    Ok(config.data_dir.clone().map(|dir| Box::new(Files::new(dir)) as _))
 }
 
 async fn stopped(mut stop: watch::Receiver<bool>) {
@@ -151,15 +175,18 @@ async fn stopped_ref(stop: &mut watch::Receiver<bool>) {
 
 fn shutdown_signal() -> watch::Receiver<bool> {
     let (tx, rx) = watch::channel(false);
+    // The handlers are in place when this returns, not when the task runs first.
+    #[cfg(unix)]
+    let signals = {
+        use tokio::signal::unix::{SignalKind, signal};
+        (signal(SignalKind::terminate()), signal(SignalKind::interrupt()))
+    };
     tokio::spawn(async move {
         #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            if let Ok(mut terminate) = signal(SignalKind::terminate()) {
-                tokio::select! {
-                    _ = terminate.recv() => {}
-                    _ = tokio::signal::ctrl_c() => {}
-                }
+        if let (Ok(mut terminate), Ok(mut interrupt)) = signals {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
             }
         }
         #[cfg(not(unix))]

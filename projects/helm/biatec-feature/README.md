@@ -135,6 +135,8 @@ helm upgrade biatec-feature-edge oci://ghcr.io/scholtz/biatec-feature/charts/bia
 | `edge.trustedKeys` | `[]` | Public keys of the control plane. The edge then only uses [signed flags](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md#signed-flag-data) |
 | `edge.replicas` | `3` | |
 | `edge.persistence.*` | 1Gi | Cache of the last state, so that the edge starts without any other component |
+| `edge.redis.existingSecret` | | Secret with the key `REDIS_URL`: keeps the last state in [Redis or Valkey](https://github.com/scholtz/biatec-feature/blob/main/docs/OPERATIONS.md#redis-or-valkey-for-the-edge) instead of on the disk |
+| `edge.redis.caConfigMap`, `edge.redis.prefix` | | Private CA of Redis, and start of the names there |
 | `edge.ingress.*` | disabled | OFREP for browsers and mobile apps |
 | `edge.corsOrigins` | `["*"]` | Origins from which browsers may call the edge |
 | `edge.flagd.enabled` | `false` | gRPC for flagd providers |

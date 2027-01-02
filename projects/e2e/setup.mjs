@@ -9,7 +9,7 @@ const directory = fileURLToPath(new URL('.tmp/', import.meta.url));
 const profile = ['--profile', 'directory'];
 const step = (text) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
 
-compose([...profile, '--profile', 'late', 'down', '-v']);
+compose([...profile, '--profile', 'late', '--profile', 'redis', 'down', '-v']);
 rmSync(directory, { recursive: true, force: true });
 mkdirSync(directory);
 

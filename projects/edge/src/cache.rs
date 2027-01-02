@@ -1,7 +1,14 @@
-//! Snapshots that survive a restart.
+//! Snapshots that survive a restart: in files, or in Redis (`redis_cache.rs`).
 
-use std::io::{Result, Write};
+use std::io::{ErrorKind, Result, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use biatec_proto::sync::Snapshot;
+
+/// Every entry that a cache should have.
+pub type Entries = Vec<(String, Arc<Snapshot>)>;
 
 /// Has one entry for each project. Whoever reads them has to check them.
 pub trait Cache: Send + Sync {
@@ -14,6 +21,30 @@ pub trait Cache: Send + Sync {
     fn write(&self, id: &str, data: &[u8]) -> Result<()>;
 
     fn remove(&self, id: &str) -> Result<()>;
+
+    /// Removes every entry that is not named, also when some cannot be removed.
+    fn keep(&self, ids: &[String]) -> Result<()> {
+        let others = self.ids()?.into_iter().filter(|id| !ids.contains(id));
+        others.map(|id| self.remove(&id)).fold(Ok(()), Result::and)
+    }
+
+    /// Whether the entry is there with exactly this content.
+    fn holds(&self, id: &str, data: &[u8]) -> Result<bool> {
+        match self.read(id) {
+            Ok(found) => Ok(found == data),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// For a cache that replicas share: told after every change of the state,
+    /// with all entries, or with None while this replica is not certain of them.
+    fn mirror(&self, _entries: Option<Entries>) {}
+
+    /// Waits until what `mirror` was told is there. False if it gave up.
+    fn flush(&self, _within: Duration) -> bool {
+        true
+    }
 }
 
 const EXTENSION: &str = "snap";
@@ -74,18 +105,37 @@ pub mod tests {
     pub struct Memory {
         pub entries: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
         pub full: Arc<AtomicBool>,
+        /// Nothing works, as with a server that is gone.
+        pub down: Arc<AtomicBool>,
+        /// The entries are listed, but cannot be read.
+        pub unreadable: Arc<AtomicBool>,
+    }
+
+    impl Memory {
+        fn reachable(&self) -> Result<()> {
+            if self.down.load(Ordering::Relaxed) {
+                return Err(Error::from(ErrorKind::ConnectionRefused));
+            }
+            Ok(())
+        }
     }
 
     impl Cache for Memory {
         fn ids(&self) -> Result<Vec<String>> {
+            self.reachable()?;
             Ok(self.entries.lock().unwrap().keys().cloned().collect())
         }
 
         fn read(&self, id: &str) -> Result<Vec<u8>> {
+            self.reachable()?;
+            if self.unreadable.load(Ordering::Relaxed) {
+                return Err(Error::from(ErrorKind::TimedOut));
+            }
             self.entries.lock().unwrap().get(id).cloned().ok_or(ErrorKind::NotFound.into())
         }
 
         fn write(&self, id: &str, data: &[u8]) -> Result<()> {
+            self.reachable()?;
             if self.full.load(Ordering::Relaxed) {
                 return Err(Error::from(ErrorKind::StorageFull));
             }
@@ -94,9 +144,58 @@ pub mod tests {
         }
 
         fn remove(&self, id: &str) -> Result<()> {
+            self.reachable()?;
             self.entries.lock().unwrap().remove(id);
             Ok(())
         }
+    }
+
+    /// What every cache has to do. `open` gives it again, as after a restart.
+    /// The cache is empty at the start.
+    pub fn contract(open: &dyn Fn() -> Box<dyn Cache>) {
+        let cache = open();
+        assert!(cache.ids().unwrap().is_empty());
+        assert_eq!(cache.read("a").unwrap_err().kind(), ErrorKind::NotFound);
+        cache.write("a", b"1").unwrap();
+        cache.write("a", b"2").unwrap();
+        // Not text, and larger than one packet.
+        let large: Vec<u8> = (0..=255).cycle().take(3 << 20).collect();
+        cache.write("b", &large).unwrap();
+        cache.write("c", b"").unwrap();
+        assert!(cache.holds("a", b"2").unwrap() && cache.holds("c", b"").unwrap());
+        assert!(!cache.holds("a", b"1").unwrap() && !cache.holds("d", b"").unwrap());
+
+        let cache = open();
+        let sorted = |cache: &dyn Cache| {
+            let mut ids = cache.ids().unwrap();
+            ids.sort();
+            ids
+        };
+        assert_eq!(sorted(&*cache), ["a", "b", "c"]);
+        assert_eq!(cache.read("a").unwrap(), b"2");
+        assert_eq!(cache.read("b").unwrap(), large);
+        assert_eq!(cache.read("c").unwrap(), b"");
+
+        cache.remove("c").unwrap();
+        assert_eq!(cache.read("c").unwrap_err().kind(), ErrorKind::NotFound);
+        cache.keep(&["a".into(), "unknown".into()]).unwrap();
+        assert_eq!(sorted(&*cache), ["a"]);
+        cache.keep(&["a".into()]).unwrap();
+        cache.keep(&[]).unwrap();
+        assert!(open().ids().unwrap().is_empty());
+    }
+
+    #[test]
+    fn memory_is_a_cache() {
+        let memory = Memory::default();
+        contract(&|| Box::new(memory.clone()));
+    }
+
+    #[test]
+    fn files_are_a_cache() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        contract(&|| Box::new(Files::new(dir.clone())));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

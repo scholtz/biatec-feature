@@ -31,6 +31,17 @@ if helm template test projects/helm/biatec-feature -f deploy/environments/stagin
   echo "biatec-feature ignores settings that are at the wrong place" >&2
   exit 1
 fi
+# Redis is off unless a secret with its address is named.
+if grep -q REDIS_ <<< "$edge"; then
+  echo "The edge uses Redis without being told to" >&2
+  exit 1
+fi
+redis=$(helm template test projects/helm/biatec-feature -f deploy/environments/staging/biatec-feature-edge.yaml \
+  --set edge.redis.existingSecret=r,edge.redis.caConfigMap=c,edge.redis.prefix=p)
+for line in 'secretKeyRef: { name: r, key: REDIS_URL }' 'name: REDIS_PREFIX, value: "p"' \
+  'value: /etc/redis-ca/ca.crt' 'mountPath: /etc/redis-ca' 'configMap: { name: c }'; do
+  grep -q "$line" <<< "$redis" || { echo "The edge with Redis lacks: $line" >&2; exit 1; }
+done
 # Nothing to install is a mistake.
 if helm template test projects/helm/biatec-feature --set controlPlane.enabled=false > /dev/null 2>&1; then
   echo "biatec-feature installs nothing without an error" >&2
