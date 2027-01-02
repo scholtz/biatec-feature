@@ -89,6 +89,7 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/events-js](projects/events-js) | Optional: experiment data from JavaScript |
 | [projects/provider-js](projects/provider-js) | OpenFeature provider for Node.js that keeps a copy of the flags on disk |
 | [projects/provider-web](projects/provider-web) | OpenFeature provider for browsers that keeps the values in the browser |
+| [projects/provider-php](projects/provider-php) | OpenFeature provider for PHP, evaluation at the edge over OFREP |
 | [projects/importer](projects/importer) | Imports exports of Unleash, LaunchDarkly and Flagsmith |
 | [projects/helm](projects/helm) | Helm charts |
 | [projects/e2e](projects/e2e) | Tests of the whole system |

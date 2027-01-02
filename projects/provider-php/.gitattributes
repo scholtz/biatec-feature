@@ -1,0 +1,11 @@
+* text=auto eol=lf
+# Not part of the package that applications install.
+/tests export-ignore
+/conformance export-ignore
+/phpunit.xml export-ignore
+/phpstan.neon export-ignore
+/behat.php export-ignore
+/PUBLISHING.md export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/e2e export-ignore
