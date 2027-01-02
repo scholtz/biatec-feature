@@ -215,7 +215,7 @@ helm upgrade biatec-feature-edge oci://ghcr.io/scholtz/biatec-feature/charts/bia
 `edge.redis.caConfigMap` and `edge.redis.prefix` set the other two. The chart installs no Redis. You can switch `edge.persistence.enabled` off too, in a new release: Kubernetes does not let an existing one change its volumes.
 
 - **Protect Redis like the database.** It holds the flags, their rules and the hashes of the SDK keys. Whoever can write there can give flags to an edge that starts without the control plane. Use a password and TLS, and [sign the flag data](#signed-flag-data): an edge with `TRUSTED_KEYS` refuses everything else, also from Redis.
-- One hash holds the flags of one edge key, `REDIS_PREFIX:<hash of the key>`, so installations and environments that share a Redis do not see each other. Give the user of the edge only `~biatec-feature:*` and the commands `+auth +hello +select +hget +hset +hkeys +hdel`.
+- One hash holds the flags of one edge key, `REDIS_PREFIX:<hash of the key>`, so installations and environments that share a Redis do not see each other. Give the user of the edge only `~biatec-feature:*` and the commands `+auth +hello +select +client|setinfo +hget +hset +hkeys +hdel`.
 - Replicas write what they receive; the last write wins.
 - Writes happen in the background and are repeated until they work. The edge looks once a minute for entries that Redis has lost, for example after a restart without persistence, and writes them again. The log says when Redis cannot be written and when it can again.
 - After a new edge key the hash has a new name. Delete the old one, it does not expire.

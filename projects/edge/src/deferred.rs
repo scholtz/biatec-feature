@@ -5,8 +5,8 @@
 //! and repeats it until it works.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Result;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::io::{ErrorKind, Result};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
@@ -34,6 +34,20 @@ impl Queue {
     fn empty(&self) -> bool {
         self.keep.is_none() && self.changes.is_empty()
     }
+
+    /// Whether the entry is to be removed, and perhaps still in the cache.
+    fn removes(&self, id: &str) -> bool {
+        match self.changes.get(id) {
+            Some(change) => change.is_none(),
+            None => self.keep.as_ref().is_some_and(|ids| !ids.contains(id)),
+        }
+    }
+}
+
+/// The next thing to do.
+enum Step {
+    Keep(HashSet<String>),
+    Change(String, Option<Arc<[u8]>>),
 }
 
 #[derive(Default)]
@@ -71,16 +85,24 @@ impl Drop for Deferred {
     }
 }
 
-/// Reads go through. Writes are taken and done later, so they cannot fail here.
+/// Reads go through, except for what is to be removed. Writes are taken and done
+/// later, so they cannot fail here.
 impl Cache for Deferred {
     fn ids(&self) -> Result<Vec<String>> {
-        self.inner.ids()
+        let mut ids = self.inner.ids()?;
+        let queue = lock(&self.shared.queue);
+        ids.retain(|id| !queue.removes(id));
+        Ok(ids)
     }
 
     fn read(&self, id: &str) -> Result<Vec<u8>> {
         let data = self.inner.read(id)?;
+        let mut queue = lock(&self.shared.queue);
+        if queue.removes(id) {
+            return Err(ErrorKind::NotFound.into());
+        }
         // Also this has to be there again if the cache loses it.
-        lock(&self.shared.queue).wanted.entry(id.into()).or_insert_with(|| data.as_slice().into());
+        queue.wanted.entry(id.into()).or_insert_with(|| data.as_slice().into());
         Ok(data)
     }
 
@@ -138,7 +160,7 @@ impl Writer {
                 next = Instant::now() + check;
                 self.find_lost();
             }
-            if !self.write(lock(&shared.queue)) {
+            if !self.write() {
                 let queue = lock(&shared.queue);
                 let waited = shared.work.wait_timeout_while(queue, retry, |q| !q.closed);
                 if waited.unwrap_or_else(PoisonError::into_inner).0.closed {
@@ -165,47 +187,39 @@ impl Writer {
         queue.changes.extend(lost);
     }
 
-    /// Returns false if something is left to be tried again.
-    fn write(&mut self, mut queue: MutexGuard<'_, Queue>) -> bool {
-        if queue.empty() {
-            return true;
-        }
-        let mut keep = queue.keep.take();
-        let mut changes = std::mem::take(&mut queue.changes);
-        drop(queue);
-        let mut result = Ok(());
-        if let Some(ids) = &keep {
-            result = self.inner.keep(&ids.iter().cloned().collect::<Vec<_>>());
-            if result.is_ok() {
-                keep = None;
-            }
-        }
-        while result.is_ok() {
-            let Some((id, data)) = changes.pop_first() else { break };
-            result = match &data {
-                Some(data) => self.inner.write(&id, data),
-                None => self.inner.remove(&id),
+    /// Returns false if something is left to be tried again. What is not done
+    /// stays in the queue, so that readers know of it.
+    fn write(&mut self) -> bool {
+        loop {
+            let step = {
+                let queue = lock(&self.shared.queue);
+                if let Some(ids) = &queue.keep {
+                    Step::Keep(ids.clone())
+                } else if let Some((id, data)) = queue.changes.first_key_value() {
+                    Step::Change(id.clone(), data.clone())
+                } else {
+                    return true;
+                }
             };
+            let result = match &step {
+                Step::Keep(ids) => self.inner.keep(&ids.iter().cloned().collect::<Vec<_>>()),
+                Step::Change(id, Some(data)) => self.inner.write(id, data),
+                Step::Change(id, None) => self.inner.remove(id),
+            };
+            self.report(&result);
             if result.is_err() {
-                changes.insert(id, data);
+                return false;
+            }
+            // Done, unless something newer has come in the meantime.
+            let mut queue = lock(&self.shared.queue);
+            match step {
+                Step::Keep(ids) if queue.keep.as_ref() == Some(&ids) => queue.keep = None,
+                Step::Change(id, data) if queue.changes.get(&id) == Some(&data) => {
+                    queue.changes.remove(&id);
+                }
+                _ => {}
             }
         }
-        self.report(&result);
-        if result.is_ok() {
-            return true;
-        }
-        // Back into the queue, unless something newer has come in the meantime.
-        let mut queue = lock(&self.shared.queue);
-        for (id, data) in changes {
-            let dropped = queue.keep.as_ref().is_some_and(|ids| !ids.contains(&id));
-            if !(dropped && data.is_some()) {
-                queue.changes.entry(id).or_insert(data);
-            }
-        }
-        if queue.keep.is_none() {
-            queue.keep = keep;
-        }
-        false
     }
 
     fn report(&mut self, result: &Result<()>) {
@@ -280,6 +294,29 @@ mod tests {
         cache.ids().unwrap_err();
         memory.down.store(false, Ordering::Relaxed);
         until(&memory, &[("a", "2"), ("c", "1")]);
+    }
+
+    #[test]
+    fn what_is_to_be_removed_is_not_read() {
+        let memory = Memory::default();
+        for id in ["a", "b", "c"] {
+            memory.entries.lock().unwrap().insert(id.into(), b"1".into());
+        }
+        memory.full.store(true, Ordering::Relaxed);
+        let cache = deferred(&memory, SOON);
+        // A write that cannot be done holds up the removals.
+        cache.write("a", b"2").unwrap();
+        cache.remove("b").unwrap();
+        cache.keep(&["a".into(), "b".into()]).unwrap();
+        assert_eq!(cache.ids().unwrap(), ["a"]);
+        for gone in ["b", "c"] {
+            assert_eq!(cache.read(gone).unwrap_err().kind(), ErrorKind::NotFound);
+        }
+        memory.full.store(false, Ordering::Relaxed);
+        until(&memory, &[("a", "2")]);
+        // Nothing of it comes back when the cache is looked through.
+        std::thread::sleep(SOON * 5);
+        until(&memory, &[("a", "2")]);
     }
 
     #[test]

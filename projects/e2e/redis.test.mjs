@@ -6,6 +6,8 @@ import { Session, adminPassword, compose, edge, evaluate, unique, until, variant
 
 const management = ['control-plane-1', 'control-plane-2', 'database'];
 const edges = ['edge-1', 'edge-2'];
+// The outage test leaves a third one, which would be a peer with the flags.
+const every = [...edges, 'edge-3'];
 const withRedis = (args) =>
   compose(['--profile', 'redis', ...args], { EDGE_REDIS_URL: 'redis://:local-only@redis:6379' });
 const start = (services) => withRedis(['up', '-d', '--no-build', '--no-deps', ...services]);
@@ -34,10 +36,20 @@ test('edges with a Redis', async (t) => {
 
   await t.test('all edges restart without control plane, with the flags from Redis', async () => {
     // Killed together, so that no replica can copy from another one.
-    compose(['kill', ...management, ...edges]);
+    compose(['kill', ...management, ...every]);
     start(edges);
     await both('from Redis', true);
     assert.match(compose(['logs', 'edge-1']), /loaded stored snapshots/);
+  });
+
+  await t.test('edges without any flags get them when Redis is back', async () => {
+    compose(['kill', ...management, ...every]);
+    withRedis(['pause', 'redis']);
+    start(edges);
+    const ready = async () => (await fetch('http://127.0.0.1:19101/readyz')).status;
+    await until('edge without flags', async () => (await ready()) === 503);
+    withRedis(['unpause', 'redis']);
+    await both('from Redis, later', true);
   });
 
   await t.test('an edge starts from its peer while Redis does not answer', async () => {
@@ -57,7 +69,7 @@ test('edges with a Redis', async (t) => {
     await until('the failed write', logged('the cache cannot be written'));
     withRedis(['unpause', 'redis']);
     await until('writes to Redis', logged('the cache can be written again'), 60_000);
-    compose(['kill', ...management, ...edges]);
+    compose(['kill', ...management, ...every]);
     start(edges);
     await both('the change from Redis', false);
   });
