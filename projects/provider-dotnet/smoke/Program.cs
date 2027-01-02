@@ -13,7 +13,16 @@ var provider = new BiatecFeatureProvider(
         Copy = new SavedCopyOptions { Redis = BiatecRedis.Connect("127.0.0.1:1") },
     },
     new BiatecFeatureParts { Source = new Fixed() });
-await Api.Instance.SetProviderAsync(provider);
+try
+{
+    await Api.Instance.SetProviderAsync(provider);
+}
+catch (Exception error)
+{
+    Console.WriteLine($"{error.GetType().Name}: {error.Message}");
+}
+
+Console.WriteLine($"status = {Api.Instance.GetClient().ProviderStatus}");
 var value = await Api.Instance.GetClient().GetBooleanValueAsync("on", false);
 await Api.Instance.ShutdownAsync();
 Console.WriteLine($"on = {value}");

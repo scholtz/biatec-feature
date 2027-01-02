@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -188,14 +189,40 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
                 }
             }
 
-            // A platform without the native library of Wasmtime is said at once, as fatal.
-            new EngineInstance().Dispose();
+            try
+            {
+                EngineProbe();
+            }
+            catch (Exception error)
+            {
+                CannotRun(run, error);
+                return;
+            }
+
             _source.Watch(run, run.Stop.Token);
         }
         catch (Exception error)
         {
             // Nothing can be started with these settings.
             Failed(run, new SourceFailure(true, $"the settings cannot be used: {error.Message}", Fatal: true));
+        }
+    }
+
+    /// <summary>Loads the engine, which needs the native library of Wasmtime. Replaced by a test.</summary>
+    internal Action EngineProbe { get; set; } = static () => new EngineInstance().Dispose();
+
+    // Not a refusal of the edge: this platform cannot run the engine. The copy stays, as other machines may share it.
+    private void CannotRun(Run run, Exception error)
+    {
+        lock (_lock)
+        {
+            if (_run != run) return;
+            var message = $"the engine cannot run on {RuntimeInformation.RuntimeIdentifier}; Wasmtime supports "
+                + $"linux-x64 and linux-arm64 with glibc, osx-x64, osx-arm64, win-x64 and win-arm64: {error.Message}";
+            _logger.LogError("Biatec Feature: {Message}", message);
+            run.Phase = Phase.Fatal;
+            run.Stop.Cancel();
+            Reject(run, new ProviderFatalException(message), ErrorType.ProviderFatal);
         }
     }
 

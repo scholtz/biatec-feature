@@ -35,6 +35,15 @@ cat > nuget.config <<CONFIG
     <add key="local" value="$(cygpath -w "$out" 2>/dev/null || echo "$out")" />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
+  <!-- The packages of this version may be on nuget.org already: only the packed ones are tested. -->
+  <packageSourceMapping>
+    <packageSource key="local">
+      <package pattern="Biatec.Feature.Provider*" />
+    </packageSource>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 CONFIG
 dotnet run -c Release

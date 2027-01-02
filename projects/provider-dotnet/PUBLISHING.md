@@ -24,7 +24,7 @@ On nuget.org: your user name (top right), *Trusted Publishing*, add a policy:
 | Workflow File | `package-dotnet.yml` (the file name only, without `.github/workflows/`) |
 | Environment | `nuget` |
 
-If the form asks which packages the policy may publish, allow new packages and new versions of `Biatec.Feature.Provider*`.
+Under *Select Scopes* allow publishing **new packages** and **new versions of existing packages**, with the glob pattern `Biatec.Feature.Provider*`. The owner of the policy owns the packages that it creates.
 
 ## 3. The GitHub environment and its secret
 

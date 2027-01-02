@@ -51,8 +51,10 @@ jobs:
             -p:CollectCoverage=true -p:Threshold=95 -p:ThresholdType=line -p:ThresholdStat=total \
             -p:Include='"[Biatec.Feature.Provider*]*"' -p:Exclude='"[*.Tests]*,[TestEdge]*"' \
             -p:ExcludeByFile='"**/obj/**/*.cs"' -p:CoverletOutputFormat=lcov -p:CoverletOutput=../../coverage/
-          # Codecov needs paths from the root of the repository.
-          sed -i "s|^SF:$GITHUB_WORKSPACE/|SF:|" projects/provider-dotnet/coverage/coverage.info
+      # Codecov needs paths from the root of the repository, also for a run that failed.
+      - name: Paths of the coverage
+        if: ${{ !cancelled() }}
+        run: sed -i "s|^SF:$GITHUB_WORKSPACE/|SF:|" projects/provider-dotnet/coverage/coverage.info || true
       - name: Gherkin suites of the specification
         run: node projects/provider-dotnet/conformance.mjs
       - name: Against a real control plane and edge

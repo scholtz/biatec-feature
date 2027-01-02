@@ -88,6 +88,20 @@ public class ProviderTests
         }
     }
 
+    [Fact]
+    public async Task A_platform_without_the_engine_is_fatal_and_keeps_the_copy()
+    {
+        var store = new FakeStore { Saved = Saved() };
+        var (provider, source) = New(store);
+        provider.EngineProbe = () => throw new DllNotFoundException("wasmtime");
+        var error = await Assert.ThrowsAsync<ProviderFatalException>(() => provider.InitializeAsync(EvaluationContext.Empty));
+        Assert.Contains("the engine cannot run on", error.Message);
+        Assert.Empty(source.Watches);
+        Assert.Equal(ErrorType.ProviderFatal, (await provider.ResolveBooleanValueAsync("on", false)).ErrorType);
+        await provider.ShutdownAsync();
+        Assert.Equal(0, store.Cleared);
+    }
+
     [Theory]
     [InlineData(false, ErrorType.General, ProviderStatus.Error)]
     [InlineData(true, ErrorType.ProviderFatal, ProviderStatus.Fatal)]
