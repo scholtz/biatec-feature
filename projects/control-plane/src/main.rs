@@ -13,6 +13,7 @@ use biatec_control_plane::{
     config::{Config, ProviderConfig, signer_from_env},
     git_source::{self, Syncer},
     grpc::SyncApi,
+    guard,
     hub::Hub,
     internal, logging, mail,
     schedule::Scheduler,
@@ -64,6 +65,7 @@ async fn main() -> Result<()> {
     background.spawn(hub.clone().run());
     background.spawn(setup::housekeeping(db.clone()));
     background.spawn(Arc::new(Scheduler { db: db.clone() }).run());
+    background.spawn(guard::run(db.clone()));
     let clock = Arc::new(SystemClock);
     match Http::new(config.webhook_targets) {
         Ok(sender) => {

@@ -271,7 +271,7 @@ impl Catalog for Postgres {
             "select id, project, key, name, hypothesis, environment, flag, control_variant,
                  metrics, status, allocation, created_at, started_at, stopped_at,
                  (select count(*) from exposures where experiment = e.id) as units
-             from experiments e where project = $1 order by created_at desc",
+             from experiments e where project = $1 and guard_series is null order by created_at desc",
         );
         Ok(rows.bind(project).fetch_all(&self.pool).await?)
     }

@@ -10,6 +10,7 @@ use crate::auth::{self, OPERATOR, Role};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
 use crate::db::{Database, DueSchedule, NextDue, Transaction};
 use crate::error::{Error, Result};
+use crate::guard;
 use crate::messages::Message;
 
 const IDLE: Duration = Duration::from_secs(10);
@@ -51,6 +52,19 @@ impl Scheduler {
             tx.rollback().await?;
             return Ok(false);
         };
+        tx.rollback().await?;
+        // A step that watches metrics runs only when they allow it. It is held back or paused
+        // otherwise, so it is not the next one again.
+        match guard::gate(&*self.db, &next).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(true),
+            // Metrics that cannot be read let nothing go on.
+            Err(error) => {
+                self.retry_later(&next, &error, None).await?;
+                return Ok(true);
+            }
+        }
+        let tx = self.db.begin().await?;
         let mut refused = None;
         // The transaction ends with `apply`, also when it fails.
         let outcome = match self.apply(tx, &next).await {

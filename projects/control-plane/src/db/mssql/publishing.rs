@@ -44,7 +44,8 @@ impl Publishing for Session {
     }
 
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
-        let rows = sql("select environment, id, [key], flag, status from experiments
+        let rows = sql("select environment, id, [key], flag,
+                 case when guard_series is null then status else 'running' end as status from experiments
              where project = @P1 and status in ('running', 'draft') order by [key]");
         rows.bind(project).all(&mut self.db).await
     }

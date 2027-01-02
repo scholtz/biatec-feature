@@ -7,7 +7,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Result, Timestamp};
-use crate::model::{Metric, MetricKind, NewExperiment};
+use crate::model::{GuardMetric, Metric, MetricKind, NewExperiment};
 
 #[async_trait]
 pub trait Experiments: Send {
@@ -34,6 +34,52 @@ pub trait Experiments: Send {
         flag: &str,
         environment: Option<&str>,
     ) -> Result<Option<String>>;
+
+    /// Starts to measure a step of a rollout that watches metrics. It is stored like an
+    /// experiment, so that edges record who has which variant and metrics are kept, but it is
+    /// not one of the experiments that people see.
+    async fn open_guard(&mut self, guard: &NewGuard<'_>) -> Result<()>;
+    /// The measurement of a rollout. Locks nothing.
+    async fn guard(&mut self, series: Uuid) -> Result<Option<GuardWindow>>;
+    /// Ends it and deletes what was measured. False when there was none.
+    async fn close_guard(&mut self, series: Uuid) -> Result<bool>;
+    /// The series that are being measured, with their projects.
+    async fn guards(&mut self) -> Result<Vec<(String, Uuid)>>;
+}
+
+pub struct NewGuard<'a> {
+    pub id: Uuid,
+    pub metrics: &'a [GuardMetric],
+    pub series: Uuid,
+    pub project: &'a str,
+    pub environment: &'a str,
+    pub flag: &'a str,
+    /// The variant that is replaced.
+    pub from: &'a str,
+    /// The variant that is rolled out, and its share in thousandths of a percent.
+    pub to: &'a str,
+    pub share: u32,
+}
+
+impl NewGuard<'_> {
+    pub fn key(&self) -> String {
+        format!("rollout-{}", self.series.simple())
+    }
+
+    pub fn allocation(&self) -> BTreeMap<&str, u32> {
+        BTreeMap::from([(self.from, 100_000 - self.share), (self.to, self.share)])
+    }
+}
+
+/// The measurement of one step.
+#[derive(Debug, Clone)]
+pub struct GuardWindow {
+    pub id: Uuid,
+    pub environment: String,
+    pub flag: String,
+    pub from: String,
+    /// Weights of the two variants during the step.
+    pub allocation: BTreeMap<String, u32>,
 }
 
 /// What the statistics of an experiment are calculated from.

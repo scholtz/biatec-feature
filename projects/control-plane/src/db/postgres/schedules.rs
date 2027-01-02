@@ -136,7 +136,7 @@ impl Schedules for Session {
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select series, approved, author_id, person, title, status, changes from scheduled_changes
+            "select id, series, approved, author_id, person, title, status, changes from scheduled_changes
              where project = $1 and id = $2 and status in ('waiting', 'paused') for update",
         );
         Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)
@@ -144,7 +144,7 @@ impl Schedules for Session {
 
     async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select series, approved, author_id, person, title, status, changes from scheduled_changes
+            "select id, series, approved, author_id, person, title, status, changes from scheduled_changes
              where project = $1 and series = $2 and status in ('waiting', 'paused')
              order by due_at, id limit 1 for update",
         );
@@ -160,7 +160,7 @@ impl Schedules for Session {
     ) -> Result<u64> {
         let (to, from) = if paused { ("paused", "waiting") } else { ("waiting", "paused") };
         let done = sqlx::query(
-            "update scheduled_changes set status = $4, retry_at = null, attempts = 0
+            "update scheduled_changes set status = $4, retry_at = null, attempts = 0, outcome = null
              where project = $1 and (id = $2 or series = $3) and status = $5",
         )
         .bind(project)
@@ -171,5 +171,26 @@ impl Schedules for Session {
         .execute(&mut *self.0)
         .await?;
         Ok(done.rows_affected())
+    }
+
+    async fn note_waiting(&mut self, id: Uuid, note: &str) -> Result<()> {
+        sqlx::query(
+            "update scheduled_changes set outcome = $2
+             where id = $1 and status in ('waiting', 'paused')",
+        )
+        .bind(id)
+        .bind(note)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn guarded_series(&mut self) -> Result<Vec<(String, Uuid)>> {
+        let rows = sqlx::query_as(
+            "select distinct project, series from scheduled_changes
+             where status in ('waiting', 'paused') and series is not null
+                 and changes::text like '%guarded_rollout%'",
+        );
+        Ok(rows.fetch_all(&mut *self.0).await?)
     }
 }

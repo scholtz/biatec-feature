@@ -26,7 +26,7 @@ use biatec_control_plane::warehouse::{Connect, Exporter, Table, Warehouse, Wareh
 use biatec_control_plane::webhooks::{
     Answer, Category, Message as Delivery, Post, Problem, Sender, Targets,
 };
-use biatec_control_plane::{App, api, auth, internal, setup};
+use biatec_control_plane::{App, api, auth, guard, internal, setup};
 use biatec_engine::FlagSet;
 use biatec_proto::clock::{Clock, SystemClock};
 use biatec_proto::sha256;
@@ -7605,4 +7605,199 @@ async fn one_organization_reads_only_some_files_at_once() {
     assert_eq!(asked.len(), 5);
     let shown = test.ok(&admin, "GET", "/projects/docs/git-sources", json!({})).await;
     assert_eq!(shown[0]["problem"], "timeout", "{shown}");
+}
+
+/// The series of a rollout of 10, 50 and 100 percent that watches errors, with its steps.
+async fn guarded_rollout(test: &Test, admin: &User, action: &str) -> (uuid::Uuid, Vec<String>) {
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(admin, "PUT", &format!("{DEVELOPMENT}?version=0"), off).await;
+    let made = test.ok(admin, "POST", "/projects/shop/rollouts", guarded(test, action)).await;
+    let series = made["series"].as_str().unwrap().parse().unwrap();
+    let ids =
+        test.schedules(admin).await.iter().map(|s| s["id"].as_str().unwrap().to_owned()).collect();
+    (series, ids)
+}
+
+fn guarded(test: &Test, action: &str) -> Value {
+    let steps: Vec<Value> = [(1, 10.0), (2, 50.0), (3, 100.0)]
+        .iter()
+        .map(|(hours, percent)| json!({"at": test.in_hours(*hours), "percent": percent}))
+        .collect();
+    let metric = json!({"event": "error", "kind": "conversion", "lower_is_better": true});
+    json!({"title": "Checkout", "flag": "checkout", "environment": "development", "to": "on",
+           "steps": steps, "guard": {"metrics": [metric], "action": action, "min_units": 30}})
+}
+
+/// What edges would report of a step: `units` of the new and of the old variant, of which
+/// `errors` had an error.
+async fn reports(test: &Test, series: uuid::Uuid, units: [u32; 2], errors: [u32; 2]) {
+    let mut tx = test.app.db.begin().await.unwrap();
+    let window = tx.guard(series).await.unwrap().expect("no measurement");
+    tx.rollback().await.unwrap();
+    let now = test.app.clock.unix() * 1_000;
+    let mut request = ReportEventsRequest::default();
+    for (variant, units, errors) in [("on", units[0], errors[0]), ("off", units[1], errors[1])] {
+        for number in 0..units {
+            let unit = format!("{}-{variant}-{number}", window.id);
+            request.exposures.push(Exposure {
+                experiment_id: window.id.to_string(),
+                unit: unit.clone(),
+                variant: variant.into(),
+                timestamp_ms: now,
+            });
+            if number < errors {
+                request.metrics.push(MetricEvent {
+                    project: "shop".into(),
+                    name: "error".into(),
+                    unit,
+                    value: 1.0,
+                    timestamp_ms: now + 1,
+                });
+            }
+        }
+    }
+    let batch = uuid::Uuid::new_v4();
+    biatec_control_plane::events::store(&*test.app.db, batch, "development", request)
+        .await
+        .unwrap();
+}
+
+/// Looks again at what waits for data.
+async fn release(test: &Test) {
+    let update = "update scheduled_changes set retry_at = null where status = 'waiting'";
+    test.direct.run(update).await.unwrap();
+}
+
+async fn share_in_development(test: &Test, admin: &User) -> Value {
+    test.environment(admin, "development").await["config"]["fallthrough"].clone()
+}
+
+#[tokio::test]
+async fn a_guarded_rollout_waits_for_data_and_pauses_on_harm() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let (series, ids) = guarded_rollout(&test, &admin, "pause").await;
+    let states = || async {
+        let all = test.schedules(&admin).await;
+        let of = |id: &String| all.iter().find(|s| s["id"] == id.as_str()).unwrap().clone();
+        ids.iter().map(of).collect::<Vec<_>>()
+    };
+    let status = |states: &[Value]| {
+        states.iter().map(|s| s["status"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+
+    // The first step has nothing to compare with, and runs on time.
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    guard::tend(&*test.app.db, true).await.unwrap();
+    // The measurement is not an experiment that people see.
+    let experiments = test.ok(&admin, "GET", "/projects/shop/experiments", json!({})).await;
+    assert_eq!(experiments, json!([]));
+    let hidden = format!("/projects/shop/experiments/rollout-{}/results", series.simple());
+    test.fails(&admin, "GET", &hidden, json!({}), "not_found").await;
+
+    // The next step is due, and there is no data yet.
+    test.make_due(&[&ids[1]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert!(!scheduler.apply_one().await.unwrap());
+    let held = states().await;
+    assert_eq!(status(&held), ["applied", "waiting", "waiting"]);
+    assert!(held[1]["outcome"].as_str().unwrap().contains("waiting for data"), "{held:?}");
+
+    // Enough units, and no difference: it goes on.
+    reports(&test, series, [40, 360], [1, 9]).await;
+    let path = format!("/projects/shop/schedules/{}/guard", ids[2]);
+    let seen = test.ok(&admin, "GET", &path, json!({})).await;
+    assert_eq!(seen["reading"]["state"], "healthy", "{seen}");
+    assert_eq!(
+        (&seen["reading"]["control_units"], &seen["reading"]["treatment_units"]),
+        (&json!(360), &json!(40))
+    );
+    release(&test).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(status(&states().await), ["applied", "applied", "waiting"]);
+
+    // Measured afresh for the new share.
+    guard::tend(&*test.app.db, true).await.unwrap();
+    let seen = test.ok(&admin, "GET", &path, json!({})).await;
+    assert_eq!(seen["reading"]["control_units"], 0, "{seen}");
+
+    // Far more errors with the new variant: paused, without waiting for the next step.
+    reports(&test, series, [200, 200], [120, 4]).await;
+    guard::tend(&*test.app.db, true).await.unwrap();
+    let paused = states().await;
+    assert_eq!(status(&paused), ["applied", "applied", "paused"]);
+    assert_eq!(paused[2]["outcome"], "significantly worse: error");
+    let split = share_in_development(&test, &admin).await;
+    assert_eq!(split["split"][0]["weight"], 50_000, "{split}");
+    let log = test.ok(&admin, "GET", "/audit?project=shop", json!({})).await;
+    let entry = log.as_array().unwrap().iter().find(|e| e["action"] == "schedule.pause").unwrap();
+    assert_eq!(entry["after"]["guard"], "significantly worse: error", "{entry}");
+
+    // Looked at by a person and resumed: what was measured before does not pause it again.
+    let resume = format!("/projects/shop/schedules/{}/resume", ids[2]);
+    test.ok(&admin, "POST", &resume, json!({})).await;
+    guard::tend(&*test.app.db, true).await.unwrap();
+    assert_eq!(status(&states().await), ["applied", "applied", "waiting"]);
+    reports(&test, series, [200, 200], [3, 4]).await;
+    test.make_due(&[&ids[2]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(share_in_development(&test, &admin).await, json!({"variant": "on"}));
+    // Over: nothing is measured any more.
+    guard::tend(&*test.app.db, true).await.unwrap();
+    let mut tx = test.app.db.begin().await.unwrap();
+    assert!(tx.guard(series).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_guarded_rollout_turns_back_by_itself_when_that_was_chosen() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let (series, ids) = guarded_rollout(&test, &admin, "rollback").await;
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    guard::tend(&*test.app.db, false).await.unwrap();
+    reports(&test, series, [100, 900], [60, 18]).await;
+    // Found when the step is due, before the watcher has looked.
+    test.make_due(&[&ids[1]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    assert_eq!(share_in_development(&test, &admin).await, json!({"variant": "off"}));
+    let all = test.schedules(&admin).await;
+    let cancelled = all.iter().filter(|s| s["status"] == "cancelled").count();
+    assert_eq!(cancelled, 2, "{all:?}");
+    let mut tx = test.app.db.begin().await.unwrap();
+    assert!(tx.guard(series).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_guard_is_part_of_a_rollout_and_is_checked() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=0"), off).await;
+    let path = "/projects/shop/rollouts";
+    let refused = |change: fn(&mut Value)| {
+        let mut plan = guarded(&test, "pause");
+        change(&mut plan);
+        plan
+    };
+    for plan in [
+        refused(|p| p["guard"]["metrics"] = json!([])),
+        refused(|p| p["guard"]["metrics"][0]["event"] = json!("")),
+        refused(|p| p["guard"]["min_units"] = json!(29)),
+        // Every share below 100 percent is followed by a step that can be held back.
+        refused(|p| p["steps"][2]["percent"] = json!(90)),
+        refused(|p| p["steps"] = json!([p["steps"][2]])),
+    ] {
+        test.fails(&admin, "POST", path, plan, "invalid").await;
+    }
+    let step = json!({"kind": "guarded_rollout", "flag": "checkout", "environment": "development",
+        "from": "off", "to": "on", "previous": 0, "percent": 1000,
+        "guard": {"metrics": [{"event": "error", "kind": "conversion"}]}});
+    let at = json!({"title": "Alone", "at": test.in_hours(1), "changes": [step]});
+    test.fails(&admin, "POST", "/projects/shop/schedules", at, "invalid").await;
+    let proposal = json!({"title": "Alone", "changes": [step]});
+    test.fails(&admin, "POST", "/projects/shop/change-requests", proposal, "invalid").await;
 }

@@ -8,8 +8,8 @@ use super::row::Json;
 use super::statement::Text;
 use super::{Session, sql};
 use crate::db::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Result, Results,
-    VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, GuardWindow,
+    NewGuard, Result, Results, VariantTotals,
 };
 use crate::model::{Metric, MetricKind, NewExperiment};
 
@@ -41,7 +41,8 @@ impl Experiments for Session {
 
     async fn experiment(&mut self, project: &str, key: &str) -> Result<Option<ExperimentState>> {
         let row = sql("select id, environment, flag, control_variant, status
-             from experiments with (updlock, rowlock) where project = @P1 and [key] = @P2");
+             from experiments with (updlock, rowlock) where project = @P1 and [key] = @P2
+                 and guard_series is null");
         row.bind(project).bind(key).optional(&mut self.db).await
     }
 
@@ -84,6 +85,57 @@ impl Experiments for Session {
                  and (@P3 is null or environment = @P3) and status = 'running'");
         row.bind(project).bind(flag).bind(environment).optional(&mut self.db).await
     }
+
+    async fn open_guard(&mut self, guard: &NewGuard<'_>) -> Result<()> {
+        sql(
+            "insert into experiments (id, project, [key], name, environment, flag, control_variant,
+                 metrics, allocation, started_at, guard_series)
+             values (@P1, @P2, @P3, '', @P4, @P5, @P6, @P7, @P8, sysutcdatetime(), @P9)",
+        )
+        .bind(guard.id)
+        .bind(guard.project)
+        .bind(guard.key().as_str())
+        .bind(guard.environment)
+        .bind(guard.flag)
+        .bind(guard.from)
+        .bind(Json(guard.metrics))
+        .bind(Json(guard.allocation()))
+        .bind(guard.series)
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn guard(&mut self, series: Uuid) -> Result<Option<GuardWindow>> {
+        type Row = (Uuid, String, String, String, Json<BTreeMap<String, u32>>);
+        let row = sql("select id, environment, flag, control_variant, allocation from experiments
+             where guard_series = @P1");
+        let row: Option<Row> = row.bind(series).optional(&mut self.db).await?;
+        Ok(row.map(|(id, environment, flag, from, allocation)| GuardWindow {
+            id,
+            environment,
+            flag,
+            from,
+            allocation: allocation.0,
+        }))
+    }
+
+    async fn close_guard(&mut self, series: Uuid) -> Result<bool> {
+        // The exposures are removed later, as those of a deleted experiment.
+        sql("insert into erasures (experiment)
+             select id from experiments where guard_series = @P1")
+        .bind(series)
+        .run(&mut self.db)
+        .await?;
+        let query = sql("delete from experiments where guard_series = @P1");
+        Ok(query.bind(series).run(&mut self.db).await? > 0)
+    }
+
+    async fn guards(&mut self) -> Result<Vec<(String, Uuid)>> {
+        sql("select project, guard_series from experiments where guard_series is not null")
+            .all(&mut self.db)
+            .await
+    }
 }
 
 #[async_trait]
@@ -102,7 +154,8 @@ impl Results for Session {
         self.db.patient = true;
         type Row = (Uuid, String, String, Json<Vec<Metric>>, Option<Json<BTreeMap<String, u32>>>);
         let row = sql("select id, environment, control_variant, metrics, allocation
-             from experiments where project = @P1 and [key] = @P2");
+             from experiments where project = @P1 and [key] = @P2
+                 and guard_series is null");
         let row: Option<Row> = row.bind(project).bind(key).optional(&mut self.db).await?;
         Ok(row.map(|(id, environment, control_variant, metrics, allocation)| ExperimentPlan {
             id,

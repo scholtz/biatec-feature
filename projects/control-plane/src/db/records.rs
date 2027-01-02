@@ -98,7 +98,7 @@ macro_rules! records {
             StoredToken { name, project, environment, owner };
             Stop { organization, until_at };
             StoredSnapshot { schema_version, checksum, content, published_at };
-            Waiting { series, approved, author_id, person, title, status } json { changes };
+            Waiting { id, series, approved, author_id, person, title, status } json { changes };
             Subscription { id } lists { events, projects };
             TokenHolder { id, name, organization, owner } optional { permissions } flatten { grant };
             TokenRecord { id, name, hint, role, project, environment, organization,

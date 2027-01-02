@@ -140,7 +140,9 @@ impl Quotas for Session {
             Limit::Flags => "select count(*) from flags where project = ?",
             Limit::Segments => "select count(*) from segments where project = ?",
             Limit::SdkKeys => "select count(*) from sdk_keys where project = ?",
-            Limit::Experiments => "select count(*) from experiments where project = ?",
+            Limit::Experiments => {
+                "select count(*) from experiments where project = ? and guard_series is null"
+            }
             Limit::ChangeRequests | Limit::UrgentChangeRequests => {
                 "select count(*) from change_requests where project = ? and status = 'open'"
             }

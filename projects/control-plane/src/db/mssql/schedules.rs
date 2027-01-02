@@ -110,13 +110,14 @@ impl Schedules for Session {
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row =
-            sql("select series, approved, author_id, person, title, status, changes from scheduled_changes with (updlock, rowlock)
+            sql("select id, series, approved, author_id, person, title, status, changes from scheduled_changes with (updlock, rowlock)
              where project = @P1 and id = @P2 and status in ('waiting', 'paused')");
         row.bind(project).bind(id).optional(&mut self.db).await
     }
 
     async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
-        let row = sql("select top (1) series, approved, author_id, person, title, status, changes
+        let row =
+            sql("select top (1) id, series, approved, author_id, person, title, status, changes
              from scheduled_changes with (updlock, rowlock)
              where project = @P1 and series = @P2 and status in ('waiting', 'paused')
              order by due_at, id");
@@ -131,8 +132,26 @@ impl Schedules for Session {
         paused: bool,
     ) -> Result<u64> {
         let (to, from) = if paused { ("paused", "waiting") } else { ("waiting", "paused") };
-        let query = sql("update scheduled_changes set status = @P4, retry_at = null, attempts = 0
+        let query = sql("update scheduled_changes set status = @P4, retry_at = null, attempts = 0, outcome = null
              where project = @P1 and (id = @P2 or series = @P3) and status = @P5");
         query.bind(project).bind(id).bind(series).bind(to).bind(from).run(&mut self.db).await
+    }
+
+    async fn note_waiting(&mut self, id: Uuid, note: &str) -> Result<()> {
+        sql("update scheduled_changes set outcome = @P2
+             where id = @P1 and status in ('waiting', 'paused')")
+        .bind(id)
+        .bind(Text(note))
+        .run(&mut self.db)
+        .await?;
+        Ok(())
+    }
+
+    async fn guarded_series(&mut self) -> Result<Vec<(String, Uuid)>> {
+        sql("select distinct project, series from scheduled_changes
+             where status in ('waiting', 'paused') and series is not null
+                 and changes like '%guarded_rollout%'")
+        .all(&mut self.db)
+        .await
     }
 }
