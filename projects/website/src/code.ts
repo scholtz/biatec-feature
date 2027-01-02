@@ -5,7 +5,7 @@ export const version = '1.0.1';
 export const samples: Record<string, string> = {
   localedge: `# EDGE_KEY: the key that you have created under Environments.
 # In the examples of this page, http://biatec-feature-edge.production is then http://localhost:8090.
-docker run -d --name edge --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-edge --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8090:8080 -e EDGE_KEY='bfe_…' -e UPSTREAM_URL=http://control-plane:9090 \\
   ghcr.io/scholtz/biatec-feature/edge:${version}`,
   provider: `OpenFeature.setProvider(new OFREPProvider({
@@ -74,62 +74,68 @@ export const tabbed: Record<string, Record<string, string>> = {
   /** Each was run with the released images. */
   database: {
     'PostgreSQL': `# To remove it again, or to try another database (the data stays in its volume):
-# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature
+# docker rm -f biatec-feature-edge biatec-feature-admin-ui biatec-feature-control-plane \\
+#   biatec-feature-database && docker network rm biatec-feature
 
 docker network create biatec-feature
 
-docker run -d --name database --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-database --network biatec-feature --network-alias database --restart unless-stopped \\
   -e POSTGRES_PASSWORD=local-only-password -e POSTGRES_DB=feature \\
   -v biatec-feature-db-postgres:/var/lib/postgresql/data postgres:17-alpine
 
-docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-control-plane --network biatec-feature --network-alias control-plane --restart unless-stopped \\
   -e DATABASE_URL='postgres://postgres:local-only-password@database/feature' \\
   -e BOOTSTRAP_ADMIN_PASSWORD=local-only-password \\
   -e PUBLIC_URL=http://localhost:8080 -e COOKIE_SECURE=false \\
   ghcr.io/scholtz/biatec-feature/control-plane:${version}
 
-docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-admin-ui --network biatec-feature --network-alias admin-ui --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
   ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
     'MySQL': `# To remove it again, or to try another database (the data stays in its volume):
-# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature
+# docker rm -f biatec-feature-edge biatec-feature-admin-ui biatec-feature-control-plane \\
+#   biatec-feature-database && docker network rm biatec-feature
 
 docker network create biatec-feature
 
-docker run -d --name database --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-database --network biatec-feature --network-alias database --restart unless-stopped \\
   -e MYSQL_ROOT_PASSWORD=local-only-password -e MYSQL_DATABASE=feature \\
   -v biatec-feature-db-mysql:/var/lib/mysql mysql:8.4
 
-docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-control-plane --network biatec-feature --network-alias control-plane --restart unless-stopped \\
   -e DATABASE_URL='mysql://root:local-only-password@database/feature' \\
   -e BOOTSTRAP_ADMIN_PASSWORD=local-only-password \\
   -e PUBLIC_URL=http://localhost:8080 -e COOKIE_SECURE=false \\
   ghcr.io/scholtz/biatec-feature/control-plane:${version}
 
-docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-admin-ui --network biatec-feature --network-alias admin-ui --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
   ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
-    'SQL Server': `# To remove it again, or to try another database (the data stays in its volume):
-# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature
+    'SQL Server': `# ACCEPT_EULA=Y accepts the licence of Microsoft: https://go.microsoft.com/fwlink/?linkid=857698
+# The default edition, Developer, is free for development and tests only.
+
+# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f biatec-feature-edge biatec-feature-admin-ui biatec-feature-control-plane \\
+#   biatec-feature-database && docker network rm biatec-feature
 
 docker network create biatec-feature
 
-docker run -d --name database --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-database --network biatec-feature --network-alias database --restart unless-stopped \\
   -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Local-only-password1' \\
   -v biatec-feature-db-mssql:/var/opt/mssql mcr.microsoft.com/mssql/server:2022-latest
 
 # The database is created once the server answers. If this goes on for more than a minute,
-# see: docker logs database. The two slashes are for Git Bash on Windows.
-until docker exec database //opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Local-only-password1' \\
+# see: docker logs biatec-feature-database. The two slashes are for Git Bash on Windows.
+until docker exec biatec-feature-database //opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Local-only-password1' \\
   -Q "if db_id('feature') is null create database feature; if (select is_read_committed_snapshot_on from sys.databases where name='feature') = 0 alter database feature set read_committed_snapshot on"; do sleep 3; done
 
-docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-control-plane --network biatec-feature --network-alias control-plane --restart unless-stopped \\
   -e DATABASE_URL='mssql://sa:Local-only-password1@database:1433/feature?trustServerCertificate=true' \\
   -e BOOTSTRAP_ADMIN_PASSWORD=local-only-password \\
   -e PUBLIC_URL=http://localhost:8080 -e COOKIE_SECURE=false \\
   ghcr.io/scholtz/biatec-feature/control-plane:${version}
 
-docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
+docker run -d --name biatec-feature-admin-ui --network biatec-feature --network-alias admin-ui --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
   ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
   },
@@ -272,7 +278,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
   },
   /** Metrics of experiments and guarded rollouts. */
   events: {
-    'JavaScript': `import { OpenFeature } from '@openfeature/server-sdk';
+    'JavaScript': `// A Node.js server. In a browser, use @openfeature/web-sdk and a client key.
+import { OpenFeature } from '@openfeature/server-sdk';
 import { FeatureEvents } from '@biatec/feature-events';
 
 const events = new FeatureEvents({ baseUrl: 'http://biatec-feature-edge.production', key: process.env.FEATURE_KEY });
