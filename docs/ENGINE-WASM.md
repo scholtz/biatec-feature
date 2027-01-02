@@ -22,7 +22,24 @@ to start the workflow, into the paths of the workflow.
 
 The build runs in an image that is pinned by its digest, so that the same source gives the same
 bytes on Windows, Linux and macOS. The crates `biatec-engine` and `biatec-engine-wasm` have a
-version of their own: the version of a crate changes the bytes, and a release must not.
+version of their own (1.0.0): the version of a crate changes the bytes, and a release must not. Leave
+them when the versions of the release are raised; `cargo update --workspace` does so by itself.
+
+How each language gets the engine:
+
+| Language | How | Runtime |
+| --- | --- | --- |
+| Rust | The crate `biatec-engine`, no module | none |
+| Go | Embeds `projects/provider-go/biatec_engine.wasm` | [wazero](https://wazero.io) |
+| Java | The build copies the module into the resources of the jar | [Chicory](https://chicory.dev) |
+| .NET | The project includes the module as an embedded resource | [Wasmtime](https://github.com/bytecodealliance/wasmtime-dotnet) |
+| Python | The build copies the module into the package, so that wheel and sdist have it | [wasmtime](https://github.com/bytecodealliance/wasmtime-py) |
+| JavaScript | The build copies the module into the package (listed in `files`) | `WebAssembly`, built in |
+| Others | Copy the module into the package | any WebAssembly runtime |
+
+The copy into a package is a step of that package's build. It is not committed, except for Go. The
+runtimes are suggestions. [provider-js](../projects/provider-js) today evaluates with
+`@openfeature/flagd-core` and does not use the module.
 
 ## ABI, version 1
 
@@ -120,7 +137,7 @@ contract. Every host runs all of it with its own code:
 - Each entry of `suites` starts with a new instance and runs its `steps` in order.
 - A step is `{"load": <document>}` or `{"loadText": "<input>"}` for `biatec_load`, or
   `{"evaluate": <request>}` for `biatec_evaluate`, each with `expect`.
-- Compare the whole answer with `expect`, as JSON, after removing `errorMessage`, replacing
+- Compare the whole answer with `expect`, as JSON with numbers by their value (`3.0` is `3`), after removing `errorMessage`, replacing
   `invalid` by its sorted keys, and replacing an `error` object by `{"error": "<code>"}`.
 
 The file is written by `node scripts/generate-wasm-vectors.mjs`, from the vectors of the engine for

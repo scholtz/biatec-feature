@@ -9769,13 +9769,6 @@
         },
         "defaultVariant": "v"
        },
-       "whole": {
-        "state": "ENABLED",
-        "variants": {
-         "v": 3
-        },
-        "defaultVariant": "v"
-       },
        "float": {
         "state": "ENABLED",
         "variants": {
@@ -9813,8 +9806,7 @@
        "integer",
        "list",
        "object",
-       "string",
-       "whole"
+       "string"
       ],
       "invalid": [],
       "metadata": {}
@@ -9864,20 +9856,6 @@
     },
     {
      "evaluate": {
-      "flag": "whole",
-      "type": "any",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "value": 3,
-      "variant": "v",
-      "reason": "STATIC",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
       "flag": "float",
       "type": "any",
       "context": {},
@@ -9955,19 +9933,6 @@
     {
      "evaluate": {
       "flag": "integer",
-      "type": "boolean",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "reason": "ERROR",
-      "errorCode": "TYPE_MISMATCH",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
-      "flag": "whole",
       "type": "boolean",
       "context": {},
       "now": 1700000000
@@ -10059,19 +10024,6 @@
     },
     {
      "evaluate": {
-      "flag": "whole",
-      "type": "string",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "reason": "ERROR",
-      "errorCode": "TYPE_MISMATCH",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
       "flag": "float",
       "type": "string",
       "context": {},
@@ -10138,20 +10090,6 @@
     {
      "evaluate": {
       "flag": "integer",
-      "type": "number",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "value": 3,
-      "variant": "v",
-      "reason": "STATIC",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
-      "flag": "whole",
       "type": "number",
       "context": {},
       "now": 1700000000
@@ -10245,20 +10183,6 @@
     },
     {
      "evaluate": {
-      "flag": "whole",
-      "type": "integer",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "value": 3,
-      "variant": "v",
-      "reason": "STATIC",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
       "flag": "float",
       "type": "integer",
       "context": {},
@@ -10325,20 +10249,6 @@
     {
      "evaluate": {
       "flag": "integer",
-      "type": "float",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "value": 3,
-      "variant": "v",
-      "reason": "STATIC",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
-      "flag": "whole",
       "type": "float",
       "context": {},
       "now": 1700000000
@@ -10419,19 +10329,6 @@
     {
      "evaluate": {
       "flag": "integer",
-      "type": "object",
-      "context": {},
-      "now": 1700000000
-     },
-     "expect": {
-      "reason": "ERROR",
-      "errorCode": "TYPE_MISMATCH",
-      "flagMetadata": {}
-     }
-    },
-    {
-     "evaluate": {
-      "flag": "whole",
       "type": "object",
       "context": {},
       "now": 1700000000
@@ -10485,6 +10382,49 @@
        1,
        "a"
       ],
+      "variant": "v",
+      "reason": "STATIC",
+      "flagMetadata": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole number with a point",
+   "steps": [
+    {
+     "loadText": "{\"flags\":{\"f\":{\"state\":\"ENABLED\",\"variants\":{\"v\":3.0},\"defaultVariant\":\"v\"}}}",
+     "expect": {
+      "changed": [
+       "f"
+      ],
+      "invalid": [],
+      "metadata": {}
+     }
+    },
+    {
+     "evaluate": {
+      "flag": "f",
+      "type": "integer",
+      "context": {},
+      "now": 1700000000
+     },
+     "expect": {
+      "value": 3,
+      "variant": "v",
+      "reason": "STATIC",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluate": {
+      "flag": "f",
+      "type": "float",
+      "context": {},
+      "now": 1700000000
+     },
+     "expect": {
+      "value": 3,
       "variant": "v",
       "reason": "STATIC",
       "flagMetadata": {}

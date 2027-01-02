@@ -165,14 +165,14 @@ suites.push(
 );
 
 const typed = (value) => ({ state: 'ENABLED', variants: { v: value }, defaultVariant: 'v' });
-const values = { boolean: true, string: 's', integer: 3, whole: 3.0, float: 1.5, object: { a: [1] }, list: [1, 'a'] };
+const values = { boolean: true, string: 's', integer: 3, float: 1.5, object: { a: [1] }, list: [1, 'a'] };
 const accepts = {
   any: Object.keys(values),
   boolean: ['boolean'],
   string: ['string'],
-  number: ['integer', 'whole', 'float'],
-  integer: ['integer', 'whole'],
-  float: ['integer', 'whole', 'float'],
+  number: ['integer', 'float'],
+  integer: ['integer'],
+  float: ['integer', 'float'],
   object: ['object', 'list'],
 };
 suites.push(
@@ -184,6 +184,16 @@ suites.push(
     ),
   ),
 );
+
+// A whole number that is written with a point is an integer too. `JSON.stringify` cannot write that.
+suites.push({
+  name: 'a whole number with a point',
+  steps: [
+    { loadText: '{"flags":{"f":{"state":"ENABLED","variants":{"v":3.0},"defaultVariant":"v"}}}', expect: { changed: ['f'], invalid: [], metadata: {} } },
+    ask('f', {}, answer(3, 'v', 'STATIC'), 'integer'),
+    ask('f', {}, answer(3, 'v', 'STATIC'), 'float'),
+  ],
+});
 
 const time = { state: 'ENABLED', variants: { true: 'T', false: 'F' }, defaultVariant: 'false', targeting: { '>': [{ var: '$flagd.timestamp' }, 1000] } };
 const key = when({ '==': [{ var: '$flagd.flagKey' }, 'key'] });

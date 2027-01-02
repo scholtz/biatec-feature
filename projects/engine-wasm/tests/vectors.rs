@@ -7,6 +7,20 @@ fn parse(answer: Vec<u8>) -> Value {
     serde_json::from_slice(&answer).unwrap()
 }
 
+/// Numbers count by their value: `3.0` is `3`.
+fn numbers(value: &mut Value) {
+    match value {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64().filter(|f| n.is_f64() && f.fract() == 0.0) {
+                *value = json!(f as i64);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(numbers),
+        Value::Object(map) => map.values_mut().for_each(numbers),
+        _ => {}
+    }
+}
+
 /// An answer as the vectors write it: without texts for people.
 fn comparable(mut answer: Value) -> Value {
     let map = answer.as_object_mut().unwrap();
@@ -36,7 +50,8 @@ fn shared_vectors() {
             } else {
                 engine.evaluate(step["evaluate"].to_string().as_bytes())
             };
-            let actual = comparable(parse(answer));
+            let mut actual = comparable(parse(answer));
+            numbers(&mut actual);
             if actual != step["expect"] {
                 wrong.push(format!(
                     "{} #{index}: expected {}, got {actual}",
