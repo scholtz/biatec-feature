@@ -402,7 +402,7 @@ async fn act(
             }
         }
     }
-    pause(db, project, series, window, &why).await
+    pause(db, project, series, Some(window), &why).await
 }
 
 /// The step that is next, under the lock of its project, when `window` still measures it.
@@ -410,7 +410,7 @@ async fn locked(
     tx: &mut dyn Transaction,
     project: &str,
     series: Uuid,
-    window: Uuid,
+    window: Option<Uuid>,
 ) -> Result<Option<Step>> {
     lock_project(tx, project).await?;
     let organization = tx.owner_of(project).await?.unwrap_or_else(|| OPERATOR.into());
@@ -419,7 +419,7 @@ async fn locked(
     if organization != OPERATOR && tx.organization(&organization).await?.blocked {
         return Ok(None);
     }
-    let same = tx.guard(series).await?.is_some_and(|current| current.id == window);
+    let same = tx.guard(series).await?.map(|current| current.id) == window;
     if !same {
         return Ok(None);
     }
@@ -430,7 +430,7 @@ async fn pause(
     db: &dyn Database,
     project: &str,
     series: Uuid,
-    window: Uuid,
+    window: Option<Uuid>,
     reason: &str,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
@@ -473,7 +473,7 @@ async fn turn_back(
     reason: &str,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
-    let step = locked(&mut *tx, project, series, window).await?;
+    let step = locked(&mut *tx, project, series, Some(window)).await?;
     // A person may have paused it meanwhile.
     let Some(step) = step.filter(|step| step.next.status == "waiting") else {
         return Ok(tx.rollback().await?);
@@ -660,12 +660,31 @@ async fn rollouts(db: &dyn Database) -> Result<Vec<(String, Uuid)>> {
     Ok(rollouts)
 }
 
+/// A rollout that cannot be watched does not stay out as if it were.
+async fn stop_unwatched(
+    db: &dyn Database,
+    project: &str,
+    series: Uuid,
+    reason: &str,
+) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let window = tx.guard(series).await?.map(|window| window.id);
+    tx.rollback().await?;
+    pause(db, project, series, window, reason).await
+}
+
 /// Opens and closes the windows as the rollouts go on.
 async fn measure(db: &dyn Database) -> Result<()> {
     for (project, series) in rollouts(db).await? {
         // One that cannot be looked at must not keep the others from it.
         if let Err(error) = reconcile(db, &project, series).await {
             warn!(%project, ?error, "cannot measure a guarded rollout");
+            if permanent(&error) {
+                let reason = format!("it cannot be measured: {}", error.message());
+                if let Err(error) = stop_unwatched(db, &project, series, &reason).await {
+                    warn!(%project, ?error, "cannot pause a guarded rollout");
+                }
+            }
         }
     }
     Ok(())

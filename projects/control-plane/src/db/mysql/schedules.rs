@@ -189,7 +189,7 @@ impl Schedules for Session {
 
     async fn note_waiting(&mut self, id: Uuid, note: &str, anew: bool) -> Result<()> {
         sqlx::query(
-            "update scheduled_changes set outcome = ?, attempts = case when ? then 0 else attempts end
+            "update scheduled_changes set outcome = nullif(?, ''), attempts = case when ? then 0 else attempts end
              where id = ? and status in ('waiting', 'paused')",
         )
         .bind(note)
