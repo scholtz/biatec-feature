@@ -90,7 +90,7 @@ impl Experiments for Session {
         sql(
             "insert into experiments (id, project, [key], name, environment, flag, control_variant,
                  metrics, allocation, started_at, guard_series)
-             values (@P1, @P2, @P3, '', @P4, @P5, @P6, @P7, @P8, sysutcdatetime(), @P9)",
+             values (@P1, @P2, @P3, @P3, @P4, @P5, @P6, @P7, @P8, sysutcdatetime(), @P9)",
         )
         .bind(guard.id)
         .bind(guard.project)

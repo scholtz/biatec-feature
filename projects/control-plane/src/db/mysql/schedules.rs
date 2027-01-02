@@ -28,13 +28,14 @@ impl Schedules for Session {
         Ok(())
     }
 
-    async fn next_due(&mut self) -> Result<Option<NextDue>> {
+    async fn next_due(&mut self, guarded: bool) -> Result<Option<NextDue>> {
         let row = sqlx::query_as(
             "select s.id, s.project, s.series, s.title, s.author from scheduled_changes s where status = 'waiting'
                  -- Those of a blocked organization wait: blocking is undone without loss.
                  and not exists (select 1 from projects p
                      join organizations o on o.`key` = p.organization
                      where p.`key` = s.project and o.blocked) and due_at <= now(6)
+                 and (cast(s.changes as char) like '%guarded_rollout%') = ?
                  and (s.retry_at is null or s.retry_at <= now(6))
                  -- The steps of a rollout keep their order, also while one is held back.
                  and not exists (select 1 from scheduled_changes e
@@ -42,7 +43,7 @@ impl Schedules for Session {
                          and e.retry_at > now(6))
              order by due_at, id limit 1",
         );
-        Ok(row.fetch_optional(&mut *self.0).await?)
+        Ok(row.bind(guarded).fetch_optional(&mut *self.0).await?)
     }
 
     async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>> {

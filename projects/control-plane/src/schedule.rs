@@ -33,8 +33,14 @@ fn permanent(error: &Error) -> bool {
 impl Scheduler {
     /// Safe to run on every replica. Never returns.
     pub async fn run(self: Arc<Self>) {
+        // Looking at metrics can take long. Steps that watch them have a loop of their own, so
+        // that nothing else waits behind them.
+        tokio::join!(self.keep_applying(false), self.keep_applying(true));
+    }
+
+    async fn keep_applying(&self, guarded: bool) {
         loop {
-            match self.apply_one().await {
+            match self.apply_next(guarded).await {
                 // There may be more.
                 Ok(true) => continue,
                 Ok(false) => {}
@@ -47,8 +53,12 @@ impl Scheduler {
     /// Applies the next change that is due, marks it as failed, or holds it back to try it
     /// again. False when none is due.
     pub async fn apply_one(&self) -> Result<bool> {
+        Ok(self.apply_next(false).await? || self.apply_next(true).await?)
+    }
+
+    async fn apply_next(&self, guarded: bool) -> Result<bool> {
         let mut tx = self.db.begin().await?;
-        let Some(next) = tx.next_due().await? else {
+        let Some(next) = tx.next_due(guarded).await? else {
             tx.rollback().await?;
             return Ok(false);
         };

@@ -96,7 +96,7 @@ impl Experiments for Session {
         sqlx::query(
             "insert into experiments (id, project, key, name, environment, flag, control_variant,
                  metrics, allocation, started_at, guard_series)
-             values ($1, $2, $3, '', $4, $5, $6, $7, $8, now(), $9)",
+             values ($1, $2, $3, $3, $4, $5, $6, $7, $8, now(), $9)",
         )
         .bind(guard.id)
         .bind(guard.project)

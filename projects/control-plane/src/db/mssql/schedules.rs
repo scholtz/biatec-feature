@@ -28,7 +28,7 @@ impl Schedules for Session {
         Ok(())
     }
 
-    async fn next_due(&mut self) -> Result<Option<NextDue>> {
+    async fn next_due(&mut self, guarded: bool) -> Result<Option<NextDue>> {
         let row = sql(
             "select top (1) s.id, s.project, s.series, s.title, s.author from scheduled_changes s
              where status = 'waiting'
@@ -36,13 +36,14 @@ impl Schedules for Session {
                  and not exists (select 1 from projects p
                      join organizations o on o.[key] = p.organization
                      where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime()
+                 and case when s.changes like '%guarded_rollout%' then 1 else 0 end = @P1
                  and (s.retry_at is null or s.retry_at <= sysutcdatetime())
                  -- The steps of a rollout keep their order, also while one is held back.
                  and not exists (select 1 from scheduled_changes e
                      where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
                          and e.retry_at > sysutcdatetime()) order by due_at, id",
         );
-        row.optional(&mut self.db).await
+        row.bind(guarded).optional(&mut self.db).await
     }
 
     async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>> {

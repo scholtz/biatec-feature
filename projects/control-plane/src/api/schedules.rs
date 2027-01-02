@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::Response;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -14,7 +15,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role};
+use crate::auth::{Checked, Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, republish,
     share_of,
@@ -473,6 +474,7 @@ pub async fn measured(
     State(app): State<App>,
     principal: Principal,
     Path((project, id)): Path<(String, Uuid)>,
+    parts: Parts,
 ) -> Result<Json<serde_json::Value>> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
@@ -482,18 +484,24 @@ pub async fn measured(
     let series = waiting.and_then(|waiting| waiting.series);
     let series = series.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     let next = tx.next_step(&project, series).await?;
-    let window = tx.guard(series).await?;
     tx.rollback().await?;
     let changes = next.and_then(|next| serde_json::from_value::<Vec<Change>>(next.changes).ok());
     let Some([Change::GuardedRollout { guard, .. }]) = changes.as_deref() else {
         return Err(Error::Conflict(Message::ScheduleNotRollout));
     };
-    let reading = match window {
-        Some(window) => {
-            let mut tx = app.db.begin().await?;
-            Some(crate::guard::read(&mut *tx, &project, &window, guard).await?)
+    // As the results of an experiment: one calculation at a time for each organization.
+    let (db, asked) = (app.db.clone(), project.clone());
+    let work = async move { Ok(json!(crate::guard::measured(&*db, &asked, series).await?)) };
+    let reading = match &principal.turn {
+        Some(turn) => {
+            let reading = turn.results(format!("{project} guard {series}"), work).await?;
+            // It can have taken a while, and the caller can have lost the rights meanwhile.
+            if let Some(checked) = parts.extensions.get::<Checked>() {
+                checked.again(&parts, &app).await?;
+            }
+            reading
         }
-        None => None,
+        None => work.await?,
     };
     Ok(Json(json!({ "guard": guard, "reading": reading })))
 }

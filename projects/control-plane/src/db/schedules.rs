@@ -13,9 +13,10 @@ use crate::model::Change;
 pub trait Schedules: Send {
     async fn insert_schedule(&mut self, schedule: &NewSchedule<'_>) -> Result<()>;
 
-    /// The one that has waited longest, when its time has come and it is not held back. Locks
+    /// The one that has waited longest, when its time has come and it is not held back: of the
+    /// steps that watch metrics when `guarded`, else of all others. Locks
     /// nothing: take the lock of its project before `due_schedule`, as everything else does.
-    async fn next_due(&mut self) -> Result<Option<NextDue>>;
+    async fn next_due(&mut self, guarded: bool) -> Result<Option<NextDue>>;
 
     /// This one of the project, when its time has come and it is not held back. Locks it, and is
     /// nothing when another holds it. The changes of no other one are

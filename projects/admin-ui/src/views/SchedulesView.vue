@@ -21,7 +21,7 @@ const detail = ref<Flag | null>(null);
 const steps = ref([{ at: '', percent: 10 }]);
 const busy = ref(false);
 const watching = ref(false);
-const metric = (): Guard['metrics'][number] => ({ event: '', kind: 'conversion', lower_is_better: true });
+const metric = (): Guard['metrics'][number] => ({ event: '', kind: 'conversion', lower_is_better: false });
 const guard = ref<Guard>({ metrics: [metric()], action: 'pause', min_units: 100 });
 /** What the rollouts show, by the key of their group, once somebody asked. */
 const measured = ref<Record<string, Measured['reading']>>({});
@@ -37,6 +37,8 @@ const watches = (g: Guard) =>
 
 async function load() {
   schedules.value = await get<Schedule[]>(`/projects/${props.project}/schedules`);
+  // What was measured belongs to the steps as they were.
+  measured.value = {};
 }
 onMounted(() =>
   attempt(async () => {

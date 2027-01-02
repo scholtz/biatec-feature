@@ -7801,3 +7801,42 @@ async fn a_guard_is_part_of_a_rollout_and_is_checked() {
     let proposal = json!({"title": "Alone", "changes": [step]});
     test.fails(&admin, "POST", "/projects/shop/change-requests", proposal, "invalid").await;
 }
+
+#[tokio::test]
+async fn a_guarded_step_waits_while_the_flag_is_off_and_a_person_is_not_overruled() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let (series, ids) = guarded_rollout(&test, &admin, "rollback").await;
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    guard::tend(&*test.app.db, false).await.unwrap();
+    reports(&test, series, [40, 360], [0, 0]).await;
+
+    // Switched off, perhaps because of the new variant: its share does not grow meanwhile.
+    let flag = |enabled: bool| {
+        json!({"enabled": enabled, "fallthrough": {"split": [
+            {"variant": "on", "weight": 10000}, {"variant": "off", "weight": 90000}]}})
+    };
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=2"), flag(false)).await;
+    test.make_due(&[&ids[1]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let all = test.schedules(&admin).await;
+    let held = all.iter().find(|s| s["id"] == ids[1].as_str()).unwrap();
+    assert_eq!(held["status"], "waiting");
+    assert_eq!(held["outcome"], "waiting: the flag is switched off", "{held}");
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=3"), flag(true)).await;
+
+    // Paused by a person. Every unit of the new variant fails and none of the old one, which
+    // leaves no spread for the test and is harm all the same: noted, and nothing is undone.
+    guard::tend(&*test.app.db, false).await.unwrap();
+    test.ok(&admin, "POST", &format!("/projects/shop/schedules/{}/pause", ids[2]), json!({})).await;
+    reports(&test, series, [40, 360], [40, 0]).await;
+    guard::tend(&*test.app.db, true).await.unwrap();
+    let all = test.schedules(&admin).await;
+    let paused = all.iter().find(|s| s["id"] == ids[1].as_str()).unwrap();
+    assert_eq!(paused["status"], "paused", "{all:?}");
+    assert_eq!(paused["outcome"], "significantly worse: error");
+    let split = share_in_development(&test, &admin).await;
+    assert_eq!(split["split"][0]["weight"], 10_000, "{split}");
+}

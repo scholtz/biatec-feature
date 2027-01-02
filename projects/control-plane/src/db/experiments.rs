@@ -63,7 +63,8 @@ pub struct NewGuard<'a> {
 
 impl NewGuard<'_> {
     pub fn key(&self) -> String {
-        format!("rollout-{}", self.series.simple())
+        let measurement = self.id.simple().to_string();
+        format!("rollout-{}-{}", self.series.simple(), &measurement[..8])
     }
 
     pub fn allocation(&self) -> BTreeMap<&str, u32> {

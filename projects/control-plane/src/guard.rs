@@ -26,7 +26,7 @@ use crate::db::{
 use crate::error::{Error, Result};
 use crate::limits::RESULTS_TIME;
 use crate::model::{Change, Guard, GuardAction};
-use crate::stats::{SRM_THRESHOLD, Sample, compare, sample_ratio};
+use crate::stats::{MIN_UNITS, SRM_THRESHOLD, Sample, compare, sample_ratio};
 
 /// Stricter than for an experiment: every step and every metric is another chance of a false
 /// alarm.
@@ -104,19 +104,30 @@ async fn pending(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Resul
     }))
 }
 
-/// Whether the flag is as the step before left it and no experiment has its split.
-async fn measurable(tx: &mut dyn Transaction, project: &str, step: &Step) -> Result<bool> {
-    let running = tx.running_with(project, &step.flag, Some(&step.environment)).await?;
-    if running.is_some() {
-        return Ok(false);
+/// What the flag of a step is like now.
+#[derive(PartialEq)]
+enum Flag {
+    /// As the step before left it: the two variants can be compared.
+    Ready,
+    /// As it was left, and switched off: nobody gets either variant.
+    Off,
+    /// Changed, gone, or an experiment has its split: applying the step says so.
+    Other,
+}
+
+async fn flag_of(tx: &mut dyn Transaction, project: &str, step: &Step) -> Result<Flag> {
+    if tx.running_with(project, &step.flag, Some(&step.environment)).await?.is_some() {
+        return Ok(Flag::Other);
     }
-    match current_config(tx, project, &step.flag, &step.environment).await {
-        Ok((config, _)) => Ok(config.enabled
-            && share_of(&config.fallthrough, &step.from, &step.to) == Some(step.previous)),
-        // The flag or the environment is gone.
-        Err(Error::NotFound(_)) => Ok(false),
-        Err(error) => Err(error),
+    let config = match current_config(tx, project, &step.flag, &step.environment).await {
+        Ok((config, _)) => config,
+        Err(Error::NotFound(_)) => return Ok(Flag::Other),
+        Err(error) => return Err(error),
+    };
+    if share_of(&config.fallthrough, &step.from, &step.to) != Some(step.previous) {
+        return Ok(Flag::Other);
     }
+    Ok(if config.enabled { Flag::Ready } else { Flag::Off })
 }
 
 fn measures(window: &GuardWindow, step: &Step) -> bool {
@@ -132,7 +143,7 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     let mut tx = db.begin().await?;
     let step = pending(&mut *tx, project, series).await?;
     let wanted = match &step {
-        Some(step) if measurable(&mut *tx, project, step).await? => Some(step),
+        Some(step) if flag_of(&mut *tx, project, step).await? == Flag::Ready => Some(step),
         _ => None,
     };
     let window = tx.guard(series).await?;
@@ -150,7 +161,7 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     lock_project(&mut *tx, project).await?;
     let step = pending(&mut *tx, project, series).await?;
     let wanted = match step {
-        Some(step) if measurable(&mut *tx, project, &step).await? => Some(step),
+        Some(step) if flag_of(&mut *tx, project, &step).await? == Flag::Ready => Some(step),
         _ => None,
     };
     let window = tx.guard(series).await?;
@@ -218,10 +229,20 @@ pub async fn read(
         let of = |variant: &String| samples.get(variant).copied().unwrap_or_default();
         let (control, new) = (of(&window.from), of(treatment));
         let comparison = compare(control, new);
-        let harm = comparison.as_ref().is_some_and(|c| {
-            let worse = (c.difference > 0.0) == metric.lower_is_better && c.difference != 0.0;
-            worse && c.sequential_p_value < ALPHA
-        });
+        let worse =
+            |difference: f64| difference != 0.0 && (difference > 0.0) == metric.lower_is_better;
+        let harm = match &comparison {
+            Some(c) => worse(c.difference) && c.sequential_p_value < ALPHA,
+            // The test needs a spread. Without any, as when every unit of one variant fails
+            // and none of the other, a difference between enough units is not chance.
+            None => {
+                control.units >= MIN_UNITS
+                    && new.units >= MIN_UNITS
+                    && control.sum_of_squares * control.units == control.sum * control.sum
+                    && new.sum_of_squares * new.units == new.sum * new.sum
+                    && worse(new.mean() - control.mean())
+            }
+        };
         metrics.push(MetricReading {
             event: metric.event.clone(),
             control: control.mean(),
@@ -277,6 +298,11 @@ async fn current(
     Ok(Some((window.id, reading)))
 }
 
+/// What the step that is next shows so far, when something measures it.
+pub async fn measured(db: &dyn Database, project: &str, series: Uuid) -> Result<Option<Reading>> {
+    Ok(current(db, project, series).await?.map(|(_, reading)| reading))
+}
+
 /// Stops the rollout for what the window has shown.
 async fn act(
     db: &dyn Database,
@@ -290,7 +316,8 @@ async fn act(
     tx.rollback().await?;
     let Some(step) = step else { return Ok(()) };
     let mut why = reason.to_owned();
-    if step.guard.action == GuardAction::Rollback {
+    // What a person has paused stays as it is: the harm is only noted.
+    if step.guard.action == GuardAction::Rollback && step.next.status == "waiting" {
         match turn_back(db, project, series, window, reason).await {
             Ok(()) => return Ok(()),
             Err(error) => {
@@ -366,14 +393,15 @@ async fn turn_back(
     reason: &str,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
-    let Some(step) = locked(&mut *tx, project, series, window).await? else {
+    let step = locked(&mut *tx, project, series, window).await?;
+    // A person may have paused it meanwhile.
+    let Some(step) = step.filter(|step| step.next.status == "waiting") else {
         return Ok(tx.rollback().await?);
     };
     let id = step.next.id;
     let change = turning_back(&mut *tx, project, series).await?;
     // Only what was approved with the rollout goes on without a second person.
     let approval = if step.next.approved { Approval::Given } else { Approval::Missing };
-    tx.set_paused(project, id, Some(series), false).await?;
     let outcome = format!("turned back by the metric guard, {reason}");
     tx.settle_schedule(id, "cancelled", Some(&outcome)).await?;
     tx.stop_series(series, id, &outcome).await?;
@@ -404,16 +432,20 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
     let project = next.project.as_str();
     let mut tx = db.begin().await?;
     let step = pending(&mut *tx, project, series).await?;
-    // Where the step cannot run anyway, applying it says why.
-    let step = match step {
-        Some(step) if step.next.id == next.id => {
-            measurable(&mut *tx, project, &step).await?.then_some(step)
-        }
-        _ => None,
+    let step = step.filter(|step| step.next.id == next.id);
+    let flag = match &step {
+        Some(step) => flag_of(&mut *tx, project, step).await?,
+        None => Flag::Other,
     };
     let window = tx.guard(series).await?;
     tx.rollback().await?;
-    let Some(step) = step else { return Ok(true) };
+    // Where the step cannot run anyway, applying it says why.
+    let Some(step) = step.filter(|_| flag != Flag::Other) else { return Ok(true) };
+    // Switched off because of the new variant, maybe: its share must not grow meanwhile.
+    if flag == Flag::Off {
+        hold(db, next.id, "waiting: the flag is switched off").await?;
+        return Ok(false);
+    }
     let reading = match window.filter(|window| measures(window, &step)) {
         Some(_) => current(db, project, series).await?,
         None => {
@@ -430,11 +462,15 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
         Some((_, reading)) => reading.reason.unwrap_or_default(),
         None => "waiting for data: the measurement of the step before has just started".to_owned(),
     };
-    let mut tx = db.begin().await?;
-    tx.hold_back(next.id, WAIT).await?;
-    tx.note_waiting(next.id, &reason).await?;
-    tx.commit().await?;
+    hold(db, next.id, &reason).await?;
     Ok(false)
+}
+
+async fn hold(db: &dyn Database, id: Uuid, reason: &str) -> Result<()> {
+    let mut tx = db.begin().await?;
+    tx.hold_back(id, WAIT).await?;
+    tx.note_waiting(id, reason).await?;
+    Ok(tx.commit().await?)
 }
 
 /// One round over all guarded rollouts. With `judge`, their metrics are looked at as well.
