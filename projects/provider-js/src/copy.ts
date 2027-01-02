@@ -11,6 +11,8 @@ export interface CopyStore {
   write(snapshot: Snapshot): Promise<void>;
   /** Deletes the copy. Never throws. */
   clear(): Promise<void>;
+  /** Releases what the store holds, such as a connection. The store may be used again. Never throws. */
+  close?(): Promise<void>;
 }
 
 export interface Saved extends Snapshot {

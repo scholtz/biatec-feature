@@ -1,0 +1,204 @@
+// The copy of the flags in Redis. The tests with a server run when REDIS_URL names one, as in CI:
+//   docker run --rm -d -p 6399:6379 redis:8-alpine && REDIS_URL=redis://127.0.0.1:6399 npm test
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { test } from 'node:test';
+import { ProviderStatus } from '@openfeature/server-sdk';
+import { createClient } from 'redis';
+import { BiatecFeatureProvider, RedisCopy } from '../dist/index.js';
+import { FakeSource, flags, start, tick, until } from './helpers.mjs';
+
+const url = process.env.REDIS_URL;
+const real = { skip: url ? false : 'REDIS_URL is not set' };
+const prefix = `test:${process.pid}:${Date.now()}:`;
+const snapshot = { flags: flags(), context: { region: 'eu' } };
+
+/** What the copy asks of a client, in memory. */
+class Fake {
+  data = new Map();
+  calls = [];
+  async get(key) { await this.fail(); return this.data.get(key) ?? null; }
+  async set(key, value, options) { await this.fail(); this.calls.push(options); this.data.set(key, value); }
+  async del(key) { await this.fail(); this.data.delete(key); }
+  async fail() {
+    if (this.down) throw new Error('down');
+    if (this.hanging) await new Promise(() => {});
+  }
+}
+
+const copy = (client, context = {}, source = 'source', options = {}) => new RedisCopy({ client, ...options }, source, { key: 'server-key', now: () => 5, ...context });
+
+test('keeps the flags, signed, without the key', async () => {
+  const client = new Fake();
+  const store = copy(client);
+  assert.equal(await store.read(), undefined);
+  await store.write(snapshot);
+  assert.deepEqual(await store.read(), { ...snapshot, savedAt: 5 });
+  const [[name, value]] = client.data;
+  assert.match(name, /^biatec:feature:copy:[0-9a-f]{64}$/);
+  assert.ok(!value.includes('server-key'));
+  assert.deepEqual(client.calls, [undefined]);
+  await copy(client, { maxAge: 1000.5 }).write(snapshot);
+  assert.deepEqual(client.calls[1], { PX: 1001 });
+  await store.clear();
+  assert.equal(client.data.size, 0);
+  await store.close();
+});
+
+test('does not use what was changed, what another key wrote, or what is not a copy', async () => {
+  const client = new Fake();
+  const store = copy(client);
+  await store.write(snapshot);
+  const [[name, good]] = client.data;
+  assert.equal(await copy(client, { key: 'other' }).read(), undefined);
+  assert.equal(await copy(client, {}, 'another source').read(), undefined);
+  const parsed = JSON.parse(good);
+  for (const bad of ['no json', 'null', '{}', JSON.stringify({ ...parsed, version: 2 }), JSON.stringify({ ...parsed, mac: 'short' }),
+    JSON.stringify({ ...parsed, body: parsed.body.replace('hello', 'HELLO') })]) {
+    client.data.set(name, bad);
+    assert.equal(await store.read(), undefined, bad);
+  }
+  // The copy of another source under this name, signed with the same key.
+  const other = new Fake();
+  await copy(other, {}, 'another source').write(snapshot);
+  client.data.set(name, [...other.data.values()][0]);
+  assert.equal(await store.read(), undefined);
+});
+
+test('a Redis that fails or does not answer never reaches the application', async () => {
+  const client = new Fake();
+  const store = copy(client, {}, 'source', { timeout: 20 });
+  await store.write(snapshot);
+  for (const state of ['down', 'hanging']) {
+    client[state] = true;
+    assert.equal(await store.read(), undefined);
+    await assert.rejects(store.write(snapshot));
+    await store.clear();
+    client[state] = false;
+  }
+  // What could not be deleted is not read, and is deleted as soon as Redis answers.
+  client.down = true;
+  await store.clear();
+  assert.equal(await store.read(), undefined);
+  client.down = false;
+  assert.equal(await store.read(), undefined);
+  assert.equal(client.data.size, 0);
+});
+
+test('needs a url or a client', () => {
+  assert.throws(() => new RedisCopy({}, 'source', { key: 'k' }), /either url or client/);
+  assert.throws(() => new RedisCopy({ url: 'redis://x', client: new Fake() }, 'source', { key: 'k' }), /either url or client/);
+});
+
+/** A port on which nothing listens. */
+async function closedPort() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+test('a Redis that cannot be reached: the calls end in time, and closing leaves nothing running', async () => {
+  const store = new RedisCopy({ url: `redis://127.0.0.1:${await closedPort()}`, timeout: 200 }, 'source', { key: 'k' });
+  const started = Date.now();
+  assert.equal(await store.read(), undefined);
+  await assert.rejects(store.write(snapshot));
+  await store.clear();
+  await store.close();
+  await store.close();
+  assert.ok(Date.now() - started < 3000);
+  const bad = new RedisCopy({ url: 'not an address' }, 'source', { key: 'k' });
+  assert.equal(await bad.read(), undefined);
+  await bad.close();
+});
+
+test('the provider starts without a Redis, and from the copy in one without an edge', async () => {
+  const client = new Fake();
+  const options = { address: 'edge:8013', key: 'server-key', connectTimeout: 50, copy: { redis: { client, timeout: 20 } } };
+  const first = new FakeSource();
+  const one = new BiatecFeatureProvider(options, { source: first });
+  const a = await start(one);
+  first.snapshot(flags(), { region: 'eu' });
+  await a.ready;
+  await until(() => client.data.size === 1);
+  await one.onClose();
+
+  const second = new FakeSource();
+  const two = new BiatecFeatureProvider(options, { source: second });
+  const b = await start(two);
+  second.unreachable();
+  await b.ready;
+  await tick();
+  assert.equal(b.client.providerStatus, ProviderStatus.STALE);
+  assert.equal(await b.client.getStringValue('text', 'code'), 'hello');
+  await two.onClose();
+
+  client.hanging = true;
+  const third = new FakeSource();
+  const three = new BiatecFeatureProvider(options, { source: third });
+  const c = await start(three);
+  third.snapshot(flags());
+  await c.ready;
+  assert.equal(c.client.providerStatus, ProviderStatus.READY);
+  await three.onClose();
+});
+
+test('with a real Redis: write, read, expiry, clear and close', real, async () => {
+  const store = new RedisCopy({ url, prefix }, 'source', { key: 'server-key', maxAge: 300, now: () => 7 });
+  try {
+    await store.write(snapshot);
+    assert.deepEqual(await store.read(), { ...snapshot, savedAt: 7 });
+    await until(async () => (await store.read()) === undefined);
+    await store.write(snapshot);
+    await store.clear();
+    assert.equal(await store.read(), undefined);
+    await store.close();
+    // Used again after closing, it connects again.
+    await store.write(snapshot);
+    assert.ok(await store.read());
+    await store.clear();
+  } finally {
+    await store.close();
+  }
+});
+
+test('with a real Redis: a client of the application is used and not closed', real, async () => {
+  const client = createClient({ url });
+  await client.connect();
+  try {
+    const store = new RedisCopy({ client, prefix }, 'source', { key: 'server-key' });
+    await store.write(snapshot);
+    assert.deepEqual((await store.read()).flags, snapshot.flags);
+    await store.clear();
+    await store.close();
+    assert.ok(client.isOpen);
+  } finally {
+    await client.close();
+  }
+});
+
+test('with a real Redis: a connection that is lost is found again', real, async (t) => {
+  // Between the store and Redis, so that the connection can be cut.
+  const target = new URL(url);
+  const sockets = new Set();
+  const proxy = net.createServer((incoming) => {
+    const outgoing = net.connect(Number(target.port || 6379), target.hostname);
+    for (const socket of [incoming, outgoing]) { sockets.add(socket); socket.on('error', () => {}); }
+    incoming.pipe(outgoing).pipe(incoming);
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const { port } = proxy.address();
+  const cut = () => { for (const socket of sockets) socket.destroy(); };
+  const store = new RedisCopy({ url: `redis://127.0.0.1:${port}`, prefix, timeout: 300 }, 'source', { key: 'server-key' });
+  t.after(async () => { await store.close(); cut(); proxy.close(); });
+  await store.write(snapshot);
+  const closed = new Promise((resolve) => proxy.close(resolve));
+  cut();
+  await closed;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await store.read(), undefined);
+  await new Promise((resolve) => proxy.listen(port, '127.0.0.1', resolve));
+  await until(async () => (await store.read()) !== undefined, 5000);
+  await store.clear();
+});

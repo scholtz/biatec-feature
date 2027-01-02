@@ -90,6 +90,12 @@ jobs:
   coverage:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # For the copy of the flags in Redis of projects/provider-js.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -103,6 +109,7 @@ jobs:
           status=0; npm ci && npm run coverage || status=$?
           sed -i 's|^SF:src/|SF:projects/provider-js/src/|' lcov.info; exit $status
         working-directory: projects/provider-js
+        env: { REDIS_URL: redis://127.0.0.1:6379 }
       # Each project reports even when the other one fails.
       - if: ${{ !cancelled() }}
         run: |

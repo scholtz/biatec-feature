@@ -11,7 +11,7 @@ const results_ = new Map();
 const assets = '../../../.conformance/openfeature/assets';
 
 const suites = [
-  { name: 'Appendix B', features: `${assets}/gherkin/*.feature`, steps: 'appendix-b/steps.mjs', expected: { PASSED: 124, SKIPPED: 8 } },
+  { name: 'Appendix B', features: `${assets}/gherkin/*.feature`, steps: 'appendix-b/steps.mjs', expected: { PASSED: 132 } },
   { name: 'Provider conformance', features: `${assets}/provider-tck/gherkin/*.feature`, steps: 'provider-tck/steps.mjs', expected: { PASSED: 62, SKIPPED: 3 } },
 ];
 

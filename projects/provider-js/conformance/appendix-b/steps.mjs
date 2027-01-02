@@ -75,11 +75,11 @@ After(async () => {
   OpenFeature.setContext({});
 });
 
-// The CACHED reason: the provider evaluates in the process, every time, and has no cache.
-Before({ tags: '@reason-codes-cached' }, () => 'skipped');
-// A FATAL provider: Biatec Feature never reports PROVIDER_FATAL. A key that the edge refuses is
-// ERROR, because the edge may accept it later.
-Before({ tags: '@provider-status-fatal' }, () => 'skipped');
+// The cache is an option, off by default: only the scenarios that ask for CACHED have it. The
+// provider of the background is replaced before the flag is evaluated.
+Before({ tags: '@reason-codes-cached' }, async function () {
+  this.cache = true;
+});
 
 async function use(world, provider, wait = true) {
   world.provider = provider;
@@ -89,7 +89,7 @@ async function use(world, provider, wait = true) {
 }
 
 Given(/^a stable provider(?: with retrievable context is registered)?$/, async function () {
-  await use(this, edge.provider(Recording));
+  await use(this, edge.provider(Recording, { cache: this.cache }));
 });
 Given('a not ready provider', async function () {
   // The edge accepts the stream and sends nothing.
@@ -104,7 +104,11 @@ Given('a stale provider', async function () {
   own.stop();
   await until(() => this.client.providerStatus === 'STALE');
 });
-Given('a fatal provider', () => 'skipped');
+// A key that no header can hold: the settings can never work, so the provider is FATAL. A key that
+// the edge refuses is ERROR, because the edge may accept it later.
+Given('a fatal provider', async function () {
+  await use(this, edge.provider(BiatecFeatureProvider, { key: 'a\nkey' }));
+});
 Then('the provider status should be {string}', function (status) {
   assert.equal(this.client.providerStatus, status);
 });

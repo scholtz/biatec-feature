@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { FlagdCore } from '@openfeature/flagd-core';
 import type { EvaluationContext, JsonValue, Logger, ResolutionDetails } from '@openfeature/server-sdk';
 
@@ -8,6 +9,32 @@ type Json = null | boolean | number | string | Json[] | Obj;
 type Obj = { [key: string]: Json };
 
 const isObject = (node: Json | undefined): node is Obj => typeof node === 'object' && node !== null && !Array.isArray(node);
+
+/**
+ * The flags whose targeting can answer differently for the same context: it reads the time
+ * (`$flagd.timestamp`), or a name that is only known when it runs.
+ */
+function timeDependent(definition: Obj): string[] {
+  const evaluators: Obj = isObject(definition.$evaluators) ? definition.$evaluators : {};
+  const fixed = (name: Json | undefined): boolean =>
+    typeof name === 'number' || (typeof name === 'string' && name !== '' && (!name.startsWith('$flagd') || name === '$flagd.flagKey'));
+  const timed = (node: Json | undefined, path: Set<string>): boolean => {
+    if (Array.isArray(node)) return node.some((item) => timed(item, path));
+    if (!isObject(node)) return false;
+    return Object.entries(node).some(([operator, argument]) => {
+      if (operator === 'var') return !fixed(Array.isArray(argument) ? argument[0] : argument) || (Array.isArray(argument) && timed(argument.slice(1), path));
+      if (operator === '$ref' && typeof argument === 'string') {
+        // A circle reads nothing by itself.
+        if (path.has(argument) || !(argument in evaluators)) return false;
+        return timed(evaluators[argument], new Set(path).add(argument));
+      }
+      return timed(argument, path);
+    });
+  };
+  return Object.entries(isObject(definition.flags) ? definition.flags : {})
+    .filter(([, flag]) => isObject(flag) && timed(flag.targeting, new Set()))
+    .map(([key]) => key);
+}
 
 /**
  * The flags of the edge, evaluated as `@openfeature/flagd-core` does it, except for one thing: the reason
@@ -21,6 +48,9 @@ export class Flags {
   private core: FlagdCore;
   private probe: FlagdCore;
   private readonly splits = new Set<string>();
+  private readonly timed = new Set<string>();
+  /** Which version of the flag set is loaded, for observability. */
+  private version?: string;
   private warned = false;
 
   constructor(private readonly logger?: Logger) {
@@ -37,9 +67,17 @@ export class Flags {
     const probe = new FlagdCore(undefined, this.logger);
     const splits = this.prepare(parsed as Obj, probe);
     this.probe = probe;
+    this.timed.clear();
+    for (const key of timeDependent(parsed as Obj)) this.timed.add(key);
+    this.version = createHash('sha256').update(text).digest('hex').slice(0, 16);
     this.splits.clear();
     for (const key of splits) this.splits.add(key);
     return changed;
+  }
+
+  /** Whether the same context always gives the same answer, until other flags are loaded. */
+  cacheable(key: string): boolean {
+    return !this.timed.has(key);
   }
 
   boolean(key: string, fallback: boolean, context: EvaluationContext, logger: Logger): ResolutionDetails<boolean> {
@@ -58,7 +96,12 @@ export class Flags {
     return this.reason(key, context, logger, this.core.resolveObjectEvaluation(key, fallback, context, logger));
   }
 
-  private reason<T>(key: string, context: EvaluationContext, logger: Logger, details: ResolutionDetails<T>): ResolutionDetails<T> {
+  private reason<T>(key: string, context: EvaluationContext, logger: Logger, answer: ResolutionDetails<T>): ResolutionDetails<T> {
+    // A flag set that names itself (`flagSetId`) also says which version of it answered (Appendix D).
+    const metadata = answer.flagMetadata;
+    const details = metadata?.flagSetId !== undefined && metadata.version === undefined && this.version
+      ? { ...answer, flagMetadata: { ...metadata, version: this.version } }
+      : answer;
     if (details.reason !== 'TARGETING_MATCH' || !this.splits.has(key)) return details;
     let decided = false;
     try {
