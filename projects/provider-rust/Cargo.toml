@@ -1,0 +1,74 @@
+[package]
+name = "biatec-feature-provider"
+description = "OpenFeature provider of Biatec Feature: flags from the edge, evaluated in the application"
+# The version of the provider, on its own: it is released with the tag provider-rust-v<version>.
+version = "1.2.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository = "https://github.com/scholtz/biatec-feature"
+homepage = "https://feature.biatec.io"
+publish = true
+readme = "README.md"
+keywords = ["openfeature", "feature-flags", "flagd", "biatec"]
+categories = ["config", "asynchronous"]
+include = ["src/**", "proto/**", "build.rs", "Cargo.toml", "README.md", "LICENSE"]
+
+[features]
+default = []
+# The saved copy in Redis.
+redis = ["dep:redis"]
+
+[dependencies]
+async-trait = "0.1"
+base64.workspace = true
+biatec-engine.workspace = true
+bytes = "1"
+hmac = "0.13"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "native-tokio", "tls12"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+log = "0.4"
+open-feature = "0.3"
+prost.workspace = true
+prost-types.workspace = true
+redis = { version = "1.8", default-features = false, features = ["tokio-rustls-comp"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time = "0.3"
+tokio = { version = "1.40", features = ["rt", "macros", "sync", "time", "fs"] }
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring", "tls-native-roots"] }
+tonic-prost = "0.14"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[build-dependencies]
+protox = "0.9"
+tonic-prost-build = "0.14"
+
+[dev-dependencies]
+cucumber = "0.22"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+tokio = { version = "1.40", features = ["rt-multi-thread", "net", "io-util", "test-util"] }
+tokio-stream = { version = "0.1", features = ["sync", "net"] }
+tonic = { version = "0.14", default-features = false, features = ["server", "router", "transport"] }
+
+[[test]]
+name = "conformance"
+harness = false
+
+[[test]]
+name = "redis"
+required-features = ["redis"]
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
