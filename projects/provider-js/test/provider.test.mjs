@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ProviderStatus } from '@openfeature/server-sdk';
+import { OpenFeature, ProviderStatus } from '@openfeature/server-sdk';
 import { BiatecFeatureProvider } from '../dist/index.js';
 import { FakeSource, FakeStore, flags, start, tick, until } from './helpers.mjs';
 
@@ -322,4 +322,72 @@ test('a source that cannot start does not leave anything running', async () => {
   await assert.rejects(provider.initialize(), /no/);
   await new Promise((resolve) => setTimeout(resolve, 120));
   assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).reason, 'ERROR');
+});
+
+/** The rule of the condition "at is after a moment", as `projects/control-plane/src/compile.rs` writes it. */
+function after(attribute, moment) {
+  const text = { cat: [{ var: attribute }, ''] };
+  const full = { cat: [{ var: attribute }, 'T00:00:00'] };
+  const parts = [[0, 4], [5, 2], [8, 2], [11, 2], [14, 2], [17, 2]];
+  const is = (at, c) => ({ '==': [{ substr: [text, at, 1] }, c] });
+  const part = (at, length, allowed) => ({ in: [{ substr: [full, at, length] }, allowed] });
+  const two = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i).padStart(2, '0')).join('');
+  const digit = (at) => part(at, 1, '0123456789');
+  return { and: [
+    is(4, '-'), is(7, '-'),
+    { or: [is(10, ''), { and: [is(16, ':'), { or: [{ ends_with: [text, 'Z'] }, { ends_with: [text, '+00:00'] }] }] }] },
+    { and: [digit(0), digit(1), digit(2), digit(3), part(5, 2, two(1, 12)), part(8, 2, two(1, 31)), part(11, 2, two(0, 23)),
+      part(14, 1, '012345'), digit(15), part(17, 1, '0123456'), digit(18)] },
+    { '>=': [{ cat: parts.map(([start, length]) => ({ substr: [full, start, length] })) }, moment] },
+  ] };
+}
+
+test('a Date in the context meets a date condition, as its text does over OFREP', async () => {
+  const source = new FakeSource();
+  const provider = make(source);
+  const { client, ready } = await start(provider);
+  const flag = (targeting) => ({ state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off', targeting: { if: [targeting, 'on', null] } });
+  source.snapshot(JSON.stringify({ flags: { top: flag(after('at', 20270102000000)), nested: flag(after('order.dates.0', 20270102000000)) } }));
+  await ready;
+  const date = new Date('2027-01-02T10:00:00Z');
+  assert.equal(await client.getBooleanValue('top', false, { at: date }), true);
+  assert.equal(await client.getBooleanValue('top', false, { at: new Date('2027-01-01T10:00:00Z') }), false);
+  assert.equal(await client.getBooleanValue('nested', false, { order: { dates: [date] } }), true);
+  assert.equal(await client.getBooleanValue('top', false, { at: new Date('nonsense') }), false);
+  await OpenFeature.close();
+});
+
+test('a context that contains itself, or cannot be read through, still evaluates', async () => {
+  const source = new FakeSource();
+  const provider = make(source);
+  const { client, ready } = await start(provider);
+  source.snapshot(flags());
+  await ready;
+  const request = { at: new Date('2027-01-02T10:00:00Z') };
+  request.self = request;
+  const broken = { get trap() { throw new Error('not for reading'); } };
+  for (const context of [{ request }, { broken }, { connection: new (class { get trap() { throw new Error('read'); } })() }]) {
+    const details = await provider.resolveBooleanEvaluation('on', false, context, { error() {}, warn() {}, info() {}, debug() {} });
+    assert.deepEqual([details.value, details.errorCode], [true, undefined]);
+  }
+  assert.equal(await client.getBooleanValue('on', false, { request }), true);
+  await OpenFeature.close();
+});
+
+test('dates keep their place in sparse arrays and in circles, beside a getter that throws', async () => {
+  const source = new FakeSource();
+  const provider = make(source);
+  const { ready } = await start(provider);
+  const names = ['order.dates.1', 'request.self.at', 'at'];
+  const flag = (name) => ({ state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off', targeting: { if: [{ starts_with: [{ var: name }, '2027-01-02T'] }, 'on', null] } });
+  source.snapshot(JSON.stringify({ flags: Object.fromEntries(names.map((name) => [name, flag(name)])) }));
+  await ready;
+  const date = new Date('2027-01-02T10:00:00Z');
+  const request = { at: date };
+  request.self = request;
+  const dates = [];
+  dates[1] = date;
+  const context = { at: date, order: { dates }, request, lazy: { get relation() { throw new Error('not loaded'); } } };
+  for (const name of names) assert.equal((await provider.resolveBooleanEvaluation(name, false, context, console)).value, true, name);
+  await OpenFeature.close();
 });

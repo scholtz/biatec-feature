@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
 import { FeatureEvents } from '@biatec/feature-events';
 import {
   type EvaluationContext,
@@ -69,6 +70,57 @@ const DEFAULT_CLOSE_TIMEOUT = 5000;
 const FUTURE_TOLERANCE = 60_000;
 // Whatever the settings say, the copy is not written more often than this.
 const MIN_REFRESH = 1000;
+
+/** What is looked into for dates: plain objects and arrays. Anything else, such as a request of a web server, is not read. */
+function isPlain(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return true;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** A getter that throws is a value that is not there, and does not keep the others from being read. */
+function read(value: object, name: string): unknown {
+  try {
+    return (value as Record<string, unknown>)[name];
+  } catch {
+    return undefined;
+  }
+}
+
+function holdsDate(value: unknown, seen: Set<object>): boolean {
+  if (types.isDate(value)) return true;
+  if (!isPlain(value) || seen.has(value)) return false;
+  seen.add(value);
+  return Object.keys(value).some((name) => holdsDate(read(value, name), seen));
+}
+
+function copyWithText(value: unknown, copies: Map<object, unknown>): unknown {
+  if (types.isDate(value)) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (!isPlain(value)) return value;
+  if (copies.has(value)) return copies.get(value);
+  // Noted before it is filled, so that an object that contains itself refers to its copy.
+  const copy: object = Array.isArray(value) ? new Array(value.length) : {};
+  copies.set(value, copy);
+  for (const name of Object.keys(value)) {
+    Object.defineProperty(copy, name, { value: copyWithText(read(value, name), copies), enumerable: true, writable: true, configurable: true });
+  }
+  return copy;
+}
+
+/**
+ * The context with each `Date` as the ISO 8601 text that date conditions compare, as the edge receives
+ * it over OFREP. `@openfeature/flagd-core` would see an object, and no condition would hold. A context
+ * without a `Date` is returned as it is, so that most evaluations copy nothing.
+ */
+function withDates(context: EvaluationContext): EvaluationContext {
+  try {
+    return (holdsDate(context, new Set()) ? copyWithText(context, new Map()) : context) as EvaluationContext;
+  } catch {
+    // Too deep to walk, for example. It is evaluated as it is.
+    return context;
+  }
+}
 
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
 
@@ -217,19 +269,19 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
-    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, withDates(context), logger));
   }
 
   resolveStringEvaluation(flagKey: string, defaultValue: string, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<string>> {
-    return Promise.resolve(this.flags.string(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.string(flagKey, defaultValue, withDates(context), logger));
   }
 
   resolveNumberEvaluation(flagKey: string, defaultValue: number, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<number>> {
-    return Promise.resolve(this.flags.number(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.number(flagKey, defaultValue, withDates(context), logger));
   }
 
   resolveObjectEvaluation<T extends JsonValue>(flagKey: string, defaultValue: T, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<T>> {
-    return Promise.resolve(this.flags.object(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.object(flagKey, defaultValue, withDates(context), logger));
   }
 
   private received(snapshot: Snapshot): void {

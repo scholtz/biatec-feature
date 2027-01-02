@@ -121,7 +121,7 @@ SDK key revocation and kill switches do not reach an edge that is disconnected f
 
 Splits hash `[flagKey, targetingKey]`, or another attribute with *bucket by*. Weights have a resolution of 0.001%. Raising a percentage only moves users in one direction. If the bucketing attribute is missing, the default variant is served.
 
-The operators *before* and *after* compare points in time. The attribute is ISO 8601 text in UTC, `2027-01-31` or `2027-01-31T12:00:00Z`; the condition does not hold for another offset, or without seconds. Applications send dates as text, in JavaScript with `date.toISOString()`: the OFREP provider converts a `Date`, but the flagd providers do not, and the condition does not hold then. They compile to standard JsonLogic that compares numbers, because the JsonLogic libraries of some languages do not compare text. In-process providers therefore understand them too. Fractions of a second are ignored. *Greater than* and *less than* need a number: in-process providers of some languages report an error for other text.
+The operators *before* and *after* compare points in time. The attribute is ISO 8601 text in UTC, `2027-01-31` or `2027-01-31T12:00:00Z`; the condition does not hold for another offset, or without seconds. Applications send dates as text, in JavaScript with `date.toISOString()`: the OFREP provider and the provider for Node.js (4.14) convert a `Date`, but the flagd providers do not, and the condition does not hold then. They compile to standard JsonLogic that compares numbers, because the JsonLogic libraries of some languages do not compare text. In-process providers therefore understand them too. Fractions of a second are ignored. *Greater than* and *less than* need a number: in-process providers of some languages report an error for other text.
 
 Limits: 2 MiB per snapshot source, 1 GiB of memory for its rules with all segments and evaluators written out, 64 levels of rule nesting, 5,000 flags per project, and 500,000 steps for one evaluation. A flag that needs more steps answers `GENERAL`, and the application uses its default. All flags of one request have 10,000,000 steps together.
 
@@ -426,5 +426,7 @@ This table is the source of truth for claims on the website.
 | CUPED, exposures and events for a data warehouse | ✔ | |
 | Automatic exposure for in-process providers | ✔ | |
 | Provider for Node.js that starts from a copy of the flags on disk | ✔ | |
+
+[OPENFEATURE.md](OPENFEATURE.md) has every numbered requirement of the OpenFeature specification, with its status and the Gherkin suites that check it. Change it together with the code.
 
 The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code. The comparison with other products comes from the tests in `projects/comparison`, which write `projects/website/src/comparison.json`.

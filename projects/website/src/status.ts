@@ -49,7 +49,7 @@ export const standard: Group[] = [
     rows: [
       { id: 'changed', status: 'full', evidence: providers },
       { id: 'hooks', status: 'sdk', evidence: providers },
-      { id: 'tracking', status: 'full', evidence: experiment },
+      { id: 'tracking', status: 'partial', evidence: experiment },
     ],
   },
   {
