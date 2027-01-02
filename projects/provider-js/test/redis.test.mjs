@@ -202,3 +202,54 @@ test('with a real Redis: a connection that is lost is found again', real, async 
   await until(async () => (await store.read()) !== undefined, 5000);
   await store.clear();
 });
+
+const GOLDEN_ID = '37e3e56647df574cfffc0c37a0ea7f7c9cfdcf3b81ae0d65328c929591337ec7';
+const GOLDEN_VALUE = '{"version":1,"body":"{\\"id\\":\\"' + GOLDEN_ID + '\\",\\"flags\\":\\"{\\\\\\"flags\\\\\\":{}}\\",\\"context\\":{\\"region\\":\\"eu\\"},\\"savedAt\\":1798900000000}","mac":"pixbWFzFzThokjynGDq82lhuNis/Ju7V4PgPzjRdxyQ="}';
+
+// The example of docs/PROVIDERS.md, which providers in other languages have to reproduce.
+test('the golden vector of the saved copy', async (t) => {
+  const client = new Fake();
+  const { mkdtemp, readdir, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const directory = await mkdtemp(`${tmpdir()}/biatec-golden-`);
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  // The line break after the key is not part of it.
+  for (const copy of [{ redis: { client } }, { directory }]) {
+    const source = new FakeSource();
+    const provider = new BiatecFeatureProvider({ address: 'edge.example.com:8013', project: 'shop', key: 'server-key\n', copy }, { source, now: () => 1798900000000 });
+    const started = provider.initialize();
+    source.snapshot('{"flags":{}}', { region: 'eu' });
+    await started;
+    await provider.onClose();
+  }
+  assert.deepEqual([...client.data], [[`biatec:feature:copy:${GOLDEN_ID}`, GOLDEN_VALUE]]);
+  assert.deepEqual(await readdir(directory), [`${GOLDEN_ID.slice(0, 24)}.json`]);
+});
+
+test('with a real Redis: a provider starts from what another one saved', real, async () => {
+  const options = { address: 'edge:8013', key: 'server-key', connectTimeout: 2000, copy: { redis: { url, prefix } } };
+  const first = new FakeSource();
+  const one = new BiatecFeatureProvider(options, { source: first });
+  const a = await start(one);
+  first.snapshot(flags(), { region: 'eu' });
+  await a.ready;
+  await one.onClose();
+  const second = new FakeSource();
+  const two = new BiatecFeatureProvider(options, { source: second });
+  const b = await start(two);
+  try {
+    second.unreachable();
+    await b.ready;
+    await tick();
+    assert.equal(b.client.providerStatus, ProviderStatus.STALE);
+    assert.equal(await b.client.getStringValue('text', 'code'), 'hello');
+    // A refusal deletes it.
+    second.refused();
+  } finally {
+    await two.onClose();
+  }
+  const client = createClient({ url });
+  await client.connect();
+  assert.deepEqual(await client.keys(`${prefix}*`), []);
+  await client.close();
+});

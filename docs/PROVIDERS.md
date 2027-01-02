@@ -34,7 +34,7 @@ Names follow the conventions of the language. Durations are in milliseconds here
 | `domainScoped` | off | Declares the provider domain-scoped; the domain becomes part of the identity of the saved copy |
 | `logger` | none | Where the provider logs; nothing is logged without one, or the logging of the platform at its usual levels |
 
-The key is trimmed of white space before it is sent (a key read from a file often ends with a line break).
+The key is trimmed of white space everywhere it is used: the header, the identity and the signature of the saved copy (a key read from a file often ends with a line break).
 
 ## 3. Sync protocol
 
@@ -135,7 +135,7 @@ A port MUST give the value, variant and reason of every case in [reasons-vectors
 
 Evaluation never throws to the application and never returns another type than asked for.
 
-In a language that tells integers from floating point numbers: an integer evaluation of a number with no fraction (`2.0`) answers it; of a number with a fraction, `TYPE_MISMATCH`, not a cut value. A float evaluation of an integer answers it. A structure evaluation answers objects.
+In a language that tells integers from floating point numbers: an integer evaluation of a number with no fraction (`2.0`) answers it; of a number with a fraction, `TYPE_MISMATCH`, not a cut value. A float evaluation of an integer answers it. A structure evaluation answers objects. Such a language MUST pass the three `@numeric-coercion` scenarios of the conformance suite, which Node.js skips.
 
 ### Flag metadata
 
@@ -149,7 +149,7 @@ Opt-in. It is used **only** when the edge is unreachable at the start, never aft
 
 **Age:** `savedAt` is when it was written, in milliseconds since 1970. With `maxAge`, a copy older than that, or more than 60 s in the future, is not used.
 
-**Identity:** `id` is the SHA-256, in hex, of the compact JSON text (no spaces, nothing escaped that JSON does not require) of `[address, project or "", sha256hex(key)]`, with the domain as a fourth item when domain-scoped. A copy with another `id` is not used.
+**Identity:** `id` is the SHA-256, in hex, of the compact JSON text (no spaces, nothing escaped that JSON does not require) of `[address, project or "", sha256hex(trimmed key)]`, with the domain as a fourth item when domain-scoped. A copy with another `id` is not used.
 
 Anything that is not as described counts as no copy. Reading never fails the application; a failed write is logged and tried again at the next one.
 
@@ -174,6 +174,17 @@ For containers without a disk that outlives them. Key `biatec:feature:copy:<id>`
 `body` is a JSON **string**; `mac` is HMAC-SHA256 of the bytes of that string with the trimmed SDK key as the key. A value whose `mac` does not match is not used: someone who can write to Redis and does not have the key cannot change the flags (they can delete the copy, or put back an older one). `context` is left out when there is none. With `maxAge`, the key is set to expire after it (`PX`).
 
 Every connect and command has a time limit (default 1000 ms), and commands are not queued while disconnected. No failure of Redis stops or fails the provider. A deletion that failed is remembered, and done before the copy is read again; it is not remembered across restarts. The Redis library is an optional dependency.
+
+### Example
+
+Address `edge.example.com:8013`, project `shop`, key `server-key` (a line break after it changes nothing), flags `{"flags":{}}`, context `{"region":"eu"}`, `savedAt` 1798900000000:
+
+- `id`: `37e3e56647df574cfffc0c37a0ea7f7c9cfdcf3b81ae0d65328c929591337ec7`
+- File: `37e3e56647df574cfffc0c37.json`
+- Redis `body`: `{"id":"37e3e56647df574cfffc0c37a0ea7f7c9cfdcf3b81ae0d65328c929591337ec7","flags":"{\"flags\":{}}","context":{"region":"eu"},"savedAt":1798900000000}`
+- Redis `mac`: `pixbWFzFzThokjynGDq82lhuNis/Ju7V4PgPzjRdxyQ=`
+
+The order of the members of `body` is not significant to a reader, because the `mac` is over the string as stored.
 
 ## 7. Evaluation cache
 

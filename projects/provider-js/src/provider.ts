@@ -232,7 +232,7 @@ export class BiatecFeatureProvider implements Provider {
     const { copy } = options;
     if (this.testStore || !copy) return this.testStore;
     // The key is part of the name, so that two keys without a project do not share a copy.
-    const parts = [options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '')).digest('hex')];
+    const parts = [options.address, options.project ?? '', createHash('sha256').update(String(options.key ?? '').trim()).digest('hex')];
     if (this.storeDomain !== undefined) parts.push(this.storeDomain);
     const source = JSON.stringify(parts);
     return copy.redis
