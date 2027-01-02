@@ -1,6 +1,6 @@
 {
   "name": "@biatec/feature-provider",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "OpenFeature provider for Node.js that evaluates flags in the process, and keeps working when the Biatec Feature edge is not reachable.",
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",

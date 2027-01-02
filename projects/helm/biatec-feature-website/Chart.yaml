@@ -2,8 +2,8 @@ apiVersion: v2
 name: biatec-feature-website
 description: "Website and documentation of Biatec Feature (feature.biatec.io)"
 type: application
-version: 1.0.1
-appVersion: "1.0.1"
+version: 1.1.0
+appVersion: "1.1.0"
 # preStop.sleep needs 1.30.
 kubeVersion: ">=1.30.0-0"
 home: https://feature.biatec.io
