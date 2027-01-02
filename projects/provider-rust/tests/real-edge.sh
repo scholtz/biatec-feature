@@ -42,6 +42,12 @@ api PUT "/projects/smoke/flags/smoke/environments/development?version=$version" 
   '{"enabled":true,"fallthrough":{"variant":"on"}}' > /dev/null
 key=$(api POST /projects/smoke/sdk-keys '{"environment":"development","kind":"server","name":"smoke"}' | jq -r .key)
 # The flag reaches the edge after a moment.
-sleep 3
-BIATEC_EDGE_ADDRESS=$(port 8013) BIATEC_EDGE_URL=http://$(port 8016) BIATEC_EDGE_KEY=$key \
+edge=http://$(port 8016)
+for _ in $(seq 60); do
+  answer=$(curl -sS -m 5 -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+    -d '{"context":{"targetingKey":"user-1"}}' "$edge/ofrep/v1/evaluate/flags/smoke" || true)
+  if [ "$(jq -r .value <<< "$answer" 2> /dev/null)" = true ]; then break; fi
+  sleep 1
+done
+BIATEC_EDGE_ADDRESS=$(port 8013) BIATEC_EDGE_URL=$edge BIATEC_EDGE_KEY=$key \
   cargo test --locked -p biatec-feature-provider --test real_edge -- --ignored
