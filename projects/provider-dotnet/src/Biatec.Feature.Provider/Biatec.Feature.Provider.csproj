@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Biatec.Feature.Provider.Tests" />
+    <InternalsVisibleTo Include="Biatec.Feature.Provider.Conformance.AppendixB" />
+    <InternalsVisibleTo Include="Biatec.Feature.Provider.Conformance.ProviderTck" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="OpenFeature" Version="2.14.2" />

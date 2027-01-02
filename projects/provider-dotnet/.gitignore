@@ -3,3 +3,5 @@ obj/
 TestResults/
 coverage/
 artifacts/
+Features/
+*.feature.cs
