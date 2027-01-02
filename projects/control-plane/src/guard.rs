@@ -12,6 +12,7 @@ use std::time::Duration;
 use biatec_proto::MAX_METRIC_VALUE;
 use serde::Serialize;
 use serde_json::json;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -36,6 +37,8 @@ const ALPHA: f64 = 0.01;
 const ROUND: Duration = Duration::from_secs(10);
 /// How long after one look at the metrics the next one starts.
 const JUDGE: Duration = Duration::from_secs(60);
+/// How many projects are judged at the same time.
+const AT_ONCE: usize = 4;
 /// How long a step that lacks data waits before it is looked at again, in seconds.
 const WAIT: i64 = 60;
 /// Who the audit log says has stopped a rollout.
@@ -455,10 +458,19 @@ async fn turn_back(
     Ok(())
 }
 
-/// Whether the step that is due may run now. When not, it is held back, or the rollout is
-/// stopped.
-pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
-    let Some(series) = next.series else { return Ok(true) };
+/// Whether a step may run now.
+pub enum Gate {
+    /// It watches nothing, or applying it says why it cannot run.
+    Open,
+    /// Its metrics allow it, as this measurement has seen them.
+    Measured(Uuid),
+    /// Held back, or the rollout is stopped.
+    Closed,
+}
+
+/// Looked at before the lock of the project is taken, because it can take long.
+pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<Gate> {
+    let Some(series) = next.series else { return Ok(Gate::Open) };
     let project = next.project.as_str();
     let mut tx = db.begin().await?;
     let step = pending(&mut *tx, project, series).await?;
@@ -470,18 +482,12 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
     let window = tx.guard(series).await?;
     tx.rollback().await?;
     // Where the step cannot run anyway, applying it says why.
-    let Some(step) = step.filter(|_| flag != Flag::Other) else { return Ok(true) };
+    let Some(step) = step.filter(|_| flag != Flag::Other) else { return Ok(Gate::Open) };
     // From here on it is known to watch metrics, so that a fault can say so.
     let decided = decide(db, project, series, next.id, &step, flag, window).await;
     if decided.is_err() {
-        let mut tx = db.begin().await?;
-        tx.note_waiting(
-            next.id,
-            "waiting: the step could not be checked, and is tried again",
-            false,
-        )
-        .await?;
-        tx.commit().await?;
+        let note = "waiting: the step could not be checked, and is tried again";
+        note_while_waiting(db, project, series, next.id, note, false).await?;
     }
     decided
 }
@@ -494,11 +500,11 @@ async fn decide(
     step: &Step,
     flag: Flag,
     window: Option<GuardWindow>,
-) -> Result<bool> {
+) -> Result<Gate> {
     // Switched off because of the new variant, maybe: its share must not grow meanwhile.
     if flag == Flag::Off {
-        hold(db, id, "waiting: the flag is switched off").await?;
-        return Ok(false);
+        hold(db, project, series, id, "waiting: the flag is switched off").await?;
+        return Ok(Gate::Closed);
     }
     let reading = match window.filter(|window| measures(window, step)) {
         Some(_) => current(db, project, series).await?,
@@ -508,24 +514,61 @@ async fn decide(
         }
     };
     let reason = match reading {
-        Some((_, Reading { state: State::Healthy, .. })) => return Ok(true),
+        Some((window, Reading { state: State::Healthy, .. })) => return Ok(Gate::Measured(window)),
         Some((window, Reading { state: State::Harm, reason, .. })) => {
             act(db, project, series, window, reason.as_deref().unwrap_or_default()).await?;
-            return Ok(false);
+            return Ok(Gate::Closed);
         }
         Some((_, reading)) => reading.reason.unwrap_or_default(),
         None => "waiting for data: the measurement of the step before has just started".to_owned(),
     };
-    hold(db, id, &reason).await?;
-    Ok(false)
+    hold(db, project, series, id, &reason).await?;
+    Ok(Gate::Closed)
 }
 
-async fn hold(db: &dyn Database, id: Uuid, reason: &str) -> Result<()> {
+async fn hold(
+    db: &dyn Database,
+    project: &str,
+    series: Uuid,
+    id: Uuid,
+    reason: &str,
+) -> Result<()> {
     let mut tx = db.begin().await?;
     tx.hold_back(id, WAIT).await?;
+    tx.commit().await?;
     // The metrics could be read, so earlier faults do not add up to giving the step up.
-    tx.note_waiting(id, reason, true).await?;
+    note_while_waiting(db, project, series, id, reason, true).await
+}
+
+/// Not on one that was paused meanwhile: there a note says why the guard stopped it.
+async fn note_while_waiting(
+    db: &dyn Database,
+    project: &str,
+    series: Uuid,
+    id: Uuid,
+    note: &str,
+    anew: bool,
+) -> Result<()> {
+    let mut tx = db.begin().await?;
+    lock_project(&mut *tx, project).await?;
+    let next = tx.next_step(project, series).await?;
+    if next.is_some_and(|step| step.id == id && step.status == "waiting") {
+        tx.note_waiting(id, note, anew).await?;
+    }
     Ok(tx.commit().await?)
+}
+
+/// Under the lock of the project, before a step is applied: whether the flag is still on and the
+/// measurement that allowed it still the one. A person may have acted while it was read.
+pub async fn still_open(
+    tx: &mut dyn Transaction,
+    project: &str,
+    series: Uuid,
+    window: Uuid,
+) -> Result<bool> {
+    let Some(step) = pending(tx, project, series).await? else { return Ok(false) };
+    let same = tx.guard(series).await?.is_some_and(|current| current.id == window);
+    Ok(same && flag_of(tx, project, &step).await? != Flag::Off)
 }
 
 /// The guarded rollouts, and those whose windows are left over from before.
@@ -550,35 +593,50 @@ async fn measure(db: &dyn Database) -> Result<()> {
     Ok(())
 }
 
-/// Looks at the metrics of all guarded rollouts, and stops those that do harm.
-async fn judge(db: &dyn Database) -> Result<()> {
-    for (project, series) in rollouts(db).await? {
-        let judged = async {
-            let mut tx = db.begin().await?;
-            let step = pending(&mut *tx, &project, series).await?;
-            tx.rollback().await?;
-            // Stopped already, and a person knows why: nothing more to find out.
-            let stopped = step
-                .is_some_and(|step| step.next.status == "paused" && step.next.outcome.is_some());
-            if !stopped
-                && let Some((window, reading)) = current(db, &project, series).await?
-                && reading.state == State::Harm
-            {
-                let reason = reading.reason.unwrap_or_default();
-                act(db, &project, series, window, &reason).await?;
-            }
-            Ok::<_, Error>(())
-        };
-        if let Err(error) = judged.await {
-            warn!(%project, ?error, "cannot judge a guarded rollout");
+/// Looks at the metrics of all guarded rollouts, and stops those that do harm. Several projects
+/// at once, so that one with much data does not delay all others.
+async fn judge(db: &Arc<dyn Database>) -> Result<()> {
+    let mut projects: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
+    for (project, series) in rollouts(&**db).await? {
+        projects.entry(project).or_default().push(series);
+    }
+    let mut judged = JoinSet::new();
+    for (project, all) in projects {
+        if judged.len() == AT_ONCE {
+            judged.join_next().await;
         }
+        let db = db.clone();
+        judged.spawn(async move {
+            for series in all {
+                if let Err(error) = judge_one(&*db, &project, series).await {
+                    warn!(%project, ?error, "cannot judge a guarded rollout");
+                }
+            }
+        });
+    }
+    while judged.join_next().await.is_some() {}
+    Ok(())
+}
+
+async fn judge_one(db: &dyn Database, project: &str, series: Uuid) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let step = pending(&mut *tx, project, series).await?;
+    tx.rollback().await?;
+    // Stopped already, and a person knows why: nothing more to find out.
+    let stopped =
+        step.is_some_and(|step| step.next.status == "paused" && step.next.outcome.is_some());
+    if !stopped
+        && let Some((window, reading)) = current(db, project, series).await?
+        && reading.state == State::Harm
+    {
+        act(db, project, series, window, reading.reason.as_deref().unwrap_or_default()).await?;
     }
     Ok(())
 }
 
 /// One round over all guarded rollouts. With `judging`, their metrics are looked at as well.
-pub async fn tend(db: &dyn Database, judging: bool) -> Result<()> {
-    measure(db).await?;
+pub async fn tend(db: &Arc<dyn Database>, judging: bool) -> Result<()> {
+    measure(&**db).await?;
     if judging {
         judge(db).await?;
     }
@@ -599,7 +657,7 @@ pub async fn run(db: Arc<dyn Database>) {
     let judging = async {
         loop {
             tokio::time::sleep(JUDGE).await;
-            if let Err(error) = judge(&*db).await {
+            if let Err(error) = judge(&db).await {
                 warn!(?error, "guarded rollouts cannot be judged");
             }
         }

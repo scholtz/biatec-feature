@@ -7690,7 +7690,7 @@ async fn a_guarded_rollout_waits_for_data_and_pauses_on_harm() {
     // The first step has nothing to compare with, and runs on time.
     test.make_due(&[&ids[0]]).await;
     assert!(scheduler.apply_one().await.unwrap());
-    guard::tend(&*test.app.db, true).await.unwrap();
+    guard::tend(&test.app.db, true).await.unwrap();
     // The measurement is not an experiment that people see.
     let experiments = test.ok(&admin, "GET", "/projects/shop/experiments", json!({})).await;
     assert_eq!(experiments, json!([]));
@@ -7719,13 +7719,13 @@ async fn a_guarded_rollout_waits_for_data_and_pauses_on_harm() {
     assert_eq!(status(&states().await), ["applied", "applied", "waiting"]);
 
     // Measured afresh for the new share.
-    guard::tend(&*test.app.db, true).await.unwrap();
+    guard::tend(&test.app.db, true).await.unwrap();
     let seen = test.ok(&admin, "GET", &path, json!({})).await;
     assert_eq!(seen["reading"]["control_units"], 0, "{seen}");
 
     // Far more errors with the new variant: paused, without waiting for the next step.
     reports(&test, series, [200, 200], [120, 4]).await;
-    guard::tend(&*test.app.db, true).await.unwrap();
+    guard::tend(&test.app.db, true).await.unwrap();
     let paused = states().await;
     assert_eq!(status(&paused), ["applied", "applied", "paused"]);
     assert_eq!(paused[2]["outcome"], "significantly worse: error");
@@ -7738,14 +7738,14 @@ async fn a_guarded_rollout_waits_for_data_and_pauses_on_harm() {
     // Looked at by a person and resumed: what was measured before does not pause it again.
     let resume = format!("/projects/shop/schedules/{}/resume", ids[2]);
     test.ok(&admin, "POST", &resume, json!({})).await;
-    guard::tend(&*test.app.db, true).await.unwrap();
+    guard::tend(&test.app.db, true).await.unwrap();
     assert_eq!(status(&states().await), ["applied", "applied", "waiting"]);
     reports(&test, series, [200, 200], [3, 4]).await;
     test.make_due(&[&ids[2]]).await;
     assert!(scheduler.apply_one().await.unwrap());
     assert_eq!(share_in_development(&test, &admin).await, json!({"variant": "on"}));
     // Over: nothing is measured any more.
-    guard::tend(&*test.app.db, true).await.unwrap();
+    guard::tend(&test.app.db, true).await.unwrap();
     let mut tx = test.app.db.begin().await.unwrap();
     assert!(tx.guard(series).await.unwrap().is_none());
 }
@@ -7758,7 +7758,7 @@ async fn a_guarded_rollout_turns_back_by_itself_when_that_was_chosen() {
     let (series, ids) = guarded_rollout(&test, &admin, "rollback").await;
     test.make_due(&[&ids[0]]).await;
     assert!(scheduler.apply_one().await.unwrap());
-    guard::tend(&*test.app.db, false).await.unwrap();
+    guard::tend(&test.app.db, false).await.unwrap();
     reports(&test, series, [100, 900], [60, 18]).await;
     // Found when the step is due, before the watcher has looked.
     test.make_due(&[&ids[1]]).await;
@@ -7810,7 +7810,7 @@ async fn a_guarded_step_waits_while_the_flag_is_off_and_a_person_is_not_overrule
     let (series, ids) = guarded_rollout(&test, &admin, "rollback").await;
     test.make_due(&[&ids[0]]).await;
     assert!(scheduler.apply_one().await.unwrap());
-    guard::tend(&*test.app.db, false).await.unwrap();
+    guard::tend(&test.app.db, false).await.unwrap();
     reports(&test, series, [40, 360], [0, 0]).await;
 
     // Switched off, perhaps because of the new variant: its share does not grow meanwhile.
@@ -7829,10 +7829,10 @@ async fn a_guarded_step_waits_while_the_flag_is_off_and_a_person_is_not_overrule
 
     // Paused by a person. Every unit of the new variant fails and none of the old one, which
     // leaves no spread for the test and is harm all the same: noted, and nothing is undone.
-    guard::tend(&*test.app.db, false).await.unwrap();
+    guard::tend(&test.app.db, false).await.unwrap();
     test.ok(&admin, "POST", &format!("/projects/shop/schedules/{}/pause", ids[2]), json!({})).await;
     reports(&test, series, [40, 360], [40, 0]).await;
-    guard::tend(&*test.app.db, true).await.unwrap();
+    guard::tend(&test.app.db, true).await.unwrap();
     let all = test.schedules(&admin).await;
     let paused = all.iter().find(|s| s["id"] == ids[1].as_str()).unwrap();
     assert_eq!(paused["status"], "paused", "{all:?}");

@@ -4,13 +4,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::api::scope;
 use crate::auth::{self, OPERATOR, Role};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
 use crate::db::{Database, DueSchedule, NextDue, Transaction};
 use crate::error::{Error, Result};
-use crate::guard;
+use crate::guard::{self, Gate};
 use crate::messages::Message;
 
 const IDLE: Duration = Duration::from_secs(10);
@@ -65,19 +66,20 @@ impl Scheduler {
         tx.rollback().await?;
         // A step that watches metrics runs only when they allow it. It is held back or paused
         // otherwise, so it is not the next one again.
-        match guard::gate(&*self.db, &next).await {
-            Ok(true) => {}
-            Ok(false) => return Ok(true),
+        let window = match guard::gate(&*self.db, &next).await {
+            Ok(Gate::Open) => None,
+            Ok(Gate::Measured(window)) => Some(window),
+            Ok(Gate::Closed) => return Ok(true),
             // Metrics that cannot be read let nothing go on.
             Err(error) => {
                 self.retry_later(&next, &error, None).await?;
                 return Ok(true);
             }
-        }
+        };
         let tx = self.db.begin().await?;
         let mut refused = None;
         // The transaction ends with `apply`, also when it fails.
-        let outcome = match self.apply(tx, &next).await {
+        let outcome = match self.apply(tx, &next, window).await {
             Err(error) if permanent(&error) => {
                 let reason = error.message().to_string();
                 // Also in the log: recording it may fail, and then only that fault is seen.
@@ -94,13 +96,24 @@ impl Scheduler {
         Ok(true)
     }
 
-    async fn apply(&self, mut tx: Box<dyn Transaction>, next: &NextDue) -> Result<()> {
+    async fn apply(
+        &self,
+        mut tx: Box<dyn Transaction>,
+        next: &NextDue,
+        window: Option<Uuid>,
+    ) -> Result<()> {
         let project = next.project.as_str();
         lock_project(&mut *tx, project).await?;
         // Another replica may have been first, or it was held back meanwhile.
         let Some(due) = tx.due_schedule(project, next.id).await? else {
             return tx.rollback().await.map_err(Into::into);
         };
+        // It stays due, and is looked at again.
+        if let (Some(series), Some(window)) = (next.series, window)
+            && !guard::still_open(&mut *tx, project, series, window).await?
+        {
+            return tx.rollback().await.map_err(Into::into);
+        }
         let approval = if due.approved { Approval::Given } else { Approval::Missing };
         let actor = format!("{} (scheduled)", due.author);
         let organization = tx.owner_of(project).await?.unwrap_or_else(|| OPERATOR.into());

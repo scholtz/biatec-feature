@@ -206,7 +206,7 @@ async function cancel(group: Group) {
     </template>
     <div class="row">
       <button type="button" :disabled="steps.length >= 20" @click="addStep">{{ t('schedules.addStep') }}</button>
-      <button class="primary" :disabled="busy || !flag || !environment || !to || !planned || !guardable || (watching && !guard.metrics.every((m) => m.event))" @click="plan">{{ t('schedules.plan') }}</button>
+      <button class="primary" :disabled="busy || !flag || !environment || !to || !planned || !guardable || (watching && (!guard.metrics.every((m) => m.event) || !(Number(guard.min_units) >= 30 && Number(guard.min_units) <= 1000000)))" @click="plan">{{ t('schedules.plan') }}</button>
     </div>
   </section>
 
