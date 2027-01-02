@@ -94,7 +94,7 @@ While running:
 
 Error events have a message and an error code. `FATAL` is terminal.
 
-**The time of `initialize`.** `connectTimeout` is not its longest duration when the copy is slow. The copy is read at once when the connection fails, otherwise at `connectTimeout`. A read that was begun early and gave nothing is tried once more at `connectTimeout`. So `initialize` takes at most `connectTimeout` plus two reads. A read from Redis is limited by `timeout` for the connection and for each command: up to twice `timeout`, three times when a deletion that failed has to be done first. A directory has no time limit of its own.
+**The time of `initialize`.** `connectTimeout` is not its longest duration when the copy is slow. The copy is read at once when the connection fails, otherwise at `connectTimeout`. A read that was begun early and gave nothing is tried once more at `connectTimeout`. So `initialize` takes at most `connectTimeout` plus two reads. A read from Redis is limited by `timeout` for the connection and for each command: up to twice `timeout`, also when a deletion that failed is done instead. A directory has no time limit of its own.
 
 **`initialize` during shutdown.** The SDK does not wait for a provider that it replaces, and may initialize it again at once. A shutdown therefore resets the provider before it waits for anything, and an `initialize` that is called while it is under way starts a new run from nothing, which shares no state and no connection with the run that is closing. The writes of the closing run, and a deletion of the copy, are done before the new run writes or reads it. The closing run emits nothing on behalf of the new one, and its timers and answers do not touch it.
 
@@ -159,6 +159,8 @@ Opt-in. It is used **only** when the edge is unreachable at the start, never aft
 
 *Compact JSON* is what ECMAScript `JSON.stringify` writes: no spaces; only `"`, `\` and the characters below U+0020 are escaped (`\b`, `\t`, `\n`, `\f`, `\r`, the others as `\u00xx` with lower case), and lone surrogates as `\udxxx`. `/`, `<`, `>`, `&`, U+2028, U+2029 and other non-ASCII characters are written as they are; several JSON libraries escape some of them by default. Every hash and `mac` is over the UTF-8 bytes of the text.
 
+**Deletion.** A copy that has to be deleted is not used until it is gone, however long that takes: the deletion is noted before it is tried, done again before the copy is read, and forgotten only when it succeeded or a later write replaced the copy. The note is shared by everything in the process that uses the same copy (also a provider that is initialized again, or another instance), for the directory and for Redis. It does not outlast the process.
+
 Anything that is not as described counts as no copy. Reading never fails the application; a failed write is logged and tried again at the next one.
 
 ### Directory
@@ -181,7 +183,7 @@ For containers without a disk that outlives them. Key `biatec:feature:copy:<id>`
 
 `body` is a JSON **string**; `mac` is HMAC-SHA256 of the bytes of that string with the trimmed SDK key as the key. A value whose `mac` does not match is not used: someone who can write to Redis and does not have the key cannot change the flags (they can delete the copy, or put back an older one). `context` is left out when there is none. With `maxAge`, the key is set to expire after it (`PX`).
 
-Every connect and command has a time limit (default 1000 ms), and commands are not queued while disconnected. No failure of Redis stops or fails the provider. A deletion that failed is remembered, and done before the copy is read again; it is not remembered across restarts. The Redis library is an optional dependency.
+Every connect and command has a time limit (default 1000 ms), and commands are not queued while disconnected. No failure of Redis stops or fails the provider. The Redis library is an optional dependency.
 
 ### Example
 

@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Logger } from '@openfeature/server-sdk';
 import type { CopyStore, Saved } from './copy.js';
+import { Deletions } from './deletions.js';
 import type { Snapshot } from './source.js';
 
 /** The three commands that the copy needs. A client of the package `redis` (node-redis) has them. */
@@ -50,6 +51,19 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
+// For each Redis, which is the client of the application or an address.
+const byClient = new WeakMap<RedisCommands, Deletions>();
+const byUrl = new Map<string, Deletions>();
+
+function deletionsOf({ client, url }: RedisCopyOptions): Deletions {
+  const known = client ? byClient.get(client) : byUrl.get(url!);
+  if (known) return known;
+  const deletions = new Deletions();
+  if (client) byClient.set(client, deletions);
+  else byUrl.set(url!, deletions);
+  return deletions;
+}
+
 /**
  * The last flags in Redis, for applications without a disk that outlives them. The name of the key tells
  * the edge, the project and the SDK key; only hashes of them are kept. The content is signed with the SDK
@@ -62,8 +76,7 @@ export class RedisCopy implements CopyStore {
   private readonly timeout: number;
   private readonly now: () => number;
   private connection?: Promise<{ client: OwnClient; connected: Promise<unknown> }>;
-  /** A copy that had to be deleted and was not: it is not read before it is gone. */
-  private stale = false;
+  private readonly deletions: Deletions;
 
   /**
    * @param source tells which flags these are, as for `DiskCopy`
@@ -74,13 +87,16 @@ export class RedisCopy implements CopyStore {
     this.name = `${options.prefix ?? DEFAULT_PREFIX}${this.id}`;
     this.timeout = options.timeout ?? DEFAULT_TIMEOUT;
     this.now = context.now ?? Date.now;
+    this.deletions = deletionsOf(options);
   }
 
   async read(): Promise<Saved | undefined> {
     try {
-      if (this.stale) {
+      // A copy that had to be deleted is not used: it is deleted now, if it is not gone yet.
+      const wanted = this.deletions.of(this.name);
+      if (wanted) {
         await this.command((client) => client.del(this.name));
-        this.stale = false;
+        this.deletions.done(this.name, wanted);
         return undefined;
       }
       const text = await this.command((client) => client.get(this.name));
@@ -107,18 +123,20 @@ export class RedisCopy implements CopyStore {
     const body = JSON.stringify({ id: this.id, flags: snapshot.flags, context: snapshot.context, savedAt: this.now() });
     const value = JSON.stringify({ version: 1, body, mac: this.sign(body) });
     const { maxAge } = this.context;
+    // A deletion that is asked for while this is written still counts.
+    const replaced = this.deletions.of(this.name);
     await this.command((client) => (maxAge !== undefined && maxAge > 0 && Number.isFinite(maxAge)
       ? client.set(this.name, value, { PX: Math.ceil(maxAge) })
       : client.set(this.name, value)));
-    this.stale = false;
+    this.deletions.done(this.name, replaced);
   }
 
   async clear(): Promise<void> {
+    const wanted = this.deletions.want(this.name);
     try {
       await this.command((client) => client.del(this.name));
-      this.stale = false;
+      this.deletions.done(this.name, wanted);
     } catch (error) {
-      this.stale = true;
       this.context.logger?.warn(`Biatec Feature: the copy of the flags was not deleted from Redis: ${(error as Error).message}`);
     }
   }

@@ -5,7 +5,7 @@ import net from 'node:net';
 import { test } from 'node:test';
 import { ProviderStatus } from '@openfeature/server-sdk';
 import { createClient } from 'redis';
-import { BiatecFeatureProvider, RedisCopy } from '../dist/index.js';
+import { BiatecFeatureProvider, DiskCopy, RedisCopy } from '../dist/index.js';
 import { FakeSource, flags, start, tick, until } from './helpers.mjs';
 
 const url = process.env.REDIS_URL;
@@ -330,4 +330,72 @@ test('the second golden vector: other characters, and a domain', async () => {
   await started;
   await provider.onClose();
   assert.deepEqual([...client.data], [[`biatec:feature:copy:${SECOND_ID}`, SECOND_VALUE]]);
+});
+
+test('a deletion that failed is not forgotten by a restart, or by another provider', async () => {
+  for (const another of [false, true]) {
+    const client = new Fake();
+    await saveCopy(client);
+    const make = (source) => new BiatecFeatureProvider({ address: 'edge:8013', key: 'k', connectTimeout: 100, copy: { redis: { client, timeout: 20 } } }, { source });
+    const source = new FakeSource();
+    const provider = make(source);
+    const first = provider.initialize().catch(() => undefined);
+    client.down = true;
+    source.refused();
+    await first;
+    await provider.onClose();
+    client.down = false;
+    const next = another ? new FakeSource() : source;
+    const again = another ? make(next) : provider;
+    const second = again.initialize().catch((error) => error.message);
+    next.unreachable();
+    assert.match(await second, /no usable copy/);
+    assert.equal(client.data.size, 0);
+    await again.onClose();
+  }
+});
+
+test('a deletion that is under way counts, and a write that began before it does not undo it', async () => {
+  const client = new Fake();
+  await copy(client).write(snapshot);
+  const del = client.del.bind(client);
+  let release;
+  client.del = () => new Promise((resolve) => { release = () => resolve(); });
+  const clearing = copy(client).clear();
+  // Another store of the same copy, while the first one is still deleting.
+  client.del = del;
+  assert.equal(await copy(client).read(), undefined);
+  release();
+  await clearing;
+  const set = client.set.bind(client);
+  let written;
+  client.set = (...parts) => new Promise((resolve) => { written = () => resolve(set(...parts)); });
+  const writing = copy(client).write(snapshot);
+  client.down = true;
+  await copy(client).clear();
+  client.down = false;
+  written();
+  await writing;
+  assert.equal(await copy(client).read(), undefined);
+});
+
+test('the directory remembers a deletion that failed', async (t) => {
+  const { mkdtemp, mkdir, readdir, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const directory = await mkdtemp(`${tmpdir()}/biatec-deletion-`);
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await new DiskCopy(directory, 'source').write(snapshot);
+  const file = `${directory}/${(await readdir(directory))[0]}`;
+  const content = await readFile(file, 'utf8');
+  // Something that cannot be deleted in its place makes the deletion fail.
+  await rm(file);
+  await mkdir(file);
+  await new DiskCopy(directory, 'source').clear();
+  assert.equal(await new DiskCopy(directory, 'source').read(), undefined);
+  await rm(file, { recursive: true });
+  await writeFile(file, content);
+  assert.equal(await new DiskCopy(directory, 'source').read(), undefined);
+  assert.deepEqual(await readdir(directory), []);
+  await new DiskCopy(directory, 'source').write(snapshot);
+  assert.ok(await new DiskCopy(directory, 'source').read());
 });

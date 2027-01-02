@@ -302,9 +302,12 @@ export class BiatecFeatureProvider implements Provider {
       }
       await first.promise;
     } catch (error) {
-      // Specification 2.8.3: said by the provider, before the start fails.
-      const { message, code } = error as Error & { code?: ErrorCode };
-      this.events.emit(ProviderEvents.Error, { message, errorCode: code ?? ErrorCode.GENERAL });
+      // Specification 2.8.3: said by the provider, before the start fails. Not when another run has begun
+      // meanwhile: its listeners would take it for their own.
+      if (this.abort === run || this.abort === undefined) {
+        const { message, code } = error as Error & { code?: ErrorCode };
+        this.events.emit(ProviderEvents.Error, { message, errorCode: code ?? ErrorCode.GENERAL });
+      }
       throw error;
     } finally {
       clearTimeout(connectTimer);

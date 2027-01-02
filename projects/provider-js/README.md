@@ -44,7 +44,7 @@ copy: { redis: { url: process.env.REDIS_URL }, maxAge: 24 * 3600_000 }
 copy: { redis: { client } }
 ```
 
-`prefix` (default `biatec:feature:copy:`) and `timeout` (default 1000 ms for a connection or a command) are the other settings. The content is signed with the SDK key, which is not stored, so that somebody who can only write to Redis cannot change the flags; they can still delete the copy or put back an older one, so limit who can write. A Redis that is slow or away never stops or fails the provider. With `maxAge`, Redis deletes the copy after that time. If a copy could not be deleted after a refusal, it is deleted before it is read again, by the same process only.
+`prefix` (default `biatec:feature:copy:`) and `timeout` (default 1000 ms for a connection or a command) are the other settings. The content is signed with the SDK key, which is not stored, so that somebody who can only write to Redis cannot change the flags; they can still delete the copy or put back an older one, so limit who can write. A Redis that is slow or away never stops or fails the provider. With `maxAge`, Redis deletes the copy after that time. If a copy could not be deleted after a refusal, in Redis or in a directory, the process does not use it and deletes it before it reads again; a process that is started anew does not know of it.
 
 Rules for the copy:
 

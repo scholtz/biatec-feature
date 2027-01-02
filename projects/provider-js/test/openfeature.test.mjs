@@ -406,6 +406,8 @@ test('a provider that is replaced and set again while it closes waits for flags 
 test('closed and started again at once: the run before does not touch the new one', async () => {
   const source = new FakeSource();
   const provider = make(source, { connectTimeout: 30 });
+  const errors = [];
+  provider.events.addHandler(ProviderEvents.Error, (details) => errors.push(details.message));
   const first = provider.initialize().catch((error) => error.message);
   const closed = provider.onClose();
   const second = provider.initialize().catch((error) => error.message);
@@ -413,6 +415,9 @@ test('closed and started again at once: the run before does not touch the new on
   assert.match(await first, /closed/);
   // The timer of the new run still runs.
   assert.match(await second, /cannot be reached/);
+  // Only of the new run: the closed one does not report into it.
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /cannot be reached/);
   await provider.onClose();
   // A run that was resolved and closed before its start returned reports nothing.
   const seen = watch(provider);
