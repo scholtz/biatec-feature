@@ -9,7 +9,7 @@ const chosen = ref<string[]>([]);
 import { computed, nextTick, onMounted, ref as local, useId } from 'vue';
 import CopyBox from './CopyBox.vue';
 
-const props = defineProps<{ tabs: Record<string, string> }>();
+const props = defineProps<{ tabs: Record<string, string>; label: string }>();
 const id = useId();
 const labels = computed(() => Object.keys(props.tabs));
 const active = computed(() => chosen.value.find((label) => label in props.tabs) ?? labels.value[0]);
@@ -46,7 +46,7 @@ async function key(event: KeyboardEvent, index: number) {
 
 <template>
   <div class="tabs">
-    <div v-if="ready" class="list" role="tablist" :aria-label="labels.join(', ')" dir="ltr">
+    <div v-if="ready" class="list" role="tablist" :aria-label="label" dir="ltr">
       <button v-for="(label, i) in labels" :id="`${id}-tab-${i}`" :key="label" ref="buttons" type="button" role="tab" :aria-selected="label === active" :aria-controls="`${id}-panel-${i}`" :tabindex="label === active ? 0 : -1" @click="choose(label)" @keydown="key($event, i)">{{ label }}</button>
     </div>
     <div v-for="(label, i) in labels" v-show="!ready || label === active" :id="`${id}-panel-${i}`" :key="label" :role="ready ? 'tabpanel' : undefined" :aria-labelledby="ready ? `${id}-tab-${i}` : undefined">

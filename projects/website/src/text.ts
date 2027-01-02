@@ -48,7 +48,7 @@ export const headings = (blocks: string[]) =>
  * With `sub`, the article is a part of a page and its headings are one level lower.
  */
 export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> = (props) => {
-  const { link } = useSite();
+  const { link, t } = useSite();
   const out: VNodeChild[] = [];
   let list: { tag: string; items: VNodeChild[] } | undefined;
   const flush = () => {
@@ -78,7 +78,7 @@ export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> =
     else if (block.startsWith('> ')) out.push(h('p', { class: 'lead' }, format(block.slice(2), link)));
     else if (block.startsWith('$')) {
       const name = block.slice(1);
-      out.push(tabbed[name] ? h(CodeTabs, { tabs: tabbed[name] }) : h(CopyBox, { text: samples[name] }));
+      out.push(tabbed[name] ? h(CodeTabs, { tabs: tabbed[name], label: t(name === 'database' ? 'tabs.database' : 'tabs.language') }) : h(CopyBox, { text: samples[name] }));
     }
     else if (block.startsWith('@')) out.push(h(BenchmarkTable, { name: block.slice(1) }));
     else out.push(h('p', format(block, link)));
