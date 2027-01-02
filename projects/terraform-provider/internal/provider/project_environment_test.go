@@ -95,11 +95,10 @@ func TestProjectRefusals(t *testing.T) {
 		"update": func() (state, diagnostics) { return tf.change(s, config) },
 		"delete": func() (state, diagnostics) { return tf.destroy(s) },
 	} {
-		t.Run(name, func(t *testing.T) {
-			after, problems := attempt()
-			problems.say(t, "Project shop: The database is gone")
-			after.has(t, s.attributes())
-		})
+		t.Log(name)
+		after, problems := attempt()
+		problems.say(t, "Project shop: The database is gone")
+		after.has(t, s.attributes())
 	}
 }
 

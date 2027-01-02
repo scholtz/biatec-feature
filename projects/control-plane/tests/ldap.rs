@@ -507,10 +507,8 @@ async fn a_search_that_fails_is_not_an_empty_one() {
 
 #[tokio::test]
 async fn a_directory_that_cannot_be_reached_is_unavailable() {
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
-    };
+    // Nothing listens on this port, and no test can be given it.
+    let closed = "127.0.0.1:1";
     let mut config = Server::start(Behaviour::default()).config();
     config.url = format!("ldap://{closed}");
     unavailable(connect(config.clone()).await);

@@ -211,10 +211,8 @@ async fn refusals_are_told_apart() {
 
 #[tokio::test]
 async fn a_server_that_cannot_be_reached_is_unavailable() {
-    let port = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    // Nothing listens on this port, and no test can be given it.
+    let port = 1;
     let url = format!("smtp://mailer:hunter2@127.0.0.1:{port}");
     let mailer = Smtp::new(&url, sender()).unwrap();
     let error = send(&mailer, &mail_to("eva@example.com")).await.unwrap_err();

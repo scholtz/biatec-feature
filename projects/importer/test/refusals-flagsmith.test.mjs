@@ -174,3 +174,12 @@ test('a feature with options and no value keeps its type when it is switched off
     assert.equal(plan.flags[0].type, 'string', String(value));
   }
 });
+
+test('a feature switched off for review is typed as when it is imported', () => {
+  // Without a value of its own, the empty one is a variant next to the numbers, so it is text.
+  const feature = { name: 'f', enabled: true, type: 'unicode', value: null };
+  const imported = fromFlagsmith([{ ...feature, multivariate: [{ value: 5, percentage_allocation: 50 }] }], 'production');
+  const switchedOff = fromFlagsmith([{ ...feature, multivariate: [{ value: 5 }] }], 'production');
+  assert.equal(imported.flags[0].type, 'string');
+  assert.equal(switchedOff.flags[0].type, 'string');
+});

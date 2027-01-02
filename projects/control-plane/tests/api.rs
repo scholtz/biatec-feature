@@ -7459,10 +7459,8 @@ async fn without_billing_nobody_stays_stopped() {
 #[tokio::test]
 async fn a_file_that_nobody_serves_is_a_problem_of_the_connection() {
     let (test, admin, _repository, _) = Test::with_repository().await;
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
-    };
+    // Nothing listens on this port, and no test can be given it.
+    let closed = "127.0.0.1:1";
     let url = format!("http://{closed}/flags.json");
     test.ok(&admin, "PUT", SOURCE, json!({"url": url, "token": "t"})).await;
     test.syncer().sync_due().await.unwrap();

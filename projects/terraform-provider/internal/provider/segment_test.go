@@ -67,18 +67,17 @@ func TestSegmentImportAndRead(t *testing.T) {
 
 	// Neither the segment nor its project is there.
 	for name, found := range map[string]answer{"no segment": ok(`[]`), "no project": notFound} {
-		t.Run(name, func(t *testing.T) {
-			tf.on("GET "+segmentsURL, found)
-			tf.on("GET /auth/me", everything)
-			gone, problems := tf.read(s)
-			problems.none(t)
-			gone.has(t, nil)
+		t.Log(name)
+		tf.on("GET "+segmentsURL, found)
+		tf.on("GET /auth/me", everything)
+		gone, problems := tf.read(s)
+		problems.none(t)
+		gone.has(t, nil)
 
-			tf.on("GET /auth/me", onlyBlog)
-			kept, problems := tf.read(s)
-			problems.say(t, "Beyond the reach")
-			kept.has(t, betaState)
-		})
+		tf.on("GET /auth/me", onlyBlog)
+		kept, problems := tf.read(s)
+		problems.say(t, "Beyond the reach")
+		kept.has(t, betaState)
 	}
 }
 
