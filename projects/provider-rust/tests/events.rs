@@ -268,3 +268,39 @@ async fn an_application_delivers_by_itself_and_on_shutdown() {
     provider.shutdown().await;
     assert_eq!(server.bodies()[1]["metrics"][0]["name"], "purchase");
 }
+
+/// An event that the edge cannot take costs no more than its request.
+#[tokio::test]
+async fn delivery_goes_on_after_an_odd_event() {
+    let (server, url) = Server::start().await;
+    server.answers.lock().unwrap().push_back(413);
+    let events = HttpCollector::new(&url, "k", Duration::from_millis(20));
+    let odd = "\0\n\u{2028}\u{ffff}".repeat(60_000);
+    events.track("m", &odd, &TrackingDetails::default());
+    until(|| server.bodies().len() == 1).await;
+    events.expose(Exposure { variant: "a\0".into(), ..exposure("f", "u", json!({})) });
+    events.track("next", &odd[..8], &TrackingDetails::default());
+    until(|| server.bodies().len() == 2).await;
+    let body = &server.bodies()[1];
+    assert_eq!(body["metrics"][0]["name"], "next");
+    assert!(body["exposures"].as_array().unwrap().is_empty());
+    events.close().await;
+}
+
+#[tokio::test]
+async fn an_exposure_without_room_is_recorded_later() {
+    let (server, url) = Server::start().await;
+    let events = HttpCollector::new(&url, "k", LATER);
+    let decided =
+        |key: &str| Exposure { experiment: Some("e".into()), ..exposure("f", key, json!({})) };
+    for i in 0..10_000 {
+        events.expose(decided(&i.to_string()));
+    }
+    events.expose(decided("late"));
+    events.flush().await;
+    let sent = server.bodies().len();
+    assert!(!server.bodies().iter().any(|body| body.to_string().contains("late")));
+    events.expose(decided("late"));
+    events.flush().await;
+    assert_eq!(server.bodies()[sent]["exposures"][0]["targetingKey"], "late");
+}

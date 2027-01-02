@@ -59,7 +59,7 @@ The provider logs through the [`log`](https://crates.io/crates/log) crate.
 
 ## States and events
 
-`start` returns when the flags are there, from the edge or from the copy, and returns an error otherwise. A failed start is not the end: the provider keeps connecting, except when its settings can never work (state `Fatal`).
+`start` returns when the flags are there, from the edge or from the copy, and returns an error otherwise. A failed start is not the end: the provider keeps connecting, except when its settings can never work (state `Fatal`). Calling `start` again makes a new attempt at once. A start that the edge refused returns when the saved copy is deleted, or after `close_timeout`.
 
 The SDK has no provider events, so register handlers on the provider:
 

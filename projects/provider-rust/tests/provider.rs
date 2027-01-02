@@ -691,3 +691,57 @@ async fn gives_the_reasons_of_the_shared_vectors() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_refused_start_answers_when_the_copy_is_deleted() {
+    let h = harness_with(Some(FakeStore::holding(flags(), 1)), |_| ());
+    h.store.slow_clear_ms.store(100, Ordering::SeqCst);
+    let (result, ()) = tokio::join!(h.provider.start(), async {
+        h.source.watched().await;
+        h.source.refused(false);
+    });
+    assert!(result.is_err());
+    assert_eq!(h.store.cleared.load(Ordering::SeqCst), 1);
+    assert!(h.store.saved.lock().unwrap().is_none());
+    assert_eq!(h.kinds(), [Error]);
+    h.provider.shutdown().await;
+
+    // A store that does not answer does not keep the start for ever.
+    let h = harness_with(Some(FakeStore::holding(flags(), 1)), |options| {
+        options.close_timeout = Duration::from_millis(100);
+    });
+    h.store.slow_clear_ms.store(600_000, Ordering::SeqCst);
+    let (result, ()) = tokio::join!(h.provider.start(), async {
+        h.source.watched().await;
+        h.source.refused(false);
+    });
+    assert!(result.is_err());
+    assert_eq!(h.store.cleared.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_start_after_a_failed_one_is_a_new_attempt() {
+    let h = harness();
+    let (first, ()) = tokio::join!(h.provider.start(), async {
+        h.source.watched().await;
+        h.source.refused(false);
+    });
+    assert!(first.is_err());
+    let (second, ()) = tokio::join!(h.provider.start(), async {
+        until(|| h.source.started.load(Ordering::SeqCst) == 2).await;
+        h.source.snapshot(flags());
+    });
+    assert_eq!(second, Ok(()));
+    assert_eq!(h.source.watching.load(Ordering::SeqCst), 1);
+
+    // The flags arrived by themselves: the failure of the start is over.
+    let h = harness();
+    let (first, ()) = tokio::join!(h.provider.start(), async {
+        h.source.watched().await;
+        h.source.refused(false);
+    });
+    assert!(first.is_err());
+    h.source.snapshot(flags());
+    assert_eq!(h.provider.start().await, Ok(()));
+    assert_eq!(h.source.started.load(Ordering::SeqCst), 1);
+}

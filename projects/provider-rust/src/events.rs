@@ -345,7 +345,8 @@ impl Drop for HttpCollector {
 impl Collector for HttpCollector {
     fn expose(&self, exposure: Exposure) {
         let Exposure { flag, variant, targeting_key, context, experiment, measurement } = exposure;
-        if variant.is_empty() || targeting_key.is_empty() {
+        // The edge refuses a whole batch for a variant with NUL.
+        if variant.is_empty() || variant.contains('\0') || targeting_key.is_empty() {
             return;
         }
         let decided = experiment.is_some();
@@ -380,7 +381,8 @@ impl Collector for HttpCollector {
         }
         // The edge decides on the context, so another context is another try, a few times.
         let id = (base, fingerprint);
-        if queues.seen.contains(&id) {
+        // Not remembered as seen while there is no room, so that it is recorded later.
+        if queues.seen.contains(&id) || queues.exposures.len() >= MAX_QUEUE {
             return;
         }
         if seen.context.is_some() {
@@ -394,11 +396,9 @@ impl Collector for HttpCollector {
             queues.seen.clear();
         }
         queues.seen.insert(id);
-        if queues.exposures.len() < MAX_QUEUE {
-            queues.order += 1;
-            let order = queues.order;
-            queues.exposures.push_back(Queued { order, event: seen });
-        }
+        queues.order += 1;
+        let order = queues.order;
+        queues.exposures.push_back(Queued { order, event: seen });
     }
 
     fn track(&self, name: &str, targeting_key: &str, details: &TrackingDetails) {

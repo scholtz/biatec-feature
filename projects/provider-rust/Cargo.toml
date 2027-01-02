@@ -54,6 +54,7 @@ tonic-prost-build = "0.14"
 
 [dev-dependencies]
 cucumber = "0.22"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 tokio = { version = "1.40", features = ["rt-multi-thread", "net", "io-util", "test-util"] }
 tokio-stream = { version = "0.1", features = ["sync", "net"] }
 tonic = { version = "0.14", default-features = false, features = ["server", "router", "transport"] }

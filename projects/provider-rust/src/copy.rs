@@ -66,13 +66,18 @@ pub(crate) struct Content<'a> {
     pub saved_at: i64,
 }
 
+/// The largest whole number that every Biatec provider reads exactly.
+const MAX_TIME_MS: f64 = 9_007_199_254_740_991.0;
+
 /// The snapshot in `content`, when it is the one of `id`.
 pub(crate) fn saved(content: &Value, id: &str) -> Option<Saved> {
     if content["id"].as_str()? != id {
         return None;
     }
     let flags = content["flags"].as_str()?.to_owned();
-    let saved_at = content["savedAt"].as_f64()? as i64;
+    // A time that no clock gives is not a copy of ours.
+    let saved_at =
+        content["savedAt"].as_f64().filter(|at| (0.0..=MAX_TIME_MS).contains(at))? as i64;
     let context = content["context"].as_object().cloned();
     Some(Saved { snapshot: Snapshot { flags, context }, saved_at })
 }

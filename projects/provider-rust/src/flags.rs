@@ -125,7 +125,13 @@ pub(crate) struct Flags {
 
 impl Flags {
     /// The flags of a definition, and the keys that differ from those of `previous`.
-    pub fn load(previous: Option<&Self>, text: &str) -> Result<(Self, Vec<String>), String> {
+    ///
+    /// `cache` tells whether answers are kept, which is when it matters what depends on time.
+    pub fn load(
+        previous: Option<&Self>,
+        text: &str,
+        cache: bool,
+    ) -> Result<(Self, Vec<String>), String> {
         let options = LoadOptions {
             keep_provider_markers: true,
             max_expanded: MAX_EXPANDED_BYTES,
@@ -137,7 +143,12 @@ impl Flags {
         }
         let empty = FlagSet::default();
         let changed = set.changed_keys(previous.map_or(&empty, |p| &p.set));
-        let timed = serde_json::from_str(text).map(|d| time_dependent(&d)).unwrap_or_default();
+        let mut timed = HashSet::new();
+        if cache && let Ok(definition) = serde_json::from_str(text) {
+            // A flag that cannot be used is never answered, so it is not looked at.
+            let invalid = set.invalid().map(|(key, _)| key).collect();
+            timed = time_dependent(&definition, &invalid);
+        }
         let version =
             Sha256::digest(text.as_bytes())[..8].iter().map(|b| format!("{b:02x}")).collect();
         Ok((Self { set, timed, version }, changed))
@@ -198,7 +209,7 @@ fn whole_numbers(value: &mut Value) {
 
 /// The flags whose targeting reads the time, a name that is only known when it runs, or uses an
 /// operator that is not known here, which could do either (docs/PROVIDERS.md, section 7).
-fn time_dependent(definition: &Value) -> HashSet<String> {
+fn time_dependent(definition: &Value, skip: &HashSet<&str>) -> HashSet<String> {
     let empty = Map::new();
     let evaluators = definition["$evaluators"].as_object().unwrap_or(&empty);
     // Each evaluator is looked at once, whatever the number of paths that lead to it.
@@ -207,7 +218,9 @@ fn time_dependent(definition: &Value) -> HashSet<String> {
         .as_object()
         .unwrap_or(&empty)
         .iter()
-        .filter(|(_, flag)| timed(&flag["targeting"], evaluators, &mut known))
+        .filter(|(key, flag)| {
+            !skip.contains(key.as_str()) && timed(&flag["targeting"], evaluators, &mut known)
+        })
         .map(|(key, _)| key.clone())
         .collect()
 }
@@ -311,7 +324,7 @@ mod tests {
     }
 
     fn load(flags: &mut Option<Flags>, text: &str) -> Value {
-        match Flags::load(flags.as_ref(), text) {
+        match Flags::load(flags.as_ref(), text, true) {
             Ok((loaded, changed)) => {
                 let mut invalid: Vec<&str> = loaded.set.invalid().map(|(key, _)| key).collect();
                 invalid.sort_unstable();
@@ -408,12 +421,40 @@ mod tests {
                 "unknown": { "targeting": { "now": [] } }
             }
         });
-        let mut found: Vec<String> = time_dependent(&definition).into_iter().collect();
+        let mut found: Vec<String> =
+            time_dependent(&definition, &HashSet::new()).into_iter().collect();
         found.sort();
         assert_eq!(
             found,
             ["computed", "default", "empty", "list", "ref", "ref2", "timestamp", "unknown"]
         );
-        assert!(time_dependent(&json!(null)).is_empty());
+        assert!(time_dependent(&json!(null), &HashSet::new()).is_empty());
+        assert!(!time_dependent(&definition, &HashSet::from(["timestamp"])).contains("timestamp"));
+    }
+
+    /// Without the memory of what was seen this would take 2^60 steps.
+    #[test]
+    fn looks_at_each_evaluator_once() {
+        let mut evaluators = Map::new();
+        for i in 0..60 {
+            let next = json!({ "$ref": format!("e{}", i + 1) });
+            evaluators.insert(format!("e{i}"), json!({ "and": [next, next] }));
+        }
+        evaluators.insert("e60".into(), json!({ "var": "a" }));
+        let definition = json!({
+            "$evaluators": evaluators, "flags": { "f": { "targeting": { "$ref": "e0" } } }
+        });
+        assert!(time_dependent(&definition, &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn looks_for_the_time_only_for_the_cache() {
+        let text = json!({ "flags": { "f": {
+            "state": "ENABLED", "variants": { "a": 1 }, "defaultVariant": "a",
+            "targeting": { "if": [{ "var": "$flagd.timestamp" }, "a", "a"] }
+        } } })
+        .to_string();
+        assert!(Flags::load(None, &text, false).unwrap().0.cacheable("f"));
+        assert!(!Flags::load(None, &text, true).unwrap().0.cacheable("f"));
     }
 }

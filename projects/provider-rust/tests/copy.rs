@@ -107,6 +107,9 @@ async fn reads_nothing_that_is_not_as_described() {
         ("id", json!("other")),
         ("flags", json!(1)),
         ("savedAt", json!("1")),
+        ("savedAt", json!(1e300)),
+        ("savedAt", json!(u64::MAX)),
+        ("savedAt", json!(-1e300)),
     ] {
         let mut bad = good.clone();
         bad[name] = value;

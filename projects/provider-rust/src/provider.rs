@@ -199,10 +199,17 @@ impl BiatecFeatureProvider {
     }
 
     /// Connects to the edge and waits for the flags. Call it to learn why a start failed, which
-    /// the SDK cannot say; calling it again while the provider runs answers the same. The
-    /// provider keeps trying after a failure, unless it is fatal.
+    /// the SDK cannot say. The provider keeps trying after a failure, unless it is fatal, and
+    /// calling this again makes a new attempt at once and waits for it. While the provider has
+    /// flags, it answers `Ok`.
     pub async fn start(&self) -> Result<(), InitError> {
         let mut outcome = self.begin();
+        // A start that failed, of a provider that has the flags by now.
+        if matches!(*outcome.borrow(), Some(Err(_)))
+            && matches!(self.state(), ProviderState::Ready | ProviderState::Stale)
+        {
+            return Ok(());
+        }
         let closed =
             || InitError { code: ErrorCode::General, message: "the provider was closed".into() };
         match outcome.wait_for(Option::is_some).await {
@@ -214,16 +221,27 @@ impl BiatecFeatureProvider {
     /// Starts a run, unless there is one.
     fn begin(&self) -> watch::Receiver<Outcome> {
         let inner = &self.inner;
+        // Dropped after the lock: it stops the stream.
+        let _failed;
         let (id, outcome) = {
             let mut state = inner.lock();
+            // After a failure, a start is a new attempt, not the answer of the old one.
+            let ended = state.run.as_ref().is_some_and(|run| run.first.is_none());
+            _failed = (ended && state.phase == Phase::Error).then(|| state.run.take()).flatten();
             if let Some(run) = &state.run {
                 return run.outcome.clone();
+            }
+            if _failed.is_some() {
+                state.phase = Phase::Starting;
             }
             let handle = Handle::current();
             state.runs += 1;
             let id = state.runs;
             inner.open_store(&mut state, &handle);
-            state.collector = inner.collector();
+            // What an attempt before has queued is still to be delivered.
+            if state.collector.is_none() {
+                state.collector = inner.collector();
+            }
             let (first, outcome) = watch::channel(None);
             let mut tasks = Vec::new();
 
@@ -816,12 +834,44 @@ impl Inner {
         first.send_replace(Some(result));
     }
 
+    /// A start that the edge refused ends when the copy is deleted, so that an application that
+    /// gives up leaves none behind. It waits no longer than a shutdown does.
+    async fn finish_refused(
+        &self,
+        id: u64,
+        writer: Arc<CopyWriter>,
+        first: watch::Sender<Outcome>,
+        error: InitError,
+    ) {
+        if tokio::time::timeout(self.options.close_timeout, writer.idle()).await.is_err() {
+            log::warn!("Biatec Feature: the copy of the flags is not deleted yet");
+        }
+        // Flags may have arrived meanwhile, or another run may have taken over.
+        let (other, phase) = {
+            let state = self.lock();
+            (state.run.as_ref().is_some_and(|run| run.id != id), state.phase)
+        };
+        if other {
+            first.send_replace(Some(Err(error)));
+        } else if phase == Phase::Ready {
+            first.send_replace(Some(Ok(())));
+        } else {
+            self.finish(first, Err(error));
+        }
+    }
+
     fn received(&self, id: u64, snapshot: Snapshot) {
-        let mut state = self.lock();
-        if state.run.as_ref().is_none_or(|run| run.id != id) || state.phase == Phase::Fatal {
+        let (current, previous) = {
+            let state = self.lock();
+            let current = state.run.as_ref().is_some_and(|run| run.id == id);
+            (current && state.phase != Phase::Fatal, state.flags.clone())
+        };
+        if !current {
             return;
         }
-        let (flags, changed) = match Flags::load(state.flags.as_deref(), &snapshot.flags) {
+        // Without the lock: loading may take long, and evaluations go on meanwhile.
+        let cache = self.options.cache.is_some();
+        let (flags, changed) = match Flags::load(previous.as_deref(), &snapshot.flags, cache) {
             Ok(loaded) => loaded,
             Err(e) => {
                 // The flags before stay in use.
@@ -829,6 +879,10 @@ impl Inner {
                 return;
             }
         };
+        let mut state = self.lock();
+        if state.run.as_ref().is_none_or(|run| run.id != id) || state.phase == Phase::Fatal {
+            return;
+        }
         state.flags = Some(Arc::new(flags));
         if let Some(cache) = &mut state.cache {
             cache.clear();
@@ -885,12 +939,23 @@ impl Inner {
                 }
             }
             let phase = state.phase;
+            let writer = state.writer.clone();
+            let handle = state.run.as_ref().map(|run| run.handle.clone());
             drop(state);
             drop(watch);
             let code = if failure.fatal { ErrorCode::ProviderFatal } else { ErrorCode::General };
             if let Some(first) = first {
                 let message = format!("the edge refuses this key: {}", failure.message);
-                self.finish(first, Err(InitError { code, message }));
+                let error = InitError { code, message };
+                match (writer, handle) {
+                    (Some(writer), Some(handle)) => {
+                        let inner = self.clone();
+                        handle.spawn(async move {
+                            inner.finish_refused(id, writer, first, error).await;
+                        });
+                    }
+                    _ => self.finish(first, Err(error)),
+                }
             } else if before != phase {
                 self.events.emit(&ProviderEvent::error(code, &failure.message));
             }
@@ -974,7 +1039,8 @@ impl Inner {
         if self.expired(&saved) {
             return;
         }
-        let Ok((flags, _)) = Flags::load(None, &saved.snapshot.flags) else {
+        let cache = self.options.cache.is_some();
+        let Ok((flags, _)) = Flags::load(None, &saved.snapshot.flags, cache) else {
             log::warn!("Biatec Feature: the copy of the flags cannot be read");
             return;
         };

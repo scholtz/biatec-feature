@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::{Identity, ServerTlsConfig};
 use tonic::{Request, Response, Status};
 
 pub mod proto {
@@ -134,14 +135,20 @@ pub struct Edge {
     stop: watch::Sender<bool>,
     server: Option<tokio::task::JoinHandle<()>>,
     port: u16,
+    identity: Option<Identity>,
 }
 
 impl Edge {
     pub async fn start(flags: Option<Value>) -> Self {
+        Self::serving(flags, None).await
+    }
+
+    /// With TLS when there is an identity.
+    pub async fn serving(flags: Option<Value>, identity: Option<Identity>) -> Self {
         let serving = watch::Sender::new(Serving { flags, ..Default::default() });
         let stop = watch::Sender::new(false);
         let service = Service { serving, seen: Arc::default(), stop: stop.subscribe() };
-        let mut edge = Self { service, stop, server: None, port: 0 };
+        let mut edge = Self { service, stop, server: None, port: 0, identity };
         edge.listen().await;
         edge
     }
@@ -168,8 +175,11 @@ impl Edge {
         self.port = listener.local_addr().unwrap().port();
         self.stop.send_replace(false);
         let mut stop = self.stop.subscribe();
-        let server = tonic::transport::Server::builder()
-            .add_service(FlagSyncServiceServer::new(self.service.clone()));
+        let mut builder = tonic::transport::Server::builder();
+        if let Some(identity) = self.identity.clone() {
+            builder = builder.tls_config(ServerTlsConfig::new().identity(identity)).unwrap();
+        }
+        let server = builder.add_service(FlagSyncServiceServer::new(self.service.clone()));
         self.server = Some(tokio::spawn(async move {
             let stopped = async move {
                 let _ = stop.wait_for(|stop| *stop).await;
@@ -308,6 +318,7 @@ pub struct FakeStore {
     pub failing: AtomicBool,
     pub slow_ms: AtomicUsize,
     pub slow_read_ms: AtomicUsize,
+    pub slow_clear_ms: AtomicUsize,
 }
 
 impl FakeStore {
@@ -343,6 +354,8 @@ impl CopyStore for FakeStore {
     }
 
     async fn clear(&self) {
+        let wait = self.slow_clear_ms.load(Ordering::SeqCst) as u64;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
         self.cleared.fetch_add(1, Ordering::SeqCst);
         *self.saved.lock().unwrap() = None;
     }
