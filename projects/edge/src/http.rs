@@ -16,7 +16,7 @@ use axum::{Json, Router};
 use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::clock::Clock;
 use biatec_proto::sync::SdkKeyKind;
-use biatec_proto::{MAX_METRIC_VALUE, auth, sha256};
+use biatec_proto::{MAX_METRIC_VALUE, auth, fields, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -580,6 +580,8 @@ struct Metric {
     targeting_key: String,
     #[serde(default = "one")]
     value: f64,
+    #[serde(default)]
+    fields: Value,
 }
 
 fn one() -> f64 {
@@ -647,8 +649,19 @@ async fn collect(
         false => vec![],
     };
     for metric in metrics {
+        // Left out and not refused: an SDK does not send a refused request again, so all
+        // other events of it would be lost.
+        let written = match &metric.fields {
+            Value::Null => Some(String::new()),
+            Value::Object(fields) => fields::write(fields),
+            _ => None,
+        };
+        let fields = written.unwrap_or_else(|| {
+            app.events.dropped.fetch_add(1, Ordering::Relaxed);
+            String::new()
+        });
         let unit = unit(project, &metric.targeting_key);
-        app.events.metric(project, metric.name, unit, metric.value);
+        app.events.metric(project, metric.name, unit, metric.value, fields);
     }
     Ok(StatusCode::ACCEPTED)
 }
@@ -1054,6 +1067,50 @@ mod tests {
         app.store.install(waiting, false).unwrap();
         assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
         assert_eq!(app.events.next_batch().unwrap().metrics.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn custom_fields_of_a_metric_are_passed_on() {
+        let app = app(0, json!({}));
+        app.store.install(with_experiment(), false).unwrap();
+        let send = |fields: Value| {
+            let metric = json!({"name": "paid", "targetingKey": "u", "fields": fields});
+            let body = json!({"metrics": [metric]}).to_string();
+            let app = app.clone();
+            async move { post(&app, "/v1/events", "client-shop", &body).await.0 }
+        };
+        for (fields, expected) in [
+            (json!({"currency": "EUR", "items": [{"id": 1}]}), true),
+            (json!({}), false),
+            (Value::Null, false),
+        ] {
+            assert_eq!(send(fields.clone()).await, StatusCode::ACCEPTED);
+            let sent = app.events.next_batch().unwrap().metrics.remove(0).fields_json;
+            app.events.confirm();
+            match expected {
+                true => assert_eq!(serde_json::from_str::<Value>(&sent).unwrap(), fields),
+                false => assert_eq!(sent, ""),
+            }
+        }
+        // The event counts without what cannot be kept, and so do the others of its request.
+        for fields in [json!("text"), json!([1]), json!({"a": "x".repeat(fields::MAX_BYTES)})] {
+            assert_eq!(send(fields).await, StatusCode::ACCEPTED);
+            assert_eq!(app.events.next_batch().unwrap().metrics[0].fields_json, "");
+            app.events.confirm();
+        }
+        // Within the limit as JavaScript writes these numbers, and beyond it here.
+        let numbers = vec!["18446744073709552000"; 97].join(",");
+        let body = format!(
+            r#"{{"metrics": [{{"name": "paid", "targetingKey": "u", "fields": {{"a": [{numbers}]}}}},
+                {{"name": "paid", "targetingKey": "v", "fields": {{"b": 1}}}}]}}"#
+        );
+        assert!(numbers.len() + 10 < fields::MAX_BYTES);
+        assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
+        let mut sent: Vec<_> =
+            app.events.next_batch().unwrap().metrics.into_iter().map(|m| m.fields_json).collect();
+        sent.sort();
+        assert_eq!(sent, ["", r#"{"b":1}"#]);
+        assert_eq!(app.events.dropped.load(Ordering::Relaxed), 4);
     }
 
     /// A project with an experiment on `public`, for everybody but staff.

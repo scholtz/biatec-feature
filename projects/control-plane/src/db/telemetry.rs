@@ -97,6 +97,8 @@ pub struct NewMetric {
     pub unit: String,
     pub value: f64,
     pub at: i64,
+    /// The custom fields as the JSON object that was sent, within the limits.
+    pub fields: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

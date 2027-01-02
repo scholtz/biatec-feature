@@ -822,6 +822,7 @@ async fn experiment_from_start_to_result() {
                 unit: name.clone(),
                 value,
                 timestamp_ms,
+                fields_json: String::new(),
             });
         };
         event("purchase", now - 1, 1.0);
@@ -880,6 +881,7 @@ async fn experiment_from_start_to_result() {
             unit: m.unit.clone(),
             value,
             at: m.timestamp_ms + 60_000,
+            fields: None,
         })
     });
     let mut report = test.app.db.report().await.unwrap();
@@ -1003,6 +1005,7 @@ async fn experiment_results_are_adjusted_with_cuped() {
                 unit: unit.clone(),
                 value,
                 timestamp_ms,
+                fields_json: String::new(),
             });
         };
         event("spend", now - day, history);
@@ -4313,6 +4316,7 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
             unit: format!("unit of {project}"),
             value: 2.5,
             timestamp_ms: now,
+            fields_json: r#"{"currency":"EUR"}"#.into(),
         });
     }
     batch.evaluations.push(EvaluationCount {
@@ -4511,6 +4515,16 @@ async fn the_data_of_a_day_reaches_the_warehouse() {
         assert_eq!(run(once).await.split('\t').nth(2), Some("true"));
         assert_eq!(run("SELECT count() FROM biatec_exposures_once").await, "1");
         assert_eq!(run(count).await, "1");
+        let fields = "SELECT DISTINCT fields FROM biatec_events WHERE unit = 'unit of web'";
+        assert_eq!(run(fields).await, r#"{"currency":"EUR"}"#);
+        // A table that was created before events had custom fields keeps working.
+        run("ALTER TABLE biatec_events DROP COLUMN fields").await;
+        test.ok(&operator, "DELETE", path, none.clone()).await;
+        test.ok(&operator, "PUT", path, settings_again(&url)).await;
+        exporter(real(), 1).export().await.unwrap();
+        let listed = test.ok(&operator, "GET", "/warehouses", none.clone()).await;
+        assert_eq!(listed[0]["problem"], "", "{listed}");
+        run("ALTER TABLE biatec_events ADD COLUMN fields String").await;
     }
     test.ok(&operator, "DELETE", path, none.clone()).await;
     test.fails(&operator, "DELETE", path, none, "not_found").await;
@@ -4623,6 +4637,7 @@ async fn the_data_of_a_day_reaches_bigquery() {
         unit: "u1".into(),
         value: 2.5,
         timestamp_ms: now,
+        fields_json: r#"{"currency":"EUR"}"#.into(),
     });
     let mut request = tonic::Request::new(batch);
     let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
@@ -4687,6 +4702,8 @@ async fn the_data_of_a_day_reaches_bigquery() {
     assert_eq!(inserted.len(), 1, "{inserted:?}");
     let (table, row) = &inserted[0];
     assert_eq!((table.as_str(), &row["json"]["value"]), ("biatec_events", &json!(2.5)));
+    // As text, which a column STRING takes.
+    assert_eq!(row["json"]["fields"], r#"{"currency":"EUR"}"#);
     assert_eq!(row["json"]["row_id"].as_str().unwrap().len(), 32);
     assert!(row["json"]["sent_at"].is_i64());
     // Google documents no `T` and no offset for streaming inserts.
@@ -4726,6 +4743,7 @@ async fn events_of_a_project_have_a_daily_limit() {
                 unit: unit.to_string(),
                 value: 1.0,
                 timestamp_ms: 4_000_000_000_000,
+                fields_json: String::new(),
             });
         }
         let mut request = tonic::Request::new(batch);
@@ -4797,6 +4815,7 @@ async fn reports_of_two_edges_do_not_wait_for_each_other() {
                 unit: n.to_string(),
                 value: 1.0,
                 timestamp_ms: 4_000_000_000_000,
+                fields_json: String::new(),
             }],
             ..Default::default()
         };
@@ -7652,6 +7671,7 @@ async fn reports(test: &Test, series: uuid::Uuid, units: [u32; 2], errors: [u32;
                     unit,
                     value: 1.0,
                     timestamp_ms: now + 1,
+                    fields_json: String::new(),
                 });
             }
         }

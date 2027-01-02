@@ -177,16 +177,16 @@ impl Report for Session {
         let metrics = table(metrics, |m| {
             // As text, because the JSON of MySQL rounds some numbers.
             json!({ "project": m.project, "name": m.name, "unit": m.unit,
-                    "value": m.value.to_string(), "at": m.at })
+                    "value": m.value.to_string(), "at": m.at, "fields": m.fields })
         });
         sqlx::query(
-            "insert into metric_events (project, environment, name, unit, value, at)
+            "insert into metric_events (project, environment, name, unit, value, at, fields)
              select i.project, ?, i.name, i.unit, i.value,
-                 timestampadd(microsecond, i.at * 1000, '1970-01-01')
+                 timestampadd(microsecond, i.at * 1000, '1970-01-01'), i.fields
              from json_table(?, '$[*]' columns (
                  project varchar(201) path '$.project', name varchar(100) path '$.name',
                  unit varchar(700) path '$.unit', value double path '$.value',
-                 at bigint path '$.at')) i",
+                 at bigint path '$.at', fields text path '$.fields')) i",
         )
         .bind(environment)
         .bind(metrics)

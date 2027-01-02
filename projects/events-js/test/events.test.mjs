@@ -50,7 +50,28 @@ test('a provider gets the tracking function of OpenFeature', async () => {
   provider.track('visit', { targetingKey: 'u' });
   provider.track('visit', {}, {});
   await events.close();
-  assert.deepEqual(requests[0].metrics.map((m) => [m.name, m.value]), [['purchase', 49.9], ['visit', 1], ['visit', 1]]);
+  assert.deepEqual(requests[0].metrics.map((m) => [m.name, m.value, m.fields]), [
+    ['purchase', 49.9, { currency: 'EUR' }], ['visit', 1, undefined], ['visit', 1, undefined],
+  ]);
+});
+
+test('custom fields are sent within the limits, and the event also beyond them', async () => {
+  const events = create();
+  const kept = { s: 'žltý 😀', b: false, n: 0, o: { list: [[{ a: 1 }]] }, at: new Date(0) };
+  events.track('kept', 'u', undefined, kept);
+  const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`f${i}`, i]));
+  const cyclic = {};
+  cyclic.self = cyclic;
+  const beyond = [
+    many, cyclic, { a: 'x'.repeat(2_048) }, { ['n'.repeat(101)]: 1 }, { a: { ['n'.repeat(101)]: 1 } },
+    { a: [[[[[1]]]]] }, { a: 'x\0' }, { 'x\0': 1 }, { a: '\ud800' }, { a: 1n }, 'abc', [1],
+  ];
+  for (const fields of beyond) events.track('beyond', 'u', 2, fields);
+  await events.close();
+  const [first, ...rest] = requests[0].metrics;
+  assert.deepEqual(first, { name: 'kept', targetingKey: 'u', value: 1, fields: { ...kept, at: '1970-01-01T00:00:00.000Z' } });
+  assert.deepEqual(rest, beyond.map(() => ({ name: 'beyond', targetingKey: 'u', value: 2 })));
+  assert.equal(events.droppedFields, beyond.length);
 });
 
 test('a provider keeps its own tracking', async () => {

@@ -51,7 +51,7 @@ export interface BiatecFeatureOptions extends GrpcSourceOptions {
 /** Collects experiment data and delivers it in the background. `FeatureEvents` of `@biatec/feature-events` is one. */
 export interface Collector {
   readonly hook: Hook;
-  track(name: string, targetingKey: string, value?: number): void;
+  track(name: string, targetingKey: string, value?: number, fields?: Record<string, unknown>): void;
   close(): Promise<void>;
 }
 
@@ -199,7 +199,8 @@ export class BiatecFeatureProvider implements Provider {
   /** Lets `client.track()` of OpenFeature reach the edge. Events without a targeting key belong to nobody and are left out. */
   track(name: string, context: EvaluationContext, details?: TrackingEventDetails): void {
     if (!this.collector) this.noEvents();
-    if (context.targetingKey) this.collector?.track(name, context.targetingKey, details?.value);
+    const { value, ...fields } = details ?? {};
+    if (context.targetingKey) this.collector?.track(name, context.targetingKey, value, fields);
   }
 
   /** Experiment data that goes nowhere is a mistake that nothing else would show. Said once. */

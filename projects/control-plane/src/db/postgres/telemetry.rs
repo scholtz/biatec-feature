@@ -143,10 +143,10 @@ impl Report for Session {
 
     async fn add_metrics(&mut self, environment: &str, metrics: &[NewMetric]) -> Result<()> {
         sqlx::query(
-            "insert into metric_events (project, environment, name, unit, value, at)
-             select i.project, $6, i.name, i.unit, i.value, to_timestamp(i.at / 1000.0)
-             from unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::bigint[])
-                  as i (project, name, unit, value, at)",
+            "insert into metric_events (project, environment, name, unit, value, at, fields)
+             select i.project, $6, i.name, i.unit, i.value, to_timestamp(i.at / 1000.0), i.fields
+             from unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::bigint[], $7::text[])
+                  as i (project, name, unit, value, at, fields)",
         )
         .bind(column(metrics, |m| m.project.as_str()))
         .bind(column(metrics, |m| m.name.as_str()))
@@ -154,6 +154,7 @@ impl Report for Session {
         .bind(column(metrics, |m| m.value))
         .bind(column(metrics, |m| m.at))
         .bind(environment)
+        .bind(column(metrics, |m| m.fields.as_deref()))
         .execute(&mut *self.0)
         .await?;
         Ok(())

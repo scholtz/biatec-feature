@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod backoff;
 pub mod clock;
+pub mod fields;
 pub mod watch;
 
 use sha2::{Digest, Sha256};

@@ -199,15 +199,17 @@ impl Report for Session {
         }
         let metrics = table(metrics, |m| {
             json!({ "project": m.project, "name": bytes(&m.name), "unit": bytes(&m.unit),
-                    "value": format!("{:e}", m.value), "at": m.at })
+                    "value": format!("{:e}", m.value), "at": m.at,
+                    "fields": m.fields.as_deref().map(bytes) })
         });
-        let query = sql("insert into metric_events (project, environment, name, unit, value, at)
+        let query =
+            sql("insert into metric_events (project, environment, name, unit, value, at, fields)
              select project, @P1, name, unit, value,
                  dateadd(millisecond, at % 86400000, dateadd(day, at / 86400000,
-                     cast('1970-01-01' as datetime2(6))))
+                     cast('1970-01-01' as datetime2(6)))), fields
              from openjson(@P2) with (project nvarchar(201) '$.project',
                  name varbinary(100) '$.name', unit varbinary(700) '$.unit',
-                 value float '$.value', at bigint '$.at')");
+                 value float '$.value', at bigint '$.at', fields varbinary(2048) '$.fields')");
         query.bind(environment).bind(metrics).run(&mut self.db).await?;
         Ok(())
     }

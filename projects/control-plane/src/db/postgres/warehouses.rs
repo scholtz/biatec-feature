@@ -131,11 +131,11 @@ impl Warehouses for Postgres {
         limit: i64,
     ) -> Result<Vec<ExportedEvent>> {
         let rows = sqlx::query_as(
-            "select m.project, m.environment, m.name, m.unit, m.value, m.at
+            "select m.project, m.environment, m.name, m.unit, m.value, m.at, m.fields
              from metric_events m
              join projects p on p.key = m.project
              where p.organization = $1 and m.at >= ($2::date)::timestamp at time zone 'UTC' and m.at < ($2::date + 1)::timestamp at time zone 'UTC'
-             order by m.project, m.environment, m.name, m.unit, m.at, m.value limit $4 offset $3",
+             order by m.project, m.environment, m.name, m.unit, m.at, m.value, m.fields limit $4 offset $3",
         );
         Ok(rows.bind(organization).bind(day).bind(offset).bind(limit).fetch_all(&self.pool).await?)
     }

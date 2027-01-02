@@ -30,12 +30,19 @@ interface Metric {
   name: string;
   targetingKey: string;
   value: number;
+  /** The custom fields of the event. Edges from before ignore them. */
+  fields?: Record<string, unknown>;
 }
 
 const MAX_BATCH = 1000;
 const MAX_QUEUE = 10_000;
 const MAX_VALUE = 1e15;
 const MAX_CONTEXT = 8_192;
+// The limits of custom fields, the same as those of the edge.
+const MAX_FIELDS = 20;
+const MAX_FIELD_NAME = 100;
+const MAX_FIELD_DEPTH = 5;
+const MAX_FIELD_BYTES = 2_048;
 // The edge refuses 256 KiB, and a browser sends at most 64 KiB with keepalive.
 const MAX_REQUEST = 200_000;
 // The edge checks each of them, and a request has a limit for that.
@@ -87,6 +94,34 @@ function readable(context: Readonly<Record<string, unknown>>): Record<string, un
   }
 }
 
+/** Whether the edge can read the text. The databases know no NUL, and JSON no half of a pair. */
+const writable = (text: string) => !text.includes('\0') && !/\p{Surrogate}/u.test(text);
+
+function within(value: unknown, depth: number): boolean {
+  if (typeof value === 'string') return writable(value);
+  if (typeof value !== 'object' || value === null) return true;
+  if (depth > MAX_FIELD_DEPTH) return false;
+  const list = Array.isArray(value);
+  return Object.entries(value).every(
+    ([name, item]) => (list || (writable(name) && utf8.encode(name).length <= MAX_FIELD_NAME)) && within(item, depth + 1),
+  );
+}
+
+/** A copy of the custom fields as they are sent, nothing without any, or `null` beyond the limits. */
+function custom(fields: Readonly<Record<string, unknown>>): Record<string, unknown> | null | undefined {
+  try {
+    const text = JSON.stringify(fields);
+    const copy = JSON.parse(text) as Record<string, unknown>;
+    // Fields are an object.
+    if (typeof copy !== 'object' || copy === null || Array.isArray(copy)) return null;
+    const count = Object.keys(copy).length;
+    if (count === 0) return undefined;
+    return count <= MAX_FIELDS && utf8.encode(text).length <= MAX_FIELD_BYTES && within(copy, 1) ? copy : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Collects experiment data in the background. Errors never reach the
  * application; undelivered events are kept up to a limit.
@@ -99,6 +134,8 @@ export class FeatureEvents {
   private queuedContexts = 0;
   /** Evaluations whose context was too large or unreadable, so that no exposure was sent. */
   dropped = 0;
+  /** Tracked events that were sent without their custom fields, because those were beyond the limits. */
+  droppedFields = 0;
   private readonly tracked = new WeakSet<object>();
   /** Deliveries one after the other: a metric must not overtake the exposure before it. */
   private pending: Promise<void> = Promise.resolve();
@@ -153,11 +190,21 @@ export class FeatureEvents {
     },
   };
 
-  /** Records something that an experiment measures, such as a purchase. */
-  track(name: string, targetingKey: string, value = 1): void {
+  /**
+   * Records something that an experiment measures, such as a purchase.
+   *
+   * `fields` are kept with the event and can hold personal data: send only what may be
+   * stored. At most 20 of them, names of at most 100 bytes, 5 levels deep and 2048 bytes
+   * as JSON; otherwise the event is sent without them and `droppedFields` counts it.
+   */
+  track(name: string, targetingKey: string, value = 1, fields?: Readonly<Record<string, unknown>>): void {
     // The edge refuses a whole batch for one unreadable event.
     if (typeof targetingKey !== 'string' || !name || name.includes('\0') || utf8.encode(name).length > 100 || !Number.isFinite(value) || Math.abs(value) > MAX_VALUE) return;
-    this.push(this.metrics, stamp({ name, targetingKey, value }));
+    const metric: Metric = { name, targetingKey, value };
+    const copy = fields && custom(fields);
+    if (copy === null) this.droppedFields++;
+    else if (copy) metric.fields = copy;
+    this.push(this.metrics, stamp(metric));
   }
 
   /**
@@ -173,7 +220,8 @@ export class FeatureEvents {
     return Object.assign(provider, {
       track: (name: string, context: EvaluationContext, details?: TrackingEventDetails) => {
         original?.(name, context, details);
-        if (context.targetingKey) this.track(name, context.targetingKey, details?.value);
+        const { value, ...fields } = details ?? {};
+        if (context.targetingKey) this.track(name, context.targetingKey, value, fields);
       },
     });
   }

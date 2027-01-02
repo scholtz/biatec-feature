@@ -3,6 +3,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
+use biatec_proto::fields;
 use biatec_proto::sync::{
     EvaluationCount, Exposure, MetricEvent, ReportEventsRequest, RequestCount,
 };
@@ -199,6 +200,8 @@ fn metrics_to_store(
         unit: m.unit,
         value: m.value,
         at: m.timestamp_ms,
+        // Checked again, because an edge may be faulty: the event counts without them.
+        fields: Some(m.fields_json).filter(|json| !json.is_empty() && fields::valid(json)),
     };
     events.into_iter().map(metric).collect()
 }
@@ -364,7 +367,8 @@ mod tests {
 
     fn metric(project: &str, name: &str, timestamp_ms: i64) -> MetricEvent {
         let (project, name) = (project.into(), name.into());
-        MetricEvent { project, name, unit: "u".into(), value: 1.0, timestamp_ms }
+        let (unit, fields_json) = ("u".into(), String::new());
+        MetricEvent { project, name, unit, value: 1.0, timestamp_ms, fields_json }
     }
 
     fn evaluation(project: &str, count: u64) -> EvaluationCount {
@@ -445,6 +449,25 @@ mod tests {
         assert_eq!(stored.metrics.iter().map(|m| m.at).collect::<Vec<_>>(), [2]);
         assert_eq!(stored.today["acme.web"], EVENTS_PER_DAY);
     }
+
+    #[tokio::test]
+    async fn custom_fields_are_kept_within_the_limits() {
+        let with =
+            |fields: &str| MetricEvent { fields_json: fields.into(), ..metric("shop", "buy", 1) };
+        let long = format!("{{\"a\":\"{}\"}}", "x".repeat(fields::MAX_BYTES));
+        let metrics = vec![with("{\"a\":1}"), with(""), with(&long), with("no JSON"), with("[1]")];
+        let running = [RunningExperiment {
+            id: EXPERIMENT,
+            project: "shop".into(),
+            variants: vec![],
+            events: vec!["buy".into()],
+        }];
+        let mut room = Room::new(BTreeMap::new());
+        let stored = metrics_to_store(&running, metrics, &mut room);
+        let fields: Vec<_> = stored.iter().map(|m| m.fields.as_deref()).collect();
+        assert_eq!(fields, [Some("{\"a\":1}"), None, None, None, None]);
+    }
+
     #[tokio::test]
     async fn what_a_database_cannot_store_is_left_out() {
         let long = "x".repeat(MAX_UNIT + 1);

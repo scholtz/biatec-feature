@@ -141,7 +141,9 @@ fn names(table: Table, rows: &[Value]) -> Vec<String> {
     let mut seen = HashMap::<String, u32>::new();
     rows.iter()
         .map(|row| {
-            let about: Vec<&Value> = fields.iter().map(|field| &row[*field]).collect();
+            let mut about: Vec<&Value> = fields.iter().map(|field| &row[*field]).collect();
+            // Only when there are some, so that other rows keep their names.
+            about.extend(row.get("fields"));
             let about = json!(about).to_string();
             let number = seen.entry(about.clone()).or_default();
             *number += 1;
@@ -221,7 +223,9 @@ impl Warehouse for BigQuery {
             .collect();
         let bearer = self.token().await?;
         let request = self.client.post(self.table(table, &["insertAll"])?).bearer_auth(bearer);
-        let answer = request.json(&json!({ "rows": rows })).send().await;
+        // A table that was created without an optional column keeps working.
+        let body = json!({ "rows": rows, "ignoreUnknownValues": true });
+        let answer = request.json(&body).send().await;
         let answer = accepted(answer.map_err(|_| WarehouseError::Unreachable)?)?;
         // Refused rows are told with the status of success.
         let told: Value = serde_json::from_slice(&start_of(answer, ANSWER).await?)
