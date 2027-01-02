@@ -27,14 +27,14 @@ Names follow the conventions of the language. Durations are in milliseconds here
 | `url` | none | Base address of the HTTP port of the edge, usually `http://…:8080`, for exposure and tracking. Without it nothing is sent, and the provider logs that once when something would have been sent |
 | `flushInterval` | 5000 | Between deliveries of events |
 | `closeTimeout` | 5000 | Longest wait for the last events on shutdown |
-| `connectTimeout` | 2000 | Longest wait of `initialize` for the edge before the saved copy is used, or the start fails |
+| `connectTimeout` | 2000 | How long `initialize` waits for the edge before it turns to the saved copy, or fails. Reading the copy comes on top (see 4) |
 | `backoff`, `maxBackoff` | 500, 30000 | Pause between connection attempts |
 | `copy` | off | Saved copy: one of `directory` or `redis`, with `maxAge` (none) and `refresh` (see 6) |
-| `cache` | off | Evaluation cache, with `max` (1000) entries (see 7) |
+| `cache` | off | Evaluation cache, with `max` (1000) entries, a whole number of 0 or more; anything else is refused (see 7) |
 | `domainScoped` | off | Declares the provider domain-scoped; the domain becomes part of the identity of the saved copy |
 | `logger` | none | Where the provider logs; nothing is logged without one, or the logging of the platform at its usual levels |
 
-The key is trimmed of white space everywhere it is used: the header, the identity and the signature of the saved copy (a key read from a file often ends with a line break).
+The key is trimmed everywhere it is used: the header, the identity and the signature of the saved copy (a key read from a file often ends with a line break). *Trimmed* means that these characters, and no others, are removed from both ends, as ECMAScript `String.prototype.trim` does: U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. The trim functions of other languages differ (U+0085 and U+FEFF above all).
 
 ## 3. Sync protocol
 
@@ -94,7 +94,11 @@ While running:
 
 Error events have a message and an error code. `FATAL` is terminal.
 
-Shutdown stops the stream, delivers what is left of the events (up to `closeTimeout`), waits for a write of the copy, closes what the provider opened, and leaves the provider as new: it can be initialized again. It is idempotent.
+**The time of `initialize`.** `connectTimeout` is not its longest duration when the copy is slow. The copy is read at once when the connection fails, otherwise at `connectTimeout`. A read that was begun early and gave nothing is tried once more at `connectTimeout`. So `initialize` takes at most `connectTimeout` plus two reads. A read from Redis is limited by `timeout` for the connection and for each command: up to twice `timeout`, three times when a deletion that failed has to be done first. A directory has no time limit of its own.
+
+**`initialize` during shutdown.** The SDK does not wait for a provider that it replaces, and may initialize it again at once. A shutdown therefore resets the provider before it waits for anything, and an `initialize` that is called while it is under way starts a new run from nothing, which shares no state and no connection with the run that is closing. The writes of the closing run, and a deletion of the copy, are done before the new run writes or reads it. The closing run emits nothing on behalf of the new one, and its timers and answers do not touch it.
+
+Shutdown stops the stream, delivers what is left of the events and waits for the writes of the copy (both together at most `closeTimeout`; writes that are still under way go on), closes what the provider opened once they are done, and leaves the provider as new: it can be initialized again. It is idempotent.
 
 ## 5. Evaluation
 
@@ -124,11 +128,13 @@ A port MUST give the value, variant and reason of every case in [reasons-vectors
 
 ### Error codes
 
+A provider answers these itself also when it is called without the SDK, such as by a multi-provider.
+
 | Code | When |
 |---|---|
-| `PROVIDER_NOT_READY` | Evaluation before the provider is ready, where the SDK does not answer it itself |
-| `PROVIDER_FATAL` | The provider is fatal, where the SDK does not answer it itself |
-| `FLAG_NOT_FOUND` | No such flag, also when no flags are loaded |
+| `PROVIDER_NOT_READY` | No `initialize` yet, one under way, or after a shutdown |
+| `PROVIDER_FATAL` | The provider is fatal |
+| `FLAG_NOT_FOUND` | No such flag, also in the state `ERROR` with no flags loaded |
 | `TYPE_MISMATCH` | The value is not of the type asked for |
 | `PARSE_ERROR` | The targeting of the flag cannot be read |
 | `GENERAL` | Anything else, such as a variant that the flag does not have |
@@ -145,11 +151,13 @@ The metadata of the flag set and of the flag, as the flagd library gives it: val
 
 Opt-in. It is used **only** when the edge is unreachable at the start, never after a refusal. It holds the flags and `sync_context`, never the key.
 
-**When it is written:** after each snapshot that differs from the one written; after the first snapshot that follows a start from the copy or an outage; and every `refresh` while ready (default: the smaller of 5 minutes and `maxAge / 4`, at least 1 s). Writes run one after another. A refusal deletes it, after the writes that are under way.
+**When it is written:** after each snapshot that differs from the one written (snapshots that arrive while a write is under way replace one another: only the latest waits); after the first snapshot that follows a start from the copy or an outage; and every `refresh` while ready (default: the smaller of 5 minutes and `maxAge / 4`, at least 1 s). Writes run one after another. A refusal deletes it, after the writes that are under way.
 
 **Age:** `savedAt` is when it was written, in milliseconds since 1970. With `maxAge`, a copy older than that, or more than 60 s in the future, is not used.
 
-**Identity:** `id` is the SHA-256, in hex, of the compact JSON text (no spaces, nothing escaped that JSON does not require) of `[address, project or "", sha256hex(trimmed key)]`, with the domain as a fourth item when domain-scoped. A copy with another `id` is not used.
+**Identity:** `id` is the SHA-256, in hex, of the compact JSON text (no spaces, see below) of `[address, project or "", sha256hex(trimmed key)]`, with the domain as a fourth item when domain-scoped. A copy with another `id` is not used.
+
+*Compact JSON* is what ECMAScript `JSON.stringify` writes: no spaces; only `"`, `\` and the characters below U+0020 are escaped (`\b`, `\t`, `\n`, `\f`, `\r`, the others as `\u00xx` with lower case), and lone surrogates as `\udxxx`. `/`, `<`, `>`, `&`, U+2028, U+2029 and other non-ASCII characters are written as they are; several JSON libraries escape some of them by default. Every hash and `mac` is over the UTF-8 bytes of the text.
 
 Anything that is not as described counts as no copy. Reading never fails the application; a failed write is logged and tried again at the next one.
 
@@ -186,12 +194,23 @@ Address `edge.example.com:8013`, project `shop`, key `server-key` (a line break 
 
 The order of the members of `body` is not significant to a reader, because the `mac` is over the string as stored.
 
+A second one, with other characters and a domain. Project `shop`, domain `ž obchod <&>`, key `server-<&>-key` given as a tab, a space, the key, U+00A0 and a line break; flags `{"flags":{},"metadata":{"owner":"Žofia <&> /"}}`, context `{"city":"Košice"}`, the same address and `savedAt`:
+
+- `id`: `f4598100075c62b2e75f1c00d17dc46ffa32c901b3cc505eb2ae6d740a76b5fd`
+- File: `f4598100075c62b2e75f1c00.json`
+- Redis `body`: `{"id":"f4598100075c62b2e75f1c00d17dc46ffa32c901b3cc505eb2ae6d740a76b5fd","flags":"{\"flags\":{},\"metadata\":{\"owner\":\"Žofia <&> /\"}}","context":{"city":"Košice"},"savedAt":1798900000000}`
+- Redis `mac`: `aIyvz9kWEYf5RNOjbKWMpvy0Vtt3tPM5WbCnuYk3eII=`
+
 ## 7. Evaluation cache
 
 Opt-in, in memory, bounded: at most `max` entries, the least recently used is dropped.
 
-- **Key:** the type asked for, the flag key, and a canonical text of the whole merged context (map keys sorted). A context that cannot be written faithfully (functions, instances of classes, numbers that are not finite, circles) or whose text is longer than 4096 characters is not cached.
-- **Not cached:** errors; answers without a variant, and `DISABLED` answers (they hold the default of the caller); flags whose targeting reads `$flagd.timestamp` or the whole of `$flagd`, reads a name that is computed, or uses an operator the provider does not know as depending on its arguments only. References are followed.
+- **Key:** the type asked for, the flag key, and a canonical text of the whole merged context (map keys sorted). Not cached: a context that cannot be written faithfully (functions, instances of classes, numbers that are not finite, circles), one whose canonical text, with its names, brackets and escapes, is longer than 4096 characters, and one with maps or lists nested more than 32 deep, the context itself counted. The walk stops as soon as the limit is passed.
+- **Not cached either:** errors; answers without a variant, and `DISABLED` answers (they hold the default of the caller); flags whose targeting may depend on the time.
+- **Which targeting may depend on the time:** walk the targeting, every item of a list and every member (operator and argument) of an object, and follow `{"$ref": "name"}` into `$evaluators` (a circle, or a name that is not there, adds nothing). It may depend on the time when it holds
+  - an operator that is none of `var`, `missing`, `missing_some`, `if`, `==`, `===`, `!=`, `!==`, `!`, `!!`, `or`, `and`, `>`, `>=`, `<`, `<=`, `max`, `min`, `+`, `-`, `*`, `/`, `%`, `map`, `filter`, `reduce`, `all`, `none`, `some`, `merge`, `in`, `cat`, `substr`, `log`, `starts_with`, `ends_with`, `sem_ver`, `fractional`, `resolve` (every other member name of an object counts as an operator), or
+  - a `var` whose name (the argument, or its first item when it is a list) is not a number and not a literal non-empty string: `{"var": ""}`, an empty list, `null` or a computed name read or may read everything, also the time; or
+  - a `var` whose name begins with `$flagd` and is not exactly `$flagd.flagKey`.
 - **Answer:** the same value (a copy), variant and metadata, with reason `CACHED`.
 - **Emptied** whenever flags are loaded or dropped, from the edge or from a copy, and on shutdown.
 

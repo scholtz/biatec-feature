@@ -39,6 +39,10 @@ function guard(api: Inner): void {
 export function createOpenFeature(): typeof OpenFeature {
   const Api = OpenFeatureAPI as unknown as new () => typeof OpenFeature;
   const api = new Api();
+  const inner = api as unknown as Partial<Inner>;
+  if (typeof inner.setAwaitableProvider !== 'function' || !Array.isArray(inner.allProviders)) {
+    throw new Error('createOpenFeature does not support this version of @openfeature/server-sdk');
+  }
   guard(OpenFeature as unknown as Inner);
   guard(api as unknown as Inner);
   return api;

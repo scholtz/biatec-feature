@@ -27,13 +27,19 @@ function canonical(value: unknown, room: { left: number }, depth: number): strin
     if (!array && prototype !== Object.prototype && prototype !== null) return undefined;
     const names = array ? undefined : Object.keys(value).sort();
     const length = names ? names.length : (value as unknown[]).length;
+    // The brackets and the commas, also of what is empty.
+    room.left -= 2 + length;
+    if (room.left < 0) return undefined;
     const parts: string[] = [];
     for (let i = 0; i < length; i++) {
       const name = names?.[i];
+      if (name !== undefined) {
+        room.left -= name.length + 3;
+        if (room.left < 0) return undefined;
+      }
       const part = canonical((value as Record<string, unknown>)[name ?? i], room, depth + 1);
       if (part === undefined) return undefined;
       parts.push(name === undefined ? part : `${JSON.stringify(name)}:${part}`);
-      if (room.left < 0) return undefined;
     }
     return array ? `[${parts.join(',')}]` : `{${parts.join(',')}}`;
   }
@@ -51,13 +57,16 @@ export class EvaluationCache {
 
   constructor(options: EvaluationCacheOptions) {
     this.max = options.max ?? DEFAULT_MAX;
+    // Anything else, such as NaN from a setting that is not a number, would leave the cache without a bound.
+    if (!Number.isInteger(this.max) || this.max < 0) throw new Error('cache.max must be a whole number of 0 or more');
   }
 
   /** What an evaluation is kept under, or nothing if it cannot be kept. */
   key(type: FlagValueType, flagKey: string, context: EvaluationContext): string | undefined {
     try {
       const text = canonical(context, { left: MAX_KEY }, 0);
-      return text === undefined ? undefined : JSON.stringify([type, flagKey, text]);
+      // Escaped characters make the text longer than what was counted on the way.
+      return text === undefined || text.length > MAX_KEY ? undefined : JSON.stringify([type, flagKey, text]);
     } catch {
       // A getter that throws, for example.
       return undefined;

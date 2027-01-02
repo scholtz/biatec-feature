@@ -253,3 +253,81 @@ test('with a real Redis: a provider starts from what another one saved', real, a
   assert.deepEqual(await client.keys(`${prefix}*`), []);
   await client.close();
 });
+
+test('a Redis that hangs: queued snapshots are one write, and closing ends in time', async () => {
+  const client = new Fake();
+  let writes = 0;
+  client.set = async () => { writes++; await new Promise(() => {}); };
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider({ address: 'edge:8013', key: 'k', closeTimeout: 200, copy: { redis: { client, timeout: 500 } } }, { source });
+  const a = await start(provider);
+  source.snapshot(flags());
+  await a.ready;
+  for (let i = 0; i < 40; i++) source.snapshot(flags({ description: String(i) }));
+  const begun = Date.now();
+  await provider.onClose();
+  assert.ok(Date.now() - begun < 450, `${Date.now() - begun} ms`);
+  // The one under way and the latest one.
+  await until(() => writes === 2, 2000);
+});
+
+test('the copy is read once more when the time is up, if the early read found nothing', async () => {
+  const client = new Fake();
+  await saveCopy(client);
+  let reads = 0;
+  const get = client.get.bind(client);
+  client.get = async (key) => (reads++ === 0 ? null : get(key));
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider({ address: 'edge:8013', key: 'k', connectTimeout: 60, copy: { redis: { client } } }, { source });
+  const b = await start(provider);
+  source.unreachable();
+  await b.ready;
+  await tick();
+  assert.equal(b.client.providerStatus, ProviderStatus.STALE);
+  assert.equal(reads, 2);
+  await provider.onClose();
+});
+
+/** Saves a copy into the client, as a run of the provider before would have. */
+async function saveCopy(client) {
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider({ address: 'edge:8013', key: 'k', copy: { redis: { client } } }, { source });
+  const started = provider.initialize();
+  source.snapshot(flags());
+  await started;
+  await provider.onClose();
+}
+
+test('a run waits for the writes of the run before, also its deletion of the copy', async () => {
+  const client = new Fake();
+  await saveCopy(client);
+  const del = client.del.bind(client);
+  client.del = async (key) => { await new Promise((resolve) => setTimeout(resolve, 100)); await del(key); };
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider({ address: 'edge:8013', key: 'k', connectTimeout: 500, closeTimeout: 10, copy: { redis: { client } } }, { source });
+  const first = provider.initialize().catch(() => undefined);
+  source.refused();
+  await first;
+  await provider.onClose();
+  const second = provider.initialize().catch((error) => error.message);
+  source.unreachable();
+  assert.match(await second, /no usable copy/);
+  await provider.onClose();
+});
+
+const SECOND_ID = "f4598100075c62b2e75f1c00d17dc46ffa32c901b3cc505eb2ae6d740a76b5fd";
+const SECOND_VALUE = "{\"version\":1,\"body\":\"{\\\"id\\\":\\\"f4598100075c62b2e75f1c00d17dc46ffa32c901b3cc505eb2ae6d740a76b5fd\\\",\\\"flags\\\":\\\"{\\\\\\\"flags\\\\\\\":{},\\\\\\\"metadata\\\\\\\":{\\\\\\\"owner\\\\\\\":\\\\\\\"Žofia <&> /\\\\\\\"}}\\\",\\\"context\\\":{\\\"city\\\":\\\"Košice\\\"},\\\"savedAt\\\":1798900000000}\",\"mac\":\"aIyvz9kWEYf5RNOjbKWMpvy0Vtt3tPM5WbCnuYk3eII=\"}";
+
+test('the second golden vector: other characters, and a domain', async () => {
+  const client = new Fake();
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider(
+    { address: 'edge.example.com:8013', project: 'shop', key: '\t server-<&>-key\u00a0\r\n', domainScoped: true, copy: { redis: { client } } },
+    { source, now: () => 1798900000000 },
+  );
+  const started = provider.initialize({}, 'ž obchod <&>');
+  source.snapshot('{"flags":{},"metadata":{"owner":"Žofia <&> /"}}', { city: 'Košice' });
+  await started;
+  await provider.onClose();
+  assert.deepEqual([...client.data], [[`biatec:feature:copy:${SECOND_ID}`, SECOND_VALUE]]);
+});

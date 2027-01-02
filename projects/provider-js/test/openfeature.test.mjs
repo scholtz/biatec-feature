@@ -378,3 +378,83 @@ test('4.2.2.2 and 4.2.2.3: freezeMetadata makes what hooks see immutable', async
   const plain = {};
   assert.equal(freezeMetadata(plain), plain);
 });
+
+test('a provider that is replaced and set again while it closes waits for flags of its own', async () => {
+  const source = new FakeSource();
+  let closing;
+  const slow = new Promise((resolve) => { closing = resolve; });
+  const collector = () => ({ hook: {}, track() {}, close: () => slow });
+  const provider = make(source, { connectTimeout: 5000 }, { collector });
+  const first = OpenFeature.setProviderAndWait('again', provider);
+  source.snapshot(flags());
+  await first;
+  OpenFeature.setProvider('again', other());
+  let done = false;
+  const second = OpenFeature.setProviderAndWait('again', provider).then(() => { done = true; });
+  closing();
+  await tick();
+  await tick();
+  const client = OpenFeature.getClient('again');
+  assert.equal(done, false);
+  assert.equal(client.providerStatus, ProviderStatus.NOT_READY);
+  source.snapshot(flags());
+  await second;
+  assert.equal(client.providerStatus, ProviderStatus.READY);
+  assert.equal(await client.getStringValue('text', 'code'), 'hello');
+});
+
+test('closed and started again at once: the run before does not touch the new one', async () => {
+  const source = new FakeSource();
+  const provider = make(source, { connectTimeout: 30 });
+  const first = provider.initialize().catch((error) => error.message);
+  const closed = provider.onClose();
+  const second = provider.initialize().catch((error) => error.message);
+  await closed;
+  assert.match(await first, /closed/);
+  // The timer of the new run still runs.
+  assert.match(await second, /cannot be reached/);
+  await provider.onClose();
+  // A run that was resolved and closed before its start returned reports nothing.
+  const seen = watch(provider);
+  const third = provider.initialize();
+  source.snapshot(flags());
+  const closing = provider.onClose();
+  await Promise.all([third, closing]);
+  assert.deepEqual(seen, []);
+});
+
+test('evaluating without the SDK says when the provider is not ready or fatal', async () => {
+  const source = new FakeSource();
+  const provider = make(source);
+  const ask = () => provider.resolveStringEvaluation('text', 'code', {}, console);
+  assert.deepEqual([(await ask()).errorCode, (await ask()).value], ['PROVIDER_NOT_READY', 'code']);
+  const started = provider.initialize().catch(() => undefined);
+  source.listener.failure({ refused: true, fatal: true, message: 'broken' });
+  await started;
+  assert.equal((await ask()).errorCode, 'PROVIDER_FATAL');
+  await provider.onClose();
+});
+
+test('the limit of the cache key counts names, brackets and escapes', () => {
+  const cache = new EvaluationCache({});
+  const key = (context) => cache.key('string', 'k', context);
+  assert.notEqual(key({ a: [{}, {}] }), undefined);
+  assert.equal(key({ many: Array.from({ length: 2000 }, () => ({})) }), undefined);
+  assert.equal(key(Object.fromEntries([['n'.repeat(5000), 1]])), undefined);
+  assert.equal(key({ quotes: '"'.repeat(3000) }), undefined);
+  assert.equal(key(Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`p${i}`, 1]))), undefined);
+  for (const max of [Number.NaN, -1, 1.5, Infinity, '10']) assert.throws(() => new EvaluationCache({ max }), /cache.max/);
+});
+
+test('the helpers say when the SDK is not what they expect, and change nothing', async () => {
+  let cleared = 0;
+  await assert.rejects(shutdown({ clearProviders: async () => { cleared++; } }), /does not support/);
+  assert.equal(cleared, 0);
+  const prototype = sdk.OpenFeatureAPI.prototype;
+  Object.defineProperty(prototype, 'setAwaitableProvider', { configurable: true, value: undefined });
+  try {
+    assert.throws(() => createOpenFeature(), /does not support/);
+  } finally {
+    delete prototype.setAwaitableProvider;
+  }
+});

@@ -15,19 +15,23 @@ interface Inner {
  */
 export async function shutdown(api: typeof OpenFeature | OpenFeatureAPI = OpenFeature): Promise<void> {
   const inner = api as unknown as Inner;
+  // Rather than reset less without saying so.
+  if (!(inner._clientEventHandlers instanceof Map) || !(inner._clientEvents instanceof Map)) {
+    throw new Error('shutdown() does not support this version of @openfeature/server-sdk');
+  }
   // The listeners that the SDK put on the providers stay there otherwise, and handlers would run twice
   // when a provider is registered again.
-  for (const [domain, listeners] of inner._clientEventHandlers ?? []) {
+  for (const [domain, listeners] of inner._clientEventHandlers) {
     const { events } = api.getProvider(domain);
     for (const [type, listener] of listeners) events?.removeHandler(type, listener);
   }
-  inner._clientEventHandlers?.clear();
+  inner._clientEventHandlers.clear();
   await api.clearProviders();
   api.clearHooks();
   api.clearHandlers();
   // Handlers of clients.
-  for (const emitter of inner._clientEvents?.values() ?? []) emitter.removeAllHandlers();
-  inner._clientEvents?.clear();
+  for (const emitter of inner._clientEvents.values()) emitter.removeAllHandlers();
+  inner._clientEvents.clear();
   api.setContext({});
   api.setTransactionContextPropagator(NOOP_TRANSACTION_CONTEXT_PROPAGATOR);
 }

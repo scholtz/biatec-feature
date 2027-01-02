@@ -20,6 +20,7 @@ import { EvaluationCache, type EvaluationCacheOptions } from './cache.js';
 import { type CopyStore, DiskCopy, type Saved } from './copy.js';
 import { RedisCopy, type RedisCopyOptions } from './redis.js';
 import { Flags } from './flags.js';
+import { CopyWriter } from './writer.js';
 import { type FlagSource, type Failure, GrpcSource, type GrpcSourceOptions, type Snapshot } from './source.js';
 
 export interface BiatecFeatureOptions extends GrpcSourceOptions {
@@ -196,7 +197,7 @@ export class BiatecFeatureProvider implements Provider {
   private refresher?: ReturnType<typeof setInterval>;
   private connectTimer?: ReturnType<typeof setTimeout>;
   private lastSaved = '';
-  private saving: Promise<unknown> = Promise.resolve();
+  private writer?: CopyWriter;
 
   constructor(private readonly options: BiatecFeatureOptions, parts: Parts = {}) {
     this.logger = options.logger ?? silent;
@@ -205,7 +206,7 @@ export class BiatecFeatureProvider implements Provider {
     this.testStore = parts.store;
     const { copy, cache } = options;
     if (copy && Boolean(copy.directory) === Boolean(copy.redis)) throw new Error('copy needs either directory or redis');
-    this.store = this.createStore();
+    this.openStore();
     if (cache) this.cache = new EvaluationCache(cache === true ? {} : cache);
     this.flags = new Flags(this.logger);
     const { url, key, flushInterval } = options;
@@ -225,6 +226,15 @@ export class BiatecFeatureProvider implements Provider {
 
   get domainScoped(): boolean {
     return this.options.domainScoped === true;
+  }
+
+  /** A store and its writer for a run. The writes of the run before, if any, come first. */
+  private openStore(): void {
+    this.store = this.createStore();
+    this.writer = this.store && new CopyWriter(this.store, (error) => {
+      this.lastSaved = '';
+      this.logger.warn(`Biatec Feature: the copy of the flags was not saved: ${error.message}`);
+    }, this.writer?.idle());
   }
 
   private createStore(): CopyStore | undefined {
@@ -256,14 +266,17 @@ export class BiatecFeatureProvider implements Provider {
 
   async initialize(_context?: EvaluationContext, domain?: string): Promise<void> {
     if (this.abort) return this.first.promise;
-    this.abort = new AbortController();
-    this.domain = this.domainScoped ? domain : undefined;
-    if (this.domain !== this.storeDomain) {
-      this.storeDomain = this.domain;
-      this.store = this.createStore();
+    const run = new AbortController();
+    this.abort = run;
+    const scope = this.domainScoped ? domain : undefined;
+    if (scope !== this.storeDomain) {
+      this.storeDomain = scope;
+      this.openStore();
     }
     this.collector ??= this.createCollector?.();
-    this.connectTimer = setTimeout(() => void this.giveUp(), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
+    // Kept here as well: the run may be closed and another one started before this one is over.
+    const connectTimer = setTimeout(() => void this.giveUp(run), this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT);
+    this.connectTimer = connectTimer;
     if (this.store) {
       // Often enough for the age of a copy to mean something.
       const { maxAge, refresh } = this.options.copy ?? {};
@@ -276,49 +289,41 @@ export class BiatecFeatureProvider implements Provider {
     try {
       try {
         this.source.watch(
-          { snapshot: (snapshot) => this.received(snapshot), failure: (failure) => this.failed(failure) },
-          this.abort.signal,
+          {
+            snapshot: (snapshot) => { if (this.abort === run) this.received(snapshot); },
+            failure: (failure) => { if (this.abort === run) this.failed(failure); },
+          },
+          run.signal,
         );
       } catch (error) {
         // A source that cannot even start leaves nothing running.
         await this.onClose();
         throw error;
       }
-      await (this.first === first ? first.promise : this.first.promise);
+      await first.promise;
     } catch (error) {
       // Specification 2.8.3: said by the provider, before the start fails.
       const { message, code } = error as Error & { code?: ErrorCode };
       this.events.emit(ProviderEvents.Error, { message, errorCode: code ?? ErrorCode.GENERAL });
       throw error;
     } finally {
-      clearTimeout(this.connectTimer);
+      clearTimeout(connectTimer);
     }
     // Specification 2.8.2: said by the provider, before the start returns. A start from a copy is reported
-    // as stale right after.
-    this.events.emit(ProviderEvents.Ready, {});
+    // as stale right after. Not for a run that has been closed meanwhile.
+    if (this.abort === run) this.events.emit(ProviderEvents.Ready, {});
   }
 
   async onClose(): Promise<void> {
-    this.abort?.abort();
+    // Everything of this run is taken and reset before the first `await`: the SDK does not wait for a
+    // provider that it replaces, and may initialize it again while it is still closing.
+    const { abort, collector, store, writer, first } = this;
     this.abort = undefined;
+    this.collector = undefined;
+    abort?.abort();
     clearInterval(this.refresher);
     clearTimeout(this.connectTimer);
-    // Somebody who still waits for the start is told.
-    this.first.reject(new GeneralError('the provider was closed'));
-    const { collector } = this;
-    this.collector = undefined;
-    // A server that does not answer must not keep the application from stopping.
-    const limit = this.options.closeTimeout ?? DEFAULT_CLOSE_TIMEOUT;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const delivered = collector ? Promise.race([
-      collector.close().catch(() => undefined),
-      new Promise<void>((resolve) => { timer = setTimeout(resolve, limit); }),
-    ]) : undefined;
-    await Promise.all([this.saving, delivered]);
-    clearTimeout(timer);
-    await this.store?.close?.();
     this.cache?.clear();
-    // A provider that is started again starts from nothing.
     this.flags = new Flags(this.logger);
     this.context = {};
     this.current = undefined;
@@ -326,27 +331,52 @@ export class BiatecFeatureProvider implements Provider {
     this.first = deferred();
     this.copyRead = undefined;
     this.lastSaved = '';
+    this.openStore();
+    // Somebody who still waits for the start is told.
+    first.reject(new GeneralError('the provider was closed'));
+
+    // The store is closed once its writes are done, also when nobody waits for that any more. The store
+    // of a test is the same for every run and is left open.
+    const saved = writer?.idle().then(() => (store === this.testStore ? undefined : store?.close?.()));
+    // A server or a store that does not answer must not keep the application from stopping.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all([saved, collector?.close().catch(() => undefined)]),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.closeTimeout ?? DEFAULT_CLOSE_TIMEOUT); }),
+    ]);
+    clearTimeout(timer);
   }
 
   resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
-    return this.resolve('boolean', flagKey, context, (merged) => this.flags.boolean(flagKey, defaultValue, merged, logger));
+    return this.resolve('boolean', flagKey, defaultValue, context, (merged) => this.flags.boolean(flagKey, defaultValue, merged, logger));
   }
 
   resolveStringEvaluation(flagKey: string, defaultValue: string, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<string>> {
-    return this.resolve('string', flagKey, context, (merged) => this.flags.string(flagKey, defaultValue, merged, logger));
+    return this.resolve('string', flagKey, defaultValue, context, (merged) => this.flags.string(flagKey, defaultValue, merged, logger));
   }
 
   resolveNumberEvaluation(flagKey: string, defaultValue: number, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<number>> {
-    return this.resolve('number', flagKey, context, (merged) => this.flags.number(flagKey, defaultValue, merged, logger));
+    return this.resolve('number', flagKey, defaultValue, context, (merged) => this.flags.number(flagKey, defaultValue, merged, logger));
   }
 
   resolveObjectEvaluation<T extends JsonValue>(flagKey: string, defaultValue: T, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<T>> {
-    return this.resolve('object', flagKey, context, (merged) => this.flags.object(flagKey, defaultValue, merged, logger));
+    return this.resolve('object', flagKey, defaultValue, context, (merged) => this.flags.object(flagKey, defaultValue, merged, logger));
   }
 
-  private resolve<T>(type: FlagValueType, flagKey: string, context: EvaluationContext, evaluate: (context: EvaluationContext) => ResolutionDetails<T>): Promise<ResolutionDetails<T>> {
+  private resolve<T>(type: FlagValueType, flagKey: string, defaultValue: T, context: EvaluationContext, evaluate: (context: EvaluationContext) => ResolutionDetails<T>): Promise<ResolutionDetails<T>> {
     // A promise that rejects when the evaluation throws, as the SDK expects of a provider.
     return new Promise((resolve) => {
+      // The SDK answers these itself; a caller such as a multi-provider may not.
+      if (this.phase === 'starting' || this.phase === 'fatal') {
+        const fatal = this.phase === 'fatal';
+        return resolve({
+          value: defaultValue,
+          reason: 'ERROR',
+          errorCode: fatal ? ErrorCode.PROVIDER_FATAL : ErrorCode.PROVIDER_NOT_READY,
+          errorMessage: fatal ? 'the settings of the provider cannot be used' : 'the provider is not initialized',
+          flagMetadata: {},
+        });
+      }
       const merged = withDates(context);
       const id = this.cache && this.flags.cacheable(flagKey) ? this.cache.key(type, flagKey, merged) : undefined;
       if (id === undefined) return resolve(evaluate(merged));
@@ -398,7 +428,7 @@ export class BiatecFeatureProvider implements Provider {
       this.context = {};
       this.current = undefined;
       this.lastSaved = '';
-      this.clear();
+      this.writer?.clear();
       if (before === 'starting') {
         const message = `the edge refuses this key: ${failure.message}`;
         this.first.reject(failure.fatal ? new ProviderFatalError(message) : new GeneralError(message));
@@ -414,14 +444,21 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   /** The start has waited long enough. */
-  private async giveUp(): Promise<void> {
+  private async giveUp(run: AbortController): Promise<void> {
+    // A read that began when the connection failed, and found nothing, is tried once more: the store
+    // may have been away for a moment.
+    const early = this.copyRead !== undefined;
     await this.useCopy();
-    if (this.phase !== 'starting' || !this.abort) return;
+    if (early && this.abort === run && this.phase === 'starting') {
+      this.copyRead = undefined;
+      await this.useCopy();
+    }
+    if (this.abort !== run || this.phase !== 'starting') return;
     this.phase = 'error';
     this.first.reject(new GeneralError(`the edge cannot be reached within ${this.options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT} ms${this.store ? ', and there is no usable copy of the flags' : ''}`));
   }
 
-  /** Starts from the saved flags, once; later calls wait for the same read. The edge may still answer, and then replaces them. */
+  /** Starts from the saved flags; calls while a read is under way wait for it. The edge may still answer, and then replaces them. */
   private useCopy(): Promise<void> {
     if (!this.store) return Promise.resolve();
     this.copyRead ??= this.startFromCopy(this.store);
@@ -429,8 +466,12 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   private async startFromCopy(store: CopyStore): Promise<void> {
+    const run = this.abort;
+    // After the writes of a run that closed: it may have had to delete the copy.
+    await this.writer?.idle();
+    if (this.abort !== run) return;
     const saved = await store.read();
-    if (this.phase !== 'starting' || !this.abort) return;
+    if (this.abort !== run || !run || this.phase !== 'starting') return;
     if (!saved) {
       this.logger.warn('Biatec Feature: there is no copy of the flags to start from');
       return;
@@ -450,7 +491,7 @@ export class BiatecFeatureProvider implements Provider {
     this.first.resolve();
     // After the start: the SDK would take the state for ready again. Not if the edge has answered by then.
     setImmediate(() => {
-      if (this.phase === 'stale' && this.abort) this.events.emit(ProviderEvents.Stale, { message: 'the flags are from a copy' });
+      if (this.phase === 'stale' && this.abort === run) this.events.emit(ProviderEvents.Stale, { message: 'the flags are from a copy' });
     });
   }
 
@@ -467,24 +508,11 @@ export class BiatecFeatureProvider implements Provider {
     return JSON.stringify([snapshot.flags, snapshot.context ?? null]);
   }
 
-  /** Deletes the copy after the writes that are on their way, so that none of them brings it back. */
-  private clear(): void {
-    const { store } = this;
-    if (store) this.saving = this.saving.then(() => store.clear());
-  }
-
   private save(snapshot: Snapshot, always = false): void {
-    if (!this.store) return;
+    if (!this.writer) return;
     const fingerprint = this.fingerprint(snapshot);
     if (fingerprint === this.lastSaved && !always) return;
     this.lastSaved = fingerprint;
-    const { store } = this;
-    // One after the other, so that an older snapshot does not replace a newer one.
-    this.saving = this.saving
-      .then(() => store.write(snapshot))
-      .catch((error: Error) => {
-        this.lastSaved = '';
-        this.logger.warn(`Biatec Feature: the copy of the flags was not saved: ${error.message}`);
-      });
+    this.writer.write(snapshot);
   }
 }

@@ -68,7 +68,7 @@ Delivery is at least once: when the edge does not answer in time, the batch is s
 
 ## Cache
 
-`cache: true` (or `{ max: 1000 }`) keeps results in memory and answers the same evaluation, same flag and same whole context, with the reason `CACHED` until the flags change. Off by default: an evaluation in the process is cheap, and the cache helps only where rules are expensive and contexts repeat. Flags that read the time, errors and answers with your default are not cached, and hooks run as always, so exposures are still reported. [Details](../../docs/PROVIDERS.md#7-evaluation-cache).
+`cache: true` (or `{ max: 1000 }`, a whole number) keeps results in memory and answers the same evaluation, same flag and same whole context, with the reason `CACHED` until the flags change. Off by default: an evaluation in the process is cheap, and the cache helps only where rules are expensive and contexts repeat. Flags that read the time, errors and answers with your default are not cached, and hooks run as always, so exposures are still reported. [Details](../../docs/PROVIDERS.md#7-evaluation-cache).
 
 ## Hooks and helpers
 
@@ -108,7 +108,7 @@ The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLI
 | `copy` | `{ directory, maxAge?, refresh? }` or `{ redis, maxAge?, refresh? }`, see above |
 | `cache` | `true` or `{ max }`, see above. Default off |
 | `domainScoped` | See above. Default off |
-| `connectTimeout` | Milliseconds that the start waits for the edge before it looks at the copy. Default 2000 |
+| `connectTimeout` | Milliseconds that the start waits for the edge before it looks at the copy. Default 2000. Reading a slow copy comes on top, [see](../../docs/PROVIDERS.md#4-states-events-and-start) |
 | `backoff`, `maxBackoff` | Pause between connection attempts, doubling. Default 500 and 30000 ms |
 | `logger` | An OpenFeature logger. Nothing is logged without one |
 
