@@ -20,11 +20,11 @@ if helm template test projects/helm/biatec-feature -f deploy/environments/stagin
   exit 1
 fi
 # Both in one release, with the edge connected to the control plane by itself.
-helm template test projects/helm/biatec-feature --set existingSecret=a,edge.enabled=true,edge.existingSecret=b |
-  grep -q 'value: "http://test-biatec-feature-control-plane:9090"'
+both=$(helm template test projects/helm/biatec-feature --set existingSecret=a,edge.enabled=true,edge.existingSecret=b)
+grep -q 'value: "http://test-biatec-feature-control-plane:9090"' <<< "$both"
 # Values of an earlier version, as --reuse-values gives them, keep the control plane.
-helm template test projects/helm/biatec-feature --set existingSecret=a,controlPlane.enabled=null,edge=null |
-  grep -q '^kind: Deployment$'
+reused=$(helm template test projects/helm/biatec-feature --set existingSecret=a,controlPlane.enabled=null,edge=null)
+grep -q '^kind: Deployment$' <<< "$reused"
 # Settings of an edge left at the top are not dropped silently.
 if helm template test projects/helm/biatec-feature -f deploy/environments/staging/biatec-feature-edge.yaml \
   --set ingress.enabled=true > /dev/null 2>&1; then

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh <stage> <repository on GitHub> <full commit>
 # Installs charts with the images that release.yml built from the commit, then runs smoke tests.
-# CHARTS: which releases, all by default. A release has the name of its chart, and one more edge
-# has the name of its environment at the end: an edge serves one environment. NAMESPACE: biatec-feature-<stage> by default.
+# CHARTS: which releases, all by default. The releases of edges, biatec-feature-edge*, are of the
+# chart biatec-feature. One more edge has the name of its environment at the end: an edge serves one environment. NAMESPACE: biatec-feature-<stage> by default.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$1 repository=$2 commit=$3

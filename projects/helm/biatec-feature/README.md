@@ -52,7 +52,7 @@ helm upgrade biatec-feature oci://ghcr.io/scholtz/biatec-feature/charts/biatec-f
   --reset-then-reuse-values --set edge.enabled=true --set edge.existingSecret=biatec-feature-edge
 ```
 
-Applications use `http://biatec-feature-edge.feature`. `--reset-then-reuse-values` needs Helm 3.14 or later; with an older one, give all your values again with `-f`.
+Applications use `http://biatec-feature-edge.feature`. The release must not share its namespace with an edge release named `biatec-feature-edge`: both would use that name. `--reset-then-reuse-values` needs Helm 3.14 or later; with an older one, give all your values again with `-f`.
 
 **In a release of its own**, for each further environment, namespace or cluster:
 
@@ -78,7 +78,7 @@ For an edge in another cluster, enable `syncIngress` on the control plane. The i
 helm upgrade biatec-feature oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature -n feature -f my-values.yaml
 ```
 
-Upgrade the control plane first, then the edges. Keep your settings in a file, and give it with `-f`. Put into it also what you added later with `--set`, such as `edge.enabled`: an upgrade with `-f` alone forgets it.
+Upgrade the control plane first, then the edges in releases of their own. An edge in the release of the control plane is upgraded with it, which works too. Keep your settings in a file, and give it with `-f`. Put into it also what you added later with `--set`, such as `edge.enabled`: an upgrade with `-f` alone forgets it.
 
 ### From the chart biatec-feature-edge
 
