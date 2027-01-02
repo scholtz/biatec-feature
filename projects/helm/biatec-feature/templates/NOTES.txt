@@ -1,4 +1,4 @@
-{{- if not (or include "controlPlane" . (.Values.edge).enabled) }}
+{{- if not (or (include "controlPlane" .) (.Values.edge).enabled) }}
 {{- fail "nothing to install: enable controlPlane, edge or both" }}
 {{- end }}
 {{- if include "controlPlane" . }}
