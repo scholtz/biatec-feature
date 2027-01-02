@@ -49,7 +49,8 @@ class _Writes(Deletions):
     def __init__(self) -> None:
         super().__init__()
         self._asked: dict[str, int] = {}
-        self._flights: dict[str, set[threading.Event]] = {}
+        # The writes under way, each with how often a deletion was asked for when it began.
+        self._flights: dict[str, dict[threading.Event, int]] = {}
         # A write failed, and nobody knows whether Redis has it, or will.
         self.uncertain: set[str] = set()
 
@@ -67,16 +68,26 @@ class _Writes(Deletions):
         with self._lock:
             return self._asked.get(name, 0)
 
-    def started(self, name: str) -> threading.Event:
+    def started(self, name: str) -> tuple[threading.Event, int]:
         flight = threading.Event()
         with self._lock:
-            self._flights.setdefault(name, set()).add(flight)
-        return flight
+            asked = self._asked.get(name, 0)
+            self._flights.setdefault(name, {})[flight] = asked
+        return flight, asked
 
     def ended(self, name: str, flight: threading.Event) -> None:
         with self._lock:
-            self._flights.get(name, set()).discard(flight)
+            self._flights.get(name, {}).pop(flight, None)
         flight.set()
+
+    def done(self, name: str, request: object | None) -> None:
+        # The note is kept while a write that began before a deletion was asked for is under way:
+        # Redis may have that write already, although its answer has not come.
+        with self._lock:
+            asked = self._asked.get(name, 0)
+            if any(before < asked for before in self._flights.get(name, {}).values()):
+                return
+        super().done(name, request)
 
     def wait(self, name: str, seconds: float) -> None:
         """Until the writes under way have returned, at most this long."""
@@ -201,19 +212,18 @@ class RedisCopyStore:
         px = math.ceil(max_age * 1000) if max_age and math.isfinite(max_age) and max_age > 0 else None
         writes = self._deletions
         replaced = writes.of(self.name)
-        asked = writes.asked(self.name)
-        flight = writes.started(self.name)
+        flight, asked = writes.started(self.name)
 
         # On the thread of the command, which goes on when nobody waits for it any more.
         def set_and_check(client: Any) -> None:
             try:
                 client.set(self.name, value, px=px)
             finally:
-                try:
-                    if writes.asked(self.name) != asked:
-                        self._delete_again(client)
-                finally:
-                    writes.ended(self.name, flight)
+                # A deletion was asked for since the write began: it may have brought the copy back.
+                wanted = writes.want(self.name) if writes.asked(self.name) != asked else None
+                writes.ended(self.name, flight)
+                if wanted is not None:
+                    self._delete_again(client, wanted)
 
         try:
             self._command(set_and_check)
@@ -222,9 +232,7 @@ class RedisCopyStore:
             raise
         writes.done(self.name, replaced)
 
-    def _delete_again(self, client: Any) -> None:
-        """A write has returned after a deletion was asked for: it may have brought the copy back."""
-        wanted = self._deletions.want(self.name)
+    def _delete_again(self, client: Any, wanted: object) -> None:
         try:
             client.delete(self.name)
             self._deletions.done(self.name, wanted)

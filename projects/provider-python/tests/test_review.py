@@ -355,6 +355,10 @@ class LateRedis:
     def __init__(self):
         self.data: dict = {}
         self.gate = threading.Event()
+        # The answer to SET, after it was stored.
+        self.answer = threading.Event()
+        self.answer.set()
+        self.log: list = []
         self.fail_deletes = False
         self.deletes = 0
 
@@ -364,8 +368,11 @@ class LateRedis:
     def set(self, name, value, px=None):
         self.gate.wait(5)
         self.data[name] = value
+        self.log.append("set")
+        self.answer.wait(5)
 
     def delete(self, name):
+        self.log.append("delete")
         self.deletes += 1
         if self.fail_deletes:
             raise ConnectionError("down")
@@ -408,7 +415,25 @@ def test_the_deletion_waits_for_a_write_that_returns_soon():
         one.write(Snapshot("f"))
     threading.Timer(0.05, client.gate.set).start()
     one.clear()
+    # The deletion came after the write.
+    assert client.log[0] == "set" and client.data == {}
+
+
+def test_a_write_that_was_stored_but_not_answered_is_not_read():
+    client = LateRedis()
+    client.answer.clear()
+    one = RedisCopyStore(RedisCopy(client=client, timeout=0.05), "unanswered", "k")
+    with pytest.raises(TimeoutError):
+        one.write(Snapshot("f"))
+    one.clear()
+    # Also a read in between keeps the note.
+    assert one.read() is None
+    client.gate.set()
+    until(lambda: "set" in client.log)
+    assert RedisCopyStore(RedisCopy(client=client), "unanswered", "k").read() is None
     assert client.data == {}
+    client.answer.set()
+    until(lambda: client.log[-1] == "delete" and not one._deletions.of(one.name))
 
 
 # ---- exposure context

@@ -139,7 +139,7 @@ def test_with_a_real_edge(edge, tmp_path):
     # A context that a JSON reader would refuse as it is: the edge takes the batch.
     other = EventCollector(edge["url"], edge["key"], transport=transport)
     other.exposure(
-        "checkout", "on", {"targetingKey": "u", "na\ud800me": "\udfff", "huge": 10**400}, {"biatecExposure": True}
+        "checkout", "on", {"targetingKey": "u", "na\ud800me": "\udfff", "huge": 10**400, "big": 2**70, "bigger": 10**300}, {"biatecExposure": True}
     )
     other.close()
     assert statuses == [202, 202]
