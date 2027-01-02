@@ -3,7 +3,7 @@ using StackExchange.Redis;
 namespace Biatec.Feature.Provider.Redis;
 
 /// <summary>The saved copy of the flags in Redis or Valkey, with StackExchange.Redis.</summary>
-public static class RedisCopy
+public static class BiatecRedis
 {
     /// <summary>
     /// The provider connects by itself, with a configuration of StackExchange.Redis such as
