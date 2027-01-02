@@ -11,6 +11,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
+from . import _fork
 from ._values import plain
 
 MAX_BATCH = 1000
@@ -138,14 +139,31 @@ class EventCollector:
             target=self._run, args=(flush_interval,), name="biatec-feature-events", daemon=True
         )
         self._thread.start()
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
+        # What is queued is delivered by the parent.
+        self._lock = threading.Lock()
+        self._delivering = threading.Lock()
+        self._exposures.clear()
+        self._metrics.clear()
+        self._queued_contexts = 0
 
     def _run(self, interval: float) -> None:
         while not self._stopped.wait(interval):
-            self.flush()
+            try:
+                self.flush()
+            except Exception:
+                # Without this thread nothing would be delivered again.
+                self._logger.exception("Biatec Feature: the delivery of events failed")
 
     def exposure(self, flag: str, variant: str, context: Mapping[str, Any], metadata: Mapping[str, Any]) -> None:
         targeting_key = context.get("targetingKey")
         if not variant or not targeting_key or not isinstance(targeting_key, str):
+            return
+        # The edge refuses a whole batch for one unreadable event.
+        if not _writable(targeting_key) or not _writable(variant):
+            self.dropped += 1
             return
         # The edge has decided if the answer says so. In the process only is known that an
         # experiment runs, and the edge decides on the context that it gets here.
@@ -175,7 +193,8 @@ class EventCollector:
                     return
                 event["context"] = attributes
                 identity = f"{base}{hash(text)}"
-            if identity in self._seen:
+            # Not noted as reported when there is no room for it.
+            if identity in self._seen or len(self._exposures) >= MAX_QUEUE:
                 return
             if "context" in event:
                 if len(self._tries) >= MAX_QUEUE:
@@ -184,9 +203,8 @@ class EventCollector:
             if len(self._seen) >= MAX_QUEUE:
                 self._seen.clear()
             self._seen.add(identity)
-            if len(self._exposures) < MAX_QUEUE:
-                self._exposures.append((next(self._sequence), event))
-                self._queued_contexts += "context" in event
+            self._exposures.append((next(self._sequence), event))
+            self._queued_contexts += "context" in event
 
     def track(self, name: str, targeting_key: str, value: float | None = None, fields: Mapping[str, Any] | None = None) -> None:
         value = 1 if value is None else value
@@ -218,7 +236,14 @@ class EventCollector:
         taken: list = []
         while queue and room["events"] > 0 and queue[0][0] < limit:
             event = queue[0][1]
-            size = _size(event) + 1
+            try:
+                size = _size(event) + 1
+            except Exception as error:
+                # It could never be sent, and would keep the others from it.
+                queue.popleft()
+                self._queued_contexts -= "context" in event
+                self._logger.warning("Biatec Feature: an event cannot be written and is dropped: %s", error)
+                continue
             checked = 1 if "context" in event else 0
             # One event always fits, whatever its size.
             if taken and (room["bytes"] < size or room["checked"] < checked):

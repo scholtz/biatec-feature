@@ -14,6 +14,7 @@ from openfeature.hook import Hook
 from openfeature.provider import AbstractProvider, Metadata
 from openfeature.track import TrackingEventDetails
 
+from . import _fork
 from ._values import FrozenDict, plain, trim
 from .cache import CacheOptions, EvaluationCache, canonical
 from .copy_store import CopyStore, DirectoryCopy, DiskCopyStore, Saved, identity
@@ -60,6 +61,8 @@ class _Run:
         self.reading = False
         self.empty_reads = 0
         self.announced = False
+        # The edge refused while starting, which deletes the copy.
+        self.refused = False
 
 
 class _ProviderHook(Hook):
@@ -145,18 +148,25 @@ class BiatecFeatureProvider(AbstractProvider):
         self._writer: CopyWriter | None = None
         self._store: CopyStore | None = None
         self._reset()
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
+        self._changed = threading.Condition(threading.RLock())
 
     # ---- state
 
     def _reset(self) -> None:
         self._phase = _STARTING
-        self._flags = Flags()
+        self._flags = self._new_flags()
         self._context: dict[str, Any] = {}
         self._current: Snapshot | None = None
         self._last_saved: tuple | None = None
         self._announce_thread = None
         if self._cache:
             self._cache.clear()
+
+    def _new_flags(self) -> Flags:
+        return Flags(track_time=self._cache is not None)
 
     def _open_store(self) -> None:
         """A store and its writer for a run. The writes of the run before, if any, come first."""
@@ -218,8 +228,13 @@ class BiatecFeatureProvider(AbstractProvider):
                 self._announce_thread = None
         if not first:
             run.started.wait()
-            if run.error:
-                raise run.error
+            with self._changed:
+                # A start that failed, and flags that arrived since: this one succeeds.
+                if run.error and not (run is self._run and self._phase in (_READY, _STALE)):
+                    raise run.error
+                if run.error and self._phase == _STALE:
+                    run.announced = False
+                    self._announce_thread = threading.get_ident()
             return
         try:
             self._start(run)
@@ -227,6 +242,10 @@ class BiatecFeatureProvider(AbstractProvider):
             run.error = (
                 error if isinstance(error, OpenFeatureError) else GeneralError(f"the provider cannot start: {error}")
             )
+            # Before the application may end: a refused copy must be gone at the next start.
+            writer = self._writer
+            if run.refused and writer:
+                writer.idle.wait(self._close_timeout)
             with self._changed:
                 # Not when another run has begun: its listeners would take it for their own.
                 if self._run is run or self._run is None:
@@ -299,22 +318,26 @@ class BiatecFeatureProvider(AbstractProvider):
         writes = self._writer.idle if self._writer else None
 
         def read() -> None:
-            saved = None
+            used = False
             try:
                 # After the writes of a run that closed: it may have had to delete the copy.
                 if writes:
                     writes.wait()
-                if not run.closed.is_set():
-                    saved = store.read()
+                saved = None if run.closed.is_set() else store.read()
+                with self._changed:
+                    if saved and self._run is run and self._phase == _STARTING:
+                        used = self._use_copy(saved)
             except Exception as error:
+                # Whatever is wrong with it, it is no copy.
                 self._logger.warning("Biatec Feature: the copy of the flags cannot be read: %s", error)
-            with self._changed:
-                if self._run is run:
-                    if not (saved and self._phase == _STARTING and self._use_copy(saved)):
+            finally:
+                # Always: `initialize` waits for this.
+                with self._changed:
+                    if not used:
                         # A read that started at the deadline is the last one.
                         run.empty_reads += 1 if early else 2
-                run.reading = False
-                self._changed.notify_all()
+                    run.reading = False
+                    self._changed.notify_all()
 
         threading.Thread(target=read, name="biatec-feature-read", daemon=True).start()
 
@@ -423,7 +446,7 @@ class BiatecFeatureProvider(AbstractProvider):
                 self._phase = _FATAL if failure.fatal else _ERROR
                 if failure.fatal and run.stop_source:
                     run.stop_source()
-                self._flags = Flags()
+                self._flags = self._new_flags()
                 if self._cache:
                     self._cache.clear()
                 self._context = {}
@@ -432,6 +455,7 @@ class BiatecFeatureProvider(AbstractProvider):
                 if self._writer:
                     self._writer.clear()
                 if before == _STARTING:
+                    run.refused = True
                     message = f"the edge refuses this key: {failure.message}"
                     run.error = ProviderFatalError(message) if failure.fatal else GeneralError(message)
                 elif before != self._phase:

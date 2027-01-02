@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from . import _fork
 from ._values import compact_json, trim
 from .source import Snapshot
 
@@ -63,6 +64,9 @@ def saved_from(content: Any, copy_id: str) -> Saved | None:
     flags, saved_at = content.get("flags"), content.get("savedAt")
     if not isinstance(flags, str) or not isinstance(saved_at, (int, float)) or isinstance(saved_at, bool):
         return None
+    # Also not infinite, not a number, or too large to compute with.
+    if not -1e17 < saved_at < 1e17:
+        return None
     context = content.get("context")
     return Saved(flags, context if isinstance(context, dict) else None, saved_at)
 
@@ -84,6 +88,10 @@ class Deletions:
 
     def __init__(self) -> None:
         self._pending: dict[Any, object] = {}
+        self._lock = threading.Lock()
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
         self._lock = threading.Lock()
 
     def want(self, name: Any) -> object:

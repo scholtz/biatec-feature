@@ -9,6 +9,8 @@ from typing import Any
 
 from openfeature.flag_evaluation import FlagResolutionDetails, Reason
 
+from . import _fork
+
 MAX_KEY = 4096
 MAX_DEPTH = 32
 
@@ -76,6 +78,10 @@ class EvaluationCache:
         self._lock = threading.Lock()
         # An answer of the flags before must not be kept after they were cleared.
         self.generation = 0
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
 
     def get(self, key: tuple) -> FlagResolutionDetails | None:
         with self._lock:

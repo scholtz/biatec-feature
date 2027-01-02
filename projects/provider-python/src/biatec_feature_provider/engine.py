@@ -8,6 +8,8 @@ from typing import Any
 
 import wasmtime
 
+from . import _fork
+
 ABI_VERSION = 1
 MEMORY_CAP = 1 << 30
 MAX_INPUT = 4 * 1024 * 1024
@@ -41,6 +43,15 @@ class EngineHost:
         self._lock = threading.Lock()
         self._loaded: bytes | None = None
         self._start()
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
+        global _lock
+        _lock = threading.Lock()
+        # Held at the fork: the instance was in a call, and is not used again.
+        if self._lock.locked():
+            self._broken = True
+        self._lock = threading.Lock()
 
     def _start(self) -> None:
         engine, module = _module()
@@ -71,8 +82,11 @@ class EngineHost:
         if self._broken:
             # After a trap every later call traps: a new instance with the last good document.
             self._start()
-            if self._loaded is not None:
-                self._call("biatec_load", self._loaded)
+            # Until the flags are in the new instance, it is not used.
+            self._broken = True
+            if self._loaded is not None and "error" in self._call("biatec_load", self._loaded):
+                raise RuntimeError("the flags cannot be loaded into a new instance of the engine")
+            self._broken = False
         try:
             return self._call(name, data)
         except ValueError:

@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from . import _fork
 from ._values import compact_json, trim
 from .copy_store import Deletions, Saved, content_of, saved_from
 from .source import Snapshot
@@ -91,6 +92,12 @@ class RedisCopyStore:
         self._deletions = _deletions_of(options)
         self._own: Any = None
         self._lock = threading.Lock()
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
+        # The connection is the one of the parent.
+        self._lock = threading.Lock()
+        self._own = None
 
     def _client(self) -> Any:
         if self._options.client is not None:

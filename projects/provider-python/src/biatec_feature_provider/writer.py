@@ -3,6 +3,7 @@
 import threading
 from collections.abc import Callable
 
+from . import _fork
 from .copy_store import CopyStore
 from .source import Snapshot
 
@@ -28,6 +29,14 @@ class CopyWriter:
             after.set()
         # Set when everything that was asked for so far is done.
         self.idle = after
+        _fork.register(self)
+
+    def _after_fork(self) -> None:
+        # The threads that would write are in the parent, which does it.
+        self._lock = threading.Lock()
+        self._clearing, self._next, self._scheduled = False, None, False
+        self.idle = threading.Event()
+        self.idle.set()
 
     def write(self, snapshot: Snapshot) -> None:
         with self._lock:

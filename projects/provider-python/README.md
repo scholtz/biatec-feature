@@ -67,7 +67,9 @@ The provider is thread safe, and the `_async` methods of the SDK work with it: a
 
 The SDK runs event handlers on threads of its own. It announces `PROVIDER_READY` or `PROVIDER_ERROR` after `initialize`, and the provider does so too, as the contract asks: **handlers of these two events run twice at a start**.
 
-Threads and gRPC connections do not survive `fork`. With pre-forking servers (gunicorn `--preload`, `multiprocessing`) set the provider in each worker, for example in `post_fork`.
+`tls=True` trusts the root certificates that Python trusts: those of the system, or of `SSL_CERT_FILE` and `SSL_CERT_DIR` (`GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` of gRPC wins when set).
+
+Threads and gRPC connections do not survive `fork`. A forked child does not hang on the locks of its parent, but its flags do not change any more. With pre-forking servers (gunicorn `--preload`, `multiprocessing`) set the provider in each worker, for example in `post_fork`.
 
 ## Hooks and helpers
 

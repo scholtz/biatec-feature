@@ -24,5 +24,7 @@ class CustomBuildHook(BuildHookInterface):
         elif not inside.is_file():
             raise FileNotFoundError(f"the engine module is missing: {module}")
         licence = root.parent.parent / "LICENSE"
-        if sdist and licence.is_file():
-            build_data["force_include"][str(licence)] = "LICENSE"
+        # A wheel that is built straight from the checkout has it next to the code; one from
+        # the sdist has it in its metadata.
+        if licence.is_file() and not (root / "LICENSE").is_file():
+            build_data["force_include"][str(licence)] = "LICENSE" if sdist else "biatec_feature_provider/LICENSE"

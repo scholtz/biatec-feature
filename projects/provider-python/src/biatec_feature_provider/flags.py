@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Container
 from typing import Any
 
 from .engine import EngineHost
@@ -25,51 +26,76 @@ def _fixed(name: Any) -> bool:
     return not name.startswith("$flagd") or name == "$flagd.flagKey"
 
 
-def time_dependent(definition: dict) -> set[str]:
-    """The flags whose targeting can answer differently for the same context."""
-    evaluators = definition.get("$evaluators")
-    evaluators = evaluators if isinstance(evaluators, dict) else {}
-    known: dict[str, bool] = {}
-
-    def timed(node: Any, path: frozenset) -> bool:
+def _scan(rule: Any) -> tuple[bool, set[str]]:
+    """Whether the rule itself may read the time, and the evaluators that it uses."""
+    references: set[str] = set()
+    pending = [rule]
+    while pending:
+        node = pending.pop()
         if isinstance(node, list):
-            return any(timed(item, path) for item in node)
+            pending.extend(node)
         if not isinstance(node, dict):
-            return False
+            continue
         for operator, argument in node.items():
             if operator == "var":
                 listed = isinstance(argument, list)
                 name = (argument[0] if argument else None) if listed else argument
-                if not _fixed(name) or (listed and timed(argument[1:], path)):
-                    return True
+                if not _fixed(name):
+                    return True, references
+                if listed:
+                    pending.extend(argument[1:])
             elif operator == "$ref" and isinstance(argument, str):
-                # A circle reads nothing by itself.
-                if argument not in path and argument in evaluators:
-                    if argument not in known:
-                        answer = timed(evaluators[argument], path | {argument})
-                        if not answer and path:
-                            continue
-                        known[argument] = answer
-                    if known[argument]:
-                        return True
-            elif operator not in PURE or timed(argument, path):
-                return True
-        return False
+                references.add(argument)
+            elif operator not in PURE:
+                return True, references
+            else:
+                pending.append(argument)
+    return False, references
+
+
+def time_dependent(definition: dict, skip: Container[str] = ()) -> set[str]:
+    """The flags whose targeting can answer differently for the same context.
+
+    Every rule is read once, however the evaluators use each other. `skip` names flags that
+    are not looked at.
+    """
+    evaluators = definition.get("$evaluators")
+    evaluators = evaluators if isinstance(evaluators, dict) else {}
+    timed: list[str] = []
+    users: dict[str, list[str]] = {}
+    for name, rule in evaluators.items():
+        direct, references = _scan(rule)
+        if direct:
+            timed.append(name)
+        for reference in references:
+            users.setdefault(reference, []).append(name)
+    # From those that read the time to all that use them, also in circles.
+    reading = set(timed)
+    while timed:
+        for user in users.get(timed.pop(), ()):
+            if user not in reading:
+                reading.add(user)
+                timed.append(user)
 
     flags = definition.get("flags")
     if not isinstance(flags, dict):
         return set()
-    return {
-        key
-        for key, flag in flags.items()
-        if isinstance(flag, dict) and timed(flag.get("targeting"), frozenset())
-    }
+    answer = set()
+    for key, flag in flags.items():
+        if key in skip or not isinstance(flag, dict):
+            continue
+        direct, references = _scan(flag.get("targeting"))
+        if direct or not reading.isdisjoint(references):
+            answer.add(key)
+    return answer
 
 
 class Flags:
     """The flags of one run. Empty until something was loaded."""
 
-    def __init__(self) -> None:
+    def __init__(self, track_time: bool = True) -> None:
+        # Only the cache asks which flags read the time.
+        self._track_time = track_time
         self._engine: EngineHost | None = None
         self._timed: set[str] = set()
         self._version: str | None = None
@@ -83,12 +109,12 @@ class Flags:
         if not isinstance(definition, dict) or not isinstance(definition.get("flags"), dict):
             raise ValueError("the definition has no flags")
         data = text.encode("utf-8")
-        timed = time_dependent(definition)
         engine = self._engine or EngineHost()
         answer = engine.load(data)
         if "error" in answer:
             raise ValueError(answer["error"].get("message", "the definition cannot be loaded"))
         self._engine = engine
+        timed = time_dependent(definition, answer["invalid"]) if self._track_time else set()
         # Both until the answers of the new flags are the only ones: a flag that reads the time
         # before or after the change is not cached in between.
         self._timed = timed

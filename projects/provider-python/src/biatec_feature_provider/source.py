@@ -1,6 +1,7 @@
 """Where the flags come from: the sync stream of the edge (docs/PROVIDERS.md, section 3)."""
 
 import logging
+import os
 import re
 import ssl
 import threading
@@ -68,6 +69,29 @@ CHANNEL_OPTIONS = (
 )
 
 
+def system_roots() -> bytes | None:
+    """The root certificates that Python trusts: those of the system, or of SSL_CERT_FILE and
+    SSL_CERT_DIR. gRPC would use a list of its own, without the certificate authorities that
+    an organization installed. `None` keeps that list."""
+    if os.environ.get("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"):
+        return None
+    certificates = [
+        ssl.DER_cert_to_PEM_cert(der) for der in ssl.create_default_context().get_ca_certs(binary_form=True)
+    ]
+    if not certificates:
+        # A system with a directory of certificates and no file: Python reads those only when needed.
+        directory = ssl.get_default_verify_paths().capath
+        for name in sorted(os.listdir(directory)) if directory else ():
+            try:
+                with open(os.path.join(directory, name), encoding="ascii") as file:
+                    text = file.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "-----BEGIN CERTIFICATE-----" in text:
+                certificates.append(text.rstrip() + "\n")
+    return "".join(certificates).encode("ascii") or None
+
+
 class GrpcSource:
     def __init__(
         self,
@@ -103,8 +127,9 @@ class GrpcSource:
             metadata.append(("flagd-selector", f"flagSetId={self._project}"))
         credentials = None
         if self._tls:
-            roots = None
-            if not isinstance(self._tls, bool):
+            if isinstance(self._tls, bool):
+                roots = system_roots()
+            else:
                 roots = bytes(self._tls)
                 # gRPC would only fail to connect, again and again, with certificates that cannot be read.
                 ssl.create_default_context().load_verify_locations(cadata=roots.decode("ascii"))
