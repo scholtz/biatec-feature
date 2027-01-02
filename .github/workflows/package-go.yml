@@ -1,0 +1,138 @@
+# The Go provider: pull requests test it, a tag projects/provider-go/v1.2.3 releases it. A Go
+# module is the files in Git, so the tag is the release; the publish job makes the Go module
+# proxy fetch it. How to release: projects/provider-go/PUBLISHING.md.
+name: Package Go provider
+on:
+  pull_request:
+    paths:
+      - .github/workflows/package-go.yml
+      - projects/provider-go/**
+      - projects/engine-wasm/**
+      - projects/engine/tests/reasons-vectors.json
+      - docs/PROVIDERS.md
+      - scripts/fetch-conformance.mjs
+      - scripts/build-engine-wasm.sh
+  push:
+    tags: ["projects/provider-go/v*"]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # For the copy of the flags in Redis.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The history, to see whether a tagged commit is on main.
+        with: { fetch-depth: 0 }
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' projects/provider-go/doc.go)
+          [ "$GITHUB_REF_NAME" = "projects/provider-go/v$version" ] || stop "the tag $GITHUB_REF_NAME is not the version $version of doc.go"
+          # Another major version needs /v2 and so on at the end of the module path.
+          case "$version" in
+            0.*|1.*) ;;
+            *) grep -q "^module .*/v${version%%.*}$" projects/provider-go/go.mod || stop "the module path does not end with /v${version%%.*}" ;;
+          esac
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || stop "the tagged commit is not on main"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: projects/provider-go/go.mod, cache-dependency-path: projects/provider-go/go.sum }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: The engine module is the committed one
+        run: cmp projects/engine-wasm/module/biatec_engine.wasm projects/provider-go/biatec_engine.wasm
+      - name: Format, module file and vet
+        working-directory: projects/provider-go
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+          go mod tidy -diff
+          go mod verify
+          go vet ./...
+          GOOS=windows go vet ./...
+      - run: node scripts/fetch-conformance.mjs
+      - name: Unit and conformance tests
+        working-directory: projects/provider-go
+        env: { BIATEC_TEST_REDIS_URL: "redis://127.0.0.1:6379" }
+        run: |
+          go test -race -count=1 -coverpkg=.,./redisstore -coverprofile=coverage.out . ./redisstore ./conformance
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
+          echo "coverage: $total%"
+          awk -v total="$total" 'BEGIN { exit total >= 95 ? 0 : 1 }' || { echo "::error::coverage $total% is below 95%"; exit 1; }
+      - name: Against the control plane and the edge
+        run: bash projects/provider-go/e2e/run.sh
+      # The module as an application gets it: only the files of its directory, and it runs.
+      - name: Use the module from outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/module" "$RUNNER_TEMP/application"
+          git archive "HEAD:projects/provider-go" | tar -x -C "$RUNNER_TEMP/module"
+          cd "$RUNNER_TEMP/application"
+          cat > main.go <<'GO'
+          package main
+
+          import (
+          	"fmt"
+
+          	"github.com/open-feature/go-sdk/openfeature"
+          	biatec "github.com/scholtz/biatec-feature/projects/provider-go"
+          )
+
+          func main() {
+          	provider, err := biatec.New(biatec.Options{Address: "127.0.0.1:1", Key: "k", ConnectTimeout: 1})
+          	if err != nil {
+          		panic(err)
+          	}
+          	// Nothing listens there: the start fails, and the module has run.
+          	fmt.Println(provider.Init(openfeature.EvaluationContext{}))
+          	provider.Shutdown()
+          }
+          GO
+          go mod init application
+          go mod edit -require=github.com/scholtz/biatec-feature/projects/provider-go@v0.0.0 \
+            -replace=github.com/scholtz/biatec-feature/projects/provider-go="$RUNNER_TEMP/module"
+          go mod tidy
+          go run .
+      - name: Coverage to Codecov
+        if: ${{ !cancelled() && github.ref_type != 'tag' && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/provider-go/coverage.out
+          flags: provider-go
+          fail_ci_if_error: false
+
+  # No checkout and no build: asks the Go module proxy for the version, which makes it keep it.
+  # There is no credential: anybody can fetch a tag of a public repository.
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/projects/provider-go/v')
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: {}
+    steps:
+      - name: Make the Go module proxy fetch the version
+        run: |
+          module=github.com/scholtz/biatec-feature/projects/provider-go
+          version=${GITHUB_REF_NAME##*/}
+          # The proxy may remember for up to 30 minutes that the version was not there.
+          for attempt in $(seq 1 35); do
+            if info=$(curl -fsS "https://proxy.golang.org/$module/@v/$version.info"); then break; fi
+            [ "$attempt" -lt 35 ] || { echo "::error::the proxy does not have $module@$version"; exit 1; }
+            sleep 60
+          done
+          echo "$info"
+          hash=$(jq -r '.Origin.Hash // empty' <<< "$info")
+          if [ -n "$hash" ] && [ "$hash" != "$GITHUB_SHA" ]; then
+            echo "::error::the proxy has $version of another commit, $hash: a version cannot be changed, release a new one"
+            exit 1
+          fi
+          curl -fsS "https://sum.golang.org/lookup/$module@$version"
+          echo "Released $module@$version: https://pkg.go.dev/$module@$version" >> "$GITHUB_STEP_SUMMARY"
