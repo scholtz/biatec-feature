@@ -1,6 +1,6 @@
 {
   "name": "@biatec/feature-import",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Imports exports of Unleash, LaunchDarkly and Flagsmith into Biatec Feature, through its public API.",
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",

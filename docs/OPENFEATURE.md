@@ -158,7 +158,7 @@ Most lines above are duties of the SDK. These are the gaps of the parts of Biate
 | Number | Requirement (shortened) | Level | Answered by | Status | Biatec Feature | Checked by | Note |
 |---|---|---|---|---|---|---|---|
 | 3.1.1 | Optional targeting key | MUST | SDK + Provider | ✅ Full | 1.0.0 | Gherkin |  |
-| 3.1.2 | Custom fields: boolean, string, number, datetime, structure | MUST | SDK + Provider | ✅ Full | unreleased | tests of the provider | In 1.0.0 and 1.0.1 partial: a `Date` never met a date condition of the Biatec provider. Dates are found in plain objects and arrays, not inside instances of classes |
+| 3.1.2 | Custom fields: boolean, string, number, datetime, structure | MUST | SDK + Provider | ✅ Full | 1.1.0 | tests of the provider | In 1.0.0 and 1.0.1 partial: a `Date` never met a date condition of the Biatec provider. Dates are found in plain objects and arrays, not inside instances of classes |
 | 3.1.3 | Read fields by key and all at once | MUST | SDK | ✅ Full | — | code | A plain object |
 | 3.1.4 | Keys are unique | MUST | SDK | ✅ Full | — | code | A plain object |
 | 3.2.1 | Condition: dynamic context | — | SDK | ➖ Applies | — | — |  |
@@ -281,7 +281,7 @@ The first stays until the SDK has the marker.
 | A: in-memory provider | ➖ Does not apply | — | A duty of SDKs; SDK 1.23.0 has one |
 | A: multi-provider | ➖ Does not apply | — | A duty of SDKs; SDK 1.23.0 has one. The Biatec provider is not tested inside it |
 | A: logging hook | ➖ Does not apply | — | A duty of SDKs; SDK 1.23.0 exports none, and Biatec Feature ships none |
-| B: Gherkin suites | ✅ Full | unreleased | See [Gherkin suites](#gherkin-suites) |
+| B: Gherkin suites | ✅ Full | 1.1.0 | See [Gherkin suites](#gherkin-suites) |
 | C: remote evaluation protocol (OFREP) | ✅ Full | 0.1.0 | The edge. [ofrep.test.mjs](../projects/e2e/tests/ofrep.test.mjs) compares its answers with the description of the protocol. Over OFREP the reason `DEFAULT` is sent as `UNKNOWN`, with `DEFAULT` in the metadata |
 | D: observability | 🟡 Partial | 0.1.0 | The edge puts `flagSetId` and `revision` into the metadata of a bulk OFREP answer, not `version` or `contextId`. Biatec Feature ships no telemetry hook |
 | E: migrations | ❌ Not implemented | — | Lifecycle events, see above |

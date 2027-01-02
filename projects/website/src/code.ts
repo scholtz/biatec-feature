@@ -1,6 +1,6 @@
 const chart = 'oci://ghcr.io/scholtz/biatec-feature/charts';
 /** The released version of the images in the commands. A test compares it with the charts. */
-export const version = '1.0.1';
+export const version = '1.1.0';
 
 export const samples: Record<string, string> = {
   localedge: `# EDGE_KEY: the key that you have created under Environments.
