@@ -1,0 +1,61 @@
+{
+  "name": "@biatec/feature-provider-web",
+  "version": "1.1.0",
+  "description": "OpenFeature provider for browsers for Biatec Feature: OFREP, live updates, and a cache with which a page starts without the edge.",
+  "license": "MIT",
+  "funding": "https://github.com/sponsors/scholtz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scholtz/biatec-feature.git",
+    "directory": "projects/provider-web"
+  },
+  "bugs": "https://github.com/scholtz/biatec-feature/issues",
+  "homepage": "https://github.com/scholtz/biatec-feature/tree/main/projects/provider-web#readme",
+  "keywords": [
+    "openfeature",
+    "feature-flags",
+    "ofrep",
+    "browser"
+  ],
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "!dist/*.map",
+    "!dist/events.d.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "bundle": "esbuild src/events.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/events.js --alias:@biatec/feature-events=../events-js/dist/index.js",
+    "build": "tsc && npm run bundle",
+    "prepare": "npm run build",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
+    "test": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/*.js --test-coverage-exclude=dist/events.js --test-coverage-lines=95 test/*.test.mjs",
+    "conformance": "npm run build && node conformance/run.mjs",
+    "coverage": "tsc --sourceMap && npm run bundle && c8 --check-coverage --lines=95 --reporter=lcovonly --reporter=text --report-dir=. --exclude-after-remap --include=\"src/**\" --exclude=\"src/events.ts\" node --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@openfeature/web-sdk": "^1.10.0"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "^13.3.0",
+    "@openfeature/core": "^1.12.0",
+    "@openfeature/web-sdk": "^1.10.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "c8": "^12.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.9.0",
+    "yaml": "^2.9.1"
+  }
+}
