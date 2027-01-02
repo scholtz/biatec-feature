@@ -16,12 +16,16 @@ const active = computed(() => chosen.value.find((label) => label in props.tabs) 
 // Without JavaScript every variant is shown, each under its name.
 const ready = local(false);
 onMounted(async () => {
+  // Hiding the other variants moves what is below: go to the section of the address again,
+  // unless the reader has already scrolled elsewhere. Measured before anything is hidden.
+  const section = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+  const top = section?.getBoundingClientRect().top ?? -1;
+  const atEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  const stillThere = top >= 0 && (top < 100 || atEnd);
   ready.value = true;
-  // Hiding the other variants moves what is below: go to the section of the address again.
-  const first = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-  if (!location.hash || first?.type !== 'navigate') return;
+  if (!section || !stillThere) return;
   await nextTick();
-  document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  section.scrollIntoView({ behavior: 'instant' });
 });
 const buttons = local<HTMLButtonElement[]>([]);
 

@@ -4,6 +4,7 @@ export const version = '1.0.1';
 
 export const samples: Record<string, string> = {
   localedge: `# EDGE_KEY: the key that you have created under Environments.
+# In the examples of this page, http://biatec-feature-edge.production is then http://localhost:8090.
 docker run -d --name edge --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8090:8080 -e EDGE_KEY='bfe_…' -e UPSTREAM_URL=http://control-plane:9090 \\
   ghcr.io/scholtz/biatec-feature/edge:${version}`,
@@ -72,7 +73,10 @@ ldap:
 export const tabbed: Record<string, Record<string, string>> = {
   /** Each was run with the released images. */
   database: {
-    'PostgreSQL': `docker network create biatec-feature
+    'PostgreSQL': `# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature
+
+docker network create biatec-feature
 
 docker run -d --name database --network biatec-feature --restart unless-stopped \\
   -e POSTGRES_PASSWORD=local-only-password -e POSTGRES_DB=feature \\
@@ -86,11 +90,11 @@ docker run -d --name control-plane --network biatec-feature --restart unless-sto
 
 docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
-  ghcr.io/scholtz/biatec-feature/admin-ui:${version}
+  ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
+    'MySQL': `# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature
 
-# To remove it again, or to try another database (the data stays in its volume):
-# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature`,
-    'MySQL': `docker network create biatec-feature
+docker network create biatec-feature
 
 docker run -d --name database --network biatec-feature --restart unless-stopped \\
   -e MYSQL_ROOT_PASSWORD=local-only-password -e MYSQL_DATABASE=feature \\
@@ -104,18 +108,19 @@ docker run -d --name control-plane --network biatec-feature --restart unless-sto
 
 docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
-  ghcr.io/scholtz/biatec-feature/admin-ui:${version}
+  ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
+    'SQL Server': `# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature
 
-# To remove it again, or to try another database (the data stays in its volume):
-# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature`,
-    'SQL Server': `docker network create biatec-feature
+docker network create biatec-feature
 
 docker run -d --name database --network biatec-feature --restart unless-stopped \\
   -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Local-only-password1' \\
   -v biatec-feature-db-mssql:/var/opt/mssql mcr.microsoft.com/mssql/server:2022-latest
 
-# The database is created once the server answers.
-until docker exec database /opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Local-only-password1' \\
+# The database is created once the server answers. If this goes on for more than a minute,
+# see: docker logs database. The two slashes are for Git Bash on Windows.
+until docker exec database //opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Local-only-password1' \\
   -Q "if db_id('feature') is null create database feature; if (select is_read_committed_snapshot_on from sys.databases where name='feature') = 0 alter database feature set read_committed_snapshot on"; do sleep 3; done
 
 docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
@@ -126,10 +131,7 @@ docker run -d --name control-plane --network biatec-feature --restart unless-sto
 
 docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
-  ghcr.io/scholtz/biatec-feature/admin-ui:${version}
-
-# To remove it again, or to try another database (the data stays in its volume):
-# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature`,
+  ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
   },
   /** Each was run against an edge. */
   sdk: {
@@ -279,8 +281,8 @@ OpenFeature.addHooks(events.hook);
 // Something that the experiment measures.
 events.track('purchase', 'user-1');
 
-// Sends what is waiting. A server calls this when it stops.
-await events.close();`,
+// Sends what is still waiting when a script ends. A server calls events.close() when it stops.
+process.once('beforeExit', () => events.close());`,
     '.NET': `using System.Net.Http.Headers;
 using System.Net.Http.Json;
 
