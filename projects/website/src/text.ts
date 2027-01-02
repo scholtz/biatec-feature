@@ -1,8 +1,9 @@
 // The markup of the texts in `locales`. Translators keep it as it is.
 import { h } from 'vue';
 import type { FunctionalComponent, VNodeChild } from 'vue';
-import { samples } from './code';
+import { samples, tabbed } from './code';
 import BenchmarkTable from './components/BenchmarkTable.vue';
+import CodeTabs from './components/CodeTabs.vue';
 import CopyBox from './components/CopyBox.vue';
 import { useSite } from './i18n';
 import { repository } from './site';
@@ -43,11 +44,11 @@ export const headings = (blocks: string[]) =>
 /**
  * One block per text: `# title`, `> introduction`, `## {#id} heading`,
  * `1. step`, `- item`, `!name| description` for a screenshot, `$name` for a
- * code sample, `@name` for a table of benchmarks, and everything else is a paragraph.
+ * code sample or a group of them in tabs, `@name` for a table of benchmarks, and everything else is a paragraph.
  * With `sub`, the article is a part of a page and its headings are one level lower.
  */
 export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> = (props) => {
-  const { link } = useSite();
+  const { link, t } = useSite();
   const out: VNodeChild[] = [];
   let list: { tag: string; items: VNodeChild[] } | undefined;
   const flush = () => {
@@ -75,7 +76,10 @@ export const Article: FunctionalComponent<{ blocks: string[]; sub?: boolean }> =
       ]));
     } else if (block.startsWith('# ')) out.push(h('h1', block.slice(2)));
     else if (block.startsWith('> ')) out.push(h('p', { class: 'lead' }, format(block.slice(2), link)));
-    else if (block.startsWith('$')) out.push(h(CopyBox, { text: samples[block.slice(1)] }));
+    else if (block.startsWith('$')) {
+      const name = block.slice(1);
+      out.push(tabbed[name] ? h(CodeTabs, { tabs: tabbed[name], label: t(name === 'database' ? 'tabs.database' : 'tabs.language') }) : h(CopyBox, { text: samples[name] }));
+    }
     else if (block.startsWith('@')) out.push(h(BenchmarkTable, { name: block.slice(1) }));
     else out.push(h('p', format(block, link)));
   }
