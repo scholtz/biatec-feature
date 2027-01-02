@@ -1,0 +1,166 @@
+"""The saved copy in Redis, signed with the SDK key. The package `redis` is optional."""
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import math
+import threading
+import time
+import weakref
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from ._values import compact_json, trim
+from .copy_store import Deletions, Saved, content_of, saved_from
+from .source import Snapshot
+
+DEFAULT_PREFIX = "biatec:feature:copy:"
+
+
+@dataclass(frozen=True, kw_only=True)
+class RedisCopy:
+    """Keeps the copy in Redis, by `url` or by a `client` of redis-py. Durations are seconds."""
+
+    url: str | None = None
+    # A client that you made. The provider does not close it.
+    client: Any = None
+    prefix: str = DEFAULT_PREFIX
+    # The longest that the connection or one command may take.
+    timeout: float = 1.0
+    max_age: float | None = None
+    refresh: float | None = None
+
+    def __post_init__(self) -> None:
+        if (self.url is None) == (self.client is None):
+            raise ValueError("Redis needs either url or client")
+
+
+# For each Redis, which is the client of the application or an address.
+_by_client: "weakref.WeakKeyDictionary[Any, Deletions]" = weakref.WeakKeyDictionary()
+_by_url: dict[str, Deletions] = {}
+_registry_lock = threading.Lock()
+
+
+def _deletions_of(options: RedisCopy) -> Deletions:
+    with _registry_lock:
+        if options.client is not None:
+            return _by_client.setdefault(options.client, Deletions())
+        return _by_url.setdefault(options.url, Deletions())
+
+
+def _within(run: Callable[[], Any], seconds: float) -> Any:
+    """The answer of `run`, or a `TimeoutError`. What is too late goes on and is ignored."""
+    done = threading.Event()
+    outcome: list[Any] = [None, None]
+
+    def call() -> None:
+        try:
+            outcome[0] = run()
+        except Exception as error:
+            outcome[1] = error
+        done.set()
+
+    threading.Thread(target=call, name="biatec-feature-redis", daemon=True).start()
+    if not done.wait(seconds):
+        raise TimeoutError(f"Redis did not answer within {seconds} s")
+    if outcome[1] is not None:
+        raise outcome[1]
+    return outcome[0]
+
+
+class RedisCopyStore:
+    """The last flags in Redis. No failure of Redis reaches the application."""
+
+    def __init__(
+        self,
+        options: RedisCopy,
+        copy_id: str,
+        key: str,
+        clock: Callable[[], float] = time.time,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self._options = options
+        self._id = copy_id
+        self.name = f"{options.prefix}{copy_id}"
+        self._secret = trim(key).encode("utf-8", "surrogatepass")
+        self._clock = clock
+        self._logger = logger or logging.getLogger("biatec_feature_provider")
+        self._deletions = _deletions_of(options)
+        self._own: Any = None
+        self._lock = threading.Lock()
+
+    def _client(self) -> Any:
+        if self._options.client is not None:
+            return self._options.client
+        with self._lock:
+            if self._own is None:
+                import redis
+                from redis.backoff import NoBackoff
+                from redis.retry import Retry
+
+                self._own = redis.Redis.from_url(
+                    self._options.url,
+                    socket_timeout=self._options.timeout,
+                    socket_connect_timeout=self._options.timeout,
+                    retry=Retry(NoBackoff(), 0),
+                )
+            return self._own
+
+    def _command(self, run: Callable[[Any], Any]) -> Any:
+        client = self._client()
+        # The connection and the command.
+        return _within(lambda: run(client), self._options.timeout * (1 if self._options.client else 2))
+
+    def _sign(self, body: str) -> str:
+        return base64.b64encode(hmac.digest(self._secret, body.encode("utf-8"), hashlib.sha256)).decode("ascii")
+
+    def read(self) -> Saved | None:
+        try:
+            wanted = self._deletions.of(self.name)
+            if wanted is not None:
+                self._command(lambda client: client.delete(self.name))
+                self._deletions.done(self.name, wanted)
+                return None
+            text = self._command(lambda client: client.get(self.name))
+            if text is None:
+                return None
+            value = json.loads(text)
+            body, mac = value.get("body"), value.get("mac")
+            if value.get("version") != 1 or not isinstance(body, str) or not isinstance(mac, str):
+                return None
+            if not hmac.compare_digest(self._sign(body).encode(), mac.encode()):
+                self._logger.warning("Biatec Feature: the copy of the flags in Redis was not written with this key")
+                return None
+            return saved_from(json.loads(body), self._id)
+        except Exception as error:
+            self._logger.warning("Biatec Feature: the copy of the flags cannot be read from Redis: %s", error)
+            return None
+
+    def write(self, snapshot: Snapshot) -> None:
+        body = compact_json(content_of(self._id, snapshot, self._clock()))
+        value = compact_json({"version": 1, "body": body, "mac": self._sign(body)})
+        max_age = self._options.max_age
+        px = math.ceil(max_age * 1000) if max_age and math.isfinite(max_age) and max_age > 0 else None
+        replaced = self._deletions.of(self.name)
+        self._command(lambda client: client.set(self.name, value, px=px))
+        self._deletions.done(self.name, replaced)
+
+    def clear(self) -> None:
+        wanted = self._deletions.want(self.name)
+        try:
+            self._command(lambda client: client.delete(self.name))
+            self._deletions.done(self.name, wanted)
+        except Exception as error:
+            self._logger.warning("Biatec Feature: the copy of the flags was not deleted from Redis: %s", error)
+
+    def close(self) -> None:
+        with self._lock:
+            own, self._own = self._own, None
+        if own is not None:
+            try:
+                own.close()
+            except Exception as error:
+                self._logger.debug("Biatec Feature: Redis: %s", error)

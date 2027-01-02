@@ -4,6 +4,7 @@
 #                       (Node's own report counts the lines of types as not covered)
 #   provider-js         the tests of projects/provider-js, measured like events-js
 #   provider-web        the tests of projects/provider-web, measured like events-js
+#   provider-python     the unit tests of projects/provider-python (package-python.yml)
 #   importer            the tests of projects/importer, measured like events-js
 #   admin-ui, website   the unit tests of their TypeScript modules (vitest), in src/**/*.ts
 #   terraform-provider  go test of projects/terraform-provider, and in the end-to-end job
@@ -48,6 +49,8 @@ flag_management:
       paths: [projects/provider-js/src/]
     - name: provider-web
       paths: [projects/provider-web/src/]
+    - name: provider-python
+      paths: [projects/provider-python/src/]
     - name: importer
       paths: [projects/importer/src/]
     - name: terraform-provider
@@ -85,6 +88,7 @@ component_management:
     - { component_id: events-js, name: Events for JavaScript, paths: [projects/events-js/] }
     - { component_id: provider-js, name: Provider for Node.js, paths: [projects/provider-js/] }
     - { component_id: provider-web, name: Provider for browsers, paths: [projects/provider-web/] }
+    - { component_id: provider-python, name: Provider for Python, paths: [projects/provider-python/] }
     - { component_id: importer, name: Importer, paths: [projects/importer/] }
     - { component_id: terraform-provider, name: Terraform provider, paths: [projects/terraform-provider/] }
     - { component_id: admin-ui, name: Admin interface, paths: [projects/admin-ui/] }
