@@ -127,4 +127,16 @@ class SdkGapsTest {
         assertTrue(api.getEvaluationContext().isEmpty());
         assertEquals("NOT_READY", client.getProviderState().name());
     }
+
+    /** A provider instance stays bound to the API that it was first given to, also after that API shut down. */
+    @Test
+    void gapAProviderOfAShutDownApiCannotMoveToAnother() {
+        OpenFeatureAPI one = OpenFeatureAPI.createIsolated();
+        Plain provider = new Plain();
+        one.setProviderAndWait(provider);
+        one.shutdown();
+        OpenFeatureAPI two = OpenFeatureAPI.createIsolated();
+        assertThrows(RuntimeException.class, () -> two.setProviderAndWait(provider));
+        two.shutdown();
+    }
 }

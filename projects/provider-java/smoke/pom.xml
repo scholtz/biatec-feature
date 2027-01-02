@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An application that depends on the packed provider, for the workflow package-java.yml. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>smoke</groupId>
+  <artifactId>smoke</artifactId>
+  <version>1</version>
+  <repositories>
+    <repository>
+      <id>bundle</id>
+      <url>${biatec.repository}</url>
+    </repository>
+  </repositories>
+  <dependencies>
+    <dependency>
+      <groupId>io.github.scholtz</groupId>
+      <artifactId>biatec-feature-provider</artifactId>
+      <version>${biatec.version}</version>
+    </dependency>
+  </dependencies>
+</project>
