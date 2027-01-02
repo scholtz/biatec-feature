@@ -39,17 +39,65 @@ class RedisCopy:
             raise ValueError("Redis needs either url or client")
 
 
+class _Writes(Deletions):
+    """The deletions of one Redis, and what is known of the writes to it.
+
+    A write that took too long is abandoned, not stopped: it can still arrive, after the
+    deletion of a refused copy.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._asked: dict[str, int] = {}
+        self._flights: dict[str, set[threading.Event]] = {}
+        # A write failed, and nobody knows whether Redis has it, or will.
+        self.uncertain: set[str] = set()
+
+    def _after_fork(self) -> None:
+        super()._after_fork()
+        self._flights = {}
+
+    def want(self, name: str) -> object:
+        with self._lock:
+            self._asked[name] = self._asked.get(name, 0) + 1
+        return super().want(name)
+
+    def asked(self, name: str) -> int:
+        """How often a deletion was asked for."""
+        with self._lock:
+            return self._asked.get(name, 0)
+
+    def started(self, name: str) -> threading.Event:
+        flight = threading.Event()
+        with self._lock:
+            self._flights.setdefault(name, set()).add(flight)
+        return flight
+
+    def ended(self, name: str, flight: threading.Event) -> None:
+        with self._lock:
+            self._flights.get(name, set()).discard(flight)
+        flight.set()
+
+    def wait(self, name: str, seconds: float) -> None:
+        """Until the writes under way have returned, at most this long."""
+        with self._lock:
+            flights = list(self._flights.get(name, ()))
+        deadline = time.monotonic() + seconds
+        for flight in flights:
+            flight.wait(max(0.0, deadline - time.monotonic()))
+
+
 # For each Redis, which is the client of the application or an address.
-_by_client: "weakref.WeakKeyDictionary[Any, Deletions]" = weakref.WeakKeyDictionary()
-_by_url: dict[str, Deletions] = {}
+_by_client: "weakref.WeakKeyDictionary[Any, _Writes]" = weakref.WeakKeyDictionary()
+_by_url: dict[str, _Writes] = {}
 _registry_lock = threading.Lock()
 
 
-def _deletions_of(options: RedisCopy) -> Deletions:
+def _deletions_of(options: RedisCopy) -> _Writes:
     with _registry_lock:
         if options.client is not None:
-            return _by_client.setdefault(options.client, Deletions())
-        return _by_url.setdefault(options.url, Deletions())
+            return _by_client.setdefault(options.client, _Writes())
+        return _by_url.setdefault(options.url, _Writes())
 
 
 def _within(run: Callable[[], Any], seconds: float) -> Any:
@@ -151,14 +199,49 @@ class RedisCopyStore:
         value = compact_json({"version": 1, "body": body, "mac": self._sign(body)})
         max_age = self._options.max_age
         px = math.ceil(max_age * 1000) if max_age and math.isfinite(max_age) and max_age > 0 else None
-        replaced = self._deletions.of(self.name)
-        self._command(lambda client: client.set(self.name, value, px=px))
-        self._deletions.done(self.name, replaced)
+        writes = self._deletions
+        replaced = writes.of(self.name)
+        asked = writes.asked(self.name)
+        flight = writes.started(self.name)
+
+        # On the thread of the command, which goes on when nobody waits for it any more.
+        def set_and_check(client: Any) -> None:
+            try:
+                client.set(self.name, value, px=px)
+            finally:
+                try:
+                    if writes.asked(self.name) != asked:
+                        self._delete_again(client)
+                finally:
+                    writes.ended(self.name, flight)
+
+        try:
+            self._command(set_and_check)
+        except Exception:
+            writes.uncertain.add(self.name)
+            raise
+        writes.done(self.name, replaced)
+
+    def _delete_again(self, client: Any) -> None:
+        """A write has returned after a deletion was asked for: it may have brought the copy back."""
+        wanted = self._deletions.want(self.name)
+        try:
+            client.delete(self.name)
+            self._deletions.done(self.name, wanted)
+        except Exception as error:
+            # The note stays: deleted before the next read, and at the next refusal.
+            self._logger.warning("Biatec Feature: the copy of the flags was not deleted from Redis: %s", error)
 
     def clear(self) -> None:
         wanted = self._deletions.want(self.name)
+        # A write that is still under way would otherwise arrive after the deletion.
+        self._deletions.wait(self.name, self._options.timeout)
         try:
             self._command(lambda client: client.delete(self.name))
+            if self.name in self._deletions.uncertain:
+                # Once more: Redis may have taken up the deletion before the write that it was late with.
+                self._command(lambda client: client.delete(self.name))
+                self._deletions.uncertain.discard(self.name)
             self._deletions.done(self.name, wanted)
         except Exception as error:
             self._logger.warning("Biatec Feature: the copy of the flags was not deleted from Redis: %s", error)

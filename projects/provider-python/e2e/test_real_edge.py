@@ -136,6 +136,14 @@ def test_with_a_real_edge(edge, tmp_path):
     api.shutdown()
     assert statuses == [202]
 
+    # A context that a JSON reader would refuse as it is: the edge takes the batch.
+    other = EventCollector(edge["url"], edge["key"], transport=transport)
+    other.exposure(
+        "checkout", "on", {"targetingKey": "u", "na\ud800me": "\udfff", "huge": 10**400}, {"biatecExposure": True}
+    )
+    other.close()
+    assert statuses == [202, 202]
+
     # A key that the edge does not know.
     with pytest.raises(Exception, match="refuses"):
         api.set_provider_and_wait(

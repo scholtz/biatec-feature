@@ -21,6 +21,8 @@ from biatec_feature_provider import (
     EventCollector,
     Failure,
     GrpcSource,
+    RedisCopy,
+    RedisCopyStore,
     Saved,
     Snapshot,
     _proto,
@@ -342,3 +344,85 @@ def test_where_the_trusted_roots_come_from(certificate, monkeypatch, tmp_path):
     # A gRPC that was built without its list.
     monkeypatch.setattr("grpc.__file__", str(tmp_path / "__init__.py"))
     assert bundled_roots() == b""
+
+
+# ---- Redis: a write that arrives late
+
+
+class LateRedis:
+    """SET waits until it is let through, as behind a server that does not answer."""
+
+    def __init__(self):
+        self.data: dict = {}
+        self.gate = threading.Event()
+        self.fail_deletes = False
+        self.deletes = 0
+
+    def get(self, name):
+        return self.data.get(name)
+
+    def set(self, name, value, px=None):
+        self.gate.wait(5)
+        self.data[name] = value
+
+    def delete(self, name):
+        self.deletes += 1
+        if self.fail_deletes:
+            raise ConnectionError("down")
+        self.data.pop(name, None)
+
+
+def test_a_write_that_arrives_after_the_deletion_is_deleted_again():
+    client = LateRedis()
+    one = RedisCopyStore(RedisCopy(client=client, timeout=0.05), "late", "k")
+    with pytest.raises(TimeoutError):
+        one.write(Snapshot("f"))
+    one.clear()
+    # The write had not returned yet: deleted twice, as its fate is not known.
+    assert client.deletes == 2
+    client.gate.set()
+    until(lambda: client.deletes == 3)
+    assert client.data == {}
+
+
+def test_a_late_write_is_remembered_until_it_is_deleted():
+    client = LateRedis()
+    one = RedisCopyStore(RedisCopy(client=client, timeout=0.05), "kept", "k")
+    with pytest.raises(TimeoutError):
+        one.write(Snapshot("f"))
+    one.clear()
+    client.fail_deletes = True
+    client.gate.set()
+    until(lambda: client.deletes == 3)
+    assert client.data
+    client.fail_deletes = False
+    # Deleted before it could be read, also by another instance.
+    assert RedisCopyStore(RedisCopy(client=client), "kept", "k").read() is None
+    assert client.data == {}
+
+
+def test_the_deletion_waits_for_a_write_that_returns_soon():
+    client = LateRedis()
+    one = RedisCopyStore(RedisCopy(client=client, timeout=0.2), "soon", "k")
+    with pytest.raises(TimeoutError):
+        one.write(Snapshot("f"))
+    threading.Timer(0.05, client.gate.set).start()
+    one.clear()
+    assert client.data == {}
+
+
+# ---- exposure context
+
+
+def test_a_context_that_json_readers_refuse_does_not_spoil_the_batch():
+    sent = []
+    one = EventCollector("http://edge", "k", flush_interval=60, transport=lambda u, h, body, t: sent.append(body) or 202)
+    context = {"targetingKey": "u", "na\ud800me": ["x\udfff"], "huge": 10**400, "deep": {"\ud800": "\ud800"}}
+    one.exposure("f", "on", context, {"biatecExposure": True})
+    one.track("m", "u", 1, {"huge": 10**400})
+    one.close()
+    text = sent[0].decode("utf-8")
+    assert "\\ud" not in text and "0" * 400 not in text
+    body = json.loads(text)
+    assert body["exposures"][0]["context"]["huge"] is None
+    assert body["metrics"][0]["fields"] == {"huge": None}

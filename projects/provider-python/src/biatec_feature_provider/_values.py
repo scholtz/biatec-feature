@@ -45,8 +45,12 @@ def plain(value: Any) -> tuple[Any, bool]:
 
     def walk(item: Any, depth: int) -> Any:
         nonlocal faithful
-        if item is None or isinstance(item, (bool, int)):
+        if item is None or isinstance(item, bool):
             return item
+        if isinstance(item, int):
+            # A JSON reader refuses a number that no double holds, and with it the whole text.
+            if -(10**308) < item < 10**308:
+                return item
         if isinstance(item, float):
             if math.isfinite(item):
                 return item
