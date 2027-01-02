@@ -478,6 +478,8 @@ pub async fn measured(
 ) -> Result<Json<serde_json::Value>> {
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
+    // Before its rows, as everything that changes them does.
+    lock_project(&mut *tx, &project).await?;
     let waiting = tx.waiting_schedule(&project, id).await?;
     let waiting = waiting
         .filter(|waiting| super::reaches(&principal, &project, &waiting.changes.to_string()));

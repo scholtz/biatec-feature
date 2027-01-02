@@ -193,6 +193,12 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     Ok(tx.commit().await?)
 }
 
+/// Whether every unit has the same value, as far as sums of fractions can tell.
+fn constant(sample: Sample) -> bool {
+    let spread = sample.sum_of_squares * sample.units - sample.sum * sample.sum;
+    spread <= 1e-9 * (sample.sum * sample.sum).max(1.0)
+}
+
 /// Compares the two variants of a step. Fails when that cannot be read, and then nothing goes on.
 pub async fn read(
     results: &mut dyn Results,
@@ -238,8 +244,8 @@ pub async fn read(
             None => {
                 control.units >= MIN_UNITS
                     && new.units >= MIN_UNITS
-                    && control.sum_of_squares * control.units == control.sum * control.sum
-                    && new.sum_of_squares * new.units == new.sum * new.sum
+                    && constant(control)
+                    && constant(new)
                     && worse(new.mean() - control.mean())
             }
         };
@@ -322,7 +328,8 @@ async fn act(
             Ok(()) => return Ok(()),
             Err(error) => {
                 warn!(%project, ?error, "the guard cannot turn back, and pauses");
-                why = format!("{reason}; not turned back: {}", error.message());
+                // Why can name what is in other environments, which not every reader may see.
+                why = format!("{reason}; it could not be turned back");
             }
         }
     }
@@ -377,7 +384,7 @@ async fn pause(
         audit(&mut *tx, entry).await?;
     }
     // Also for one that a person has paused: it should not be resumed without knowing.
-    tx.note_waiting(id, reason).await?;
+    tx.note_waiting(id, reason, false).await?;
     tx.commit().await?;
     if waited {
         info!(%project, %reason, "a guarded rollout is paused");
@@ -469,7 +476,8 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
 async fn hold(db: &dyn Database, id: Uuid, reason: &str) -> Result<()> {
     let mut tx = db.begin().await?;
     tx.hold_back(id, WAIT).await?;
-    tx.note_waiting(id, reason).await?;
+    // The metrics could be read, so earlier faults do not add up to giving the step up.
+    tx.note_waiting(id, reason, true).await?;
     Ok(tx.commit().await?)
 }
 
@@ -482,12 +490,19 @@ pub async fn tend(db: &dyn Database, judge: bool) -> Result<()> {
     tx.rollback().await?;
     rollouts.sort();
     rollouts.dedup();
+    // All measurements first: looking at metrics can take long. One that cannot be looked at
+    // must not keep the others from it.
+    for (project, series) in &rollouts {
+        if let Err(error) = reconcile(db, project, *series).await {
+            warn!(%project, ?error, "cannot measure a guarded rollout");
+        }
+    }
+    if !judge {
+        return Ok(());
+    }
     for (project, series) in rollouts {
-        // One that cannot be looked at must not keep the others from it.
         let tended = async {
-            reconcile(db, &project, series).await?;
-            if judge
-                && let Some((window, reading)) = current(db, &project, series).await?
+            if let Some((window, reading)) = current(db, &project, series).await?
                 && reading.state == State::Harm
             {
                 act(db, &project, series, window, reading.reason.as_deref().unwrap_or_default())

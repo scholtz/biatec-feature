@@ -138,11 +138,12 @@ impl Schedules for Session {
         query.bind(project).bind(id).bind(series).bind(to).bind(from).run(&mut self.db).await
     }
 
-    async fn note_waiting(&mut self, id: Uuid, note: &str) -> Result<()> {
-        sql("update scheduled_changes set outcome = @P2
+    async fn note_waiting(&mut self, id: Uuid, note: &str, anew: bool) -> Result<()> {
+        sql("update scheduled_changes set outcome = @P2, attempts = case when @P3 = 1 then 0 else attempts end
              where id = @P1 and status in ('waiting', 'paused')")
         .bind(id)
         .bind(Text(note))
+        .bind(anew)
         .run(&mut self.db)
         .await?;
         Ok(())

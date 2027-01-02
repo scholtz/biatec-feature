@@ -65,8 +65,9 @@ pub trait Schedules: Send {
         paused: bool,
     ) -> Result<u64>;
 
-    /// Says why one that waits or is paused has not run.
-    async fn note_waiting(&mut self, id: Uuid, note: &str) -> Result<()>;
+    /// Says why one that waits or is paused has not run. With `anew`, its attempts that did not
+    /// work are forgotten.
+    async fn note_waiting(&mut self, id: Uuid, note: &str, anew: bool) -> Result<()>;
 
     /// The series with a step of a guarded rollout that waits or is paused, with their projects.
     async fn guarded_series(&mut self) -> Result<Vec<(String, Uuid)>>;
