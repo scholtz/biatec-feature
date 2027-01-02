@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Security;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using OpenFeature.Flagd.Grpc.Sync;
 using Google.Protobuf.WellKnownTypes;
@@ -81,7 +82,7 @@ internal sealed class GrpcFlagSource(BiatecFeatureOptions options) : IFlagSource
         return (channel, headers);
     }
 
-    private static bool Trusted(X509Certificate2Collection roots, X509Certificate? certificate, X509Chain? presented, SslPolicyErrors errors)
+    internal static bool Trusted(X509Certificate2Collection roots, X509Certificate? certificate, X509Chain? presented, SslPolicyErrors errors)
     {
         // The name must be right, and the chain must end in one of the given roots.
         if (certificate is not X509Certificate2 leaf || (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) != 0) return false;
@@ -89,6 +90,8 @@ internal sealed class GrpcFlagSource(BiatecFeatureOptions options) : IFlagSource
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.AddRange(roots);
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        // For a server: a certificate that the same authority issued to a client must not pass.
+        chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
         if (presented is not null) chain.ChainPolicy.ExtraStore.AddRange(presented.ChainPolicy.ExtraStore);
         return chain.Build(leaf);
     }

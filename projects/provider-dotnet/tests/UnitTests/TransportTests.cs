@@ -1,7 +1,9 @@
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Net.Security;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
@@ -144,6 +146,83 @@ public class TransportTests
             Assert.Empty(refused.Snapshots);
             await second.CancelAsync();
         }
+    }
+
+    [Fact]
+    public void A_certificate_for_clients_only_is_not_a_server_certificate()
+    {
+        using var authorityKey = RSA.Create(2048);
+        var request = new CertificateRequest("CN=authority", authorityKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var authority = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-10), DateTimeOffset.UtcNow.AddDays(1));
+
+        X509Certificate2 Issued(params string[] usages)
+        {
+            using var key = RSA.Create(2048);
+            var leaf = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            if (usages.Length > 0)
+            {
+                var oids = new OidCollection();
+                foreach (var usage in usages) oids.Add(new Oid(usage));
+                leaf.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(oids, false));
+            }
+
+            return leaf.Create(authority, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1), [1, 2, 3, (byte)usages.Length]);
+        }
+
+        bool Trusted(X509Certificate2 leaf)
+        {
+            using (leaf) return GrpcFlagSource.Trusted([authority], leaf, null, SslPolicyErrors.RemoteCertificateChainErrors);
+        }
+
+        Assert.True(Trusted(Issued("1.3.6.1.5.5.7.3.1")));
+        Assert.True(Trusted(Issued()));
+        Assert.False(Trusted(Issued("1.3.6.1.5.5.7.3.2")));
+    }
+
+    [Fact]
+    public async Task A_context_that_the_edge_cannot_read_does_not_cost_the_batch()
+    {
+        var server = new Server();
+        var collector = Collector(server);
+        var deep = new Value(1.0);
+        for (var i = 0; i < 150; i++) deep = new Value(new List<Value> { deep });
+        foreach (var (name, value) in new (string, Value)[]
+        {
+            ("text", new Value("x\ud800")), ("x\udc00", new Value(1.0)),
+            ("list", new Value(new List<Value> { new Value("\ud800") })), ("deep", deep),
+        })
+        {
+            collector.Expose("f", "a", Make.Context("u", (name, value)), Meta(("biatecExposure", true)));
+        }
+
+        collector.Expose("f", "a", Make.Context("good", ("text", new Value("fine \ud83d\ude00"))), Meta(("biatecExposure", true)));
+        await collector.CloseAsync();
+        Assert.Equal(1, Count(Assert.Single(server.Requests).Body, "exposures"));
+        Assert.Equal(4, collector.Dropped);
+    }
+
+    [Fact]
+    public async Task Failed_and_refused_deliveries_are_logged_once_until_one_succeeds()
+    {
+        var server = new Server();
+        var log = new Logs();
+        var collector = new EventCollector(new Uri("http://edge:8080"), "k", TimeSpan.FromHours(1), TimeProvider.System, server, logger: log);
+        foreach (var status in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized })
+        {
+            server.Answers.Enqueue(status);
+            collector.Track("m", "u", 1, None);
+            await collector.FlushAsync();
+        }
+
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("refused"));
+        server.Away = true;
+        collector.Track("m", "u", 1, None);
+        await collector.FlushAsync();
+        await collector.FlushAsync();
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("tried again"));
+        await collector.CloseAsync();
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("are lost"));
     }
 
     private sealed class Server : HttpMessageHandler

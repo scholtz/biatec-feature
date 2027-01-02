@@ -106,7 +106,7 @@ options.Url = new Uri("https://edge.example.com");
 client.Track("purchase", context, TrackingEventDetails.Builder().SetValue(49.9).Set("currency", "EUR").Build());
 ```
 
-Everything in the details other than the value is kept with the event as custom fields. It can hold personal data: send only what may be stored. An event without a targeting key is left out. Delivery is at least once. At most 10,000 exposures and 10,000 metrics are kept while the edge cannot be reached; the newest are dropped. Without `Url` nothing is sent, and the provider says so once in its log. The key, and the contexts of flags with a running experiment, go to that address: use `https` outside a trusted network.
+Everything in the details other than the value is kept with the event as custom fields. It can hold personal data: send only what may be stored. An event without a targeting key is left out, and so is an exposure whose context the edge could not read (half a surrogate pair, or nested more than 100 deep). Failed and refused deliveries are logged. Delivery is at least once. At most 10,000 exposures and 10,000 metrics are kept while the edge cannot be reached; the newest are dropped. Without `Url` nothing is sent, and the provider says so once in its log. The key, and the contexts of flags with a running experiment, go to that address: use `https` outside a trusted network.
 
 ## Values and types
 

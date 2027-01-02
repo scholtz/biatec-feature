@@ -18,7 +18,7 @@ namespace Biatec.Feature.Provider;
 /// edge. When the edge cannot be reached at the start, it uses the copy of the last flags, if the application
 /// asked for one.
 /// </summary>
-public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
+public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable, IDisposable
 {
     private const string Name = "Biatec Feature";
     private static readonly TimeSpan MinRefresh = TimeSpan.FromSeconds(1);
@@ -102,9 +102,20 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
             throw new ArgumentException("Redis needs either Client or Connect", nameof(options));
         }
 
+        if (options.CloseTimeout < TimeSpan.Zero || options.CloseTimeout.TotalMilliseconds > int.MaxValue)
+        {
+            throw new ArgumentException("CloseTimeout must be zero or more, and at most 24 days", nameof(options));
+        }
+
+        // "edge:8080" is a URI too, with the scheme "edge".
+        if (options.Url is { } address && (!address.IsAbsoluteUri || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps)))
+        {
+            throw new ArgumentException("Url must be an http or https address", nameof(options));
+        }
+
         if (options.Cache is { } cache) _cache = new EvaluationCache(cache.Max);
         _createCollector = parts?.Collector ?? (options.Url is { } url
-            ? () => new EventCollector(url, options.Key, options.FlushInterval, _time)
+            ? () => new EventCollector(url, options.Key, options.FlushInterval, _time, logger: _logger)
             : null);
         _events = new EventPump(EventChannel.Writer);
         _hooks = ImmutableList.Create<Hook>(new ProviderHook(this));
@@ -185,10 +196,11 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
     {
         try
         {
-            run.Collector = _createCollector?.Invoke();
             lock (_lock)
             {
                 if (_run != run) return;
+                // Under the lock, so that a shutdown sees it and closes it.
+                run.Collector = _createCollector?.Invoke();
                 run.ConnectTimer = _time.CreateTimer(_ => _ = GiveUpAsync(run), null, _options.ConnectTimeout, Timeout.InfiniteTimeSpan);
                 if (run.Store is not null)
                 {
@@ -347,6 +359,10 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
 
     /// <summary>Shuts the provider down.</summary>
     public async ValueTask DisposeAsync() => await ShutdownAsync(CancellationToken.None).ConfigureAwait(false);
+
+    /// <summary>Shuts the provider down and waits for it, for a container that is disposed of synchronously.</summary>
+    // On the thread pool, so that nothing waits for the thread that is blocked here.
+    public void Dispose() => Task.Run(() => ShutdownAsync(CancellationToken.None)).GetAwaiter().GetResult();
 
     private void Emit(Run run, ProviderEventTypes type, string? message = null, ErrorType? errorType = null, List<string>? flagsChanged = null) =>
         _events.Emit(

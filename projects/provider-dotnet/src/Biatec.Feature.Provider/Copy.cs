@@ -74,8 +74,13 @@ internal sealed class Deletions
 {
     private readonly ConcurrentDictionary<(object, string), object> _pending = new();
 
+    private readonly ConcurrentDictionary<(object, string), object> _last = new();
+
     /// <summary>Notes that the copy has to go.</summary>
-    public object Want((object, string) name) => _pending[name] = new object();
+    public object Want((object, string) name) => _last[name] = _pending[name] = new object();
+
+    /// <summary>The latest request ever made for this copy, also when it is done.</summary>
+    public object? Latest((object, string) name) => _last.GetValueOrDefault(name);
 
     /// <summary>The request that is open for this copy, if any.</summary>
     public object? Of((object, string) name) => _pending.GetValueOrDefault(name);
