@@ -1,3 +1,4 @@
+{{- if .Values.controlPlane.enabled }}
 {{- $context := dict "root" $ "component" "control-plane" }}
 {{- $name := printf "%s-control-plane" (include "name" .) }}
 {{- $secret := required "existingSecret is required, see values.yaml" .Values.existingSecret }}
@@ -181,4 +182,5 @@ metadata:
 spec:
   selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
   podMetricsEndpoints: [{ port: internal, path: /metrics }]
+{{- end }}
 {{- end }}

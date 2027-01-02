@@ -496,7 +496,7 @@
     "## {#browser} Prehliadače",
     "Použite `@openfeature/ofrep-web-provider` s klientskym kľúčom a sprístupnite edge server na verejnej adrese. Provider dostáva zmeny bez opätovného načítania stránky.",
     "## {#inprocess} Vo vašom procese",
-    "Provider flagd v režime in-process vyhodnocuje bez požiadavky na každý flag. V charte pre edge potrebuje `flagd.enabled=true`. Protokol flagd nemá autentifikáciu, preto obmedzte `networkPolicy.flagdFrom` na svoje aplikácie. Pri percentuálnych rozdeleniach použite provider s aktuálnym jadrom flagd (pre JavaScript `@openfeature/flagd-core` 5), pretože staršie zaraďujú používateľov do iných skupín.",
+    "Provider flagd v režime in-process vyhodnocuje bez požiadavky na každý flag. V charte pre edge potrebuje `edge.flagd.enabled=true`. Protokol flagd nemá autentifikáciu, preto obmedzte `networkPolicy.flagdFrom` na svoje aplikácie. Pri percentuálnych rozdeleniach použite provider s aktuálnym jadrom flagd (pre JavaScript `@openfeature/flagd-core` 5), pretože staršie zaraďujú používateľov do iných skupín.",
     "V Node.js to všetko zvládne jeden balík, `@biatec/feature-provider`: vyhodnocuje vo vašom procese, uchováva kópiu príznakov na disku, aby aplikácia mohla štartovať, aj keď žiadny edge neodpovedá, pri percentuálnych rozdeleniach hlási dôvod `SPLIT` ako edge a hlási expozíciu experimentov a udalosti `track`. V npm zatiaľ nie je; zostavte ho z repozitára.",
     "## {#edges} Skontrolujte edge servery",
     "Stránka **Prostredia** zobrazuje každý edge server, jeho verziu a to, či má najnovšie flagy. Edge servery bez kontaktu ďalej poskytujú svoj posledný stav.",

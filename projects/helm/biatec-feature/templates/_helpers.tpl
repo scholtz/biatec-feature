@@ -6,9 +6,21 @@
 {{- end -}}
 {{- end -}}
 
-{{/* Call with (dict "root" $ "component" "name") */}}
+{{/* Resources of the edge. Alone in a release it has the name of the release, as the chart
+     biatec-feature-edge named it; next to a control plane it ends in -edge. */}}
+{{- define "edgeName" -}}
+{{- if .Values.edge.fullnameOverride -}}
+{{- .Values.edge.fullnameOverride -}}
+{{- else if .Values.controlPlane.enabled -}}
+{{- printf "%s-edge" (include "name" .) -}}
+{{- else -}}
+{{- include "name" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Call with (dict "root" $ "component" "name"), and "name" where it is not that of the chart */}}
 {{- define "selector" -}}
-app.kubernetes.io/name: {{ .root.Chart.Name }}
+app.kubernetes.io/name: {{ .name | default .root.Chart.Name }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end -}}

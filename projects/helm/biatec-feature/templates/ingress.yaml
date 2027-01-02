@@ -1,3 +1,4 @@
+{{- if .Values.controlPlane.enabled }}
 {{- $name := include "name" . }}
 {{- range $config := list
   (dict "values" .Values.ingress "component" "admin-ui" "port" 80)
@@ -27,6 +28,7 @@ spec:
           - path: /
             pathType: Prefix
             backend: { service: { name: {{ $name }}-{{ $config.component }}, port: { number: {{ $config.port }} } } }
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

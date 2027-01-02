@@ -33,6 +33,11 @@
               "type": "string",
               "description": "Digest of the image admin-ui",
               "pattern": "^(sha256:[0-9a-f]{64})?$"
+            },
+            "edge": {
+              "type": "string",
+              "description": "Digest of the image edge",
+              "pattern": "^(sha256:[0-9a-f]{64})?$"
             }
           },
           "default": {}
@@ -59,7 +64,7 @@
     },
     "existingSecret": {
       "type": "string",
-      "description": "Required. Secret with DATABASE_URL and, as needed, BOOTSTRAP_ADMIN_PASSWORD, LDAP_BIND_PASSWORD, OIDC_CLIENT_SECRET and GITHUB_CLIENT_SECRET",
+      "description": "Required with the control plane. Secret with DATABASE_URL and, as needed, BOOTSTRAP_ADMIN_PASSWORD, LDAP_BIND_PASSWORD, OIDC_CLIENT_SECRET and GITHUB_CLIENT_SECRET",
       "default": ""
     },
     "controlPlane": {
@@ -67,6 +72,11 @@
       "description": "Control plane: API and distribution of flags",
       "additionalProperties": false,
       "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Install the control plane and the admin GUI",
+          "default": true
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1,
@@ -251,14 +261,53 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": ["none", "smtp", "sendgrid"],
+          "enum": [
+            "none",
+            "smtp",
+            "sendgrid"
+          ],
           "description": "How messages are sent. `none` sends nothing",
           "default": "none"
         },
-        "from": { "type": "string", "description": "Address of the sender", "default": "" },
-        "fromName": { "type": "string", "description": "Name of the sender", "default": "" },
-        "alertsTo": { "type": "string", "description": "Where alerts about the installation are sent. Needs a provider", "default": "" },
-        "alertsLanguage": { "type": "string", "enum": ["ar", "cs", "de", "en", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt", "ru", "sk", "tr", "zh"], "description": "Language of the alerts by e-mail", "default": "en" }
+        "from": {
+          "type": "string",
+          "description": "Address of the sender",
+          "default": ""
+        },
+        "fromName": {
+          "type": "string",
+          "description": "Name of the sender",
+          "default": ""
+        },
+        "alertsTo": {
+          "type": "string",
+          "description": "Where alerts about the installation are sent. Needs a provider",
+          "default": ""
+        },
+        "alertsLanguage": {
+          "type": "string",
+          "enum": [
+            "ar",
+            "cs",
+            "de",
+            "en",
+            "es",
+            "fr",
+            "hi",
+            "id",
+            "it",
+            "ja",
+            "ko",
+            "pl",
+            "pt",
+            "ru",
+            "sk",
+            "tr",
+            "zh"
+          ],
+          "description": "Language of the alerts by e-mail",
+          "default": "en"
+        }
       }
     },
     "signUp": {
@@ -429,6 +478,274 @@
             "type": "string"
           },
           "default": {}
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "description": "Edge: evaluates the flags of one environment",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Install an edge",
+          "default": false
+        },
+        "fullnameOverride": {
+          "type": "string",
+          "description": "Name of the resources of the edge. Empty means the name of the release, with -edge next to a control plane",
+          "default": ""
+        },
+        "upstream": {
+          "type": "object",
+          "description": "Where the edge gets its flags",
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "Control plane or another edge: http:// inside a cluster, https:// otherwise. Empty means the control plane of this release, and is not allowed without one",
+              "pattern": "^(https?://.+)?$",
+              "default": ""
+            },
+            "caConfigMap": {
+              "type": "string",
+              "description": "ConfigMap with the key ca.crt, for a private CA",
+              "default": ""
+            }
+          }
+        },
+        "existingSecret": {
+          "type": "string",
+          "description": "Required with the edge. Secret with the key EDGE_KEY. The key selects the environment",
+          "default": ""
+        },
+        "environment": {
+          "type": "string",
+          "description": "Key of the environment. If it is given, the edge refuses flags of any other one",
+          "default": ""
+        },
+        "trustedKeys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^falcon1024:[A-Za-z0-9+/]+=*$"
+          },
+          "description": "Public keys of the control plane. If there is one, the edge only uses flags that are signed with it",
+          "default": []
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of replicas",
+          "default": 3
+        },
+        "autoscaling": {
+          "type": "object",
+          "description": "Horizontal pod autoscaler",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Create the autoscaler. The number of replicas is then the minimum",
+              "default": false
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Largest number of replicas",
+              "default": 20
+            },
+            "targetCPU": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Target CPU utilisation in percent of the request",
+              "default": 70
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "description": "Resource requests and limits of the container"
+        },
+        "persistence": {
+          "type": "object",
+          "description": "Keeps the last state on disk",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Use a volume. false means an emptyDir",
+              "default": true
+            },
+            "size": {
+              "type": "string",
+              "description": "Size of the volume",
+              "default": "1Gi"
+            },
+            "storageClass": {
+              "type": "string",
+              "description": "Storage class. Empty means the default of the cluster",
+              "default": ""
+            }
+          }
+        },
+        "flagd": {
+          "type": "object",
+          "description": "gRPC for flagd providers. The protocol has no authentication",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Open the flagd port. Limit networkPolicy.flagdFrom first",
+              "default": false
+            },
+            "requireKey": {
+              "type": "boolean",
+              "description": "Refuse calls without a server SDK key in the metadata",
+              "default": false
+            }
+          }
+        },
+        "corsOrigins": {
+          "type": "array",
+          "description": "Origins from which browsers may call the edge",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "*"
+          ]
+        },
+        "rateLimitPerSecond": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "OFREP and event requests per second for each SDK key, counted in each replica. 0 means no limit",
+          "default": 0
+        },
+        "streamsPerProject": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000,
+          "description": "Open event streams of each project, one for each browser tab, counted in each replica. 0 means no limit",
+          "default": 0
+        },
+        "contextValues": {
+          "type": "object",
+          "description": "Added to the context of every evaluation. Wins over values with the same name from the application",
+          "propertyNames": {
+            "not": {
+              "const": "targetingKey"
+            }
+          },
+          "default": {}
+        },
+        "extraEnv": {
+          "type": "array",
+          "description": "Additional environment variables, as in a container",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "ingress": {
+          "type": "object",
+          "description": "OFREP for browsers and mobile apps",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Create the Ingress",
+              "default": false
+            },
+            "className": {
+              "type": "string",
+              "description": "Ingress class. Empty means the default class of the cluster",
+              "default": ""
+            },
+            "annotations": {
+              "type": "object",
+              "description": "Annotations of the Ingress",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            },
+            "host": {
+              "type": "string",
+              "description": "Host name",
+              "default": "flags.example.com"
+            },
+            "tlsSecret": {
+              "type": "string",
+              "description": "Secret with the certificate. Empty means no TLS section",
+              "default": ""
+            }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "description": "Network policy",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Create the network policy",
+              "default": true
+            },
+            "httpFrom": {
+              "type": "array",
+              "description": "Who may use OFREP. Empty means every source. List of NetworkPolicy peers",
+              "items": {
+                "type": "object"
+              },
+              "default": []
+            },
+            "flagdFrom": {
+              "type": "array",
+              "description": "Who may use the flagd port. Empty means every namespace of the cluster. List of NetworkPolicy peers",
+              "items": {
+                "type": "object"
+              },
+              "default": []
+            },
+            "syncFrom": {
+              "type": "array",
+              "description": "Child edges, in addition to the replicas of this installation. List of NetworkPolicy peers",
+              "items": {
+                "type": "object"
+              },
+              "default": []
+            },
+            "metricsFrom": {
+              "type": "array",
+              "description": "Who may scrape metrics. Empty means every namespace of the cluster. List of NetworkPolicy peers",
+              "items": {
+                "type": "object"
+              },
+              "default": []
+            }
+          }
+        },
+        "serviceMonitor": {
+          "type": "object",
+          "description": "Metrics for the Prometheus operator",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Create a PodMonitor",
+              "default": false
+            },
+            "labels": {
+              "type": "object",
+              "description": "Additional labels of the PodMonitor",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            }
+          }
         }
       }
     },

@@ -496,7 +496,7 @@
     "## {#browser} Navegadores",
     "Use `@openfeature/ofrep-web-provider` com uma chave de cliente e disponibilize o edge em um endereço público. O provider recebe as alterações sem recarregar a página.",
     "## {#inprocess} Dentro do seu processo",
-    "Um provider do flagd em modo in-process avalia sem uma requisição para cada flag. Ele precisa de `flagd.enabled=true` no chart do edge. O protocolo do flagd não tem autenticação, então limite `networkPolicy.flagdFrom` às suas aplicações. Para distribuições percentuais, use um provider com um núcleo atual do flagd (`@openfeature/flagd-core` 5 para JavaScript), porque os mais antigos colocam os usuários em outros grupos.",
+    "Um provider do flagd em modo in-process avalia sem uma requisição para cada flag. Ele precisa de `edge.flagd.enabled=true` no chart do edge. O protocolo do flagd não tem autenticação, então limite `networkPolicy.flagdFrom` às suas aplicações. Para distribuições percentuais, use um provider com um núcleo atual do flagd (`@openfeature/flagd-core` 5 para JavaScript), porque os mais antigos colocam os usuários em outros grupos.",
     "Em Node.js, um único pacote faz tudo isso, `@biatec/feature-provider`: avalia no seu processo, guarda uma cópia dos flags em disco para que uma aplicação possa iniciar mesmo que nenhum edge responda, indica o motivo `SPLIT` nas divisões percentuais como o edge, e comunica a exposição das experiências e os eventos `track`. Ainda não está publicado no npm; compile-o a partir do repositório.",
     "## {#edges} Verifique os edges",
     "**Ambientes** mostra cada edge, a versão dele e se ele tem as flags mais recentes. Os edges sem contato continuam servindo o último estado.",

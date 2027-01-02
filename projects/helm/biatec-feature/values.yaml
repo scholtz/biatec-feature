@@ -2,12 +2,12 @@ image:
   registry: ghcr.io/scholtz/biatec-feature
   # Defaults to the version of the chart.
   tag: ""
-  # Digests win over the tag: { control-plane: sha256:…, admin-ui: sha256:… }
+  # Digests win over the tag: { control-plane: sha256:…, admin-ui: sha256:…, edge: sha256:… }
   digests: {}
   pullPolicy: IfNotPresent
   pullSecrets: []
 
-# Secret with these keys. Only DATABASE_URL is always required.
+# Secret of the control plane, with these keys. Only DATABASE_URL is always required.
 #   DATABASE_URL              postgres://user:password@host/database?sslmode=verify-full,
 #                             or mysql:// or mssql://, see docs/OPERATIONS.md
 #                             or mysql://user:password@host/database?ssl-mode=VERIFY_IDENTITY
@@ -17,6 +17,8 @@ image:
 existingSecret: ""
 
 controlPlane:
+  # false for a release that is only an edge.
+  enabled: true
   replicas: 2
   resources:
     requests: { cpu: 100m, memory: 128Mi }
@@ -122,3 +124,87 @@ networkPolicy:
   metricsFrom: []
 
 serviceMonitor: { enabled: false, labels: {} }
+
+# The edge: applications evaluate flags against it. It serves one environment, so install
+# this chart once more for each further one, with controlPlane.enabled=false.
+edge:
+  # Needs a key that the control plane gives: install that first.
+  enabled: false
+  # Name of its resources. Empty: the name of the release, with -edge next to a control plane.
+  fullnameOverride: ""
+  # Control plane, or another edge. http:// inside a cluster, https:// otherwise.
+  # Empty means the control plane of this release.
+  upstream:
+    url: ""
+    # ConfigMap with the key ca.crt, for a private CA.
+    caConfigMap: ""
+
+  # Secret with the key EDGE_KEY. The key selects the environment.
+  existingSecret: ""
+
+  # Key of the environment. If it is given, the edge refuses flags of any other one.
+  # Required with trustedKeys.
+  environment: ""
+  # Public keys of the control plane (falcon1024:…). If there is one, the edge only
+  # uses flags that are signed with it. Give two while you change the key.
+  trustedKeys: []
+
+  replicas: 3
+  autoscaling: { enabled: false, maxReplicas: 20, targetCPU: 70 }
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { memory: 512Mi }
+
+  # Keeps the last state on disk, so that the edge starts even when the control
+  # plane and all other replicas are gone.
+  persistence:
+    enabled: true
+    size: 1Gi
+    storageClass: ""
+
+  # gRPC for flagd providers. The flagd protocol has no authentication and the
+  # providers cannot send a key in every mode. Before you enable it, limit
+  # networkPolicy.flagdFrom to the applications that need it.
+  flagd:
+    enabled: false
+    # true refuses calls without a server SDK key in the metadata.
+    requireKey: false
+
+  # Browsers may call the edge from these origins.
+  corsOrigins: ["*"]
+
+  # OFREP and event requests per second for each SDK key, counted in each replica.
+  # More are answered with 429 and Retry-After. All browsers share one key, so set
+  # it well above the highest expected load. 0 means no limit.
+  rateLimitPerSecond: 0
+
+  # Event streams that each project can have open in each replica, one for each
+  # browser tab. More are answered with 429, and those tabs learn of a change only
+  # with their next request. 0 means no limit.
+  streamsPerProject: 0
+
+  # Added to the context of every evaluation, for example { region: eu }. Wins over
+  # values with the same name from the application.
+  contextValues: {}
+
+  extraEnv: []
+
+  # OFREP for browsers and mobile apps.
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: flags.example.com
+    tlsSecret: ""
+
+  networkPolicy:
+    enabled: true
+    # Who may use OFREP. Empty means every source, requests need an SDK key.
+    httpFrom: []
+    # Who may use the flagd port. Empty means every namespace of the cluster.
+    flagdFrom: []
+    # Child edges, in addition to the replicas of this installation.
+    syncFrom: []
+    metricsFrom: []
+
+  serviceMonitor: { enabled: false, labels: {} }

@@ -496,7 +496,7 @@
     "## {#browser} Browser",
     "Gunakan `@openfeature/ofrep-web-provider` dengan kunci klien, dan sediakan edge di alamat publik. Provider mendapat perubahan tanpa memuat ulang halaman.",
     "## {#inprocess} Di dalam proses Anda",
-    "Provider flagd dalam mode in-process melakukan evaluasi tanpa permintaan untuk setiap flag. Mode ini memerlukan `flagd.enabled=true` di chart edge. Protokol flagd tidak memiliki autentikasi, jadi batasi `networkPolicy.flagdFrom` ke aplikasi Anda. Untuk pembagian persentase, gunakan provider dengan core flagd terkini (`@openfeature/flagd-core` 5 untuk JavaScript), karena yang lebih lama menempatkan pengguna di grup lain.",
+    "Provider flagd dalam mode in-process melakukan evaluasi tanpa permintaan untuk setiap flag. Mode ini memerlukan `edge.flagd.enabled=true` di chart edge. Protokol flagd tidak memiliki autentikasi, jadi batasi `networkPolicy.flagdFrom` ke aplikasi Anda. Untuk pembagian persentase, gunakan provider dengan core flagd terkini (`@openfeature/flagd-core` 5 untuk JavaScript), karena yang lebih lama menempatkan pengguna di grup lain.",
     "Di Node.js, satu paket melakukan semuanya, `@biatec/feature-provider`: mengevaluasi di proses Anda, menyimpan salinan flag di disk agar aplikasi dapat mulai saat tidak ada edge yang menjawab, menyatakan alasan `SPLIT` untuk pembagian persentase seperti edge, dan melaporkan eksposur eksperimen serta peristiwa `track`. Belum dipublikasikan di npm; bangun dari repositori.",
     "## {#edges} Periksa edge",
     "**Lingkungan** menampilkan setiap edge, versinya, dan apakah edge itu memiliki flag terbaru. Edge tanpa kontak tetap menyajikan status terakhirnya.",

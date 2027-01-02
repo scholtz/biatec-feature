@@ -1,5 +1,13 @@
-{{- $context := dict "root" $ "component" "edge" }}
-{{- $name := include "name" . }}
+{{- if .Values.edge.enabled }}
+{{- /* The name in the selector of the chart biatec-feature-edge, which earlier versions had.
+     A selector cannot be changed, so installations of that chart upgrade in place. */}}
+{{- $context := dict "root" $ "component" "edge" "name" "biatec-feature-edge" }}
+{{- $name := include "edgeName" . }}
+{{- /* Next to a control plane the edge takes its flags from it, unless told otherwise. */}}
+{{- $upstream := .Values.edge.upstream.url }}
+{{- if and (not $upstream) .Values.controlPlane.enabled }}
+{{- $upstream = printf "http://%s-control-plane:9090" (include "name" .) }}
+{{- end }}
 {{- $cluster := list (dict "namespaceSelector" dict) }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -7,24 +15,24 @@ metadata:
   name: {{ $name }}
   labels: {{- include "labels" $context | nindent 4 }}
 spec:
-  {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicas }}
+  {{- if not .Values.edge.autoscaling.enabled }}
+  replicas: {{ .Values.edge.replicas }}
   {{- end }}
   serviceName: {{ $name }}-peers
   # Replicas do not depend on each other.
   podManagementPolicy: Parallel
   selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
-  {{- if .Values.persistence.enabled }}
+  {{- if .Values.edge.persistence.enabled }}
   # The disk is a cache: nothing is lost with it.
   persistentVolumeClaimRetentionPolicy: { whenDeleted: Delete, whenScaled: Delete }
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:
         accessModes: [ReadWriteOnce]
-        {{- with .Values.persistence.storageClass }}
+        {{- with .Values.edge.persistence.storageClass }}
         storageClassName: {{ . }}
         {{- end }}
-        resources: { requests: { storage: {{ .Values.persistence.size }} } }
+        resources: { requests: { storage: {{ .Values.edge.persistence.size }} } }
   {{- end }}
   template:
     metadata:
@@ -46,49 +54,49 @@ spec:
             - { name: http, containerPort: 8080 }
             - { name: sync, containerPort: 9090 }
             - { name: internal, containerPort: 9100 }
-            {{- if .Values.flagd.enabled }}
+            {{- if .Values.edge.flagd.enabled }}
             - { name: flagd, containerPort: 8013 }
             {{- end }}
           env:
             - name: EDGE_KEY
-              valueFrom: { secretKeyRef: { name: {{ required "existingSecret is required" .Values.existingSecret }}, key: EDGE_KEY } }
+              valueFrom: { secretKeyRef: { name: {{ required "edge.existingSecret is required" .Values.edge.existingSecret }}, key: EDGE_KEY } }
             - name: INSTANCE_ID
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
-            - { name: UPSTREAM_URL, value: {{ required "upstream.url is required" .Values.upstream.url | quote }} }
-            - { name: EDGE_ENVIRONMENT, value: {{ if .Values.trustedKeys }}{{ required "environment is required with trustedKeys" .Values.environment | quote }}{{ else }}{{ .Values.environment | quote }}{{ end }} }
-            - { name: TRUSTED_KEYS, value: {{ join "," .Values.trustedKeys | quote }} }
+            - { name: UPSTREAM_URL, value: {{ required "edge.upstream.url is required" $upstream | quote }} }
+            - { name: EDGE_ENVIRONMENT, value: {{ if .Values.edge.trustedKeys }}{{ required "edge.environment is required with edge.trustedKeys" .Values.edge.environment | quote }}{{ else }}{{ .Values.edge.environment | quote }}{{ end }} }
+            - { name: TRUSTED_KEYS, value: {{ join "," .Values.edge.trustedKeys | quote }} }
             - { name: PEERS, value: "{{ $name }}-peers:9090" }
             - { name: DATA_DIR, value: /data }
-            - { name: CORS_ORIGINS, value: {{ join "," .Values.corsOrigins | quote }} }
-            - { name: RATE_LIMIT_PER_SECOND, value: {{ .Values.rateLimitPerSecond | int64 | quote }} }
-            - { name: STREAMS_PER_PROJECT, value: {{ .Values.streamsPerProject | int64 | quote }} }
-            - { name: CONTEXT_VALUES, value: {{ toJson (default dict .Values.contextValues) | quote }} }
-            {{- if .Values.flagd.enabled }}
+            - { name: CORS_ORIGINS, value: {{ join "," .Values.edge.corsOrigins | quote }} }
+            - { name: RATE_LIMIT_PER_SECOND, value: {{ .Values.edge.rateLimitPerSecond | int64 | quote }} }
+            - { name: STREAMS_PER_PROJECT, value: {{ .Values.edge.streamsPerProject | int64 | quote }} }
+            - { name: CONTEXT_VALUES, value: {{ toJson (default dict .Values.edge.contextValues) | quote }} }
+            {{- if .Values.edge.flagd.enabled }}
             - { name: FLAGD_ADDR, value: "0.0.0.0:8013" }
-            - { name: FLAGD_REQUIRE_KEY, value: {{ .Values.flagd.requireKey | quote }} }
+            - { name: FLAGD_REQUIRE_KEY, value: {{ .Values.edge.flagd.requireKey | quote }} }
             {{- end }}
-            {{- if .Values.upstream.caConfigMap }}
+            {{- if .Values.edge.upstream.caConfigMap }}
             - { name: UPSTREAM_CA_FILE, value: /etc/upstream-ca/ca.crt }
             {{- end }}
-            {{- with .Values.extraEnv }}
+            {{- with .Values.edge.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           # Ready means that the edge has flags, not that the control plane answers.
           readinessProbe: { httpGet: { path: /readyz, port: internal }, periodSeconds: 3 }
           livenessProbe: { httpGet: { path: /livez, port: internal }, periodSeconds: 10, timeoutSeconds: 3 }
           lifecycle: { preStop: { sleep: { seconds: 5 } } }
-          resources: {{- toYaml .Values.resources | nindent 12 }}
+          resources: {{- toYaml .Values.edge.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /data }
-            {{- if .Values.upstream.caConfigMap }}
+            {{- if .Values.edge.upstream.caConfigMap }}
             - { name: upstream-ca, mountPath: /etc/upstream-ca, readOnly: true }
             {{- end }}
-      {{- if or (not .Values.persistence.enabled) .Values.upstream.caConfigMap }}
+      {{- if or (not .Values.edge.persistence.enabled) .Values.edge.upstream.caConfigMap }}
       volumes:
-        {{- if not .Values.persistence.enabled }}
+        {{- if not .Values.edge.persistence.enabled }}
         - { name: data, emptyDir: {} }
         {{- end }}
-        {{- with .Values.upstream.caConfigMap }}
+        {{- with .Values.edge.upstream.caConfigMap }}
         - { name: upstream-ca, configMap: { name: {{ . }} } }
         {{- end }}
       {{- end }}
@@ -103,7 +111,7 @@ spec:
   ports:
     - { name: http, port: 80, targetPort: http }
     - { name: sync, port: 9090, targetPort: sync, appProtocol: kubernetes.io/h2c }
-    {{- if .Values.flagd.enabled }}
+    {{- if .Values.edge.flagd.enabled }}
     # flagd uses 8013 for RPC and 8015 for sync. Both reach the same listener.
     - { name: flagd, port: 8013, targetPort: flagd, appProtocol: kubernetes.io/h2c }
     - { name: flagd-sync, port: 8015, targetPort: flagd, appProtocol: kubernetes.io/h2c }
@@ -128,7 +136,7 @@ metadata:
 spec:
   maxUnavailable: 1
   selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
-{{- if .Values.autoscaling.enabled }}
+{{- if .Values.edge.autoscaling.enabled }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -137,13 +145,13 @@ metadata:
   labels: {{- include "labels" $context | nindent 4 }}
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: StatefulSet, name: {{ $name }} }
-  minReplicas: {{ .Values.replicas }}
-  maxReplicas: {{ .Values.autoscaling.maxReplicas }}
+  minReplicas: {{ .Values.edge.replicas }}
+  maxReplicas: {{ .Values.edge.autoscaling.maxReplicas }}
   metrics:
     - type: Resource
-      resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ .Values.autoscaling.targetCPU }} } }
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ .Values.edge.autoscaling.targetCPU }} } }
 {{- end }}
-{{- with .Values.networkPolicy }}
+{{- with .Values.edge.networkPolicy }}
 {{- if .enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -165,7 +173,7 @@ spec:
         {{- with .syncFrom }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-    {{- if $.Values.flagd.enabled }}
+    {{- if $.Values.edge.flagd.enabled }}
     - ports: [{ port: flagd }]
       from: {{- toYaml (.flagdFrom | default $cluster) | nindent 8 }}
     {{- end }}
@@ -173,7 +181,7 @@ spec:
       from: {{- toYaml (.metricsFrom | default $cluster) | nindent 8 }}
 {{- end }}
 {{- end }}
-{{- with .Values.ingress }}
+{{- with .Values.edge.ingress }}
 {{- if .enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -200,14 +208,15 @@ spec:
             backend: { service: { name: {{ $name }}, port: { name: http } } }
 {{- end }}
 {{- end }}
-{{- if .Values.serviceMonitor.enabled }}
+{{- if .Values.edge.serviceMonitor.enabled }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: {{ $name }}
-  labels: {{- merge (include "labels" $context | fromYaml) .Values.serviceMonitor.labels | toYaml | nindent 4 }}
+  labels: {{- merge (include "labels" $context | fromYaml) .Values.edge.serviceMonitor.labels | toYaml | nindent 4 }}
 spec:
   selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
   podMetricsEndpoints: [{ port: internal, path: /metrics }]
+{{- end }}
 {{- end }}
