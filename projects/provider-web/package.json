@@ -1,6 +1,6 @@
 {
   "name": "@biatec/feature-provider-web",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "OpenFeature provider for browsers for Biatec Feature: OFREP, live updates, and a cache with which a page starts without the edge.",
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",

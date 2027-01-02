@@ -1,16 +1,36 @@
 {
   "name": "@biatec/feature-events",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Reports experiment exposures and metrics to Biatec Feature. Works with any OpenFeature provider for OFREP.",
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scholtz/biatec-feature.git",
+    "directory": "projects/events-js"
+  },
+  "bugs": "https://github.com/scholtz/biatec-feature/issues",
+  "homepage": "https://github.com/scholtz/biatec-feature/tree/main/projects/events-js#readme",
+  "keywords": [
+    "openfeature",
+    "feature-flags",
+    "experiments",
+    "ab-testing"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "!dist/*.map"],
+  "files": [
+    "dist",
+    "!dist/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
     "test": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/index.js --test-coverage-lines=95 test/*.test.mjs",
     "coverage": "tsc --sourceMap && c8 --check-coverage --lines=95 --reporter=lcovonly --reporter=text --report-dir=. --exclude-after-remap --include=\"src/**\" node --test test/*.test.mjs"
   },

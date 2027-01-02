@@ -2,7 +2,7 @@
 
 An [OpenFeature](https://openfeature.dev) provider for Node.js servers. It reads the flags from the edge of Biatec Feature (the flagd sync stream, usually port 8013), evaluates them in your process with [`@openfeature/flagd-core`](https://github.com/open-feature/js-sdk-contrib/tree/main/libs/shared/flagd-core), and keeps working when the edge cannot be reached.
 
-Not published to npm yet: build it from this repository (`npm ci`, `npm test`).
+`npm install @biatec/feature-provider @openfeature/server-sdk`. Until its first release is on npm, build it from this repository (`npm ci` in `projects/events-js`, then `npm ci` and `npm test` in `projects/provider-js`). Releases: [publishing](https://github.com/scholtz/biatec-feature/blob/main/docs/PUBLISHING.md).
 
 ```js
 import { OpenFeature } from '@openfeature/server-sdk';

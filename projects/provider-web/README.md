@@ -106,6 +106,8 @@ The workflow [package-provider-web.yml](../../.github/workflows/package-provider
 
 **The environment.** In GitHub: *Settings, Environments, New environment*, name `npm`. Under *Deployment branches and tags* choose *Selected branches and tags* and add the tag rule `provider-web-v*`; add required reviewers if a release should wait for a person.
 
+The steps for all npm packages, and what to do if npm no longer takes a token, are in [docs/PUBLISHING.md](../../docs/PUBLISHING.md).
+
 **With a token** (needed for the first release, because npm can set up trusted publishing only for a package that exists):
 
 1. On npmjs.com, with an account that may publish to the scope `@biatec` (create the organization `biatec` there if nobody has it), create a *granular access token* with read and write access to the packages of the scope, and an expiry.
@@ -120,7 +122,7 @@ The workflow [package-provider-web.yml](../../.github/workflows/package-provider
 Then release, from `main`:
 
 ```bash
-git tag provider-web-v1.1.0 origin/main && git push origin provider-web-v1.1.0
+git tag provider-web-v1.2.0 origin/main && git push origin provider-web-v1.2.0
 ```
 
 Free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).
