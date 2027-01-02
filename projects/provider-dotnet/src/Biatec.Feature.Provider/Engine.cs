@@ -82,6 +82,9 @@ internal sealed record LoadedFlags(
     // Worked out when the cache first asks, outside the locks of the provider.
     private readonly Lazy<IReadOnlySet<string>?> _timed = new(() => Targeting.TimeDependent(Document));
 
+    /// <summary>Whether the rules have been looked at.</summary>
+    public bool Walked => _timed.IsValueCreated;
+
     /// <summary>Whether an answer for this flag stays the same for the same context.</summary>
     public bool Cacheable(string flagKey) => _timed.Value is { } timed && !timed.Contains(flagKey);
 }

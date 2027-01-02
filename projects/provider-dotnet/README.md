@@ -70,6 +70,8 @@ With `Copy`, the provider keeps the last flags. If the edge cannot be reached wh
 | Edge cannot be reached, no usable copy | initialization fails after `ConnectTimeout`; ready when the edge answers |
 | Edge refuses the key or the project | initialization fails, the copy is deleted and never used |
 
+A refused start fails only once the copy is deleted, so that an application that then ends does not leave it behind; it waits for that at most `CloseTimeout`.
+
 Rules for the copy:
 
 - It is used only when the edge cannot be reached. A refusal (key revoked, project unknown) is never answered from the copy, and a running provider that is refused drops its flags.
@@ -104,7 +106,7 @@ options.Url = new Uri("https://edge.example.com");
 client.Track("purchase", context, TrackingEventDetails.Builder().SetValue(49.9).Set("currency", "EUR").Build());
 ```
 
-Everything in the details other than the value is kept with the event as custom fields. It can hold personal data: send only what may be stored. An event without a targeting key is left out. Delivery is at least once. Without `Url` nothing is sent, and the provider says so once in its log. The key, and the contexts of flags with a running experiment, go to that address: use `https` outside a trusted network.
+Everything in the details other than the value is kept with the event as custom fields. It can hold personal data: send only what may be stored. An event without a targeting key is left out. Delivery is at least once. At most 10,000 exposures and 10,000 metrics are kept while the edge cannot be reached; the newest are dropped. Without `Url` nothing is sent, and the provider says so once in its log. The key, and the contexts of flags with a running experiment, go to that address: use `https` outside a trusted network.
 
 ## Values and types
 

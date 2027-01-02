@@ -178,4 +178,32 @@ public class EngineTests
         Assert.Equal(["a"], timed);
         Assert.Null(Targeting.TimeDependent("{"u8.ToArray()));
     }
+
+    // Without remembering each evaluator, this would be 2^40 walks.
+    [Fact(Timeout = 30_000)]
+    public async Task Evaluators_that_use_each_other_twice_are_walked_once()
+    {
+        var evaluators = string.Join(',', Enumerable.Range(1, 40).Select(i =>
+            $$$"""
+            "e{{{i}}}":{"and":[{"$ref":"e{{{i - 1}}}"},{"$ref":"e{{{i - 1}}}"}]}
+            """));
+        var document = Encoding.UTF8.GetBytes(
+            "{\"flags\":{\"a\":{\"targeting\":{\"$ref\":\"e40\"}}},\"$evaluators\":{\"e0\":true," + evaluators + "}}");
+        Assert.Empty(await Task.Run(() => Targeting.TimeDependent(document)!));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_rules_are_walked_only_for_the_cache(bool cache)
+    {
+        using var engines = new FlagEngines(1);
+        engines.Load(Flag.Document(), null);
+        Assert.False(engines.Loaded!.Walked);
+
+        var (provider, source) = await Make.Ready(o => o.Cache = cache ? new EvaluationCacheOptions() : null);
+        await provider.ResolveBooleanValueAsync("on", false);
+        Assert.Equal(cache, provider.Loaded!.Walked);
+        await provider.ShutdownAsync();
+    }
 }

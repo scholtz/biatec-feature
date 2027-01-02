@@ -128,7 +128,8 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
         if (_run is { First.Task.IsFaulted: true } failed)
         {
             if (failed.Phase is Phase.Ready or Phase.Stale) return;
-            await ShutdownAsync(cancellationToken).ConfigureAwait(false);
+            // Only that run: another retry may have started a new one meanwhile.
+            await CloseAsync(failed, cancellationToken).ConfigureAwait(false);
         }
 
         Run run;
@@ -233,6 +234,9 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
         }
     }
 
+    /// <summary>The flags that are loaded, for tests.</summary>
+    internal LoadedFlags? Loaded => _run?.Engines.Loaded;
+
     /// <summary>Loads the engine, which needs the native library of Wasmtime. Replaced by a test.</summary>
     internal Action EngineProbe { get; set; } = static () => new EngineInstance().Dispose();
 
@@ -282,14 +286,17 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
     /// Stops the stream, delivers what is left of the events and waits for the writes of the copy, together at
     /// most <see cref="BiatecFeatureOptions.CloseTimeout"/>. The provider can be initialized again.
     /// </summary>
-    public override async Task ShutdownAsync(CancellationToken cancellationToken = default)
+    public override Task ShutdownAsync(CancellationToken cancellationToken = default) => CloseAsync(null, cancellationToken);
+
+    // Closes the run that is current, or only the given one if it still is.
+    private async Task CloseAsync(Run? only, CancellationToken cancellationToken)
     {
         Run? run;
         Task? written;
         lock (_lock)
         {
             run = _run;
-            if (run is null) return;
+            if (run is null || (only is not null && run != only)) return;
             _run = null;
             run.Stop.Cancel();
             run.ConnectTimer?.Dispose();
