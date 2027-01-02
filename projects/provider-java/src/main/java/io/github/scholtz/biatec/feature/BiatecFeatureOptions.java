@@ -130,7 +130,7 @@ public final class BiatecFeatureOptions {
             return this;
         }
 
-        /** TLS with the certificates of the system. */
+        /** TLS with the certificates that the Java runtime trusts (its trust store). */
         public Builder tls(boolean tls) {
             this.tls = tls;
             return this;

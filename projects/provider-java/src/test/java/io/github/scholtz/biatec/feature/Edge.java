@@ -99,6 +99,8 @@ public final class Edge implements AutoCloseable {
 
     public BiatecFeatureOptions.Builder options() {
         return BiatecFeatureOptions.builder(address(), "server-key")
+                // A busy build machine can take long over the first connection.
+                .connectTimeout(Duration.ofSeconds(20))
                 .backoff(Duration.ofMillis(50), Duration.ofMillis(200));
     }
 

@@ -119,7 +119,7 @@ The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLI
 |---|---|
 | `builder(address, key)` | `host:port` of the flagd port of the edge, and a server key. The key is sent as `authorization: Bearer …`, so use `tls` outside a trusted network |
 | `project` | Name of the project. Sent as the selector `flagSetId=<project>` |
-| `tls` | `tls(true)` for the certificates of the system, `tls(bytes)` for your own root certificates (PEM) |
+| `tls` | `tls(true)` for the certificates that the Java runtime trusts (`cacerts` or `javax.net.ssl.trustStore`, not the store of the operating system), `tls(bytes)` for your own root certificates (PEM) |
 | `url` | Address of the HTTP port of the edge, for exposure and `track`. The key and the contexts of experiments go there: use `https` outside a trusted network |
 | `flushInterval` | Between deliveries of events. Default 5 s |
 | `closeTimeout` | How long shutdown waits for the last events. Default 5 s |

@@ -318,4 +318,11 @@ class CopyTest {
             until(() -> app.client.getStringValue("text", "code").equals("hello"));
         }
     }
+
+    @Test
+    void aSavedAtThatIsNoTimeIsNoCopy() throws Exception {
+        for (String savedAt : new String[] {"1e400", "1e19", "99999999999999999999", "-1", "\"1\"", "null"}) {
+            assertNull(CopyFormat.saved(Json.read("{\"id\":\"i\",\"flags\":\"{}\",\"savedAt\":" + savedAt + "}"), "i"), savedAt);
+        }
+    }
 }

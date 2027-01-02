@@ -1,5 +1,8 @@
 package io.github.scholtz.biatec.feature;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -15,6 +18,7 @@ final class CopyWriter {
     private boolean clearing;
     private Snapshot next;
     private boolean scheduled;
+    private final List<CompletableFuture<Void>> waiting = new ArrayList<>();
 
     CopyWriter(CopyStore store, Executor serial, Consumer<Exception> failed) {
         this.store = store;
@@ -28,10 +32,13 @@ final class CopyWriter {
     }
 
     /** Deletes the copy, after a write that is under way, so that it does not bring the copy back. */
-    synchronized void clear() {
+    synchronized CompletableFuture<Void> clear() {
         clearing = true;
         next = null;
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        waiting.add(done);
         schedule();
+        return done;
     }
 
     private void schedule() {
@@ -44,7 +51,10 @@ final class CopyWriter {
     private void run() {
         boolean clear;
         Snapshot snapshot;
+        List<CompletableFuture<Void>> cleared;
         synchronized (this) {
+            cleared = new ArrayList<>(waiting);
+            waiting.clear();
             clear = clearing;
             snapshot = next;
             scheduled = false;
@@ -60,6 +70,8 @@ final class CopyWriter {
             }
         } catch (Exception e) {
             failed.accept(e);
+        } finally {
+            cleared.forEach(done -> done.complete(null));
         }
     }
 }

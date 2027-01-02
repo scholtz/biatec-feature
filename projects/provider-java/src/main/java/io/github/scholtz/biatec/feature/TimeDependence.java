@@ -19,14 +19,16 @@ final class TimeDependence {
 
     private TimeDependence() {}
 
-    static Set<String> flags(JsonNode definition) {
+    /** @param invalid flags that the engine cannot use, which are not looked at */
+    static Set<String> flags(JsonNode definition, Set<String> invalid) {
         JsonNode evaluators = definition.path("$evaluators");
         Set<String> timed = new HashSet<>();
         // A reference is judged once: evaluators that use one another many times would take for ever.
         Map<String, Boolean> known = new java.util.HashMap<>();
         for (Iterator<Map.Entry<String, JsonNode>> i = definition.path("flags").fields(); i.hasNext(); ) {
             Map.Entry<String, JsonNode> flag = i.next();
-            if (flag.getValue().isObject()
+            if (!invalid.contains(flag.getKey())
+                    && flag.getValue().isObject()
                     && timed(flag.getValue().path("targeting"), evaluators, new HashSet<>(), known)) {
                 timed.add(flag.getKey());
             }

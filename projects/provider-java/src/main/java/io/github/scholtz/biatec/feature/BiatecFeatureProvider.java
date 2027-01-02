@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -213,7 +214,12 @@ public final class BiatecFeatureProvider extends EventProvider {
             Run current = run;
             EventCollector collector = current == null ? null : current.collector;
             if (collector != null) {
-                collector.exposure(context, details);
+                try {
+                    collector.exposure(context, details);
+                } catch (RuntimeException | StackOverflowError e) {
+                    // The evaluation has its answer, whatever happens to the event.
+                    LOG.warn("Biatec Feature: an exposure was not recorded: {}", e.toString());
+                }
             } else if (details.getFlagMetadata() != null
                     && Boolean.TRUE.equals(details.getFlagMetadata().getBoolean("biatecExposure"))) {
                 noEvents();
@@ -264,6 +270,12 @@ public final class BiatecFeatureProvider extends EventProvider {
 
     @Override
     public void initialize(EvaluationContext evaluationContext, String domain) throws Exception {
+        // A start that failed and has not recovered since: this start asks anew, and does not repeat the old error.
+        Run failed = run;
+        if (failed != null && failed.first.isCompletedExceptionally()
+                && failed.phase != Phase.READY && failed.phase != Phase.STALE) {
+            shutdown();
+        }
         Run started;
         synchronized (this) {
             started = run;
@@ -310,6 +322,8 @@ public final class BiatecFeatureProvider extends EventProvider {
     }
 
     private Run start(String domain) {
+        // Before the clock of the connection starts.
+        WasmEngine.prepare();
         Run started = new Run(domain);
         run = started;
         CopyOptions copy = options.copy();
@@ -509,12 +523,18 @@ public final class BiatecFeatureProvider extends EventProvider {
         }
         List<String> changed = run.engine.load(snapshot.flags());
         Integer max = options.cacheSize();
-        return new FlagSet(
-                snapshot.flags(),
-                context,
-                changed,
-                TimeDependence.flags(definition),
-                max == null || max == 0 ? null : new EvaluationCache(max));
+        // Only a cache needs to know which flags read the time.
+        Set<String> timed = Set.of();
+        EvaluationCache cache = null;
+        if (max != null && max > 0) {
+            try {
+                timed = TimeDependence.flags(definition, run.engine.invalid());
+                cache = new EvaluationCache(max);
+            } catch (StackOverflowError e) {
+                LOG.warn("Biatec Feature: the flags are nested too deeply for the cache, which is off for them");
+            }
+        }
+        return new FlagSet(snapshot.flags(), context, changed, timed, cache);
     }
 
     private void failed(Run run, FlagSource.Failure failure) {
@@ -534,13 +554,16 @@ public final class BiatecFeatureProvider extends EventProvider {
             run.current = null;
             run.engine.forget();
             run.lastSaved = "";
-            if (run.writer != null) {
-                run.writer.clear();
-            }
+            CompletableFuture<Void> cleared =
+                    run.writer != null ? run.writer.clear() : CompletableFuture.completedFuture(null);
             if (before == Phase.STARTING) {
                 run.connectTimer.cancel(false);
                 String message = "the edge refuses this key: " + failure.message();
-                run.first.completeExceptionally(failure.isFatal() ? new FatalError(message) : new GeneralError(message));
+                OpenFeatureError error = failure.isFatal() ? new FatalError(message) : new GeneralError(message);
+                // The start fails when the copy is deleted, so that an application that ends then leaves
+                // none behind. A store that does not answer is waited for as long as a shutdown waits.
+                cleared.orTimeout(options.closeTimeout().toMillis(), TimeUnit.MILLISECONDS)
+                        .whenComplete((ignored, late) -> run.first.completeExceptionally(error));
             } else if (before != run.phase) {
                 emitFor(run, ProviderEvent.PROVIDER_ERROR, ProviderEventDetails.builder()
                         .message(failure.message())

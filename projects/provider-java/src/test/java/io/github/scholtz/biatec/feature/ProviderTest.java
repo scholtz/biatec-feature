@@ -706,4 +706,83 @@ class ProviderTest {
         }));
         assertEquals("hello", client.getStringValue("text", "code"));
     }
+
+    @Test
+    void aRefusedStartFailsOnlyWhenTheCopyIsDeleted() {
+        Fakes.Store slow = new Fakes.Store() {
+            @Override
+            public void clear() {
+                pause(300);
+                super.clear();
+            }
+        };
+        app(new BiatecFeatureProvider(options().build(),
+                new BiatecFeatureProvider.Parts().source(source).store(slow)));
+        CompletableFuture<Void> started = app.start();
+        source.refused();
+        assertThrows(CompletionException.class, started::join);
+        assertEquals(1, slow.clears);
+    }
+
+    @Test
+    void aStoreThatHangsDoesNotHoldARefusedStartForEver() {
+        CompletableFuture<Void> hang = new CompletableFuture<>();
+        Fakes.Store stuck = new Fakes.Store() {
+            @Override
+            public void clear() {
+                hang.join();
+            }
+        };
+        app(new BiatecFeatureProvider(options().closeTimeout(Duration.ofMillis(200)).build(),
+                new BiatecFeatureProvider.Parts().source(source).store(stuck)));
+        CompletableFuture<Void> started = app.start();
+        source.refused();
+        assertThrows(CompletionException.class, () -> started.orTimeout(5, TimeUnit.SECONDS).join());
+        assertEquals(ProviderState.ERROR, app.client.getProviderState());
+        hang.complete(null);
+    }
+
+    @Test
+    void aStartAfterAFailedOneAsksAgain() throws Exception {
+        BiatecFeatureProvider provider = make(options());
+        CompletableFuture<Void> first = CompletableFuture.runAsync(() -> start(provider));
+        until(() -> source.watches == 1);
+        source.refused();
+        assertThrows(CompletionException.class, first::join);
+        CompletableFuture<Void> second = CompletableFuture.runAsync(() -> start(provider));
+        until(() -> source.watches == 2);
+        source.snapshot(FLAGS);
+        second.join();
+        assertEquals("hello", provider.getStringEvaluation("text", "code", null).getValue());
+        provider.shutdown();
+    }
+
+    private static void start(BiatecFeatureProvider provider) {
+        try {
+            provider.initialize(new ImmutableContext());
+        } catch (Exception e) {
+            throw new CompletionException(e);
+        }
+    }
+
+    @Test
+    void evaluatorsThatUseOneAnotherManyTimesAreReadOnce() {
+        StringBuilder flags = new StringBuilder("{\"$evaluators\":{");
+        for (int i = 0; i < 60; i++) {
+            String next = "{\"$ref\":\"e" + (i + 1) + "\"}";
+            flags.append("\"e" + i + "\":{\"and\":[" + next + "," + next + "]},");
+        }
+        flags.append("\"e60\":true},\"flags\":{\"deep\":")
+                .append(flag("{\"true\":\"a\"}", "true", "{\"$ref\":\"e0\"}"))
+                .append("}}");
+        JsonNode definition;
+        try {
+            definition = Json.read(flags.toString());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                Duration.ofSeconds(5),
+                () -> assertTrue(TimeDependence.flags(definition, java.util.Set.of()).isEmpty()));
+    }
 }

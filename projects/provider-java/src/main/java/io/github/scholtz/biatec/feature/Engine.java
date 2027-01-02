@@ -3,8 +3,10 @@ package io.github.scholtz.biatec.feature;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
@@ -34,6 +36,7 @@ final class Engine {
     // Only the thread that loads uses these.
     private WasmEngine loader;
     private String last;
+    private Set<String> invalid = Set.of();
 
     Engine() {
         this(WasmEngine::new, Math.max(1, Runtime.getRuntime().availableProcessors()));
@@ -69,12 +72,20 @@ final class Engine {
             throw new IllegalArgumentException(result.path("error").path("message").asText());
         }
         last = definition;
+        Set<String> unusable = new HashSet<>();
+        result.path("invalid").fieldNames().forEachRemaining(unusable::add);
+        invalid = unusable;
         result.path("invalid").fields().forEachRemaining(
                 (Map.Entry<String, JsonNode> flag) -> LOG.warn(
                         "Biatec Feature: the flag {} cannot be used: {}", flag.getKey(), flag.getValue().asText()));
         List<String> changed = new ArrayList<>();
         result.path("changed").forEach(key -> changed.add(key.asText()));
         return changed;
+    }
+
+    /** The flags of the last document that the engine cannot use. */
+    synchronized Set<String> invalid() {
+        return invalid;
     }
 
     /** Forgets the flags, so that the next document is compared with none. */
@@ -95,7 +106,10 @@ final class Engine {
             String answer;
             try {
                 if (worker.loaded != flags) {
-                    worker.wasm.load(flags.definition);
+                    // Broken until this succeeds: an instance that refuses the flags is dropped.
+                    if (parse(worker.wasm.load(flags.definition)).has("error")) {
+                        throw new IllegalStateException("an instance of the engine did not load the flags");
+                    }
                     worker.loaded = flags;
                 }
                 answer = worker.wasm.evaluate(request);

@@ -258,4 +258,37 @@ class EventsTest {
         assertEquals(10_000, sent("metrics"));
         assertTrue(requests.size() >= 10);
     }
+
+    @Test
+    void halfACharacterDoesNotStopDelivery() {
+        HttpEventCollector events = collector(Duration.ofMillis(20));
+        events.track("a", user("\ud800", Map.of()), 1, Map.of());
+        events.track("\udc00", user("u", Map.of()), 1, Map.of());
+        events.track("fields", user("u", Map.of()), 1, Map.of("\ud800", "\udc00"));
+        until(() -> sent("metrics") == 1);
+        events.track("later", user("u", Map.of()), 1, Map.of());
+        until(() -> sent("metrics") == 2);
+        events.close();
+    }
+
+    @Test
+    void anExposureThatFoundTheQueueFullIsSentTheNextTime() {
+        Fakes.Source source = new Fakes.Source();
+        HttpEventCollector events = collector(Duration.ofHours(1));
+        BiatecFeatureOptions options = BiatecFeatureOptions.builder("edge:8013", "k").build();
+        try (Fakes.App app = new Fakes.App(new BiatecFeatureProvider(options,
+                new BiatecFeatureProvider.Parts().source(source).collector(() -> events)))) {
+            CompletableFuture<Void> started = app.start();
+            source.snapshot(FLAGS);
+            started.join();
+            for (int i = 0; i <= 10_000; i++) {
+                app.client.getStringValue("decided", "d", user("u" + i, Map.of()));
+            }
+            events.flush();
+            assertEquals(10_000, sent("exposures"));
+            app.client.getStringValue("decided", "d", user("u10000", Map.of()));
+            events.flush();
+            assertEquals(10_001, sent("exposures"));
+        }
+    }
 }

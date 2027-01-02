@@ -22,6 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.LoggerFactory;
 
 /**
  * Sends exposures and tracked events to the edge, {@code POST /v1/events} (docs/PROVIDERS.md, 8): at
@@ -85,7 +86,7 @@ final class HttpEventCollector implements EventCollector {
         this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
         this.timer = Executors.newSingleThreadScheduledExecutor(Threads.daemon("biatec-events"));
         long interval = flushInterval.toMillis();
-        timer.scheduleWithFixedDelay(this::flush, interval, interval, TimeUnit.MILLISECONDS);
+        timer.scheduleWithFixedDelay(this::flushOnTime, interval, interval, TimeUnit.MILLISECONDS);
     }
 
     @Override
@@ -225,6 +226,16 @@ final class HttpEventCollector implements EventCollector {
                     && Texts.utf8Length(Json.write(fields)) <= MAX_FIELD_BYTES;
         } catch (RuntimeException e) {
             return false;
+        }
+    }
+
+    /** A task of the timer that throws is not run again, so nothing gets out of it. */
+    private void flushOnTime() {
+        try {
+            flush();
+        } catch (RuntimeException | StackOverflowError e) {
+            LoggerFactory.getLogger(BiatecFeatureProvider.class)
+                    .warn("Biatec Feature: events were not delivered: {}", e.toString());
         }
     }
 

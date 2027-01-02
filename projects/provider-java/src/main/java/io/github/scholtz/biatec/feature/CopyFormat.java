@@ -47,7 +47,9 @@ final class CopyFormat {
     static CopyStore.Saved saved(JsonNode content, String id) {
         if (!content.path("id").asText().equals(id)
                 || !content.path("flags").isTextual()
-                || !content.path("savedAt").isNumber()) {
+                || !content.path("savedAt").isNumber()
+                || !content.path("savedAt").canConvertToLong()
+                || content.path("savedAt").longValue() < 0) {
             return null;
         }
         JsonNode context = content.path("context");

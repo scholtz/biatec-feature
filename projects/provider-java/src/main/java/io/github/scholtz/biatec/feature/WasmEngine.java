@@ -45,6 +45,11 @@ final class WasmEngine {
     private final ExportFunction load;
     private final ExportFunction evaluate;
 
+    /** Translates the module now, which takes a moment in a process, and is not a matter of the network. */
+    static void prepare() {
+        java.util.Objects.requireNonNull(Module.MACHINE);
+    }
+
     WasmEngine() {
         this(MAX_PAGES);
     }

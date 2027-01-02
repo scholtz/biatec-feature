@@ -97,7 +97,7 @@ final class Fakes {
         }
     }
 
-    static final class Store implements CopyStore {
+    static class Store implements CopyStore {
         volatile Saved saved;
         final List<Snapshot> writes = new CopyOnWriteArrayList<>();
         volatile int reads;
