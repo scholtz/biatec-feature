@@ -509,7 +509,7 @@ func TestTimeDependent(t *testing.T) {
  "default":{"targeting":{"var":["a",{"var":"$flagd.timestamp"}]}},
  "unknown":{"targeting":{"now":[]}},
  "plain":{}}}`
-	got := timeDependent([]byte(flags))
+	got := timeDependent([]byte(flags), nil)
 	want := map[string]bool{"ref": true, "all": true, "empty": true, "computed": true, "default": true, "unknown": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)

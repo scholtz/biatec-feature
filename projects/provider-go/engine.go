@@ -112,12 +112,20 @@ func (i *instance) call(name string, input []byte) ([]byte, error) {
 type flagSet struct {
 	document []byte
 	version  string
-	// Flags whose targeting may answer differently for the same context.
-	timed map[string]bool
+	// Flags whose targeting may answer differently for the same context. Found when the cache
+	// first asks, outside the lock of the provider.
+	timedOnce  sync.Once
+	timedFlags map[string]bool
 	// The changed flags compared with the set before.
 	changed []string
 	// The flags that cannot be used, with the reason.
 	invalid map[string]string
+}
+
+// timed tells whether the answer of a flag may depend on the time.
+func (s *flagSet) timed(flag string) bool {
+	s.timedOnce.Do(func() { s.timedFlags = timeDependent(s.document, s.invalid) })
+	return s.timedFlags[flag]
 }
 
 type slot struct {
@@ -219,7 +227,6 @@ func (e *engine) load(document []byte) (*flagSet, error) {
 	set := &flagSet{
 		document: bytes.Clone(document),
 		version:  hex.EncodeToString(sum[:])[:16],
-		timed:    timeDependent(document),
 		changed:  result.Changed,
 		invalid:  result.Invalid,
 	}

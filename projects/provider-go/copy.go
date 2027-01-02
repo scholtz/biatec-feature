@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -73,7 +74,8 @@ func (c content) saved(id string) (Saved, bool) {
 		return Saved{}, false
 	}
 	millis, err := c.SavedAt.Float64()
-	if err != nil {
+	// A time that no clock shows would overflow: ECMAScript dates end here.
+	if err != nil || math.Abs(millis) > 8.64e15 {
 		return Saved{}, false
 	}
 	result := Saved{Snapshot: Snapshot{Flags: *c.Flags}, SavedAt: time.UnixMilli(int64(millis))}

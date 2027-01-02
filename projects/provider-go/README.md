@@ -92,7 +92,8 @@ provider, err := biatec.New(biatec.Options{
 - A tracked event has the value 1 when you give `openfeature.TrackingEventDetails{}`.
   `NewTrackingEventDetails(0)` sends 0. The zero value cannot take `Add`.
 - A tracked event with custom fields beyond the limits is sent without them, and an exposure with
-  a context that is too large is not sent. `provider.EventLosses()` counts both.
+  a context that is too large is not sent, nor is an event whose targeting key is not valid UTF-8.
+  `provider.EventLosses()` counts them.
 - `biatec.TelemetryHook` is the telemetry hook of Appendix D, on the event of the `telemetry`
   package of the SDK. The SDK has the logging hook (`openfeature/hooks`) and isolated API
   instances (`openfeature/isolated`).

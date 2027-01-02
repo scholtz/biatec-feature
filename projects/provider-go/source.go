@@ -156,14 +156,23 @@ func (s *grpcSource) settings() (credentials.TransportCredentials, metadata.MD, 
 	if s.tls == nil {
 		return insecure.NewCredentials(), header, nil
 	}
-	config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: s.tls.ServerName}
-	if s.tls.RootCertificates != nil {
-		config.RootCAs = x509.NewCertPool()
-		if !config.RootCAs.AppendCertsFromPEM(s.tls.RootCertificates) {
-			return nil, nil, errors.New("the root certificates cannot be read")
-		}
+	config, err := s.tls.config()
+	if err != nil {
+		return nil, nil, err
 	}
 	return credentials.NewTLS(config), header, nil
+}
+
+// config of TLS. Without root certificates of its own, RootCAs is nil: those of the system.
+func (o *TLSOptions) config() (*tls.Config, error) {
+	config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: o.ServerName}
+	if o.RootCertificates != nil {
+		config.RootCAs = x509.NewCertPool()
+		if !config.RootCAs.AppendCertsFromPEM(o.RootCertificates) {
+			return nil, errors.New("the root certificates cannot be read")
+		}
+	}
+	return config, nil
 }
 
 func (s *grpcSource) Watch(ctx context.Context, listener SourceListener) {

@@ -98,6 +98,8 @@ type run struct {
 	done    chan struct{}
 	err     error
 	settled bool
+	// The edge refused the start, so the copy is being deleted.
+	refused bool
 	// Events of the source that came before Init said READY or ERROR, which go after it.
 	announced bool
 	held      []of.Event
@@ -255,6 +257,7 @@ func (p *Provider) InitWithContext(ctx context.Context, _ of.EvaluationContext) 
 		p.mu.Unlock()
 		<-r.done
 	}
+	p.deleted(ctx, r)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -280,6 +283,27 @@ func (p *Provider) InitWithContext(ctx context.Context, _ of.EvaluationContext) 
 	return r.err
 }
 
+// deleted waits, after a refusal at the start, until the copy of the flags is deleted: an
+// application that stops on the error of Init must not leave it behind. At most CloseTimeout.
+func (p *Provider) deleted(ctx context.Context, r *run) {
+	p.mu.Lock()
+	var done <-chan struct{}
+	if r.refused && r.writer != nil {
+		done = r.writer.idle()
+	}
+	p.mu.Unlock()
+	if done == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.options.CloseTimeout)
+	defer cancel()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		p.logger.Warn("Biatec Feature: the copy of the flags is not deleted yet")
+	}
+}
+
 // again answers an Init of a provider that is initialized, which the SDK calls when a provider is
 // set for a second domain.
 func (p *Provider) again(ctx context.Context, r *run) error {
@@ -288,6 +312,7 @@ func (p *Provider) again(ctx context.Context, r *run) error {
 	case <-ctx.Done():
 		return initError(of.GeneralCode, ctx.Err().Error())
 	}
+	p.deleted(ctx, r)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch r.phase {
@@ -480,6 +505,7 @@ func (p *Provider) failure(r *run, f Failure) {
 		r.writer.clear()
 	}
 	if before == starting {
+		r.refused = true
 		message := "the edge refuses this key: " + f.Message
 		if f.Fatal {
 			message = f.Message
@@ -659,7 +685,7 @@ func (p *Provider) syncContext() map[string]any {
 // EventLosses tells what the events of this provider left out, so that an application can see
 // that it happens. It stays 0 with a Collector of your own.
 func (p *Provider) EventLosses() EventLosses {
-	return EventLosses{Exposures: p.losses.exposures.Load(), Fields: p.losses.fields.Load()}
+	return EventLosses{Exposures: p.losses.exposures.Load(), Tracked: p.losses.tracked.Load(), Fields: p.losses.fields.Load()}
 }
 
 // events is the collector of the run. Experiment data that goes nowhere is a mistake that
@@ -767,7 +793,7 @@ func (p *Provider) resolve(kind of.Type, flag string, flat of.FlattenedContext) 
 	}
 	var key string
 	var generation uint64
-	if p.cache != nil && n.faithful && !set.timed[flag] {
+	if p.cache != nil && n.faithful && !set.timed(flag) {
 		if id, ok := cacheKey(kind, flag, values.(map[string]any)); ok {
 			kept, current, found := p.cache.get(id)
 			if found {

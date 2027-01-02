@@ -55,13 +55,16 @@ type event struct {
 
 // EventLosses counts what was left out of the events of a provider since it was made.
 type EventLosses struct {
-	// Exposures not sent, because the context was too large to send to the edge.
+	// Exposures not sent, because the context was too large, or the targeting key, the flag key
+	// or the variant is not a text that the edge can read.
 	Exposures int64
+	// Tracked events not sent, because the targeting key is not valid UTF-8.
+	Tracked int64
 	// Tracked events sent without their custom fields, which were beyond the limits.
 	Fields int64
 }
 
-type losses struct{ exposures, fields atomic.Int64 }
+type losses struct{ exposures, tracked, fields atomic.Int64 }
 
 type events struct {
 	url, key string
@@ -156,6 +159,11 @@ func (e *events) Exposure(hook of.HookContext, details of.InterfaceEvaluationDet
 	if !decided && details.FlagMetadata["biatecExposure"] != true {
 		return
 	}
+	// The edge would refuse the whole batch.
+	if !utf8.ValidString(targetingKey) || !utf8.ValidString(details.FlagKey) || !writable(details.Variant) {
+		e.losses.exposures.Add(1)
+		return
+	}
 	measured := experiment
 	if measured == nil {
 		measured = details.FlagMetadata["biatecMeasurement"]
@@ -170,7 +178,7 @@ func (e *events) Exposure(hook of.HookContext, details of.InterfaceEvaluationDet
 	var text []byte
 	if !decided {
 		// Cheap checks first, because this runs for every evaluation.
-		if e.tries[id] >= maxTries || e.queuedContexts >= maxQueuedContexts || len(e.exposures) >= maxQueue {
+		if e.tries[id] >= maxTries || e.queuedContexts >= maxQueuedContexts {
 			return
 		}
 		var ok bool
@@ -183,7 +191,8 @@ func (e *events) Exposure(hook of.HookContext, details of.InterfaceEvaluationDet
 		_, _ = sum.Write(text)
 		id += strconv.FormatUint(sum.Sum64(), 16)
 	}
-	if e.seen[id] {
+	// What finds no room is not remembered: it is reported another time.
+	if e.seen[id] || len(e.exposures) >= maxQueue {
 		return
 	}
 	if !decided {
@@ -196,9 +205,6 @@ func (e *events) Exposure(hook of.HookContext, details of.InterfaceEvaluationDet
 		clear(e.seen)
 	}
 	e.seen[id] = true
-	if len(e.exposures) >= maxQueue {
-		return
-	}
 	body := appendString([]byte(`{"flag":`), details.FlagKey)
 	body = appendString(append(body, `,"variant":`...), details.Variant)
 	body = appendString(append(body, `,"targetingKey":`...), targetingKey)
@@ -264,6 +270,10 @@ func custom(fields map[string]any) ([]byte, bool) {
 func (e *events) Track(name, targetingKey string, value float64, fields map[string]any) {
 	// The edge refuses a whole batch for one unreadable event.
 	if name == "" || len(name) > maxMetricName || !writable(name) || math.IsNaN(value) || math.Abs(value) > maxValue {
+		return
+	}
+	if !utf8.ValidString(targetingKey) {
+		e.losses.tracked.Add(1)
 		return
 	}
 	text, ok := custom(fields)
