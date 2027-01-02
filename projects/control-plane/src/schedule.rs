@@ -79,6 +79,11 @@ impl Scheduler {
             Ok(Gate::Open) => None,
             Ok(Gate::Measured(window)) => Some(window),
             Ok(Gate::Closed) => return Ok(true),
+            // It will not fit tomorrow either, as for a change that is refused.
+            Err(error) if permanent(&error) => {
+                self.fail(&next, &error.message().to_string()).await?;
+                return Ok(true);
+            }
             // Metrics that cannot be read let nothing go on.
             Err(error) => {
                 self.retry_later(&next, &error, None).await?;

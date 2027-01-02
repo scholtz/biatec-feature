@@ -236,13 +236,7 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     if tx.guard(series).await?.is_some() {
         republish_within_limits(&mut *tx, project).await?;
     } else {
-        // A window makes the snapshot larger, as a started experiment does. Without one it only
-        // gets smaller, which nothing may stop.
-        if tx.guard(series).await?.is_some() {
-            republish_within_limits(&mut *tx, project).await?;
-        } else {
-            republish(&mut *tx, project).await?;
-        }
+        republish(&mut *tx, project).await?;
     }
     Ok(tx.commit().await?)
 }
@@ -716,7 +710,8 @@ async fn judge_one(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
         Ok(Some((window, reading))) if reading.state == State::Harm => {
             act(db, project, series, window, reading.reason.as_deref().unwrap_or_default()).await
         }
-        Ok(Some(_)) if step.next.outcome.as_deref() == Some(UNREAD) => {
+        // Read again, or nothing to read any more.
+        Ok(_) if step.next.outcome.as_deref() == Some(UNREAD) => {
             note_while_waiting(db, project, series, id, "", false).await
         }
         Ok(_) => Ok(()),
