@@ -64,6 +64,15 @@ impl Scheduler {
             return Ok(false);
         };
         tx.rollback().await?;
+        // One that can never run says so now, not when its metrics would allow it.
+        if guarded && let Err(error) = self.authorized(&next).await {
+            if permanent(&error) {
+                self.fail(&next, &error.message().to_string()).await?;
+            } else {
+                self.retry_later(&next, &error, None).await?;
+            }
+            return Ok(true);
+        }
         // A step that watches metrics runs only when they allow it. It is held back or paused
         // otherwise, so it is not the next one again.
         let window = match guard::gate(&*self.db, &next).await {
@@ -94,6 +103,21 @@ impl Scheduler {
             self.retry_later(&next, &error, refused.as_deref()).await?;
         }
         Ok(true)
+    }
+
+    /// Whether the author of a step may still make it.
+    async fn authorized(&self, next: &NextDue) -> Result<()> {
+        let project = next.project.as_str();
+        let mut tx = self.db.begin().await?;
+        lock_project(&mut *tx, project).await?;
+        if let Some(due) = tx.due_schedule(project, next.id).await? {
+            let organization = tx.owner_of(project).await?.unwrap_or_else(|| OPERATOR.into());
+            tx.lock_organization(&organization).await?;
+            if organization == OPERATOR || !tx.organization(&organization).await?.blocked {
+                require_author(&*self.db, &organization, &due).await?;
+            }
+        }
+        Ok(tx.rollback().await?)
     }
 
     async fn apply(

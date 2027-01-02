@@ -124,6 +124,15 @@ impl Schedules for Session {
         row.bind(project).bind(series).optional(&mut self.db).await
     }
 
+    async fn see_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
+        let row =
+            sql("select top (1) id, series, approved, author_id, person, title, status, outcome, changes
+             from scheduled_changes
+             where project = @P1 and series = @P2 and status in ('waiting', 'paused')
+             order by due_at, id");
+        row.bind(project).bind(series).optional(&mut self.db).await
+    }
+
     async fn set_paused(
         &mut self,
         project: &str,

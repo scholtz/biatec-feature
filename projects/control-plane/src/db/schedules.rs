@@ -55,6 +55,10 @@ pub trait Schedules: Send {
     /// Locks it.
     async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>>;
 
+    /// As `next_step`, without locking it: for who only looks, and would otherwise be in the
+    /// way of who changes the rollout.
+    async fn see_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>>;
+
     /// Pauses this one and the steps of its series that wait, or lets them wait again, and
     /// returns how many. A pause forgets the attempts that did not work.
     async fn set_paused(

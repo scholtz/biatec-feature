@@ -156,6 +156,15 @@ impl Schedules for Session {
         Ok(row.bind(project).bind(series).fetch_optional(&mut *self.0).await?)
     }
 
+    async fn see_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
+        let row = sqlx::query_as(
+            "select id, series, approved, author_id, person, title, status, outcome, changes from scheduled_changes
+             where project = ? and series = ? and status in ('waiting', 'paused')
+             order by due_at, id limit 1",
+        );
+        Ok(row.bind(project).bind(series).fetch_optional(&mut *self.0).await?)
+    }
+
     async fn set_paused(
         &mut self,
         project: &str,

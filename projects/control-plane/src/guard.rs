@@ -87,8 +87,20 @@ struct Step {
     previous: u32,
 }
 
-async fn pending(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Result<Option<Step>> {
-    let Some(next) = tx.next_step(project, series).await? else { return Ok(None) };
+/// With `locking`, under the lock of the project, the step stays as it is until the transaction
+/// ends. Without, nobody who changes the rollout has to wait for this look.
+async fn pending(
+    tx: &mut dyn Transaction,
+    project: &str,
+    series: Uuid,
+    locking: bool,
+) -> Result<Option<Step>> {
+    let next = if locking {
+        tx.next_step(project, series).await?
+    } else {
+        tx.see_step(project, series).await?
+    };
+    let Some(next) = next else { return Ok(None) };
     let changes = serde_json::from_value::<Vec<Change>>(next.changes.clone()).ok();
     let Some([Change::GuardedRollout { flag, environment, from, to, previous, guard, .. }]) =
         changes.as_deref()
@@ -151,8 +163,9 @@ async fn wanted(
     tx: &mut dyn Transaction,
     project: &str,
     series: Uuid,
+    locking: bool,
 ) -> Result<Option<(Step, Option<Uuid>)>> {
-    let Some(step) = pending(tx, project, series).await? else { return Ok(None) };
+    let Some(step) = pending(tx, project, series, locking).await? else { return Ok(None) };
     if flag_of(tx, project, &step).await? != Flag::Ready {
         return Ok(None);
     }
@@ -161,7 +174,7 @@ async fn wanted(
         return Ok(Some((step, None)));
     };
     let waits = |step: &Step| step.next.status == "waiting";
-    if !waits(&step) || pending(tx, project, other).await?.as_ref().is_some_and(waits) {
+    if !waits(&step) || pending(tx, project, other, locking).await?.as_ref().is_some_and(waits) {
         return Ok(None);
     }
     Ok(Some((step, Some(other))))
@@ -172,7 +185,7 @@ async fn wanted(
 async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()> {
     // First without the lock: mostly nothing has to change.
     let mut tx = db.begin().await?;
-    let step = wanted(&mut *tx, project, series).await?;
+    let step = wanted(&mut *tx, project, series, false).await?;
     let window = tx.guard(series).await?;
     let right = match (&window, &step) {
         (Some(window), Some((step, _))) => measures(window, step),
@@ -186,7 +199,7 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
 
     let mut tx = db.begin().await?;
     lock_project(&mut *tx, project).await?;
-    let step = wanted(&mut *tx, project, series).await?;
+    let step = wanted(&mut *tx, project, series, true).await?;
     let window = tx.guard(series).await?;
     let changed = match (window, step) {
         (Some(window), Some((step, _))) if measures(&window, &step) => false,
@@ -334,7 +347,7 @@ async fn current(
     series: Uuid,
 ) -> Result<Option<(Uuid, Reading)>> {
     let mut tx = db.begin().await?;
-    let step = pending(&mut *tx, project, series).await?;
+    let step = pending(&mut *tx, project, series, false).await?;
     let window = tx.guard(series).await?;
     // The statistics can take long, and must not hold the rows of the schedule.
     tx.rollback().await?;
@@ -362,7 +375,7 @@ async fn act(
     reason: &str,
 ) -> Result<()> {
     let mut tx = db.begin().await?;
-    let step = pending(&mut *tx, project, series).await?;
+    let step = pending(&mut *tx, project, series, false).await?;
     tx.rollback().await?;
     let Some(step) = step else { return Ok(()) };
     let mut why = reason.to_owned();
@@ -401,7 +414,7 @@ async fn locked(
     if !same {
         return Ok(None);
     }
-    pending(tx, project, series).await
+    pending(tx, project, series, true).await
 }
 
 async fn pause(
@@ -498,7 +511,7 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<Gate> {
     let Some(series) = next.series else { return Ok(Gate::Open) };
     let project = next.project.as_str();
     let mut tx = db.begin().await?;
-    let step = pending(&mut *tx, project, series).await?;
+    let step = pending(&mut *tx, project, series, false).await?;
     let step = step.filter(|step| step.next.id == next.id);
     let flag = match &step {
         Some(step) => flag_of(&mut *tx, project, step).await?,
@@ -608,7 +621,7 @@ pub async fn still_open(
     series: Uuid,
     window: Option<Uuid>,
 ) -> Result<bool> {
-    let Some(step) = pending(tx, project, series).await? else { return Ok(true) };
+    let Some(step) = pending(tx, project, series, true).await? else { return Ok(true) };
     match flag_of(tx, project, &step).await? {
         // Applying it says why it cannot run.
         Flag::Other => Ok(true),
@@ -669,7 +682,7 @@ async fn judge(db: &Arc<dyn Database>) -> Result<()> {
 
 async fn judge_one(db: &dyn Database, project: &str, series: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
-    let step = pending(&mut *tx, project, series).await?;
+    let step = pending(&mut *tx, project, series, false).await?;
     tx.rollback().await?;
     // Stopped already, and a person knows why: nothing more to find out.
     let stopped =

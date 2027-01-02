@@ -7819,6 +7819,26 @@ async fn a_flag_has_one_measurement_in_an_environment() {
 }
 
 #[tokio::test]
+async fn a_held_step_fails_when_its_author_may_not_make_it_any_more() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let token = User(test.token(&admin, "admin", json!({})).await);
+    let (_, ids) = guarded_rollout(&test, &token, "pause").await;
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let listed = test.ok(&admin, "GET", "/tokens", json!({})).await;
+    let revoke = format!("/tokens/{}", listed[0]["id"].as_str().unwrap());
+    test.ok(&admin, "DELETE", &revoke, json!({})).await;
+    // There is no data, which alone would hold it back.
+    test.make_due(&[&ids[1]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let all = test.schedules(&admin).await;
+    let step = all.iter().find(|s| s["id"] == ids[1].as_str()).unwrap();
+    assert_eq!(step["status"], "failed", "{step}");
+}
+
+#[tokio::test]
 async fn a_guard_is_part_of_a_rollout_and_is_checked() {
     let (test, admin) = Test::new().await;
     test.shop(&admin).await;
