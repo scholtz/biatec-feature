@@ -27,7 +27,7 @@ from biatec_feature_provider import (
 )
 from biatec_feature_provider.engine import EngineHost
 from biatec_feature_provider.flags import time_dependent
-from biatec_feature_provider.source import system_roots
+from biatec_feature_provider.source import bundled_roots, trusted_roots
 
 SOURCE = Path(__file__).parents[1] / "src"
 
@@ -315,17 +315,30 @@ def test_tls_trusts_what_the_system_trusts(certificate, monkeypatch):
         server.stop(0)
 
 
-def test_where_the_system_roots_come_from(certificate, monkeypatch, tmp_path):
+def test_where_the_trusted_roots_come_from(certificate, monkeypatch, tmp_path):
     _, cert = certificate
-    assert b"BEGIN CERTIFICATE" in system_roots()
-    monkeypatch.setattr("ssl.SSLContext.get_ca_certs", lambda self, binary_form=False: [])
+    ours = cert.read_text().split("-----")[2].strip().encode()
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    # Nothing of gRPC's list is lost, whatever the system has.
+    assert trusted_roots().startswith(bundled_roots().rstrip())
+    assert bundled_roots().count(b"BEGIN CERTIFICATE") > 50
     (tmp_path / "a.pem").write_bytes(cert.read_bytes())
     (tmp_path / "b.bin").write_bytes(b"\xff")
     (tmp_path / "c.txt").write_text("nothing")
+    assert ours not in trusted_roots().replace(b"\r", b"")
+    # SSL_CERT_DIR in addition to what is loaded.
+    monkeypatch.setenv("SSL_CERT_DIR", os.pathsep.join([str(tmp_path / "missing"), str(tmp_path)]))
+    assert ours in trusted_roots().replace(b"\r", b"")
+    monkeypatch.delenv("SSL_CERT_DIR")
+    # A system with a directory and no file.
+    monkeypatch.setattr("ssl.SSLContext.get_ca_certs", lambda self, binary_form=False: [])
     paths = type("Paths", (), {"capath": str(tmp_path), "cafile": None})
     monkeypatch.setattr("ssl.get_default_verify_paths", lambda: paths)
-    assert system_roots().count(b"BEGIN CERTIFICATE") == 1
+    assert trusted_roots().count(b"BEGIN CERTIFICATE") == bundled_roots().count(b"BEGIN CERTIFICATE") + 1
     paths.capath = None
-    assert system_roots() is None
+    assert trusted_roots() is None
     monkeypatch.setenv("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", str(cert))
-    assert system_roots() is None
+    assert trusted_roots() is None
+    # A gRPC that was built without its list.
+    monkeypatch.setattr("grpc.__file__", str(tmp_path / "__init__.py"))
+    assert bundled_roots() == b""

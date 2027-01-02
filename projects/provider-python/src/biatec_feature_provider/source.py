@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 import grpc
@@ -69,27 +70,55 @@ CHANNEL_OPTIONS = (
 )
 
 
-def system_roots() -> bytes | None:
-    """The root certificates that Python trusts: those of the system, or of SSL_CERT_FILE and
-    SSL_CERT_DIR. gRPC would use a list of its own, without the certificate authorities that
-    an organization installed. `None` keeps that list."""
+def _certificates_in(directory: str) -> list[str]:
+    """The PEM files of a directory of certificates."""
+    found = []
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return found
+    for name in names:
+        try:
+            with open(os.path.join(directory, name), encoding="ascii") as file:
+                text = file.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if "-----BEGIN CERTIFICATE-----" in text:
+            found.append(text.rstrip() + "\n")
+    return found
+
+
+def bundled_roots() -> bytes:
+    """The list that comes with gRPC. Some distributions build gRPC without it."""
+    try:
+        return (Path(grpc.__file__).parent / "_cython" / "_credentials" / "roots.pem").read_bytes()
+    except OSError:
+        return b""
+
+
+def trusted_roots() -> bytes | None:
+    """What `tls=True` trusts: the list that comes with gRPC, and in addition the certificates of
+    the system, of SSL_CERT_FILE and of SSL_CERT_DIR, such as the authority of an organization.
+
+    Neither list is enough alone: Windows fetches most of its roots only when its own programs
+    need them. `None` leaves gRPC with its default: nothing to add, or
+    GRPC_DEFAULT_SSL_ROOTS_FILE_PATH says what to trust."""
     if os.environ.get("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"):
         return None
-    certificates = [
+    # The store of Windows, or the file of the system or of SSL_CERT_FILE.
+    system = [
         ssl.DER_cert_to_PEM_cert(der) for der in ssl.create_default_context().get_ca_certs(binary_form=True)
     ]
-    if not certificates:
-        # A system with a directory of certificates and no file: Python reads those only when needed.
-        directory = ssl.get_default_verify_paths().capath
-        for name in sorted(os.listdir(directory)) if directory else ():
-            try:
-                with open(os.path.join(directory, name), encoding="ascii") as file:
-                    text = file.read()
-            except (OSError, UnicodeDecodeError):
-                continue
-            if "-----BEGIN CERTIFICATE-----" in text:
-                certificates.append(text.rstrip() + "\n")
-    return "".join(certificates).encode("ascii") or None
+    # Python reads a directory of certificates only when a connection needs one.
+    directories = os.environ.get("SSL_CERT_DIR")
+    if not directories and not system:
+        directories = ssl.get_default_verify_paths().capath
+    for directory in (directories or "").split(os.pathsep):
+        if directory:
+            system += _certificates_in(directory)
+    if not system:
+        return None
+    return bundled_roots().rstrip() + b"\n" + "".join(system).encode("ascii")
 
 
 class GrpcSource:
@@ -128,7 +157,7 @@ class GrpcSource:
         credentials = None
         if self._tls:
             if isinstance(self._tls, bool):
-                roots = system_roots()
+                roots = trusted_roots()
             else:
                 roots = bytes(self._tls)
                 # gRPC would only fail to connect, again and again, with certificates that cannot be read.

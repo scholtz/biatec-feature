@@ -40,7 +40,7 @@ All are keyword arguments, except `address` and `key`. Durations are seconds.
 | `address` | required | `host:port` of the flagd sync port of the edge, usually 8013 |
 | `key` | required | Server SDK key |
 | `project` | none | Name of the project, when the key does not belong to one |
-| `tls` | `False` | `True` for the certificates of the system, or the root certificates as PEM `bytes` |
+| `tls` | `False` | `True` for gRPC's and the system's root certificates ([what is trusted](#what-tls-trusts)), or the root certificates as PEM `bytes` |
 | `url` | none | Address of the HTTP port of the edge, for exposures and `track`. Without it nothing is sent |
 | `flush_interval` | 5 | Between deliveries of events |
 | `close_timeout` | 5 | Longest wait on shutdown |
@@ -67,7 +67,17 @@ The provider is thread safe, and the `_async` methods of the SDK work with it: a
 
 The SDK runs event handlers on threads of its own. It announces `PROVIDER_READY` or `PROVIDER_ERROR` after `initialize`, and the provider does so too, as the contract asks: **handlers of these two events run twice at a start**.
 
-`tls=True` trusts the root certificates that Python trusts: those of the system, or of `SSL_CERT_FILE` and `SSL_CERT_DIR` (`GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` of gRPC wins when set).
+### What `tls` trusts
+
+For the sync stream, `tls=True` trusts all of these together:
+
+- the root certificates that come with gRPC (`grpc/_cython/_credentials/roots.pem`);
+- the certificates that Python loads by default: the `ROOT` and `CA` stores of Windows, elsewhere the system's certificate file, or the file named by `SSL_CERT_FILE`;
+- the PEM files in the directories of `SSL_CERT_DIR`, when it is set (without it, the system's certificate directory is read only where there is no certificate file).
+
+An authority that is only in the macOS keychain is not found: name its file in `SSL_CERT_FILE`, or pass it as `tls`. When `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` is set, that file alone is trusted. With `tls=b"…"` (PEM), those certificates alone are trusted.
+
+Exposures and tracked events go to `url` with the standard library of Python, which trusts what Python trusts and not the list of gRPC.
 
 Threads and gRPC connections do not survive `fork`. A forked child does not hang on the locks of its parent, but its flags do not change any more. With pre-forking servers (gunicorn `--preload`, `multiprocessing`) set the provider in each worker, for example in `post_fork`.
 
