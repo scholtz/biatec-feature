@@ -399,3 +399,41 @@ test('the directory remembers a deletion that failed', async (t) => {
   await new DiskCopy(directory, 'source').write(snapshot);
   assert.ok(await new DiskCopy(directory, 'source').read());
 });
+
+/** A client whose `SET` takes effect only when the test says so, whatever was sent after it. */
+class Late extends Fake {
+  held = [];
+  async set(key, value) {
+    await new Promise((arrive) => this.held.push(arrive));
+    this.data.set(key, value);
+  }
+}
+
+test('a write that was given up does not bring a deleted copy back', async () => {
+  const client = new Late();
+  const store = copy(client, {}, 'late', { timeout: 20 });
+  await assert.rejects(store.write(snapshot), /did not answer/);
+  await store.clear();
+  // Arrived, and its answer not yet: not read, also by another store of the process.
+  const [arrive] = client.held;
+  client.data.set('unused', '');
+  assert.equal(await copy(client, {}, 'late', { timeout: 20 }).read(), undefined);
+  arrive();
+  await until(() => client.data.size === 1);
+  assert.equal(await store.read(), undefined);
+  // The note is gone then: a later copy is read.
+  const written = store.write(snapshot);
+  await until(() => client.held.length === 2);
+  client.held[1]();
+  await written;
+  assert.deepEqual(await store.read(), { ...snapshot, savedAt: 5 });
+});
+
+test('a write that was given up is left alone when nothing was to be deleted', async () => {
+  const client = new Late();
+  const store = copy(client, {}, 'left', { timeout: 20 });
+  await assert.rejects(store.write(snapshot));
+  client.held[0]();
+  await tick();
+  assert.deepEqual(await store.read(), { ...snapshot, savedAt: 5 });
+});

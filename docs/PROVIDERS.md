@@ -189,7 +189,7 @@ For containers without a disk that outlives them. Key `biatec:feature:copy:<id>`
 
 `body` is a JSON **string**; `mac` is HMAC-SHA256 of the bytes of that string with the trimmed SDK key as the key. A value whose `mac` does not match is not used: someone who can write to Redis and does not have the key cannot change the flags (they can delete the copy, or put back an older one). `context` is left out when there is none. With `maxAge`, the key is set to expire after it (`PX`).
 
-Every connect and command has a time limit (default 1000 ms), and commands are not queued while disconnected. No failure of Redis stops or fails the provider. The Redis library is an optional dependency.
+Every connect and command has a time limit (default 1000 ms), and commands are not queued while disconnected. A time limit does not take a command back: a `SET` that was given up can take effect after the `DEL` of a refusal, for example with a client that has more than one connection or sends again. When such a write ends, in whatever way, the provider MUST delete again if a deletion was asked for since the write began, and until then MUST NOT forget the note (see Deletion). A process that ends before that cannot do it. No failure of Redis stops or fails the provider. The Redis library is an optional dependency.
 
 ### Example
 
