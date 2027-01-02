@@ -5,6 +5,7 @@ import { ApiError, get, request } from '../api';
 import type { Flag, FlagSummary, Guard, Measured, Schedule } from '../api';
 import { attempt, can, environmentsOf, notify, state } from '../state';
 import { number, t, time } from '../i18n';
+import { own } from '../own-flags';
 import { environments, groups, scopes, unfinished } from '../schedules';
 import type { Group } from '../schedules';
 
@@ -196,7 +197,7 @@ async function cancel(group: Group) {
       <label class="field">{{ t('schedules.percent') }}<input v-model.number="step.percent" type="number" min="0.001" max="100" step="any" required /></label>
       <button v-if="steps.length > 1" type="button" @click="steps.splice(i, 1)">{{ t('common.remove') }}</button>
     </div>
-    <label class="check"><input v-model="watching" type="checkbox" /> {{ t('schedules.watch') }}</label>
+    <label v-if="own.experiments" class="check"><input v-model="watching" type="checkbox" /> {{ t('schedules.watch') }}</label>
     <template v-if="watching">
       <p class="hint">{{ t('schedules.watchHint') }}</p>
       <div v-for="(m, i) in guard.metrics" :key="i" class="row">

@@ -43,6 +43,10 @@ const AT_ONCE: usize = 4;
 /// How long a step that lacks data waits before it is looked at again, in seconds.
 const WAIT: i64 = 60;
 const UNREAD: &str = "waiting: the metrics cannot be read, and harm is not noticed meanwhile";
+/// Said to all readers of the project, so without what the server refused: that can name other
+/// environments.
+const UNMEASURABLE: &str = "it cannot be measured: the log of the server says why";
+const FULL: &str = "waiting: the daily limit of events is reached";
 /// Who the audit log says has stopped a rollout.
 const ACTOR: &str = "metric guard";
 
@@ -169,7 +173,10 @@ async fn wanted(
     locking: bool,
 ) -> Result<Option<(Step, Option<Uuid>)>> {
     let Some(step) = pending(tx, project, series, locking).await? else { return Ok(None) };
-    if flag_of(tx, project, &step).await? != Flag::Ready {
+    // Stopped because it cannot be measured: nothing is tried again until a person resumes it.
+    let given_up =
+        step.next.status == "paused" && step.next.outcome.as_deref() == Some(UNMEASURABLE);
+    if given_up || flag_of(tx, project, &step).await? != Flag::Ready {
         return Ok(None);
     }
     let other = tx.guarding(project, &step.environment, &step.flag).await?;
@@ -204,6 +211,10 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     lock_project(&mut *tx, project).await?;
     let step = wanted(&mut *tx, project, series, true).await?;
     let window = tx.guard(series).await?;
+    // None is opened while events are dropped: it would be judged on what is left of them.
+    if window.is_none() && tx.events_today(project).await? >= EVENTS_PER_DAY {
+        return Ok(tx.rollback().await?);
+    }
     let changed = match (window, step) {
         (Some(window), Some((step, _))) if measures(&window, &step) => false,
         (window, step) => {
@@ -334,7 +345,7 @@ pub async fn read(
     let (state, reason) = if !harmed.is_empty() {
         (State::Harm, Some(format!("significantly worse: {}", harmed.join(", "))))
     } else if full {
-        (State::Waiting, Some("waiting: the daily limit of events is reached".to_owned()))
+        (State::Waiting, Some(FULL.to_owned()))
     } else if control_units < min || treatment_units < min {
         let reason = format!(
             "waiting for data: {control_units} and {treatment_units} of {min} units per variant"
@@ -563,7 +574,15 @@ async fn decide(
     let reading = match window.filter(|window| measures(window, step)) {
         Some(_) => current(db, project, series).await?,
         None => {
-            reconcile(db, project, series).await?;
+            // The same as the measuring loop does, whichever of the two comes first.
+            match reconcile(db, project, series).await {
+                Err(error) if permanent(&error) => {
+                    warn!(%project, ?error, "cannot measure a guarded rollout");
+                    stop_unwatched(db, project, series).await?;
+                    return Ok(Gate::Closed);
+                }
+                other => other?,
+            }
             None
         }
     };
@@ -590,8 +609,12 @@ async fn unmeasured(
     let mut tx = db.begin().await?;
     let other = tx.guarding(project, &step.environment, &step.flag).await?;
     tx.rollback().await?;
+    let mut tx = db.begin().await?;
+    let full = tx.events_today(project).await? >= EVENTS_PER_DAY;
+    tx.rollback().await?;
     Ok(match other {
         Some(other) if other != series => "waiting: another rollout measures this flag",
+        _ if full => FULL,
         _ => "waiting for data: the measurement of the step before has just started",
     })
 }
@@ -660,17 +683,22 @@ async fn rollouts(db: &dyn Database) -> Result<Vec<(String, Uuid)>> {
     Ok(rollouts)
 }
 
+async fn discard(db: &dyn Database, project: &str, series: Uuid, window: Uuid) -> Result<()> {
+    let mut tx = db.begin().await?;
+    if locked(&mut *tx, project, series, Some(window)).await?.is_none() {
+        return Ok(tx.rollback().await?);
+    }
+    tx.close_guard(series).await?;
+    republish(&mut *tx, project).await?;
+    Ok(tx.commit().await?)
+}
+
 /// A rollout that cannot be watched does not stay out as if it were.
-async fn stop_unwatched(
-    db: &dyn Database,
-    project: &str,
-    series: Uuid,
-    reason: &str,
-) -> Result<()> {
+async fn stop_unwatched(db: &dyn Database, project: &str, series: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
     let window = tx.guard(series).await?.map(|window| window.id);
     tx.rollback().await?;
-    pause(db, project, series, window, reason).await
+    pause(db, project, series, window, UNMEASURABLE).await
 }
 
 /// Opens and closes the windows as the rollouts go on.
@@ -679,11 +707,10 @@ async fn measure(db: &dyn Database) -> Result<()> {
         // One that cannot be looked at must not keep the others from it.
         if let Err(error) = reconcile(db, &project, series).await {
             warn!(%project, ?error, "cannot measure a guarded rollout");
-            if permanent(&error) {
-                let reason = format!("it cannot be measured: {}", error.message());
-                if let Err(error) = stop_unwatched(db, &project, series, &reason).await {
-                    warn!(%project, ?error, "cannot pause a guarded rollout");
-                }
+            if permanent(&error)
+                && let Err(error) = stop_unwatched(db, &project, series).await
+            {
+                warn!(%project, ?error, "cannot pause a guarded rollout");
             }
         }
     }
@@ -728,6 +755,10 @@ async fn judge_one(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
     match current(db, project, series).await {
         Ok(Some((window, reading))) if reading.state == State::Harm => {
             act(db, project, series, window, reading.reason.as_deref().unwrap_or_default()).await
+        }
+        // Judged one last time. What follows is dropped, so the step starts anew tomorrow.
+        Ok(Some((window, reading))) if reading.reason.as_deref() == Some(FULL) => {
+            discard(db, project, series, window).await
         }
         // Read again, or nothing to read any more.
         Ok(_) if step.next.outcome.as_deref() == Some(UNREAD) => {
