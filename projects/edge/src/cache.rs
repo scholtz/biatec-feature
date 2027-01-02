@@ -15,14 +15,10 @@ pub trait Cache: Send + Sync {
 
     fn remove(&self, id: &str) -> Result<()>;
 
-    /// Removes every entry that is not named.
+    /// Removes every entry that is not named, also when some cannot be removed.
     fn keep(&self, ids: &[String]) -> Result<()> {
-        for id in self.ids()? {
-            if !ids.contains(&id) {
-                self.remove(&id)?;
-            }
-        }
-        Ok(())
+        let others = self.ids()?.into_iter().filter(|id| !ids.contains(id));
+        others.map(|id| self.remove(&id)).fold(Ok(()), Result::and)
     }
 }
 
