@@ -53,9 +53,10 @@ test('edges with a Redis', async (t) => {
       enabled: true, fallthrough: { variant: 'off' }, off_variant: 'off',
     }).then(() => true), 30_000);
     await both('change without Redis', false);
+    const logged = (message) => () => withRedis(['logs', 'edge-1']).includes(message);
+    await until('the failed write', logged('the cache cannot be written'));
     withRedis(['unpause', 'redis']);
-    const kept = () => withRedis(['logs', 'edge-1']).includes('the cache can be written again');
-    await until('writes to Redis', kept, 60_000);
+    await until('writes to Redis', logged('the cache can be written again'), 60_000);
     compose(['kill', ...management, ...edges]);
     start(edges);
     await both('the change from Redis', false);
