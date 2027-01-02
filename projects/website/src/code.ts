@@ -116,7 +116,7 @@ docker run -d --name database --network biatec-feature --restart unless-stopped 
 
 # The database is created once the server answers.
 until docker exec database /opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Local-only-password1' \\
-  -Q "if db_id('feature') is null create database feature; alter database feature set read_committed_snapshot on"; do sleep 3; done
+  -Q "if db_id('feature') is null create database feature; if (select is_read_committed_snapshot_on from sys.databases where name='feature') = 0 alter database feature set read_committed_snapshot on"; do sleep 3; done
 
 docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
   -e DATABASE_URL='mssql://sa:Local-only-password1@database:1433/feature?trustServerCertificate=true' \\
@@ -263,8 +263,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = api.create_client();
 
     let context = EvaluationContext::default().with_targeting_key("user-1");
-    let enabled = client.get_bool_value("new-checkout", Some(&context), None).await;
-    println!("{:?}", enabled);
+    let enabled = client.get_bool_value("new-checkout", Some(&context), None).await.unwrap_or(false);
+    println!("{enabled}");
     Ok(())
 }`,
   },

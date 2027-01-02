@@ -15,7 +15,14 @@ const labels = computed(() => Object.keys(props.tabs));
 const active = computed(() => chosen.value.find((label) => label in props.tabs) ?? labels.value[0]);
 // Without JavaScript every variant is shown, each under its name.
 const ready = local(false);
-onMounted(() => (ready.value = true));
+onMounted(async () => {
+  ready.value = true;
+  // Hiding the other variants moves what is below: go to the section of the address again.
+  const first = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  if (!location.hash || first?.type !== 'navigate') return;
+  await nextTick();
+  document.getElementById(location.hash.slice(1))?.scrollIntoView();
+});
 const buttons = local<HTMLButtonElement[]>([]);
 
 function choose(label: string) {
@@ -23,7 +30,8 @@ function choose(label: string) {
 }
 async function key(event: KeyboardEvent, index: number) {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-  if (!step) return;
+  // With a modifier the arrows belong to the browser: Alt and Left goes back.
+  if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
   const next = (index + step + labels.value.length) % labels.value.length;
   choose(labels.value[next]);
