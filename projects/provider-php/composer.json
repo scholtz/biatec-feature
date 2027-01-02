@@ -1,0 +1,45 @@
+{
+    "name": "biatec/feature-provider",
+    "description": "OpenFeature provider of Biatec Feature for PHP: evaluation at the edge over OFREP",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["openfeature", "feature-flags", "featureflags", "ofrep", "biatec"],
+    "homepage": "https://github.com/scholtz/biatec-feature",
+    "support": {
+        "issues": "https://github.com/scholtz/biatec-feature/issues",
+        "source": "https://github.com/scholtz/biatec-feature/tree/main/projects/provider-php"
+    },
+    "require": {
+        "php": "^8.2",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "open-feature/sdk": "^2.4",
+        "psr/log": "^2.0 || ^3.0",
+        "psr/simple-cache": "^2.0 || ^3.0"
+    },
+    "require-dev": {
+        "behat/behat": "^4.0",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5",
+        "predis/predis": "^2.3 || ^3.0",
+        "symfony/cache": "^7.2 || ^8.0"
+    },
+    "suggest": {
+        "symfony/cache": "A PSR-16 cache, for example on Redis, for the evaluation cache and the fallback copy"
+    },
+    "autoload": {
+        "psr-4": { "Biatec\\Feature\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Biatec\\Feature\\Tests\\": "tests/",
+            "Biatec\\Feature\\Conformance\\": "conformance/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit --testsuite unit,redis",
+        "conformance": "php conformance/run.php",
+        "analyse": "phpstan analyse --no-progress --memory-limit=1G"
+    },
+    "config": { "sort-packages": true }
+}
