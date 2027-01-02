@@ -1,0 +1,8 @@
+<Project>
+  <Import Project="../Directory.Build.props" />
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RepositoryRoot>$(MSBuildThisFileDirectory)../../../</RepositoryRoot>
+    <NoWarn>$(NoWarn);OFISO001;CS1591</NoWarn>
+  </PropertyGroup>
+</Project>
