@@ -126,17 +126,17 @@ function typed(values: Record<string, unknown>, type: FlagType): Record<string, 
  * A feature that is switched off for review keeps its type, because the type of a flag cannot
  * be changed afterwards, and a number that is served as a boolean would stay one.
  */
-function stopped(key: string, value: unknown, integer: boolean): PlannedFlag {
+function stopped(key: string, value: unknown, options: unknown[], integer: boolean): PlannedFlag {
   const v = integer && typeof value === 'string' ? decimal(value) : value;
   const base = { key, kind: 'release' as const, description: '', tags: [] as string[] };
   // A number that is not usable is served never, and the flag still has to be one of numbers.
   if (integer) return { ...base, type: 'number', variants: { 'no-value': typeof v === 'number' && Number.isFinite(v) ? v : 0 }, environments: {} };
-  if (v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v))) {
-    return { ...base, type: 'boolean', environments: {} };
-  }
-  const type = valueType([v]);
-  const variant = slug(String(v), 'value');
-  return { ...base, type, variants: { [variant]: type === 'string' ? String(v) : v }, environments: {} };
+  // The options count as well: as when it is imported, they decide the type with the value.
+  const present = [v, ...options].filter((x) => x !== null && x !== undefined && x !== '' && !(typeof x === 'number' && !Number.isFinite(x)));
+  if (present.length === 0) return { ...base, type: 'boolean', environments: {} };
+  const type = valueType(present);
+  const variant = slug(String(present[0]), 'value');
+  return { ...base, type, variants: { [variant]: type === 'string' ? String(present[0]) : present[0] }, environments: {} };
 }
 
 /** Off, and no value: applications use their own default. A flag with a value only keeps its type. */
@@ -261,7 +261,8 @@ function documentPlan(input: Record<string, unknown>, environment: string): Plan
     } catch (error) {
       if (!(error instanceof Unmappable)) throw error;
       plan.remarks.push({ level: 'review', flag: key, environment, message: `Switched off: ${error.message}.` });
-      const kept = stopped(key, raw.feature_state_value, false);
+      const options = list(raw.multivariate_feature_state_values).filter(isObject).map((m) => (isObject(m.multivariate_feature_option) ? (m.multivariate_feature_option.value ?? m.multivariate_feature_option.string_value) : undefined));
+      const kept = stopped(key, raw.feature_state_value, options, false);
       plan.flags.push({ ...kept, environments: { [environment]: nothing(kept) } });
     }
   }
@@ -301,7 +302,8 @@ function exportPlan(input: unknown[], environment: string): Plan {
     } catch (error) {
       if (!(error instanceof Unmappable)) throw error;
       plan.remarks.push({ level: 'review', flag: key, environment, message: `Switched off: ${error.message}.` });
-      const kept = stopped(key, raw.value ?? raw.initial_value, raw.type === 'int');
+      const options = list(raw.multivariate).filter(isObject).map((m) => m.value);
+      const kept = stopped(key, raw.value ?? raw.initial_value, options, raw.type === 'int');
       plan.flags.push({ ...kept, environments: { [environment]: nothing(kept) } });
     }
   }
