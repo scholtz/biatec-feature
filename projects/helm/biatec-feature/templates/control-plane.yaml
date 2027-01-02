@@ -1,3 +1,4 @@
+{{- if include "controlPlane" . }}
 {{- $context := dict "root" $ "component" "control-plane" }}
 {{- $name := printf "%s-control-plane" (include "name" .) }}
 {{- $secret := required "existingSecret is required, see values.yaml" .Values.existingSecret }}
@@ -167,6 +168,11 @@ spec:
     - ports: [{ port: grpc }]
       {{- with .Values.networkPolicy.syncFrom }}
       from: {{- toYaml . | nindent 8 }}
+        {{- if ($.Values.edge).enabled }}
+        # The edge of this release.
+        - podSelector:
+            matchLabels: {{- include "selector" (dict "root" $ "component" "edge" "name" "biatec-feature-edge") | nindent 14 }}
+        {{- end }}
       {{- end }}
     - ports: [{ port: internal }]
       from: {{- toYaml (.Values.networkPolicy.metricsFrom | default (list (dict "namespaceSelector" dict))) | nindent 8 }}
@@ -181,4 +187,5 @@ metadata:
 spec:
   selector: { matchLabels: {{ include "selector" $context | fromYaml | toJson }} }
   podMetricsEndpoints: [{ port: internal, path: /metrics }]
+{{- end }}
 {{- end }}

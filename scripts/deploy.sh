@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # deploy.sh <stage> <repository on GitHub> <full commit>
 # Installs charts with the images that release.yml built from the commit, then runs smoke tests.
-# CHARTS: which releases, all by default. A release has the name of its chart, and one more edge
-# has the name of its environment at the end: an edge serves one environment. NAMESPACE: biatec-feature-<stage> by default.
+# CHARTS: which releases, all by default. The releases of edges, biatec-feature-edge*, are of the
+# chart biatec-feature. One more edge has the name of its environment at the end: an edge serves one environment. NAMESPACE: biatec-feature-<stage> by default.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$1 repository=$2 commit=$3
@@ -16,7 +16,12 @@ declare -A components=(
 )
 order="biatec-feature biatec-feature-edge biatec-feature-edge-development biatec-feature-edge-staging biatec-feature-edge-production biatec-feature-website"
 values() { echo "deploy/environments/$1/$2.yaml"; }
-chart_of() { [[ $1 == biatec-feature-edge* ]] && echo biatec-feature-edge || echo "$1"; }
+kind_of() { [[ $1 == biatec-feature-edge* ]] && echo biatec-feature-edge || echo "$1"; }
+# Versions up to 1.0 have a chart of their own for the edge.
+separate_edge() { [ -d projects/helm/biatec-feature-edge ]; }
+chart_of() {
+  if [[ $1 == biatec-feature-edge* ]] && ! separate_edge; then echo biatec-feature; else kind_of "$1"; fi
+}
 charts=
 for chart in ${CHARTS:-$order}; do
   [[ " $order " == *" $chart "* ]] || { echo "Unknown chart $chart" >&2; exit 1; }
@@ -26,7 +31,9 @@ for chart in ${CHARTS:-$order}; do
   [[ " $charts " == *" $chart "* ]] || charts+=" $chart"
 done
 
-host() { sed -n 's/^  host: *//p' "$(values "$1" "$2")"; }
+host() {
+  yq '[.ingress.host, .syncIngress.host, .edge.ingress.host] | .[] | select(. != null)' "$(values "$1" "$2")"
+}
 
 # Everything that can be wrong is found first, so that it changes nothing.
 
@@ -82,21 +89,29 @@ done
 settings=$(mktemp -d)
 trap 'rm -rf "$settings"' EXIT
 for chart in $charts; do
+  source=$(values "$stage" "$chart")
+  # The chart of the edge alone has the settings of the edge at the top.
+  if [[ $chart == biatec-feature-edge* ]] && separate_edge; then
+    yq '.edge | del(.enabled)' "$source" > "$settings/$chart.source.yaml"
+    source=$settings/$chart.source.yaml
+  fi
   # Versions up to 0.1.1 have no schema and accept everything.
   if [ ! -f "projects/helm/$(chart_of "$chart")/values.schema.json" ]; then
-    cp "$(values "$stage" "$chart")" "$settings/$chart.yaml"
+    cp "$source" "$settings/$chart.yaml"
     continue
   fi
   known=$(jq -c '.properties | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
-  yq "pick($known)" "$(values "$stage" "$chart")" > "$settings/$chart.yaml"
-  ignored=$(known=$known yq 'keys - (strenv(known) | from_json) | join(", ")' "$(values "$stage" "$chart")")
+  # The settings of the edge are one level deeper, and are refused there just as well.
+  edge=$(jq -c '.properties.edge.properties // {} | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
+  yq "pick($known) | with(select(has(\"edge\")); .edge |= pick($edge))" "$source" > "$settings/$chart.yaml"
+  ignored=$(known=$known edge=$edge yq '[(keys - (strenv(known) | from_json))[], ((.edge // {} | keys) - (strenv(edge) | from_json) | .[] | "edge." + .)] | join(", ")' "$source")
   [ -z "$ignored" ] || echo "::warning::This version of $chart does not know these settings, so they are left out: $ignored"
 done
 
 declare -A images
 for chart in $charts; do
   images[$chart]="image.registry=$registry"
-  for component in ${components[$(chart_of "$chart")]}; do
+  for component in ${components[$(kind_of "$chart")]}; do
     digest=$(docker buildx imagetools inspect "$registry/$component:sha-$commit" --format '{{.Manifest.Digest}}')
     echo "$component $digest"
     gh attestation verify "oci://$registry/$component@$digest" --repo "$repository" --source-digest "$commit" \

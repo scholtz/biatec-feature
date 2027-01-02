@@ -220,7 +220,7 @@
   "environments.edgeKeys": "مفاتيح الحافة",
   "environments.instance": "خادم الحافة",
   "environments.keyExample": "العنقود الذي يستخدمه",
-  "environments.keyHint": "خزّنه بصفة Secret في Kubernetes وأشر إليه في قيم مخطط Helm الخاص بخادم الحافة.",
+  "environments.keyHint": "خزّنه بصفة Secret في Kubernetes واذكر اسمه في edge.existingSecret.",
   "environments.lastContact": "آخر اتصال",
   "environments.needsApproval": "تحتاج التغييرات إلى اعتماد شخص ثانٍ. ينطبق هذا عند تفعيل الموافقة ضمن المؤسسة.",
   "environments.new": "بيئة جديدة",
