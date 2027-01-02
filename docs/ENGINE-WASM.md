@@ -134,6 +134,7 @@ have: a provider needs them to report exposures for experiments. In Rust, the sa
 | Copies of the metadata of the document, one per flag | 128 MiB |
 | Depth of a rule | 64, where each object and each list is a level |
 | Steps of one evaluation | 500 000 (`GENERAL` above) |
+| Names and texts in the message of an invalid flag | cut after 200 bytes, so that `invalid` stays small: at most 5000 messages, with keys from a document of at most 2 MiB |
 
 Flags beyond the memory limits are in `invalid`. The memory of an instance does not shrink.
 Edge and control plane limit a hosted project to 1 MiB of rules, far below all of this.
@@ -146,7 +147,10 @@ contract. Every host runs all of it with its own code:
 - `abi` is the version of the ABI.
 - Each entry of `suites` starts with a new instance and runs its `steps` in order.
 - A step is `{"load": <document>}` or `{"loadText": "<input>"}` for `biatec_load`, or
-  `{"evaluate": <request>}` for `biatec_evaluate`, each with `expect`.
+  `{"evaluate": <request>}` or `{"evaluateText": "<input>"}` for `biatec_evaluate`, each with
+  `expect`. Send the text of `loadText` and `evaluateText` byte for byte: parsing it and writing it
+  again would turn `1.0` into `1`, which is what these steps test. A step of another kind is a
+  failure, not something to skip.
 - Compare the whole answer with `expect`, as JSON with numbers by their value (`3.0` is `3`), after removing `errorMessage`, replacing
   `invalid` by its sorted keys, and replacing an `error` object by `{"error": "<code>"}`.
 
@@ -161,6 +165,9 @@ These follow the engine of the edge, and are in the vectors:
 - **An attribute name with a dot.** `{"var": "a.b"}` reads the attribute named `a.b` when the
   context has one, else `b` inside `a`. Other flagd evaluators only look inside `a`. Neither flagd
   nor JsonLogic says what a literal name with a dot means.
+- **A whole number of 9e15 or more in the context**, for example a 64-bit ID. The module keeps it
+  exact. The edge receives it from flagd providers as a floating point number, which can round it,
+  so a `fractional` that buckets by it can put the unit into another group than here.
 - **A `null` weight in `fractional`** counts as 1, as in the Go evaluator of flagd. Some flagd
   providers answer with the default variant instead. The specification says that weights are
   integers and that the default applies when none is given, and nothing about `null`.
