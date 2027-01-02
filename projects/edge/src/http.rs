@@ -16,7 +16,7 @@ use axum::{Json, Router};
 use biatec_engine::{Evaluation, EvaluationError, MAX_STEPS, Reason};
 use biatec_proto::clock::Clock;
 use biatec_proto::sync::SdkKeyKind;
-use biatec_proto::{MAX_METRIC_VALUE, auth, sha256};
+use biatec_proto::{MAX_METRIC_VALUE, auth, fields, sha256};
 use futures::Stream;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -580,6 +580,8 @@ struct Metric {
     targeting_key: String,
     #[serde(default = "one")]
     value: f64,
+    #[serde(default)]
+    fields: Option<serde_json::Map<String, Value>>,
 }
 
 fn one() -> f64 {
@@ -613,6 +615,17 @@ async fn collect(
     if texts.chain(batch.exposures.iter().map(|e| &e.variant)).any(|text| text.contains('\0')) {
         return invalid("texts must not have NUL characters");
     }
+    let written: Option<Vec<String>> = batch
+        .metrics
+        .iter()
+        .map(|m| m.fields.as_ref().map_or_else(|| Some(String::new()), fields::write))
+        .collect();
+    let Some(written) = written else {
+        return invalid(
+            "fields of a metric must be at most 20, with names of at most 100 bytes, 5 levels \
+             deep, at most 2048 bytes as JSON and without NUL characters",
+        );
+    };
     let project = &caller.project.snapshot.project;
     let now = app.clock.unix();
     // Checking who takes part costs as much as evaluating, and all events of a
@@ -646,9 +659,9 @@ async fn collect(
         true => batch.metrics,
         false => vec![],
     };
-    for metric in metrics {
+    for (metric, fields) in metrics.into_iter().zip(written) {
         let unit = unit(project, &metric.targeting_key);
-        app.events.metric(project, metric.name, unit, metric.value);
+        app.events.metric(project, metric.name, unit, metric.value, fields);
     }
     Ok(StatusCode::ACCEPTED)
 }
@@ -1054,6 +1067,35 @@ mod tests {
         app.store.install(waiting, false).unwrap();
         assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
         assert_eq!(app.events.next_batch().unwrap().metrics.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn custom_fields_of_a_metric_are_passed_on() {
+        let app = app(0, json!({}));
+        app.store.install(with_experiment(), false).unwrap();
+        let send = |fields: Value| {
+            let metric = json!({"name": "paid", "targetingKey": "u", "fields": fields});
+            let body = json!({"metrics": [metric]}).to_string();
+            let app = app.clone();
+            async move { post(&app, "/v1/events", "client-shop", &body).await.0 }
+        };
+        for (fields, expected) in [
+            (json!({"currency": "EUR", "items": [{"id": 1}]}), true),
+            (json!({}), false),
+            (Value::Null, false),
+        ] {
+            assert_eq!(send(fields.clone()).await, StatusCode::ACCEPTED);
+            let sent = app.events.next_batch().unwrap().metrics.remove(0).fields_json;
+            app.events.confirm();
+            match expected {
+                true => assert_eq!(serde_json::from_str::<Value>(&sent).unwrap(), fields),
+                false => assert_eq!(sent, ""),
+            }
+        }
+        for fields in [json!("text"), json!([1]), json!({"a": "x".repeat(fields::MAX_BYTES)})] {
+            assert_eq!(send(fields).await, StatusCode::BAD_REQUEST);
+        }
+        assert!(app.events.next_batch().is_none());
     }
 
     /// A project with an experiment on `public`, for everybody but staff.

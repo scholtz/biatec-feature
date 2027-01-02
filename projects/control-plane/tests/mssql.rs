@@ -48,7 +48,7 @@ async fn half_a_transaction_is_never_stored() {
     let mut report = db.report().await.unwrap();
     assert!(report.is_new(Uuid::new_v4()).await.unwrap());
     let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
-    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX, fields: None };
     let error = report.add_metrics("production", &[unusable]).await;
     assert!(matches!(error, Err(Error::Data(_))), "{error:?}");
     assert!(report.is_new(Uuid::new_v4()).await.is_err());

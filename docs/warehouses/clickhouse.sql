@@ -24,9 +24,15 @@ CREATE TABLE IF NOT EXISTS biatec_events (
     name String,
     unit String,
     value Float64,
-    at DateTime64(6, 'UTC')
+    at DateTime64(6, 'UTC'),
+    -- The custom fields of the event as a JSON object, empty without any. They come from your
+    -- applications and may hold personal data.
+    fields String
 ) ENGINE = MergeTree ORDER BY (project, name, at)
 SETTINGS non_replicated_deduplication_window = 10000;
+
+-- For a table that was created without it. Until then events arrive without their fields.
+ALTER TABLE biatec_events ADD COLUMN IF NOT EXISTS fields String;
 
 CREATE TABLE IF NOT EXISTS biatec_evaluations (
     project String,

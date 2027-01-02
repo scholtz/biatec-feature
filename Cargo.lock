@@ -348,6 +348,7 @@ dependencies = [
  "prost-types",
  "protox",
  "rand 0.10.5",
+ "serde_json",
  "sha2 0.11.3",
  "tokio",
  "tokio-stream",

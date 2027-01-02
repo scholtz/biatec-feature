@@ -31,8 +31,15 @@ CREATE TABLE IF NOT EXISTS my_dataset.biatec_events (
     name STRING,
     unit STRING,
     value FLOAT64,
-    `at` TIMESTAMP
+    `at` TIMESTAMP,
+    -- The custom fields of the event as a JSON object, NULL without any. They come from your
+    -- applications and may hold personal data.
+    fields STRING
 ) PARTITION BY DATE(`at`);
+
+-- For a table that was created without it. Until then events arrive without their fields. Run
+-- the statement of the view biatec_events_once again afterwards, so that it shows the column.
+ALTER TABLE my_dataset.biatec_events ADD COLUMN IF NOT EXISTS fields STRING;
 
 CREATE TABLE IF NOT EXISTS my_dataset.biatec_evaluations (
     row_id STRING,

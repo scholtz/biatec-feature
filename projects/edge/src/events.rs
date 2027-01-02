@@ -19,6 +19,8 @@ use crate::store::lock;
 
 const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
+/// Bytes of custom fields that wait. Beyond them, events are kept without their fields.
+const MAX_FIELD_BYTES: usize = 16 * 1024 * 1024;
 /// Of each kind in one report.
 const BATCH: usize = 8_000;
 /// Much fewer for requests: every project with traffic is one of them, and the control
@@ -42,29 +44,29 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
         Self { max, len: 0, projects: HashMap::new() }
     }
 
-    /// Keeps the first value of a key. Returns whether something was dropped.
-    fn add(&mut self, project: &str, key: K, value: V) -> bool {
+    /// Keeps the first value of a key. Returns what was dropped, which may be the new one.
+    fn add(&mut self, project: &str, key: K, value: V) -> Option<V> {
         let own = self.projects.get(project);
         if own.is_some_and(|own| own.contains_key(&key)) {
-            return false;
+            return None;
         }
-        let full = self.len >= self.max;
-        if full {
+        let mut dropped = None;
+        if self.len >= self.max {
             let own = own.map_or(0, HashMap::len);
             let Some(largest) = self.projects.values_mut().max_by_key(|p| p.len()) else {
-                return true;
+                return Some(value);
             };
             if largest.len() <= own {
-                return true;
+                return Some(value);
             }
             if let Some(victim) = largest.keys().next().cloned() {
-                largest.remove(&victim);
+                dropped = largest.remove(&victim);
                 self.len -= 1;
             }
         }
         self.projects.entry(project.to_owned()).or_default().insert(key, value);
         self.len += 1;
-        full
+        dropped
     }
 
     /// Up to `max` entries, the same number of each project if there are more,
@@ -108,6 +110,8 @@ struct Buffer {
     /// By a running number.
     metrics: Shares<u64, MetricEvent>,
     next_metric: u64,
+    /// Of the custom fields in `metrics`.
+    field_bytes: usize,
     counts: HashMap<(String, String, String), u64>,
     /// Requests by project.
     requests: HashMap<String, u64>,
@@ -126,6 +130,7 @@ impl Default for Buffer {
             exposures: Shares::new(MAX_EXPOSURES),
             metrics: Shares::new(MAX_METRICS),
             next_metric: 0,
+            field_bytes: 0,
             counts: HashMap::new(),
             requests: HashMap::new(),
             asked: VecDeque::new(),
@@ -166,23 +171,38 @@ impl Events {
     pub fn exposure(&self, project: &str, experiment_id: &str, unit: String, variant: &str) {
         let mut buffer = lock(&self.buffer);
         let key = (experiment_id.to_owned(), unit, variant.to_owned());
-        if buffer.exposures.add(project, key, self.clock.unix_ms()) {
+        if buffer.exposures.add(project, key, self.clock.unix_ms()).is_some() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    pub fn metric(&self, project: &str, name: String, unit: String, value: f64) {
+    /// `fields_json` is what `biatec_proto::fields::write` gives.
+    pub fn metric(
+        &self,
+        project: &str,
+        name: String,
+        unit: String,
+        value: f64,
+        mut fields_json: String,
+    ) {
         let mut buffer = lock(&self.buffer);
         buffer.next_metric += 1;
         let number = buffer.next_metric;
+        if buffer.field_bytes + fields_json.len() > MAX_FIELD_BYTES {
+            fields_json = String::new();
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        buffer.field_bytes += fields_json.len();
         let metric = MetricEvent {
             project: project.to_owned(),
             name,
             unit,
             value,
             timestamp_ms: self.clock.unix_ms(),
+            fields_json,
         };
-        if buffer.metrics.add(project, number, metric) {
+        if let Some(gone) = buffer.metrics.add(project, number, metric) {
+            buffer.field_bytes -= gone.fields_json.len();
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -196,6 +216,7 @@ impl Events {
                     Exposure { experiment_id, unit, variant, timestamp_ms }
                 });
             let metrics = buffer.metrics.take(BATCH, |_, metric| metric);
+            buffer.field_bytes -= metrics.iter().map(|m| m.fields_json.len()).sum::<usize>();
             let mut evaluations = Vec::new();
             let mut bytes = 0;
             let counted: Vec<_> = buffer.counts.keys().take(BATCH).cloned().collect();
@@ -272,6 +293,8 @@ impl Events {
 pub mod tests {
     use std::sync::atomic::AtomicI64;
 
+    use biatec_proto::fields;
+
     use super::*;
 
     /// In milliseconds. Stands still until a test sets it.
@@ -297,7 +320,7 @@ pub mod tests {
         for time in [1_000, 2_000] {
             clock.0.store(time, Ordering::Relaxed);
             events.exposure("p", "e", unit("p", "u"), "on");
-            events.metric("p", "m".into(), unit("p", "u"), 1.0);
+            events.metric("p", "m".into(), unit("p", "u"), 1.0, String::new());
         }
         let batch = events.next_batch().unwrap();
         assert_eq!(batch.exposures.iter().map(|e| e.timestamp_ms).collect::<Vec<_>>(), [1_000]);
@@ -367,7 +390,7 @@ pub mod tests {
     fn a_refused_batch_keeps_its_requests_once() {
         let events = Events::default();
         events.request("a");
-        events.metric("a", "m".into(), "u".into(), 1.0);
+        events.metric("a", "m".into(), "u".into(), 1.0, String::new());
         let first = events.next_batch().unwrap();
         events.reject();
         let second = events.next_batch().unwrap();
@@ -383,7 +406,7 @@ pub mod tests {
     fn buffer_is_bounded() {
         let events = Events::default();
         for i in 0..MAX_METRICS + 5 {
-            events.metric("p", "m".into(), i.to_string(), 1.0);
+            events.metric("p", "m".into(), i.to_string(), 1.0, String::new());
         }
         assert_eq!(events.dropped.load(Ordering::Relaxed), 5);
         assert_eq!(events.next_batch().unwrap().metrics.len(), BATCH);
@@ -395,7 +418,7 @@ pub mod tests {
         let long = |i: usize| format!("{i:0>200}");
         for i in 0..BATCH {
             events.count(&long(0), &long(i), Some(&long(1)));
-            events.metric(&long(0), long(1), long(i), 1.0);
+            events.metric(&long(0), long(1), long(i), 1.0, "x".repeat(fields::MAX_BYTES));
             events.exposure(&long(0), &long(0), long(i), &long(1));
             events.request(&long(i));
         }
@@ -412,19 +435,41 @@ pub mod tests {
     }
 
     #[test]
+    fn custom_fields_that_wait_are_bounded() {
+        let events = Events::default();
+        let fields = "x".repeat(fields::MAX_BYTES);
+        let most = MAX_FIELD_BYTES / fields::MAX_BYTES;
+        for i in 0..most + 1 {
+            events.metric("p", "m".into(), i.to_string(), 1.0, fields.clone());
+        }
+        assert_eq!(events.dropped.load(Ordering::Relaxed), 1);
+        let (mut all, mut with) = (0, 0);
+        while let Some(batch) = events.next_batch() {
+            assert!(batch.encoded_len() < MAX_MESSAGE_BYTES);
+            all += batch.metrics.len();
+            with += batch.metrics.iter().filter(|m| !m.fields_json.is_empty()).count();
+            events.confirm();
+        }
+        assert_eq!((all, with), (most + 1, most));
+        // What was sent makes room again.
+        events.metric("p", "m".into(), "u".into(), 1.0, fields.clone());
+        assert_eq!(events.next_batch().unwrap().metrics[0].fields_json, fields);
+    }
+
+    #[test]
     fn a_busy_project_does_not_push_out_the_data_of_others() {
         let events = Events::default();
         for i in 0..MAX_METRICS {
-            events.metric("busy", "m".into(), i.to_string(), 1.0);
+            events.metric("busy", "m".into(), i.to_string(), 1.0, String::new());
             events.exposure("busy", "b", i.to_string(), "on");
         }
         for i in 0..100 {
-            events.metric("quiet", "m".into(), i.to_string(), 1.0);
+            events.metric("quiet", "m".into(), i.to_string(), 1.0, String::new());
             events.exposure("quiet", "q", i.to_string(), "on");
         }
         // One of the busy project was dropped for each of them.
         assert_eq!(events.dropped.load(Ordering::Relaxed), 200);
-        events.metric("busy", "m".into(), "more".into(), 1.0);
+        events.metric("busy", "m".into(), "more".into(), 1.0, String::new());
         assert_eq!(events.dropped.load(Ordering::Relaxed), 201);
         let batch = events.next_batch().unwrap();
         assert_eq!((batch.metrics.len(), batch.exposures.len()), (BATCH, BATCH));

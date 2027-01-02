@@ -115,7 +115,7 @@ macro_rules! records {
                 sum_of_products, covered };
             WarehouseRecord { id, organization, kind, settings, secret, first_day, exported_through, problem };
             ExportedExposure { project, environment, experiment, experiment_id, flag, unit, variant, multiple, at };
-            ExportedEvent { project, environment, name, unit, value, at };
+            ExportedEvent { project, environment, name, unit, value, at, fields };
             ExportedEvaluation { project, environment, flag, variant, day, count };
             WebhookRecord { id, name, url, enabled, failing_since, created_by, created_at }
                 lists { events, projects };

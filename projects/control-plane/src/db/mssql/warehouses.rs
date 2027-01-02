@@ -113,11 +113,11 @@ impl Warehouses for SqlServer {
         offset: i64,
         limit: i64,
     ) -> Result<Vec<ExportedEvent>> {
-        sql("select m.project, m.environment, m.name, m.unit, m.value, m.at
+        sql("select m.project, m.environment, m.name, m.unit, m.value, m.at, m.fields
              from metric_events m
              join projects p on p.[key] = m.project
              where p.organization = @P1 and m.at >= cast(cast(@P2 as date) as datetime2(6)) and m.at < dateadd(day, 1, cast(cast(@P2 as date) as datetime2(6)))
-             order by m.project, m.environment, m.name, m.unit, m.at, m.value offset @P3 rows fetch next @P4 rows only option (recompile)")
+             order by m.project, m.environment, m.name, m.unit, m.at, m.value, m.fields offset @P3 rows fetch next @P4 rows only option (recompile)")
         .bind(organization)
         .bind(day)
         .bind(offset)
