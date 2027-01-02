@@ -211,7 +211,7 @@
   "status.hooks.name": "훅",
   "status.hooks.note": "모든 훅이 작동합니다. 저희가 제공하는 선택적 패키지 `@biatec/feature-events`에는 OFREP 프로바이더용 훅이 들어 있습니다. 이 훅은 누가 어떤 변형을 보았는지 보고합니다.",
   "status.tracking.name": "추적 함수",
-  "status.tracking.note": "JavaScript에서는 `@biatec/feature-events` 패키지의 `withTracking` 함수가 OFREP 및 flagd 프로바이더에 없는 `track` 함수를 추가합니다. 다른 언어는 엣지의 HTTP 주소 `/v1/events`로 지표를 보냅니다. 이벤트에서는 값만 저장되며 다른 필드는 저장되지 않습니다.",
+  "status.tracking.note": "JavaScript에서는 `@biatec/feature-events` 패키지의 `withTracking` 함수가 OFREP 및 flagd 프로바이더에 없는 `track` 함수를 추가합니다. 다른 언어는 엣지의 HTTP 주소 `/v1/events`로 지표를 보냅니다. 이벤트의 다른 필드도 저장됩니다(최대 필드 20개, 2048바이트).",
   "status.single.name": "단일 플래그 평가",
   "status.single.note": "서버용: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "전체 플래그 평가",

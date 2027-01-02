@@ -211,7 +211,7 @@
   "status.hooks.name": "Hook'lar",
   "status.hooks.note": "Her hook çalışır. İsteğe bağlı paketimiz `@biatec/feature-events`, OFREP sağlayıcıları için bir hook içerir. Bu hook, kimin hangi varyantı gördüğünü bildirir.",
   "status.tracking.name": "İzleme işlevi",
-  "status.tracking.note": "JavaScript'te `@biatec/feature-events` paketimizdeki `withTracking`, OFREP ve flagd sağlayıcılarında bulunmayan `track` işlevini ekler. Diğer diller metrikleri edge sunucusunun `/v1/events` HTTP adresine gönderir. Bir olaydan yalnızca değer saklanır, diğer alanlar saklanmaz.",
+  "status.tracking.note": "JavaScript'te `@biatec/feature-events` paketimizdeki `withTracking`, OFREP ve flagd sağlayıcılarında bulunmayan `track` işlevini ekler. Diğer diller metrikleri edge sunucusunun `/v1/events` HTTP adresine gönderir. Bir olayın diğer alanları da saklanır: en fazla 20 alan ve 2048 bayt.",
   "status.single.name": "Tek bir bayrağı değerlendirme",
   "status.single.note": "Sunucular için: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "Tüm bayrakları değerlendirme",
