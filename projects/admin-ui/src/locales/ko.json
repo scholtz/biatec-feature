@@ -130,7 +130,7 @@
   "action.schedule.delay": "롤아웃 연기",
   "action.schedule.fail": "예약된 변경 실패",
   "action.schedule.resume": "예약된 변경 재개",
-  "action.schedule.rollback": "롤아웃 되돌림",
+  "action.schedule.rollback": "롤아웃 되돌리기",
   "action.schedule.pause": "예약된 변경 일시 중지",
   "action.schedule.rollout": "롤아웃 계획됨",
   "action.segment.create": "세그먼트 생성",

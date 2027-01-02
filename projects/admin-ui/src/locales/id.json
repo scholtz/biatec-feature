@@ -130,7 +130,7 @@
   "action.schedule.delay": "Rollout ditunda",
   "action.schedule.fail": "Perubahan terjadwal gagal",
   "action.schedule.resume": "Perubahan terjadwal dilanjutkan",
-  "action.schedule.rollback": "Rollout dikembalikan",
+  "action.schedule.rollback": "Pengembalian rollout",
   "action.schedule.pause": "Perubahan terjadwal dijeda",
   "action.schedule.rollout": "Rollout direncanakan",
   "action.segment.create": "Segmen dibuat",

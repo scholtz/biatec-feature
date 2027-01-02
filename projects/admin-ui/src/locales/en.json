@@ -130,7 +130,7 @@
   "action.schedule.delay": "Rollout delayed",
   "action.schedule.fail": "Scheduled change failed",
   "action.schedule.resume": "Scheduled change resumed",
-  "action.schedule.rollback": "Rollout turned back",
+  "action.schedule.rollback": "Rollout turn-back",
   "action.schedule.pause": "Scheduled change paused",
   "action.schedule.rollout": "Rollout planned",
   "action.segment.create": "Segment created",

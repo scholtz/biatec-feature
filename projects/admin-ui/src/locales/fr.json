@@ -130,7 +130,7 @@
   "action.schedule.delay": "Déploiement reporté",
   "action.schedule.fail": "Changement planifié échoué",
   "action.schedule.resume": "Changement programmé repris",
-  "action.schedule.rollback": "Déploiement annulé et ancienne variante rétablie",
+  "action.schedule.rollback": "Retour en arrière d’un déploiement",
   "action.schedule.pause": "Changement programmé mis en pause",
   "action.schedule.rollout": "Déploiement planifié",
   "action.segment.create": "Segment créé",

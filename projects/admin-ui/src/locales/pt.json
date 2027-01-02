@@ -130,7 +130,7 @@
   "action.schedule.delay": "Implementação adiada",
   "action.schedule.fail": "Alteração agendada falhou",
   "action.schedule.resume": "Alteração agendada retomada",
-  "action.schedule.rollback": "Rollout revertido",
+  "action.schedule.rollback": "Reversão de rollout",
   "action.schedule.pause": "Alteração agendada pausada",
   "action.schedule.rollout": "Lançamento gradual planeado",
   "action.segment.create": "Segmento criado",

@@ -130,7 +130,7 @@
   "action.schedule.delay": "Kademeli yayın ertelendi",
   "action.schedule.fail": "Zamanlanmış değişiklik başarısız oldu",
   "action.schedule.resume": "Zamanlanmış değişiklik sürdürüldü",
-  "action.schedule.rollback": "Kademeli sunum geri alındı",
+  "action.schedule.rollback": "Kademeli sunumun geri alınması",
   "action.schedule.pause": "Zamanlanmış değişiklik duraklatıldı",
   "action.schedule.rollout": "Kademeli yayın planlandı",
   "action.segment.create": "Segment oluşturuldu",

@@ -130,7 +130,7 @@
   "action.schedule.delay": "रोलआउट टाला गया",
   "action.schedule.fail": "निर्धारित बदलाव विफल रहा",
   "action.schedule.resume": "निर्धारित बदलाव फिर शुरू हुआ",
-  "action.schedule.rollback": "रोलआउट वापस लिया गया",
+  "action.schedule.rollback": "रोलआउट की वापसी",
   "action.schedule.pause": "निर्धारित बदलाव रोका गया",
   "action.schedule.rollout": "रोलआउट की योजना बनी",
   "action.segment.create": "सेगमेंट बनाया गया",

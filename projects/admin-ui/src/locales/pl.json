@@ -130,7 +130,7 @@
   "action.schedule.delay": "Wdrożenie przesunięte",
   "action.schedule.fail": "Zaplanowana zmiana nie powiodła się",
   "action.schedule.resume": "Zaplanowana zmiana wznowiona",
-  "action.schedule.rollback": "Wdrożenie cofnięte",
+  "action.schedule.rollback": "Cofanie wdrożenia",
   "action.schedule.pause": "Zaplanowana zmiana wstrzymana",
   "action.schedule.rollout": "Stopniowe włączanie zaplanowane",
   "action.segment.create": "Utworzono segment",

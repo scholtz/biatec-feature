@@ -130,7 +130,7 @@
   "action.schedule.delay": "Despliegue aplazado",
   "action.schedule.fail": "Cambio programado fallido",
   "action.schedule.resume": "Cambio programado reanudado",
-  "action.schedule.rollback": "Despliegue revertido",
+  "action.schedule.rollback": "Reversión de un despliegue",
   "action.schedule.pause": "Cambio programado en pausa",
   "action.schedule.rollout": "Despliegue planificado",
   "action.segment.create": "Segmento creado",

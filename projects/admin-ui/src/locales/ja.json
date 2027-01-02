@@ -130,7 +130,7 @@
   "action.schedule.delay": "ロールアウトを延期",
   "action.schedule.fail": "予約した変更が失敗しました",
   "action.schedule.resume": "予定された変更を再開しました",
-  "action.schedule.rollback": "ロールアウトを元に戻しました",
+  "action.schedule.rollback": "ロールアウトの巻き戻し",
   "action.schedule.pause": "予定された変更を一時停止しました",
   "action.schedule.rollout": "ロールアウトを計画しました",
   "action.segment.create": "セグメントを作成",

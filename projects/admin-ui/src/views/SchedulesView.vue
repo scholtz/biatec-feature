@@ -82,12 +82,14 @@ const rollbackNotices = { applied: 'schedules.rolledBack', proposed: 'schedules.
 async function rollback(group: Group) {
   if (!confirm(t('schedules.confirmRollback', { title: group.title }))) return;
   const { id } = group.steps[group.steps.length - 1];
+  busy.value = true;
   await attempt(async () => {
     const { mode, reason } = await request<Rollback>('POST', `/projects/${props.project}/schedules/${id}/rollback`);
     if (mode === 'paused') notify(t('schedules.rollbackFailed', { reason: reason ?? '' }), true);
     else notify(t(rollbackNotices[mode]));
   });
   await attempt(load);
+  busy.value = false;
 }
 async function cancel(group: Group) {
   if (confirm(t('schedules.confirmCancel', { title: group.title }))) await act(group, 'DELETE', '', t('schedules.cancelled'));
@@ -112,7 +114,7 @@ async function cancel(group: Group) {
             <div v-if="may('editor', g)" class="row">
               <button v-if="g.paused && mayResume(g)" @click="resume(g)">{{ t('schedules.resume') }}</button>
               <button v-if="!g.paused" @click="pause(g)">{{ t('schedules.pause') }}</button>
-              <button v-if="g.share" @click="rollback(g)">{{ t('schedules.rollback') }}</button>
+              <button v-if="g.share" :disabled="busy" @click="rollback(g)">{{ t('schedules.rollback') }}</button>
               <button @click="cancel(g)">{{ t('schedules.cancel') }}</button>
             </div>
           </td>

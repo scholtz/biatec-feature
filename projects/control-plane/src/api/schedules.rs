@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role};
+use crate::auth::{OPERATOR, Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, share_of,
 };
@@ -223,8 +223,16 @@ pub async fn rollback(
     let mut tx = app.db.begin().await?;
     let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
     let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
-    // Where turning back is refused, nothing is paused either.
-    back(&mut *tx, &project, series).await?;
+    // Where turning back is refused, nothing is paused either. Proposing needs a person.
+    let change = back(&mut *tx, &project, series).await?;
+    let environment = change.as_ref().and_then(super::flags::scope);
+    if let Some(environment) = environment.filter(|_| principal.person.is_none()) {
+        let organization = tx.owner_of(&project).await?.unwrap_or_else(|| OPERATOR.into());
+        let environments = app.db.environments(&organization).await?;
+        if environments.iter().any(|e| e.environment.key == environment && e.needs_approval) {
+            return Err(Error::Forbidden(Message::PersonUnknown));
+        }
+    }
     if tx.set_paused(&project, id, Some(series), true).await? > 0 {
         let entry = AuditEntry {
             actor: &principal.name,
@@ -245,10 +253,23 @@ pub async fn rollback(
     Ok(Json(match turned {
         Ok(mode) => json!({ "mode": mode }),
         Err(error) => {
+            // Somebody else may have turned it back or cancelled it meanwhile: then it is not
+            // paused, and saying so would be wrong.
+            if !holds(&app, &project, series).await? {
+                return Err(error);
+            }
             warn!(%project, ?error, "the rollout is paused, and could not be turned back");
             json!({ "mode": "paused", "reason": error.message().localized() })
         }
     }))
+}
+
+/// Whether the rollout still has paused steps.
+async fn holds(app: &App, project: &str, series: Uuid) -> Result<bool> {
+    let mut tx = app.db.begin().await?;
+    let next = tx.next_step(project, series).await?;
+    tx.rollback().await?;
+    Ok(next.is_some_and(|step| step.status == "paused"))
 }
 
 /// Cancels the steps and changes the flag back, or proposes to, all in one. Returns which it was.

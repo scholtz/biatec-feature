@@ -130,7 +130,7 @@
   "action.schedule.delay": "Zavádzanie posunuté",
   "action.schedule.fail": "Naplánovaná zmena zlyhala",
   "action.schedule.resume": "Naplánovaná zmena obnovená",
-  "action.schedule.rollback": "Postupné nasadenie vrátené späť",
+  "action.schedule.rollback": "Vracanie postupného nasadenia",
   "action.schedule.pause": "Naplánovaná zmena pozastavená",
   "action.schedule.rollout": "Postupné zapnutie naplánované",
   "action.segment.create": "Vytvorenie segmentu",

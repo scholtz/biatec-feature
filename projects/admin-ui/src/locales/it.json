@@ -130,7 +130,7 @@
   "action.schedule.delay": "Rollout rinviato",
   "action.schedule.fail": "Modifica pianificata fallita",
   "action.schedule.resume": "Modifica programmata ripresa",
-  "action.schedule.rollback": "Rilascio ripristinato",
+  "action.schedule.rollback": "Ripristino di un rilascio",
   "action.schedule.pause": "Modifica programmata messa in pausa",
   "action.schedule.rollout": "Rilascio pianificato",
   "action.segment.create": "Segmento creato",

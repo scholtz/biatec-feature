@@ -130,7 +130,7 @@
   "action.schedule.delay": "Zavádění posunuto",
   "action.schedule.fail": "Naplánovaná změna selhala",
   "action.schedule.resume": "Naplánovaná změna obnovena",
-  "action.schedule.rollback": "Postupné nasazení vráceno zpět",
+  "action.schedule.rollback": "Vracení postupného nasazení",
   "action.schedule.pause": "Naplánovaná změna pozastavena",
   "action.schedule.rollout": "Postupné zapnutí naplánováno",
   "action.segment.create": "Vytvoření segmentu",
