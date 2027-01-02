@@ -250,7 +250,7 @@ test('Appendix A: inside the multi-provider, with another one behind it', async 
   assert.equal(await client.getStringValue('text', 'code'), 'hello');
   assert.equal(await client.getStringValue('elsewhere', 'code'), 'from memory');
   client.track('bought', { targetingKey: 'u' }, { value: 2 });
-  assert.deepEqual(tracked, [['bought', 'u', 2]]);
+  assert.deepEqual(tracked, [['bought', 'u', 2, {}]]);
   source.unreachable();
   await until(() => client.providerStatus === ProviderStatus.STALE);
 });

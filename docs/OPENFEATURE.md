@@ -29,13 +29,13 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 | 3. Evaluation context | 10 | 0 | 0 | 0 | 10 | 3 |
 | 4. Hooks | 26 | 2 | 0 | 0 | 4 | 3 |
 | 5. Events | 15 | 0 | 1 | 0 | 4 | 0 |
-| 6. Tracking | 4 | 0 | 1 | 0 | 2 | 1 |
-| **All 172** | **115** | **9** | **2** | **0** | **31** | **15** |
+| 6. Tracking | 5 | 0 | 0 | 0 | 2 | 1 |
+| **All 172** | **116** | **9** | **1** | **0** | **31** | **15** |
 
 | Answered by | Full | With a helper | Partial | Not implemented | Does not apply | Condition that applies |
 |---|---|---|---|---|---|---|
 | Provider | 26 | 0 | 0 | 0 | 3 | 4 |
-| SDK + Provider | 7 | 9 | 2 | 0 | 0 | 0 |
+| SDK + Provider | 8 | 9 | 1 | 0 | 0 | 0 |
 | SDK | 82 | 0 | 0 | 0 | 2 | 11 |
 | Nobody (static context or JavaScript) | 0 | 0 | 0 | 0 | 26 | 0 |
 
@@ -44,7 +44,6 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 | Number or appendix | Gap |
 |---|---|
 | Error code (5.1.5) | When `initialize` fails, server SDK 1.23.0 emits an error event without a code, next to the one of the provider, which has one. Nothing in a provider can change the event of the SDK; [lifecycle events](#lifecycle-events) says when it goes away |
-| Tracking (6.2.2) | Custom fields of a tracked event are not kept |
 | Appendix D | The edge puts `flagSetId` and `revision` into a bulk OFREP answer, not `version` or `contextId`. The Node.js provider is complete |
 | 1.3.4, 1.6.2, 1.7.6, 1.8, 4.2.2.2, 4.2.2.3 | Met only with a helper. To meet them without one, the SDK has to change: [open-feature/js-sdk#1441](https://github.com/open-feature/js-sdk/issues/1441) tracks its work on specification 0.9.0 |
 

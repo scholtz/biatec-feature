@@ -225,17 +225,27 @@ With `url`. `POST {url}/v1/events` with `Content-Type: application/json` and `Au
 ```json
 {
   "exposures": [{ "flag": "checkout", "variant": "on", "targetingKey": "user-1", "context": { "targetingKey": "user-1", "plan": "pro" } }],
-  "metrics": [{ "name": "purchase", "targetingKey": "user-1", "value": 49.9 }]
+  "metrics": [{ "name": "purchase", "targetingKey": "user-1", "value": 49.9, "fields": { "currency": "EUR", "items": 3 } }]
 }
 ```
 
-The edge answers 202. It refuses the whole batch (400) for an unknown member at the top, more than 1000 events, a metric name that is empty or longer than 100 bytes, a value beyond ±1e15, or a NUL character; the body limit is 256 KiB.
+The edge answers 202. It refuses the whole batch (400) for an unknown member at the top, more than 1000 events, a metric name that is empty or longer than 100 bytes, a value beyond ±1e15, or a NUL character in a metric name or a variant, and a body that is not valid JSON (half of a surrogate pair is not); the body limit is 256 KiB.
 
 **Exposure**, in an `after` hook, when there is a variant and a non-empty string `targetingKey`, and the flag metadata has `experiment` (the edge decided: no `context`) or `biatecExposure` = `true` (in-process: send the context, and the edge decides who takes part). A context longer than 8192 bytes of JSON, or that cannot be written, means no exposure.
 
 - Report each combination of flag, variant, targeting key and measurement (`experiment`, otherwise `biatecMeasurement`) once; with a context, each different context, at most 3 times per combination. Keep at most 10,000 remembered and queued events, and 1000 queued contexts.
 
-**Metric**, from `track` of the SDK: the name, the targeting key and the value (1 when none is given). Events without a targeting key are left out. A name must be 1 to 100 bytes and the value finite and within ±1e15. How custom fields of a tracked event are sent (requirement 6.2.2) is defined by the change that adds them to the edge.
+**Metric**, from `track` of the SDK: the name, the targeting key and the value (1 when none is given). Events without a targeting key are left out. A name must be 1 to 100 bytes and the value finite and within ±1e15. What else the application gives to `track` are the custom fields of the event (requirement 6.2.2).
+
+**Custom fields:** all tracking details except `value`, sent as the object `fields` of the metric: booleans, strings, numbers, nulls, structures and lists, written as JSON when `track` is called, so that a later change by the application is not sent. Without any, leave `fields` out. The limits, the same in the edge:
+
+- at most 20 fields, not counting what is inside them;
+- names of at most 100 bytes of UTF-8, at every level;
+- at most 5 levels of structures and lists, counting the object `fields` as the first;
+- at most 2048 bytes of UTF-8 as compact JSON;
+- no NUL and no half of a surrogate pair in a name or a string.
+
+An event beyond the limits, or whose fields cannot be written, MUST still be sent, without `fields`; count it, so that the application can see that it happens. Do not rely on the edge for this: it leaves out the fields that it finds beyond the limits, but text that it cannot read makes it refuse the whole batch. The fields are not hashed, as the targeting key is: the documentation of a port says that they can hold personal data. An edge from before ignores them.
 
 **Delivery:** every `flushInterval`, one request at a time, at most 1000 events, 200,000 bytes and 50 events with a context per request. A metric MUST NOT be sent before an exposure that was recorded before it. Network errors, 429 and 5xx: keep the events and try again later. Any other status: drop them. Delivery is at least once. Request time limit 10 s. Never block or fail an evaluation.
 
