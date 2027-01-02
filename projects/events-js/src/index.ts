@@ -141,6 +141,8 @@ export class FeatureEvents {
   private exposures: Exposure[] = [];
   private metrics: Metric[] = [];
   private readonly seen = new Set<string>();
+  /** What a queued exposure was remembered as, to forget it when it is dropped. */
+  private readonly reported = new WeakMap<Exposure, { id: string; base: string }>();
   private readonly tries = new Map<string, number>();
   private queuedContexts = 0;
   /** Evaluations whose context or names were too large or unreadable, so that no exposure was sent. */
@@ -203,6 +205,7 @@ export class FeatureEvents {
       }
       if (this.seen.size >= MAX_QUEUE) this.seen.clear();
       this.seen.add(id);
+      this.reported.set(exposure, { id, base });
       this.push(this.exposures, exposure);
     },
   };
@@ -280,10 +283,38 @@ export class FeatureEvents {
     } catch {
       // Network problem, handled below.
     }
-    this.queuedContexts += exposures.filter((e) => e.context).length;
-    this.exposures.unshift(...exposures);
-    this.metrics.unshift(...metrics);
+    this.putBack(exposures, metrics);
     return false;
+  }
+
+  /**
+   * Puts what was not delivered back in front. More has been queued in the meantime, so the newest
+   * events beyond the limits are dropped, as when the queue is full.
+   */
+  private putBack(exposures: Exposure[], metrics: Metric[]): void {
+    let kept = 0;
+    let contexts = 0;
+    this.exposures = [...exposures, ...this.exposures].filter((exposure) => {
+      if (kept < MAX_QUEUE && (!exposure.context || contexts < MAX_QUEUED_CONTEXTS)) {
+        kept++;
+        if (exposure.context) contexts++;
+        return true;
+      }
+      this.forget(exposure);
+      return false;
+    });
+    this.queuedContexts = contexts;
+    this.metrics.unshift(...metrics);
+    if (this.metrics.length > MAX_QUEUE) this.metrics.length = MAX_QUEUE;
+  }
+
+  /** A dropped exposure was not reported: a later evaluation reports it. */
+  private forget(exposure: Exposure): void {
+    const reported = this.reported.get(exposure);
+    if (!reported) return;
+    this.seen.delete(reported.id);
+    const tries = this.tries.get(reported.base);
+    if (exposure.context && tries) this.tries.set(reported.base, tries - 1);
   }
 
   /** Delivers what is left and stops. */

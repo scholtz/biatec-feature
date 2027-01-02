@@ -241,7 +241,7 @@ The edge answers 202. It refuses the whole batch (400) for an unknown member at 
 
 - A flag key, variant or targeting key with half of a surrogate pair, or a context with one in a name or a text, means no exposure; so does a metric with one in its name or targeting key: the event is left out, and the others are delivered. The edge cannot read such a text and refuses the whole batch.
 - An exposure counts as reported only once it is in the queue: while the queue is full, it is not remembered.
-- Report each combination of flag, variant, targeting key and measurement (`experiment`, otherwise `biatecMeasurement`) once; with a context, each different context, at most 3 times per combination. Keep at most 10,000 remembered and queued events, and 1000 queued contexts.
+- Report each combination of flag, variant, targeting key and measurement (`experiment`, otherwise `biatecMeasurement`) once; with a context, each different context, at most 3 times per combination. Keep at most 10,000 remembered and queued events, and 1000 queued contexts. The limits also hold when a batch that was not delivered is put back in front: the newest events beyond them are dropped, and a dropped exposure is not remembered.
 
 **Metric**, from `track` of the SDK: the name, the targeting key and the value (1 when none is given). Events without a targeting key are left out. A name must be 1 to 100 bytes and the value finite and within ±1e15. What else the application gives to `track` are the custom fields of the event (requirement 6.2.2).
 

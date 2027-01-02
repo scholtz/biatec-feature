@@ -283,3 +283,48 @@ test('an exposure that found the queue full is reported later', async () => {
   await events.close();
   assert.equal(requests.flatMap((r) => r.exposures).filter((e) => e.targetingKey === 'late').length, 1);
 });
+
+/** Fills the queue, lets a delivery fail while as much as it took is queued again. */
+async function failedWhileFull(events, count, batch, record) {
+  status = 500;
+  delay = 50;
+  for (let i = 0; i < count; i++) record(`old${i}`);
+  const failing = events.flush();
+  while (requests.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let i = 0; i < batch; i++) record(`new${i}`);
+  await failing;
+  status = 202;
+  delay = 0;
+  requests = [];
+  await events.flush();
+}
+const sent = (kind) => requests.flatMap((r) => r[kind]).map((event) => event.targetingKey);
+
+test('a batch that is put back does not make the queues longer than their limit', async () => {
+  const events = create();
+  await failedWhileFull(events, 10_000, 1_000, (key) => evaluated(events, key));
+  // The oldest stay.
+  assert.deepEqual([sent('exposures').length, sent('exposures')[0], sent('exposures').at(-1)], [10_000, 'old0', 'old9999']);
+  // A dropped exposure was not reported.
+  requests = [];
+  evaluated(events, 'new0');
+  await events.flush();
+  assert.deepEqual(sent('exposures'), ['new0']);
+
+  requests = [];
+  await failedWhileFull(events, 10_000, 1_000, (key) => events.track('paid', key));
+  assert.deepEqual([sent('metrics').length, sent('metrics').at(-1)], [10_000, 'old9999']);
+  await events.close();
+});
+
+test('nor the contexts in the queue', async () => {
+  const events = create();
+  const record = (targetingKey) => events.hook.after({ context: { targetingKey } }, { flagKey: 'f', variant: 'on', flagMetadata: { biatecExposure: true } });
+  await failedWhileFull(events, 1_000, 50, record);
+  assert.equal(sent('exposures').length, 1_000);
+  requests = [];
+  record('new0');
+  await events.flush();
+  assert.deepEqual(sent('exposures'), ['new0']);
+  await events.close();
+});
