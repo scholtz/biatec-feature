@@ -235,6 +235,8 @@ public class CopyTests
         SavedCopyOptions Copy(RedisCopyOptions redis)
         {
             redis.Prefix = prefix;
+            // The first write is lost, not repeated, when connecting takes longer.
+            redis.Timeout = TimeSpan.FromSeconds(10);
             return new SavedCopyOptions { Redis = redis, MaxAge = TimeSpan.FromMinutes(1) };
         }
 

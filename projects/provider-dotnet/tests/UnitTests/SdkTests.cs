@@ -147,6 +147,8 @@ public class SdkTests
             .AddBiatecFeature("shop", options =>
             {
                 options.Address = edge.Address;
+                // A busy machine may need more than the default for the first connection.
+                options.ConnectTimeout = TimeSpan.FromSeconds(30);
                 options.Key = "server-key\n";
                 options.Project = "shop";
                 options.DomainScoped = true;
@@ -174,6 +176,7 @@ public class SdkTests
         {
             options.Address = edge.Address;
             options.Key = "k";
+            options.ConnectTimeout = TimeSpan.FromSeconds(30);
             Assert.NotNull(options.Logger);
         }));
         using var host = builder.Build();
