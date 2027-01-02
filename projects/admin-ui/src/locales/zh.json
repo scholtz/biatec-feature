@@ -220,7 +220,7 @@
   "environments.edgeKeys": "边缘节点密钥",
   "environments.instance": "边缘节点实例",
   "environments.keyExample": "使用此密钥的集群",
-  "environments.keyHint": "请将其存储为 Kubernetes Secret，并在 `edge.existingSecret` 中填写该 Secret 的名称。",
+  "environments.keyHint": "请将其存储为 Kubernetes Secret，并在 edge.existingSecret 中填写该 Secret 的名称。",
   "environments.lastContact": "上次通信",
   "environments.needsApproval": "变更需要第二个人批准。仅当在组织中开启审批时适用。",
   "environments.new": "新建环境",

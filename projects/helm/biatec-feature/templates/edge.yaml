@@ -1,4 +1,11 @@
-{{- if .Values.edge.enabled }}
+{{- if (.Values.edge).enabled }}
+{{- /* Settings of an edge that were left at the top, where they are the control plane's: without
+     this the edge would lose its ingress or network rules without a word. */}}
+{{- if not (include "controlPlane" .) }}
+{{- if or .Values.ingress.enabled .Values.syncIngress.enabled .Values.serviceMonitor.enabled .Values.networkPolicy.metricsFrom .Values.networkPolicy.syncFrom .Values.existingSecret }}
+{{- fail "controlPlane.enabled is false, but ingress, syncIngress, serviceMonitor, networkPolicy or existingSecret are set for a control plane. Settings of an edge belong under edge:" }}
+{{- end }}
+{{- end }}
 {{- /* The name in the selector of the chart biatec-feature-edge, which earlier versions had.
      A selector cannot be changed, so installations of that chart upgrade in place. */}}
 {{- $context := dict "root" $ "component" "edge" "name" "biatec-feature-edge" }}

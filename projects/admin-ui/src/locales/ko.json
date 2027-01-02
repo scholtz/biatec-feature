@@ -220,7 +220,7 @@
   "environments.edgeKeys": "엣지 키",
   "environments.instance": "엣지 인스턴스",
   "environments.keyExample": "키를 사용할 클러스터",
-  "environments.keyHint": "Kubernetes 시크릿으로 저장하고 `edge.existingSecret`에 그 시크릿 이름을 지정하세요.",
+  "environments.keyHint": "Kubernetes 시크릿으로 저장하고 edge.existingSecret에 그 시크릿 이름을 지정하세요.",
   "environments.lastContact": "마지막 연결",
   "environments.needsApproval": "변경하려면 다른 사람의 승인 필요. 이는 조직에서 승인이 켜져 있는 동안 적용됩니다.",
   "environments.new": "새 환경",

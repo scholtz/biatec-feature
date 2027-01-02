@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Edge kľúče",
   "environments.instance": "Inštancia edge servera",
   "environments.keyExample": "Klaster, ktorý ho používa",
-  "environments.keyHint": "Uložte ho ako Kubernetes secret a jeho názov uveďte v `edge.existingSecret`.",
+  "environments.keyHint": "Uložte ho ako Kubernetes secret a jeho názov uveďte v edge.existingSecret.",
   "environments.lastContact": "Posledný kontakt",
   "environments.needsApproval": "Zmeny musí schváliť druhá osoba. Platí to, keď je v časti Organizácia zapnuté schvaľovanie.",
   "environments.new": "Nové prostredie",

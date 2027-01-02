@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Chaves de edge",
   "environments.instance": "Instância de edge",
   "environments.keyExample": "Cluster que a usa",
-  "environments.keyHint": "Armazene-a como um secret do Kubernetes e informe esse secret em `edge.existingSecret`.",
+  "environments.keyHint": "Armazene-a como um secret do Kubernetes e informe esse secret em edge.existingSecret.",
   "environments.lastContact": "Último contato",
   "environments.needsApproval": "As alterações precisam da aprovação de uma segunda pessoa. Isto aplica-se enquanto a aprovação estiver ativada em Organização.",
   "environments.new": "Novo ambiente",

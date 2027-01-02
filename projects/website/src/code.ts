@@ -24,6 +24,7 @@ helm install biatec-feature ${chart}/biatec-feature -n feature \\
   edge: `kubectl -n production create secret generic biatec-feature-edge \\
   --from-literal=EDGE_KEY='bfe_…'
 
+# Chart 1.1 or later.
 helm install biatec-feature-edge ${chart}/biatec-feature -n production \\
   --set controlPlane.enabled=false,edge.enabled=true \\
   --set edge.existingSecret=biatec-feature-edge \\

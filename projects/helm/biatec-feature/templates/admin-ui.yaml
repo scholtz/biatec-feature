@@ -1,4 +1,4 @@
-{{- if .Values.controlPlane.enabled }}
+{{- if include "controlPlane" . }}
 {{- $context := dict "root" $ "component" "admin-ui" }}
 {{- $name := printf "%s-admin-ui" (include "name" .) }}
 apiVersion: apps/v1

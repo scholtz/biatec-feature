@@ -20,7 +20,7 @@ To try the product on one computer, without Kubernetes, see [Getting started](ht
 
 ## Install
 
-The chart is an OCI package, so there is no `helm repo add`.
+The chart is an OCI package, so there is no `helm repo add`. This describes version 1.1 and later; versions 1.0.x have the edge in a chart of its own, `biatec-feature-edge`.
 
 ### 1. Control plane and GUI
 
@@ -68,6 +68,8 @@ helm install biatec-feature-edge oci://ghcr.io/scholtz/biatec-feature/charts/bia
 
 Applications use `http://biatec-feature-edge.production` as the address of the OFREP provider, with an SDK key from the GUI.
 
+The name of the edge depends on whether the release has a control plane. Before you switch the control plane of a release with both off, set `edge.fullnameOverride` to the present name of the edge (`biatec-feature-edge` above), or applications lose its address.
+
 For an edge in another cluster, enable `syncIngress` on the control plane. The ingress controller must support gRPC and long connections, and the edge then uses an `https://` address.
 
 ## Upgrade
@@ -76,7 +78,7 @@ For an edge in another cluster, enable `syncIngress` on the control plane. The i
 helm upgrade biatec-feature oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature -n feature -f my-values.yaml
 ```
 
-Upgrade the control plane first, then the edges. Keep your settings in a file, and give it with `-f`.
+Upgrade the control plane first, then the edges. Keep your settings in a file, and give it with `-f`. Put into it also what you added later with `--set`, such as `edge.enabled`: an upgrade with `-f` alone forgets it.
 
 ### From the chart biatec-feature-edge
 

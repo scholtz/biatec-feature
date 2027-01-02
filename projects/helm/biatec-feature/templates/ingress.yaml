@@ -1,4 +1,4 @@
-{{- if .Values.controlPlane.enabled }}
+{{- if include "controlPlane" . }}
 {{- $name := include "name" . }}
 {{- range $config := list
   (dict "values" .Values.ingress "component" "admin-ui" "port" 80)

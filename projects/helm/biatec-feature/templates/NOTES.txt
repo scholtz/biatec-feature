@@ -1,10 +1,10 @@
-{{- if not (or .Values.controlPlane.enabled .Values.edge.enabled) }}
+{{- if not (or include "controlPlane" . (.Values.edge).enabled) }}
 {{- fail "nothing to install: enable controlPlane, edge or both" }}
 {{- end }}
-{{- if .Values.controlPlane.enabled }}
+{{- if include "controlPlane" . }}
 GUI:   {{ if .Values.ingress.enabled }}https://{{ .Values.ingress.host }}{{ else }}kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "name" . }}-admin-ui 8080:80{{ end }}
 Edges in this cluster connect to http://{{ include "name" . }}-control-plane.{{ .Release.Namespace }}:9090
-{{- if not .Values.edge.enabled }}
+{{- if not (.Values.edge).enabled }}
 
 Applications talk to an edge. Create an edge key under Environments, store it in a
 secret under the key EDGE_KEY, and upgrade this release with your values and
@@ -13,7 +13,7 @@ An edge serves one environment. For each further one, install this chart again w
   --set controlPlane.enabled=false --set edge.enabled=true
 {{- end }}
 {{- end }}
-{{- if .Values.edge.enabled }}
+{{- if (.Values.edge).enabled }}
 
 OFREP: http://{{ include "edgeName" . }}.{{ .Release.Namespace }}
 {{- if .Values.edge.flagd.enabled }}

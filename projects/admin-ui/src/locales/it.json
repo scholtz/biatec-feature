@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Chiavi edge",
   "environments.instance": "Istanza edge",
   "environments.keyExample": "Cluster che la usa",
-  "environments.keyHint": "Salvala come Secret di Kubernetes e indica quel Secret in `edge.existingSecret`.",
+  "environments.keyHint": "Salvala come Secret di Kubernetes e indica quel Secret in edge.existingSecret.",
   "environments.lastContact": "Ultimo contatto",
   "environments.needsApproval": "Le modifiche richiedono l'approvazione di una seconda persona. Vale finché in Organizzazione è attiva l’approvazione.",
   "environments.new": "Nuovo ambiente",

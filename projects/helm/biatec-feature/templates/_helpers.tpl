@@ -6,13 +6,19 @@
 {{- end -}}
 {{- end -}}
 
+{{/* Not empty with a control plane. Values that an upgrade takes over from a version without the
+     setting (--reuse-values) have one. */}}
+{{- define "controlPlane" -}}
+{{- if or (not (hasKey .Values.controlPlane "enabled")) .Values.controlPlane.enabled }}true{{ end -}}
+{{- end -}}
+
 {{/* Resources of the edge. Next to a control plane the name ends in -edge. Alone in a release it
      is what the chart biatec-feature-edge made of the release name, so that its installations
      keep their names. */}}
 {{- define "edgeName" -}}
 {{- if .Values.edge.fullnameOverride -}}
 {{- .Values.edge.fullnameOverride -}}
-{{- else if .Values.controlPlane.enabled -}}
+{{- else if include "controlPlane" . -}}
 {{- printf "%s-edge" (include "name" .) -}}
 {{- else if contains "biatec-feature-edge" .Release.Name -}}
 {{- .Release.Name | trunc 45 | trimSuffix "-" -}}
