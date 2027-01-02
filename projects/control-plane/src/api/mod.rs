@@ -18,6 +18,7 @@ mod organizations;
 mod projects;
 mod roles;
 mod schedules;
+pub(crate) use schedules::back as turning_back;
 pub mod scim;
 mod sign_in;
 mod usage;
@@ -302,6 +303,8 @@ routes! {
         "Cancel a change that waits, and the rest of its rollout";
     post "/projects/{project}/schedules/{id}/pause" schedules::pause, private,
         "Pause a change that waits, and the rest of its rollout";
+    get "/projects/{project}/schedules/{id}/guard" schedules::measured, private,
+        "What the step of a rollout that watches metrics shows";
     post "/projects/{project}/schedules/{id}/rollback" schedules::rollback, private,
         "Stop a rollout and serve the old variant again";
     post "/projects/{project}/schedules/{id}/resume" schedules::resume, private,

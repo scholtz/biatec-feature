@@ -7,7 +7,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Result, Timestamp};
-use crate::model::{Metric, MetricKind, NewExperiment};
+use crate::model::{GuardMetric, Metric, MetricKind, NewExperiment};
 
 #[async_trait]
 pub trait Experiments: Send {
@@ -34,6 +34,69 @@ pub trait Experiments: Send {
         flag: &str,
         environment: Option<&str>,
     ) -> Result<Option<String>>;
+
+    /// Starts to measure a step of a rollout that watches metrics. It is stored like an
+    /// experiment, so that edges record who has which variant and metrics are kept, but it is
+    /// not one of the experiments that people see.
+    async fn open_guard(&mut self, guard: &NewGuard<'_>) -> Result<()>;
+    /// The measurement of a rollout. Locks nothing.
+    async fn guard(&mut self, series: Uuid) -> Result<Option<GuardWindow>>;
+    /// Ends it and deletes what was measured. False when there was none.
+    async fn close_guard(&mut self, series: Uuid) -> Result<bool>;
+    /// The series whose window measures this flag in this environment.
+    async fn guarding(
+        &mut self,
+        project: &str,
+        environment: &str,
+        flag: &str,
+    ) -> Result<Option<Uuid>>;
+    /// The series that are being measured, with their projects.
+    async fn guards(&mut self) -> Result<Vec<(String, Uuid)>>;
+}
+
+pub struct NewGuard<'a> {
+    pub id: Uuid,
+    pub metrics: &'a [GuardMetric],
+    pub series: Uuid,
+    pub project: &'a str,
+    pub environment: &'a str,
+    pub flag: &'a str,
+    /// The variant that is replaced.
+    pub from: &'a str,
+    /// The variant that is rolled out, and its share in thousandths of a percent.
+    pub to: &'a str,
+    pub share: u32,
+}
+
+impl NewGuard<'_> {
+    pub fn key(&self) -> String {
+        let measurement = self.id.simple().to_string();
+        format!("rollout-{}-{}", self.series.simple(), &measurement[..8])
+    }
+
+    /// Whether a key is of a measurement, and not of an experiment that a person has made.
+    pub fn is_key(key: &str) -> bool {
+        let hex = |part: &str, length| {
+            part.len() == length && part.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        let parts = key.strip_prefix("rollout-").and_then(|rest| rest.split_once('-'));
+        parts.is_some_and(|(series, window)| hex(series, 32) && hex(window, 8))
+    }
+
+    pub fn allocation(&self) -> BTreeMap<&str, u32> {
+        BTreeMap::from([(self.from, 100_000 - self.share), (self.to, self.share)])
+    }
+}
+
+/// The measurement of one step.
+#[derive(Debug, Clone)]
+pub struct GuardWindow {
+    pub id: Uuid,
+    pub environment: String,
+    pub flag: String,
+    pub from: String,
+    /// Weights of the two variants during the step.
+    pub allocation: BTreeMap<String, u32>,
 }
 
 /// What the statistics of an experiment are calculated from.
@@ -43,6 +106,8 @@ pub trait Results: Send {
     /// fails with `Error::Unavailable`.
     async fn limit_time(&mut self, time: Duration) -> Result<()>;
     async fn plan(&mut self, project: &str, key: &str) -> Result<Option<ExperimentPlan>>;
+    /// The events of the project that were stored today, counted only where there is a limit.
+    async fn events_today(&mut self, project: &str) -> Result<i64>;
     /// Units by variant, without the excluded ones.
     async fn units(&mut self, experiment: Uuid) -> Result<BTreeMap<String, i64>>;
     /// The units after `after`, in order, for programs that join them with other data.

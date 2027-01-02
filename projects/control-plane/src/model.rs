@@ -287,6 +287,56 @@ pub enum Change {
         /// Thousandths of a percent that `to` gets, up to 100000.
         percent: u32,
     },
+    /// A step of a rollout that watches metrics. A kind of its own, so that a replica of an
+    /// earlier version cannot read it and therefore cannot apply it without looking at them.
+    GuardedRollout {
+        flag: String,
+        environment: String,
+        from: String,
+        to: String,
+        previous: u32,
+        percent: u32,
+        guard: Guard,
+    },
+}
+
+/// What a rollout watches, and what it does when that gets worse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Guard {
+    /// 1 to 5 metrics. A step that shows one of them significantly worse is not followed by
+    /// another one.
+    pub metrics: Vec<GuardMetric>,
+    #[serde(default)]
+    pub action: GuardAction,
+    /// How many units each variant needs in a step before the next one runs, 100 by default.
+    #[serde(default = "default_min_units")]
+    pub min_units: u32,
+}
+
+fn default_min_units() -> u32 {
+    100
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuardMetric {
+    /// The name of the event that applications track.
+    pub event: String,
+    pub kind: MetricKind,
+    /// An increase is harm, as for errors or the time that something takes.
+    #[serde(default)]
+    pub lower_is_better: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GuardAction {
+    /// The rollout stays as it is, and a person decides.
+    #[default]
+    Pause,
+    /// The old variant is served again.
+    Rollback,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

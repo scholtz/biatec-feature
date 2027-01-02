@@ -153,11 +153,19 @@ pub async fn configure(
 /// Environment that a change is limited to, `None` if it affects all.
 pub(crate) fn scope(change: &Change) -> Option<&str> {
     match change {
-        Change::FlagConfig { environment, .. } | Change::Rollout { environment, .. } => {
-            Some(environment)
-        }
+        Change::FlagConfig { environment, .. }
+        | Change::Rollout { environment, .. }
+        | Change::GuardedRollout { environment, .. } => Some(environment),
         _ => None,
     }
+}
+
+/// A step that watches metrics belongs to a rollout. Alone there would be nothing to hold back.
+pub(crate) fn without_guards(changes: &[Change]) -> Result<()> {
+    if changes.iter().any(|change| matches!(change, Change::GuardedRollout { .. })) {
+        return Err(Error::Invalid(Message::GuardOnlyInRollout));
+    }
+    Ok(())
 }
 
 async fn direct(
@@ -522,6 +530,7 @@ pub async fn propose(
     for change in &body.changes {
         principal.require(Role::Editor, Some(&project), scope(change))?;
     }
+    without_guards(&body.changes)?;
     if principal.person.is_none() {
         return Err(Error::Forbidden(Message::PersonUnknown));
     }

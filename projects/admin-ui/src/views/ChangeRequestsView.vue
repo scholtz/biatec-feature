@@ -2,11 +2,11 @@
 import { GitPullRequest } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { flagPath, get, request } from '../api';
-import type { Change, ChangeRequest, Flag } from '../api';
+import type { Change, ChangeRequest, Flag, Guard } from '../api';
 import { attempt, can, loadShared, state } from '../state';
 import PersonBadge from '../components/PersonBadge.vue';
 import ChangeDiff from '../components/ChangeDiff.vue';
-import { t, time } from '../i18n';
+import { number, t, time } from '../i18n';
 
 const props = defineProps<{ project: string }>();
 const requests = ref<ChangeRequest[] | null>(null);
@@ -35,7 +35,7 @@ async function load() {
 }
 onMounted(() => attempt(load));
 
-const environment = (c: Change) => (c.kind === 'flag_config' || c.kind === 'rollout' ? c.environment : undefined);
+const environment = (c: Change) => (c.kind === 'flag_config' || c.kind === 'rollout' || c.kind === 'guarded_rollout' ? c.environment : undefined);
 const isOwn = (r: ChangeRequest) => (r.person ?? r.author_id) === state.me?.id;
 const mayApprove = (r: ChangeRequest) => !isOwn(r) && r.change.every((c) => can('approver', props.project, environment(c)));
 
@@ -47,6 +47,9 @@ async function resolve(r: ChangeRequest, action: 'approve' | 'reject', message: 
     await loadShared();
   });
 }
+// Whoever approves the rollout also approves what it does by itself.
+const watches = (guard: Guard) =>
+  `${t(guard.action === 'rollback' ? 'schedules.watchesRollback' : 'schedules.watchesPause', { events: guard.metrics.map((m) => `${m.event} (${t(m.kind === 'mean' ? 'experiments.average' : 'experiments.share')}) ${m.lower_is_better ? '↓' : '↑'}`).join(', ') })} ${t('schedules.minUnits')}: ${number(guard.min_units)}.`;
 function subject(c: Change) {
   switch (c.kind) {
     case 'flag_config':
@@ -58,6 +61,7 @@ function subject(c: Change) {
     case 'delete_segment':
       return t('proposal.deleteSegment', { segment: c.segment });
     case 'rollout':
+    case 'guarded_rollout':
       return t('requests.rollout', { flag: c.flag, environment: c.environment, percent: c.percent / 1000, to: c.to });
   }
 }
@@ -68,7 +72,7 @@ const next = (c: Change) => (c.kind === 'flag_config' ? c.config : c.kind === 'f
   <div><h1>{{ t('requests.title') }}</h1><p class="muted">{{ t('requests.subtitle') }}</p></div>
   <article v-for="r in open" :key="r.id" class="panel pad stack">
     <div class="head"><PersonBadge :name="r.author" /><div><h2>{{ r.title }}</h2><p class="hint">{{ r.author }}, {{ time(r.created_at) }}<template v-if="r.apply_at"> · {{ t('requests.applyAt', { time: time(r.apply_at) }) }}</template></p></div></div>
-    <div v-for="(c, i) in r.change" :key="i" class="stack tight"><h3>{{ subject(c) }}</h3><ChangeDiff :before="current[id(c)]" :after="next(c)" /></div>
+    <div v-for="(c, i) in r.change" :key="i" class="stack tight"><h3>{{ subject(c) }}</h3><p v-if="c.kind === 'guarded_rollout'" class="hint">{{ watches(c.guard) }}</p><ChangeDiff :before="current[id(c)]" :after="next(c)" /></div>
     <div v-if="mayApprove(r)" class="row">
       <input v-model="comments[r.id]" class="comment" :placeholder="t('requests.commentOptional')" :aria-label="t('requests.comment')" />
       <button class="primary" @click="resolve(r, 'approve', t('requests.approved'))">{{ t('requests.approve') }}</button>

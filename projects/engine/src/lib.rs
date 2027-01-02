@@ -153,6 +153,9 @@ struct Flag {
 /// Metadata of a flag with a running experiment, in the definition for
 /// in-process providers only.
 pub const EXPOSURE_MARKER: &str = "biatecExposure";
+/// Names what is measured, next to `EXPOSURE_MARKER`: a unit that was reported for another one
+/// counts for this one only when it is reported again.
+pub const MEASUREMENT_MARKER: &str = "biatecMeasurement";
 
 /// A validated, immutable set of flags.
 #[derive(Debug, Default)]
@@ -305,6 +308,7 @@ impl Flag {
         // For in-process providers. An answer from here already says whether
         // the unit takes part.
         metadata.remove(EXPOSURE_MARKER);
+        metadata.remove(MEASUREMENT_MARKER);
         Ok(Self {
             enabled: raw.state == State::Enabled,
             variants: raw.variants,

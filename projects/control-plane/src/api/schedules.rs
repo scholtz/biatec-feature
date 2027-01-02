@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::Response;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -12,17 +13,19 @@ use time::format_description::well_known::Rfc3339;
 use tracing::{error, warn};
 use uuid::Uuid;
 
+use super::installation::own_flag;
 use super::{Body, created};
 use crate::App;
-use crate::auth::{Principal, Role};
+use crate::auth::{Checked, Principal, Role};
 use crate::change::{
-    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, share_of,
+    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, republish,
+    share_of,
 };
 use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Transaction};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
-use crate::model::{Change, Serve};
+use crate::model::{Change, Guard, GuardMetric, Serve};
 
 /// A year. Longer plans are forgotten by the people who made them.
 const FURTHEST: i64 = 366 * 24 * 3600;
@@ -87,6 +90,7 @@ pub async fn schedule(
         return Err(Error::Invalid(Message::ProposalIncomplete));
     }
     require_editor(&principal, &project, &body.changes)?;
+    super::flags::without_guards(&body.changes)?;
     let seconds = seconds_until(&app, &body.at)?;
     // Mistakes are reported to the person who schedules, not at the time.
     let mut trial = app.db.begin().await?;
@@ -375,11 +379,20 @@ async fn propose_back(
 }
 
 /// The change that turns the rollout back, none when no step has changed the flag.
-async fn back(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Result<Option<Change>> {
+pub(crate) async fn back(
+    tx: &mut dyn Transaction,
+    project: &str,
+    series: Uuid,
+) -> Result<Option<Change>> {
     let next = tx.next_step(project, series).await?;
     let next = next.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
     let changes = serde_json::from_value::<Vec<Change>>(next.changes).ok();
-    let Some([Change::Rollout { flag, environment, from, to, previous, .. }]) = changes.as_deref()
+    let Some(
+        [
+            Change::Rollout { flag, environment, from, to, previous, .. }
+            | Change::GuardedRollout { flag, environment, from, to, previous, .. },
+        ],
+    ) = changes.as_deref()
     else {
         return Err(Error::Conflict(Message::ScheduleNotRollout));
     };
@@ -430,7 +443,8 @@ async fn set_paused(
     principal.require_view(&project)?;
     let mut tx = app.db.begin().await?;
     let (series, title) = managed(&mut *tx, &principal, &project, id, !paused).await?;
-    if tx.set_paused(&project, id, series, paused).await? == 0 {
+    let changed = tx.set_paused(&project, id, series, paused).await?;
+    if changed == 0 {
         let message =
             if paused { Message::ScheduleAlreadyPaused } else { Message::ScheduleNotPaused };
         return Err(Error::Conflict(message));
@@ -444,8 +458,55 @@ async fn set_paused(
         ..Default::default()
     };
     audit(&mut *tx, entry).await?;
+    // What a guard has measured belongs to the time before the pause: it starts anew, or it
+    // would pause the rollout again for what a person has just looked at.
+    if !paused
+        && let Some(series) = series
+        && tx.close_guard(series).await?
+    {
+        republish(&mut *tx, &project).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the step of a guarded rollout that runs now shows, for any of its steps that wait.
+pub async fn measured(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+    parts: Parts,
+) -> Result<Json<serde_json::Value>> {
+    principal.require_view(&project)?;
+    let mut tx = app.db.begin().await?;
+    // Before its rows, as everything that changes them does.
+    lock_project(&mut *tx, &project).await?;
+    let waiting = tx.waiting_schedule(&project, id).await?;
+    let waiting = waiting
+        .filter(|waiting| super::reaches(&principal, &project, &waiting.changes.to_string()));
+    let series = waiting.and_then(|waiting| waiting.series);
+    let series = series.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let next = tx.next_step(&project, series).await?;
+    tx.rollback().await?;
+    let changes = next.and_then(|next| serde_json::from_value::<Vec<Change>>(next.changes).ok());
+    let Some([Change::GuardedRollout { guard, .. }]) = changes.as_deref() else {
+        return Err(Error::Conflict(Message::ScheduleNotRollout));
+    };
+    // As the results of an experiment: one calculation at a time for each organization.
+    let (db, asked) = (app.db.clone(), project.clone());
+    let work = async move { Ok(json!(crate::guard::measured(&*db, &asked, series).await?)) };
+    let reading = match &principal.turn {
+        Some(turn) => {
+            let reading = turn.results(format!("{project} guard {series}"), work).await?;
+            // It can have taken a while, and the caller can have lost the rights meanwhile.
+            if let Some(checked) = parts.extensions.get::<Checked>() {
+                checked.again(&parts, &app).await?;
+            }
+            reading
+        }
+        None => work.await?,
+    };
+    Ok(Json(json!({ "guard": guard, "reading": reading })))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -468,6 +529,39 @@ pub struct Rollout {
     /// the units that the steps have not reached.
     to: String,
     steps: Vec<RolloutStep>,
+    /// Metrics to watch while the steps run. The last step has to be 100 percent, so that
+    /// every share below it is followed by a step that the metrics can hold back.
+    guard: Option<Guard>,
+}
+
+const MAX_METRICS: usize = 5;
+const MIN_UNITS: u32 = 30;
+const MAX_UNITS: u32 = 1_000_000;
+
+fn check_guard(guard: &Guard, steps: &[RolloutStep]) -> Result<()> {
+    // As applications track it: a space that nobody sees would watch nothing.
+    let named = |event: &str| !event.is_empty() && event == event.trim() && event.len() <= 100;
+    if guard.metrics.is_empty()
+        || guard.metrics.len() > MAX_METRICS
+        || !guard.metrics.iter().all(|metric| named(&metric.event))
+        || guard.metrics.iter().enumerate().any(|(number, metric)| {
+            let same =
+                |other: &GuardMetric| other.event == metric.event && other.kind == metric.kind;
+            guard.metrics[..number].iter().any(same)
+        })
+    {
+        return Err(Error::Invalid(Message::GuardMetrics { max: MAX_METRICS.to_string().into() }));
+    }
+    if !(MIN_UNITS..=MAX_UNITS).contains(&guard.min_units) {
+        return Err(Error::Invalid(Message::GuardUnits {
+            min: MIN_UNITS.to_string().into(),
+            max: MAX_UNITS.to_string().into(),
+        }));
+    }
+    if steps.len() < 2 || steps.last().and_then(|step| thousandths(step.percent)) != Some(100_000) {
+        return Err(Error::Invalid(Message::GuardLastStep));
+    }
+    Ok(())
 }
 
 /// Thousandths of a percent, when `percent` has no finer part.
@@ -487,6 +581,13 @@ async fn plan(
 ) -> Result<Vec<(i64, Change)>> {
     if body.title.trim().is_empty() || body.steps.is_empty() || body.steps.len() > MAX_STEPS {
         return Err(Error::Invalid(Message::RolloutSteps { max: MAX_STEPS.to_string().into() }));
+    }
+    if let Some(guard) = &body.guard {
+        // It measures as an experiment does.
+        if !own_flag(app, "experiments", true) {
+            return Err(Error::Forbidden(Message::ExperimentsOff));
+        }
+        check_guard(guard, &body.steps)?;
     }
     let flag = find_flag(tx, project, &body.flag).await?;
     let (config, _) = current_config(tx, project, &body.flag, &body.environment).await?;
@@ -511,7 +612,13 @@ async fn plan(
         }
         let (flag, environment) = (body.flag.clone(), body.environment.clone());
         let (from, to) = (from.clone(), body.to.clone());
-        steps.push((seconds, Change::Rollout { flag, environment, from, to, previous, percent }));
+        let change = match body.guard.clone() {
+            Some(guard) => {
+                Change::GuardedRollout { flag, environment, from, to, previous, percent, guard }
+            }
+            None => Change::Rollout { flag, environment, from, to, previous, percent },
+        };
+        steps.push((seconds, change));
         (previous, last) = (percent, seconds);
     }
     Ok(steps)

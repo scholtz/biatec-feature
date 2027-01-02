@@ -114,7 +114,7 @@ impl Warehouses for Postgres {
              from exposures x
              join experiments e on e.id = x.experiment
              join projects p on p.key = e.project
-             where p.organization = $1 and (x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
+             where p.organization = $1 and e.guard_series is null and (x.first_at >= ($2::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date + 1)::timestamp at time zone 'UTC'
                  or x.multiple_since >= ($2::date)::timestamp at time zone 'UTC' and x.multiple_since < ($2::date + 1)::timestamp at time zone 'UTC'
                      and x.first_at >= ($5::date)::timestamp at time zone 'UTC' and x.first_at < ($2::date)::timestamp at time zone 'UTC')
              order by x.experiment, x.unit limit $4 offset $3",

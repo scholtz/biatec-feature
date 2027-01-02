@@ -183,6 +183,10 @@ messages! {
     RolloutVariant { variant },
     RolloutPercent,
     RolloutOrder,
+    GuardMetrics { max },
+    GuardUnits { min, max },
+    GuardLastStep,
+    GuardOnlyInRollout,
     // Change requests
     ProposalIncomplete,
     RequestNotOpen,

@@ -103,7 +103,27 @@ export type Change =
   | { kind: 'flag'; flag: string; update: Record<string, unknown>; version: number }
   | { kind: 'segment'; segment: Omit<Segment, 'version' | 'used_by'>; version: number }
   | { kind: 'delete_segment'; segment: string }
-  | { kind: 'rollout'; flag: string; environment: string; from: string; to: string; previous: number; percent: number };
+  | { kind: 'rollout'; flag: string; environment: string; from: string; to: string; previous: number; percent: number }
+  | { kind: 'guarded_rollout'; flag: string; environment: string; from: string; to: string; previous: number; percent: number; guard: Guard };
+
+/** What a rollout watches, and what it does when that gets worse. */
+export interface Guard {
+  metrics: { event: string; kind: 'conversion' | 'mean'; lower_is_better: boolean }[];
+  action: 'pause' | 'rollback';
+  min_units: number;
+}
+
+export interface Measured {
+  guard: Guard;
+  /** None while nothing is measured, before the first step and right after one. */
+  reading: null | {
+    state: 'healthy' | 'waiting' | 'harm';
+    reason: string | null;
+    control_units: number;
+    treatment_units: number;
+    metrics: { event: string; control: number; treatment: number; p_value: number | null; harm: boolean }[];
+  };
+}
 
 export interface ChangeRequest {
   id: string;

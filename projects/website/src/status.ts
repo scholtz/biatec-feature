@@ -90,7 +90,7 @@ export const product: Group[] = [
       { id: 'signed', status: 'full', evidence: 'projects/edge/src/store.rs' },
       { id: 'assistants', status: 'full', evidence: 'projects/e2e/tests/mcp.test.mjs' },
       { id: 'webhooks', status: 'full', evidence: 'projects/e2e/tests/webhooks.test.mjs' },
-      { id: 'schedule', status: 'partial', evidence: 'projects/e2e/tests/schedules.test.mjs' },
+      { id: 'schedule', status: 'full', evidence: 'projects/e2e/tests/schedules.test.mjs' },
       { id: 'exposure', status: 'full', evidence: 'projects/e2e/tests/experiment.test.mjs' },
       { id: 'warehouse', status: 'partial', evidence: 'projects/control-plane/tests/api.rs' },
       { id: 'importers', status: 'partial', evidence: 'projects/e2e/tests/importers.test.mjs' },

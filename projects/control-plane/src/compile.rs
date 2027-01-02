@@ -6,6 +6,7 @@ use biatec_engine::{FlagSet, MAX_DEFINITION_BYTES};
 use biatec_proto::sync::SnapshotContent;
 use serde_json::{Map, Value, json};
 
+use crate::db::NewGuard;
 use crate::messages::Message;
 use crate::model::{
     Condition, FULL_WEIGHT, FlagConfig, FlagType, MatchMode, Matcher, Operator, Serve,
@@ -74,8 +75,16 @@ pub fn compile_sized(source: &Source) -> Result<(SnapshotContent, usize)> {
         let running = || source.experiments.iter().filter(|e| e.flag == flag.key);
         // An in-process provider cannot tell if the unit takes part, but it
         // can say that an experiment is running, and the edge decides.
-        if compiled["state"] == "ENABLED" && running().next().is_some() {
+        if compiled["state"] == "ENABLED"
+            && let Some(experiment) = running().next()
+        {
             compiled["metadata"][biatec_engine::EXPOSURE_MARKER] = true.into();
+            // A provider that remembers whom it has reported starts anew when this changes: the
+            // windows of guarded rollouts, which are replaced with every step.
+            if NewGuard::is_key(&experiment.key) {
+                compiled["metadata"][biatec_engine::MEASUREMENT_MARKER] =
+                    experiment.key.clone().into();
+            }
         }
         flags.insert(flag.key.clone(), compiled);
         for experiment in running() {
@@ -130,6 +139,7 @@ pub fn observable(content: &SnapshotContent) -> Value {
             // Starting an experiment changes nothing that applications get.
             if let Some(metadata) = flag.get_mut("metadata").and_then(Value::as_object_mut) {
                 metadata.remove(biatec_engine::EXPOSURE_MARKER);
+                metadata.remove(biatec_engine::MEASUREMENT_MARKER);
                 if metadata.is_empty() {
                     flag.as_object_mut().map(|f| f.remove("metadata"));
                 }
@@ -160,8 +170,14 @@ pub fn validate_variants(flag_type: FlagType, variants: &BTreeMap<String, Value>
 }
 
 /// Names that the edge adds itself.
-const RESERVED_METADATA: &[&str] =
-    &["flagSetId", "revision", "experiment", "reason", biatec_engine::EXPOSURE_MARKER];
+const RESERVED_METADATA: &[&str] = &[
+    "flagSetId",
+    "revision",
+    "experiment",
+    "reason",
+    biatec_engine::EXPOSURE_MARKER,
+    biatec_engine::MEASUREMENT_MARKER,
+];
 const MAX_METADATA: usize = 50;
 
 pub fn validate_metadata(metadata: &BTreeMap<String, Value>) -> Result<()> {

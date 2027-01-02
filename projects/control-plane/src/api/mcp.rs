@@ -187,7 +187,8 @@ const TOOLS: &[Definition] = tools! {
     plan_rollout Adds post "/projects/{project}/rollouts" + rollout,
         "Raise the share of a variant in steps at times in the future. The flag has to serve \
          one variant now. In an environment that needs approval a person approves all the steps \
-         together. The rollout stops when somebody changes the flag by hand, or when an \
+         together. With guard, it watches metrics and pauses or turns back when the new variant \
+         does significantly worse. The rollout also stops when somebody changes the flag by hand, or when an \
          experiment locks its split";
 
     list_experiments Reads get "/projects/{project}/experiments",
