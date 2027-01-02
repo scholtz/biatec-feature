@@ -1,12 +1,12 @@
 // Runs the end-to-end test of the provider against a real control plane and edge, from the released images.
 // Usage: node projects/provider-dotnet/e2e.mjs [version of the images] (Docker, Node 22 or newer, .NET 10 SDK)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const version = process.argv[2] ?? readFileSync(join(here, '../../Cargo.toml'), 'utf8').match(/^version = "(.+)"$/m)[1];
+// The release that the provider is tested against.
+const version = process.argv[2] ?? '1.1.0';
 const images = 'ghcr.io/scholtz/biatec-feature';
 const network = 'bf-dotnet-e2e';
 const names = { database: 'bf-dotnet-database', control: 'bf-dotnet-control', edge: 'bf-dotnet-edge' };

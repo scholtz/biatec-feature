@@ -188,6 +188,8 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
                 }
             }
 
+            // A platform without the native library of Wasmtime is said at once, as fatal.
+            new EngineInstance().Dispose();
             _source.Watch(run, run.Stop.Token);
         }
         catch (Exception error)

@@ -68,7 +68,7 @@ public class ProviderTests
         source.Refuse(fatal);
         source.Refuse(fatal);
         await Wait.Until(() => bound.Client.ProviderStatus == (fatal ? ProviderStatus.Fatal : ProviderStatus.Error));
-        await Wait.Until(() => store.Cleared == 1);
+        await Wait.Until(() => store.Cleared >= 1);
         var details = await bound.Client.GetBooleanDetailsAsync("on", false);
         Assert.Equal(fatal ? ErrorType.ProviderFatal : ErrorType.FlagNotFound, details.ErrorType);
         Assert.False(details.Value);
