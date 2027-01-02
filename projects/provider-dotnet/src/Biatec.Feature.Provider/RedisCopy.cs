@@ -58,6 +58,8 @@ internal sealed class RedisCopy : ICopyStore, IAsyncDisposable
     private readonly ILogger _logger;
     private readonly object _lock = new();
     private IRedisCommands? _own;
+    // Writes that took too long and may still arrive.
+    private Task _late = Task.CompletedTask;
 
     public RedisCopy(RedisCopyOptions options, string id, string sdkKey, TimeSpan? maxAge, TimeProvider time, ILogger logger)
     {
@@ -125,7 +127,20 @@ internal sealed class RedisCopy : ICopyStore, IAsyncDisposable
         // A deletion that is asked for while this is written still counts.
         var replaced = Deletions.Of(name);
         TimeSpan? expiry = _maxAge > TimeSpan.Zero ? TimeSpan.FromMilliseconds(Math.Ceiling(_maxAge.Value.TotalMilliseconds)) : null;
-        await Within(client.SetAsync(_key, value, expiry)).ConfigureAwait(false);
+        var asked = Deletions.Latest(name);
+        var set = client.SetAsync(_key, value, expiry);
+        try
+        {
+            await Within(set).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // It may still arrive, also after a deletion that is asked for meanwhile.
+            var again = DeleteAgainAsync(client, name, set, asked);
+            lock (_lock) _late = Task.WhenAll(_late, again);
+            throw;
+        }
+
         Deletions.Done(name, replaced);
     }
 
@@ -145,8 +160,30 @@ internal sealed class RedisCopy : ICopyStore, IAsyncDisposable
         }
     }
 
+    // Once the write has settled: if the copy had to go since the write began, it is deleted again.
+    private async Task DeleteAgainAsync(IRedisCommands client, (object, string) name, Task write, object? asked)
+    {
+        await write.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
+            .ConfigureAwait(false);
+        if (Deletions.Latest(name) == asked) return;
+        try
+        {
+            var wanted = Deletions.Want(name);
+            await Within(client.DeleteAsync(_key)).ConfigureAwait(false);
+            Deletions.Done(name, wanted);
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning("Biatec Feature: the copy of the flags was not deleted from Redis: {Message}", error.Message);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
+        Task late;
+        lock (_lock) late = _late;
+        // The connection stays for a write that is about to settle, but not for ever.
+        await Task.WhenAny(late, Task.Delay(_options.Timeout)).ConfigureAwait(false);
         IRedisCommands? own;
         lock (_lock) (own, _own) = (_own, null);
         try

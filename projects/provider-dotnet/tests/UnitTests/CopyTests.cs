@@ -181,6 +181,44 @@ public class CopyTests
         Assert.Null(CopyContent.Read(json.RootElement, "i"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_late_write_does_not_bring_a_deleted_copy_back(bool refused)
+    {
+        var redis = new LateRedis();
+        var copy = new RedisCopy(new RedisCopyOptions { Client = redis, Timeout = TimeSpan.FromMilliseconds(50) }, "id", "k", null, TimeProvider.System, NullLogger.Instance);
+        await Assert.ThrowsAsync<TimeoutException>(() => copy.WriteAsync(new FlagSnapshot("{}")));
+        if (refused) await copy.ClearAsync();
+        redis.Arrive.SetResult();
+        await copy.DisposeAsync();
+        Assert.Equal(refused, redis.Value is null);
+        Assert.Equal(refused ? 2 : 0, redis.Deletes);
+    }
+
+    private sealed class LateRedis : IRedisCommands
+    {
+        public TaskCompletionSource Arrive { get; } = new();
+        public string? Value { get; private set; }
+        public int Deletes { get; private set; }
+        public object Identity { get; } = new();
+
+        public Task<string?> GetAsync(string key) => Task.FromResult(Value);
+
+        public async Task SetAsync(string key, string value, TimeSpan? expiry)
+        {
+            await Arrive.Task;
+            Value = value;
+        }
+
+        public Task DeleteAsync(string key)
+        {
+            Deletes++;
+            Value = null;
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public async Task A_value_in_Redis_that_was_not_written_with_this_key_is_not_used()
     {

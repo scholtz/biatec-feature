@@ -161,6 +161,56 @@ public class ProviderTests
         await provider.ShutdownAsync();
     }
 
+    [Fact]
+    public async Task A_shutdown_during_the_start_closes_the_collector()
+    {
+        var collector = new ClosingCollector();
+        BiatecFeatureProvider? provider = null;
+        Task? shutdown = null;
+        (provider, _) = New(collector: () =>
+        {
+            shutdown = Task.Run(() => provider!.ShutdownAsync());
+            // Long enough for the shutdown to run, if nothing held it back.
+            Thread.Sleep(300);
+            return collector;
+        });
+        await Assert.ThrowsAsync<GeneralException>(() => provider.InitializeAsync(EvaluationContext.Empty));
+        await shutdown!;
+        Assert.True(collector.Closed);
+    }
+
+    private sealed class ClosingCollector : IEventCollector
+    {
+        public bool Closed { get; private set; }
+
+        public void Expose(string flagKey, string variant, EvaluationContext context, ImmutableMetadata metadata)
+        {
+        }
+
+        public void Track(string name, string targetingKey, double value, IReadOnlyDictionary<string, Value> fields)
+        {
+        }
+
+        public Task CloseAsync()
+        {
+            Closed = true;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData("edge:8080", 5000)]
+    [InlineData("ftp://edge", 5000)]
+    [InlineData("/events", 5000)]
+    [InlineData(null, -1)]
+    [InlineData(null, -5000)]
+    public void Settings_that_make_no_sense_are_refused(string? url, int closeMilliseconds) =>
+        Assert.Throws<ArgumentException>(() => new BiatecFeatureProvider(Make.Options(o =>
+        {
+            o.Url = url is null ? null : new Uri(url, UriKind.RelativeOrAbsolute);
+            o.CloseTimeout = TimeSpan.FromMilliseconds(closeMilliseconds);
+        })));
+
     [Theory]
     [InlineData(false, ErrorType.General, ProviderStatus.Error)]
     [InlineData(true, ErrorType.ProviderFatal, ProviderStatus.Fatal)]

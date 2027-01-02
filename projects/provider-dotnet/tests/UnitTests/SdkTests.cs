@@ -168,6 +168,23 @@ public class SdkTests
     }
 
     [Fact]
+    public async Task A_container_can_be_disposed_of_synchronously()
+    {
+        await using var edge = await FakeEdge.StartAsync(Flag.Document());
+        var services = new ServiceCollection().AddLogging();
+        services.AddOpenFeature(features => features.AddBiatecFeature(options =>
+        {
+            options.Address = edge.Address;
+            options.Key = "k";
+        }));
+        var container = services.BuildServiceProvider();
+        var provider = Assert.IsType<BiatecFeatureProvider>(container.GetRequiredService<FeatureProvider>());
+        await provider.InitializeAsync(EvaluationContext.Empty);
+        container.Dispose();
+        Assert.Equal(ErrorType.ProviderNotReady, (await provider.ResolveBooleanValueAsync("on", false)).ErrorType);
+    }
+
+    [Fact]
     public async Task Dependency_injection_registers_the_default_provider()
     {
         await using var edge = await FakeEdge.StartAsync(Flag.Document());

@@ -1,5 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OpenFeature.Model;
 
 namespace Biatec.Feature.Provider;
@@ -24,6 +26,8 @@ internal sealed class EventCollector : IEventCollector
     private const int MaxChecked = 50;
     private const int MaxQueuedContexts = 1000;
     private const int MaxTries = 3;
+    // The edge reads JSON 127 deep, and a context is inside three levels of a request.
+    private const int MaxContextDepth = 100;
 
     // Order: in which the events were recorded; it is not part of what is sent.
     private readonly record struct Event(long Order, string Json, int Bytes, bool HasContext, string? Seen);
@@ -36,11 +40,17 @@ internal sealed class EventCollector : IEventCollector
     private readonly SemaphoreSlim _delivery = new(1, 1);
     private readonly HttpClient _http;
     private readonly ITimer _timer;
+    private readonly ILogger _logger;
+    // Whether the last delivery failed or was refused: said once, not every few seconds. Only under _delivery.
+    private bool _failing;
+    private bool _refused;
     private long _order;
     private int _queuedContexts;
 
-    public EventCollector(Uri url, string key, TimeSpan flushInterval, TimeProvider time, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
+    public EventCollector(Uri url, string key, TimeSpan flushInterval, TimeProvider time, HttpMessageHandler? handler = null, TimeSpan? timeout = null,
+        ILogger? logger = null)
     {
+        _logger = logger ?? NullLogger.Instance;
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
         _http.BaseAddress = new Uri(url.AbsoluteUri.TrimEnd('/') + "/");
         _http.Timeout = timeout ?? TimeSpan.FromSeconds(10);
@@ -141,12 +151,12 @@ internal sealed class EventCollector : IEventCollector
 
     // Whether the edge can read the names and texts. A NUL is allowed in a context.
     private static bool Readable(IEnumerable<KeyValuePair<string, Value>> members, int depth) =>
-        depth > 200 || members.All(m => Readable(m.Key) && Readable(m.Value, depth));
+        depth <= MaxContextDepth && members.All(m => Readable(m.Key) && Readable(m.Value, depth));
 
     private static bool Readable(Value value, int depth) =>
         value.IsString ? Readable(value.AsString!)
         : value.IsStructure ? Readable(value.AsStructure!, depth + 1)
-        : !value.IsList || depth > 200 || value.AsList!.All(item => Readable(item, depth + 1));
+        : !value.IsList || (depth < MaxContextDepth && value.AsList!.All(item => Readable(item, depth + 1)));
 
     private static bool Readable(string text) => Writable(text.Replace('\0', ' '));
 
@@ -257,14 +267,28 @@ internal sealed class EventCollector : IEventCollector
         {
             using var content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await _http.PostAsync("v1/events", content).ConfigureAwait(false);
-            if ((int)response.StatusCode < 500 && (int)response.StatusCode != 429)
+            var status = (int)response.StatusCode;
+            if (status < 500 && status != 429)
             {
+                if (response.IsSuccessStatusCode)
+                {
+                    (_failing, _refused) = (false, false);
+                }
+                else
+                {
+                    _logger.Log(_refused ? LogLevel.Debug : LogLevel.Warning,
+                        "Biatec Feature: the edge refused {Events} events with status {Status}; they are dropped", exposures.Count + metrics.Count, status);
+                    _refused = true;
+                }
+
                 lock (_lock) return _exposures.Count + _metrics.Count > 0;
             }
+
+            Failed($"status {status}");
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            // Network problem, handled below.
+            Failed(error.Message);
         }
 
         lock (_lock)
@@ -290,10 +314,19 @@ internal sealed class EventCollector : IEventCollector
         return false;
     }
 
+    private void Failed(string why)
+    {
+        _logger.Log(_failing ? LogLevel.Debug : LogLevel.Warning, "Biatec Feature: events were not delivered, they are tried again: {Reason}", why);
+        _failing = true;
+    }
+
     public async Task CloseAsync()
     {
         await _timer.DisposeAsync().ConfigureAwait(false);
         await FlushAsync().ConfigureAwait(false);
+        int left;
+        lock (_lock) left = _exposures.Count + _metrics.Count;
+        if (left > 0) _logger.LogWarning("Biatec Feature: {Events} events were not delivered and are lost", left);
         _http.Dispose();
     }
 }
