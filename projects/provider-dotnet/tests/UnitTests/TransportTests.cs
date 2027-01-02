@@ -151,9 +151,11 @@ public class TransportTests
         public List<(string Url, AuthenticationHeaderValue? Key, JsonElement Body)> Requests { get; } = [];
         public Queue<HttpStatusCode> Answers { get; } = new();
         public bool Away { get; set; }
+        public Action? During { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            During?.Invoke();
             if (Away) throw new HttpRequestException("away");
             var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement;
             Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization, body));
@@ -274,6 +276,31 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task What_is_put_back_after_a_failed_delivery_stays_within_the_limit()
+    {
+        var server = new Server { Away = true };
+        var collector = Collector(server);
+        void Fill()
+        {
+            for (var i = 0; i < 10_000; i++)
+            {
+                collector.Track("m", "u", 1, None);
+                collector.Expose("f", "a", Make.Context($"u{i}{Guid.NewGuid()}"), Meta(("biatecExposure", true)));
+            }
+        }
+
+        Fill();
+        server.During = Fill;
+        await collector.FlushAsync();
+        server.During = null;
+        server.Away = false;
+        await collector.CloseAsync();
+        Assert.Equal(10_000, server.Requests.Sum(r => Count(r.Body, "metrics")));
+        // Only 1000 events with a context are kept.
+        Assert.InRange(server.Requests.Sum(r => Count(r.Body, "exposures")), 1, 10_000);
+    }
+
+    [Fact]
     public async Task The_queues_are_bounded_and_delivered_on_their_own()
     {
         var server = new Server { Away = true };
@@ -284,6 +311,8 @@ public class TransportTests
             collector.Expose("f", "a", Make.Context($"u{i}"), Meta(("experiment", "e")));
         }
 
+        // Waits for a delivery that is on its way, which puts its events back.
+        await collector.FlushAsync();
         server.Away = false;
         await Wait.Until(() => server.Requests.Count >= 20);
         await Wait.Until(() => server.Requests.Sum(r => Count(r.Body, "metrics")) == 10_000);

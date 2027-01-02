@@ -268,6 +268,14 @@ internal sealed class EventCollector : IEventCollector
             _queuedContexts += exposures.Count(e => e.HasContext);
             _exposures.InsertRange(0, exposures);
             _metrics.InsertRange(0, metrics);
+            // What was recorded while the request was on its way may have filled the queues again.
+            if (_exposures.Count > MaxQueue)
+            {
+                _queuedContexts -= _exposures.Skip(MaxQueue).Count(e => e.HasContext);
+                _exposures.RemoveRange(MaxQueue, _exposures.Count - MaxQueue);
+            }
+
+            if (_metrics.Count > MaxQueue) _metrics.RemoveRange(MaxQueue, _metrics.Count - MaxQueue);
         }
 
         return false;
