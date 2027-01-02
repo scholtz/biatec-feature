@@ -634,7 +634,7 @@
     "- Jika perlu persetujuan, orang kedua menyetujui semua langkah sekaligus.",
     "- Langkah yang terlambat lebih dari satu menit, misalnya setelah gangguan atau persetujuan yang terlambat, menggeser langkah berikutnya sebanyak itu juga, sehingga jarak antarlangkah tetap.",
     "## {#limits} Yang tidak dilakukannya",
-    "Rollout hanya berjalan menurut waktu. Ia tidak melihat metrik, jadi pantau hasil eksperimen Anda dan batalkan bila perlu. **Kembalikan** menghentikan langkah yang tersisa dan menyajikan lagi varian lama kepada semua orang. Bila perlu persetujuan, hal itu terjadi sesudahnya. Aturan penargetan tetap seperti semula."
+    "Rollout hanya berjalan menurut waktu. Ia tidak melihat metrik, jadi pantau hasil eksperimen Anda dan batalkan bila perlu. **Kembalikan** menghentikan langkah yang tersisa dan menyajikan lagi varian lama kepada semua orang. Bila perlu persetujuan, hal itu terjadi sesudahnya. Aturan penargetan tetap seperti semula. Ini hanya bisa selama masih ada langkah yang belum dijalankan."
   ],
   "docs.assistants.title": "Hubungkan asisten AI",
   "docs.assistants.description": "Biarkan asisten AI membaca, mencoba, dan mengubah feature flag melalui Model Context Protocol (MCP), dengan izin token API miliknya sendiri.",

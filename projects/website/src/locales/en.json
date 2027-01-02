@@ -619,7 +619,7 @@
     "- Where approval is needed, a second person approves all steps together.",
     "- A step that is more than a minute late, for example after an outage or a late approval, moves the later steps by as much, so the time between them stays.",
     "## {#limits} What it does not do",
-    "A rollout goes by time only. It does not look at metrics, so watch your experiment results and cancel it when needed. **Turn back** stops the remaining steps and serves the old variant to everybody again. Where approval is needed, that happens after it. Targeting rules stay as they are."
+    "A rollout goes by time only. It does not look at metrics, so watch your experiment results and cancel it when needed. **Turn back** stops the remaining steps and serves the old variant to everybody again. Where approval is needed, that happens after it. Targeting rules stay as they are. It is there only while a step has not run."
   ],
   "docs.assistants.title": "Connect an AI assistant",
   "docs.assistants.description": "Let an AI assistant read, try out and change feature flags over the Model Context Protocol (MCP), with the permissions of its own API token.",

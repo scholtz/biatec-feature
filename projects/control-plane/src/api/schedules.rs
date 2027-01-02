@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use tracing::warn;
+use tracing::{error, warn};
 use uuid::Uuid;
 
 use super::{Body, created};
@@ -227,9 +227,10 @@ pub async fn rollback(
     let mut tx = app.db.begin().await?;
     let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
     let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
-    // Where turning back is refused, nothing is paused either.
-    back(&mut *tx, &project, series).await?;
-    if tx.set_paused(&project, id, Some(series), true).await? > 0 {
+    // Where turning back is refused, nothing is paused either, and neither where there is
+    // nothing to turn back.
+    let change = back(&mut *tx, &project, series).await?;
+    if change.is_some() && tx.set_paused(&project, id, Some(series), true).await? > 0 {
         let entry = AuditEntry {
             actor: &principal.name,
             action: "schedule.pause",
@@ -256,7 +257,12 @@ pub async fn rollback(
             if !held.inspect_err(|fault| warn!(%project, ?fault, "cannot look")).unwrap_or(true) {
                 return Err(error);
             }
-            warn!(%project, ?error, "the rollout is paused, and could not be turned back");
+            if matches!(error, Error::Internal(_) | Error::Unavailable(_)) {
+                // It is answered as a success, so nothing else reports the fault.
+                error!(%project, ?error, "the rollout is paused, and could not be turned back");
+            } else {
+                warn!(%project, ?error, "the rollout is paused, and could not be turned back");
+            }
             json!({ "mode": "paused", "reason": error.message().localized() })
         }
     }))
@@ -275,10 +281,10 @@ async fn refuse_proposal(app: &App, principal: &Principal, project: &str, id: Uu
         None => Ok(()),
     };
     trial.rollback().await?;
+    // Any other refusal can come before the one for approval, so it is answered here too.
     match outcome {
         Err(Error::ApprovalRequired) => Err(Error::Forbidden(Message::PersonUnknown)),
-        // Anything else is found again, and answered, when it is done.
-        _ => Ok(()),
+        other => other,
     }
 }
 

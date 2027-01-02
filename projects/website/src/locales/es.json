@@ -634,7 +634,7 @@
     "- Donde hace falta aprobación, una segunda persona aprueba todos los pasos juntos.",
     "- Un paso que se retrasa más de un minuto, por ejemplo tras una interrupción o una aprobación tardía, retrasa lo mismo los pasos siguientes, así que se mantiene el tiempo entre ellos.",
     "## {#limits} Lo que no hace",
-    "Un despliegue gradual solo sigue el tiempo. No mira métricas, así que vigile los resultados de su experimento y cancélelo si hace falta. **Revertir** detiene los pasos restantes y vuelve a servir a todos la variante anterior. Donde hace falta aprobación, ocurre después de ella. Las reglas de segmentación se mantienen igual."
+    "Un despliegue gradual solo sigue el tiempo. No mira métricas, así que vigile los resultados de su experimento y cancélelo si hace falta. **Revertir** detiene los pasos restantes y vuelve a servir a todos la variante anterior. Donde hace falta aprobación, ocurre después de ella. Las reglas de segmentación se mantienen igual. Solo es posible mientras quede algún paso sin ejecutar."
   ],
   "docs.assistants.title": "Conectar un asistente de IA",
   "docs.assistants.description": "Permita que un asistente de IA lea, pruebe y cambie feature flags con el Model Context Protocol (MCP), con los permisos de su propio token de API.",
