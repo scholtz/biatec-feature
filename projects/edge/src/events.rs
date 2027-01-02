@@ -3,7 +3,7 @@
 //! Buffers are bounded: when the control plane is unreachable for long, data
 //! is dropped and counted. Flag evaluation is never affected.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,8 @@ use crate::store::lock;
 
 const MAX_EXPOSURES: usize = 100_000;
 const MAX_METRICS: usize = 100_000;
-/// Bytes of custom fields that wait. Beyond them, events are kept without their fields.
+/// Bytes of custom fields that wait. Projects share them: when they are full, events of the
+/// project with the most are kept without their fields for those of the others.
 const MAX_FIELD_BYTES: usize = 16 * 1024 * 1024;
 /// Of each kind in one report.
 const BATCH: usize = 8_000;
@@ -45,7 +46,7 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
     }
 
     /// Keeps the first value of a key. Returns what was dropped, which may be the new one.
-    fn add(&mut self, project: &str, key: K, value: V) -> Option<V> {
+    fn add(&mut self, project: &str, key: K, value: V) -> Option<(K, V)> {
         let own = self.projects.get(project);
         if own.is_some_and(|own| own.contains_key(&key)) {
             return None;
@@ -54,13 +55,13 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
         if self.len >= self.max {
             let own = own.map_or(0, HashMap::len);
             let Some(largest) = self.projects.values_mut().max_by_key(|p| p.len()) else {
-                return Some(value);
+                return Some((key, value));
             };
             if largest.len() <= own {
-                return Some(value);
+                return Some((key, value));
             }
             if let Some(victim) = largest.keys().next().cloned() {
-                dropped = largest.remove(&victim);
+                dropped = largest.remove_entry(&victim);
                 self.len -= 1;
             }
         }
@@ -71,7 +72,7 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
 
     /// Up to `max` entries, the same number of each project if there are more,
     /// and none after [`BATCH_BYTES`].
-    fn take<M: Message>(&mut self, max: usize, message: fn(K, V) -> M) -> Vec<M> {
+    fn take<M: Message>(&mut self, max: usize, mut message: impl FnMut(K, V) -> M) -> Vec<M> {
         let mut out = Vec::new();
         let mut bytes = 0;
         // The smallest first, what they do not need is left for the others.
@@ -99,6 +100,65 @@ impl<K: Eq + Hash + Clone, V> Shares<K, V> {
     }
 }
 
+/// The custom fields of the waiting metrics, which have a limit of their bytes. Shared
+/// like [`Shares`]: nobody can take the room of the fields of others.
+struct Fields {
+    max: usize,
+    bytes: usize,
+    projects: HashMap<String, Held>,
+}
+
+/// The fields of one project.
+#[derive(Default)]
+struct Held {
+    bytes: usize,
+    /// By the number of their metric.
+    metrics: BTreeMap<u64, String>,
+}
+
+impl Fields {
+    fn new(max: usize) -> Self {
+        Self { max, bytes: 0, projects: HashMap::new() }
+    }
+
+    /// Returns how many metrics lose their fields, which may be this one.
+    fn add(&mut self, project: &str, number: u64, json: String) -> u64 {
+        if json.is_empty() {
+            return 0;
+        }
+        let own = self.projects.get(project).map_or(0, |held| held.bytes);
+        let mut lost = 0;
+        while self.bytes + json.len() > self.max {
+            let largest = self.projects.iter().max_by_key(|(_, held)| held.bytes);
+            let Some((largest, _)) = largest.filter(|(_, held)| held.bytes > own) else {
+                return lost + 1;
+            };
+            let largest = largest.clone();
+            let oldest = self.projects.get(&largest).and_then(|h| h.metrics.keys().next().copied());
+            let Some(oldest) = oldest else { return lost + 1 };
+            self.remove(&largest, oldest);
+            lost += 1;
+        }
+        self.bytes += json.len();
+        let held = self.projects.entry(project.to_owned()).or_default();
+        held.bytes += json.len();
+        held.metrics.insert(number, json);
+        lost
+    }
+
+    /// Empty when the metric has none.
+    fn remove(&mut self, project: &str, number: u64) -> String {
+        let Some(held) = self.projects.get_mut(project) else { return String::new() };
+        let json = held.metrics.remove(&number).unwrap_or_default();
+        held.bytes -= json.len();
+        self.bytes -= json.len();
+        if held.metrics.is_empty() {
+            self.projects.remove(project);
+        }
+        json
+    }
+}
+
 /// In a report, with its header.
 fn size<M: Message>(entry: &M) -> usize {
     entry.encoded_len() + 8
@@ -107,11 +167,10 @@ fn size<M: Message>(entry: &M) -> usize {
 struct Buffer {
     /// (experiment, unit, variant) to time of first exposure.
     exposures: Shares<(String, String, String), i64>,
-    /// By a running number.
+    /// By a running number. Their custom fields are in `fields`.
     metrics: Shares<u64, MetricEvent>,
     next_metric: u64,
-    /// Of the custom fields in `metrics`.
-    field_bytes: usize,
+    fields: Fields,
     counts: HashMap<(String, String, String), u64>,
     /// Requests by project.
     requests: HashMap<String, u64>,
@@ -130,7 +189,7 @@ impl Default for Buffer {
             exposures: Shares::new(MAX_EXPOSURES),
             metrics: Shares::new(MAX_METRICS),
             next_metric: 0,
-            field_bytes: 0,
+            fields: Fields::new(MAX_FIELD_BYTES),
             counts: HashMap::new(),
             requests: HashMap::new(),
             asked: VecDeque::new(),
@@ -183,27 +242,28 @@ impl Events {
         name: String,
         unit: String,
         value: f64,
-        mut fields_json: String,
+        fields_json: String,
     ) {
         let mut buffer = lock(&self.buffer);
         buffer.next_metric += 1;
         let number = buffer.next_metric;
-        if buffer.field_bytes + fields_json.len() > MAX_FIELD_BYTES {
-            fields_json = String::new();
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-        }
-        buffer.field_bytes += fields_json.len();
         let metric = MetricEvent {
             project: project.to_owned(),
             name,
             unit,
             value,
             timestamp_ms: self.clock.unix_ms(),
-            fields_json,
+            fields_json: String::new(),
         };
-        if let Some(gone) = buffer.metrics.add(project, number, metric) {
-            buffer.field_bytes -= gone.fields_json.len();
+        let mut accepted = true;
+        if let Some((gone, metric)) = buffer.metrics.add(project, number, metric) {
+            buffer.fields.remove(&metric.project, gone);
+            accepted = gone != number;
             self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        if accepted {
+            let lost = buffer.fields.add(project, number, fields_json);
+            self.dropped.fetch_add(lost, Ordering::Relaxed);
         }
     }
 
@@ -215,8 +275,11 @@ impl Events {
                 buffer.exposures.take(BATCH, |(experiment_id, unit, variant), timestamp_ms| {
                     Exposure { experiment_id, unit, variant, timestamp_ms }
                 });
-            let metrics = buffer.metrics.take(BATCH, |_, metric| metric);
-            buffer.field_bytes -= metrics.iter().map(|m| m.fields_json.len()).sum::<usize>();
+            let Buffer { metrics, fields, .. } = &mut *buffer;
+            let metrics = metrics.take(BATCH, |number, mut metric: MetricEvent| {
+                metric.fields_json = fields.remove(&metric.project, number);
+                metric
+            });
             let mut evaluations = Vec::new();
             let mut bytes = 0;
             let counted: Vec<_> = buffer.counts.keys().take(BATCH).cloned().collect();
@@ -454,6 +517,36 @@ pub mod tests {
         // What was sent makes room again.
         events.metric("p", "m".into(), "u".into(), 1.0, fields.clone());
         assert_eq!(events.next_batch().unwrap().metrics[0].fields_json, fields);
+    }
+
+    #[test]
+    fn a_busy_project_does_not_take_the_fields_of_others() {
+        let events = Events::default();
+        let fields = "x".repeat(fields::MAX_BYTES);
+        let most = MAX_FIELD_BYTES / fields::MAX_BYTES;
+        for i in 0..most {
+            events.metric("busy", "m".into(), i.to_string(), 1.0, fields.clone());
+        }
+        for i in 0..100 {
+            events.metric("quiet", "m".into(), i.to_string(), 1.0, fields.clone());
+        }
+        // The busy one gets no more, and lost some of its own for the quiet one.
+        events.metric("busy", "m".into(), "more".into(), 1.0, fields.clone());
+        assert_eq!(events.dropped.load(Ordering::Relaxed), 101);
+        let (mut all, mut busy, mut quiet) = (0, 0, 0);
+        while let Some(batch) = events.next_batch() {
+            all += batch.metrics.len();
+            for metric in batch.metrics.iter().filter(|m| !m.fields_json.is_empty()) {
+                match metric.project.as_str() {
+                    "busy" => busy += 1,
+                    _ => quiet += 1,
+                }
+            }
+            events.confirm();
+        }
+        assert_eq!((all, busy, quiet), (most + 101, most - 100, 100));
+        let buffer = lock(&events.buffer);
+        assert!(buffer.fields.bytes == 0 && buffer.fields.projects.is_empty());
     }
 
     #[test]

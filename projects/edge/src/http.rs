@@ -581,7 +581,7 @@ struct Metric {
     #[serde(default = "one")]
     value: f64,
     #[serde(default)]
-    fields: Option<serde_json::Map<String, Value>>,
+    fields: Value,
 }
 
 fn one() -> f64 {
@@ -615,17 +615,6 @@ async fn collect(
     if texts.chain(batch.exposures.iter().map(|e| &e.variant)).any(|text| text.contains('\0')) {
         return invalid("texts must not have NUL characters");
     }
-    let written: Option<Vec<String>> = batch
-        .metrics
-        .iter()
-        .map(|m| m.fields.as_ref().map_or_else(|| Some(String::new()), fields::write))
-        .collect();
-    let Some(written) = written else {
-        return invalid(
-            "fields of a metric must be at most 20, with names of at most 100 bytes, 5 levels \
-             deep, at most 2048 bytes as JSON and without NUL characters",
-        );
-    };
     let project = &caller.project.snapshot.project;
     let now = app.clock.unix();
     // Checking who takes part costs as much as evaluating, and all events of a
@@ -659,7 +648,18 @@ async fn collect(
         true => batch.metrics,
         false => vec![],
     };
-    for (metric, fields) in metrics.into_iter().zip(written) {
+    for metric in metrics {
+        // Left out and not refused: an SDK does not send a refused request again, so all
+        // other events of it would be lost.
+        let written = match &metric.fields {
+            Value::Null => Some(String::new()),
+            Value::Object(fields) => fields::write(fields),
+            _ => None,
+        };
+        let fields = written.unwrap_or_else(|| {
+            app.events.dropped.fetch_add(1, Ordering::Relaxed);
+            String::new()
+        });
         let unit = unit(project, &metric.targeting_key);
         app.events.metric(project, metric.name, unit, metric.value, fields);
     }
@@ -1092,10 +1092,25 @@ mod tests {
                 false => assert_eq!(sent, ""),
             }
         }
+        // The event counts without what cannot be kept, and so do the others of its request.
         for fields in [json!("text"), json!([1]), json!({"a": "x".repeat(fields::MAX_BYTES)})] {
-            assert_eq!(send(fields).await, StatusCode::BAD_REQUEST);
+            assert_eq!(send(fields).await, StatusCode::ACCEPTED);
+            assert_eq!(app.events.next_batch().unwrap().metrics[0].fields_json, "");
+            app.events.confirm();
         }
-        assert!(app.events.next_batch().is_none());
+        // Within the limit as JavaScript writes these numbers, and beyond it here.
+        let numbers = vec!["18446744073709552000"; 97].join(",");
+        let body = format!(
+            r#"{{"metrics": [{{"name": "paid", "targetingKey": "u", "fields": {{"a": [{numbers}]}}}},
+                {{"name": "paid", "targetingKey": "v", "fields": {{"b": 1}}}}]}}"#
+        );
+        assert!(numbers.len() + 10 < fields::MAX_BYTES);
+        assert_eq!(post(&app, "/v1/events", "client-shop", &body).await.0, StatusCode::ACCEPTED);
+        let mut sent: Vec<_> =
+            app.events.next_batch().unwrap().metrics.into_iter().map(|m| m.fields_json).collect();
+        sent.sort();
+        assert_eq!(sent, ["", r#"{"b":1}"#]);
+        assert_eq!(app.events.dropped.load(Ordering::Relaxed), 4);
     }
 
     /// A project with an experiment on `public`, for everybody but staff.
