@@ -15,6 +15,13 @@ copies=(
   projects/provider-go/biatec_engine.wasm
 )
 
+# A module that is not in the list would never be compared with the source.
+unlisted=$(git ls-files '*.wasm' | grep -vxF "$(printf '%s\n' "${copies[@]}")" || true)
+if [ -n "$unlisted" ]; then
+  echo "not in the list of $0: $unlisted" >&2
+  exit 1
+fi
+
 out=${OUT:-target/engine-wasm}
 mkdir -p "$out"
 source=$PWD

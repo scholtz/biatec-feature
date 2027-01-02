@@ -39,10 +39,12 @@ pub unsafe extern "C" fn biatec_free(ptr: *mut u8, len: usize) {
     }
 }
 
+/// A length above the limit is read as no input: `biatec_alloc` gives no such memory.
+///
 /// # Safety
-/// `ptr` points to `len` bytes that the host wrote, or `len` is 0.
+/// `ptr` points to `len` bytes that the host wrote, or `len` is 0 or above the limit.
 unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
-    if ptr.is_null() || len == 0 {
+    if ptr.is_null() || len == 0 || len > MAX_INPUT_BYTES {
         return &[];
     }
     // SAFETY: as the caller promises.

@@ -5,11 +5,13 @@ on:
     paths: &paths
       - projects/engine/**
       - projects/engine-wasm/**
-      - projects/provider-go/biatec_engine.wasm
+      - '**/*.wasm'
       - scripts/build-engine-wasm.sh
       - scripts/generate-wasm-vectors.mjs
       - Cargo.toml
       - Cargo.lock
+      - .cargo/**
+      - rust-toolchain*
       - .github/workflows/engine-wasm.yml
   push:
     branches: [main]

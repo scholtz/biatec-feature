@@ -62,7 +62,8 @@ impl Kind {
                         f.fract() == 0.0 && f >= i64::MIN as f64 && f < i64::MAX as f64
                     })
             }
-            Self::Object => value.is_object() || value.is_array(),
+            // As the edge for flagd providers: a list is no object.
+            Self::Object => value.is_object(),
         }
     }
 }
@@ -111,6 +112,7 @@ impl Engine {
         if request.context.is_null() {
             request.context = Value::Object(Map::new());
         }
+        whole_numbers(&mut request.context);
         if !request.context.is_object() {
             return error("INVALID_CONTEXT", "the context must be an object".into());
         }
@@ -137,6 +139,22 @@ impl Engine {
                 answer
             }
         }
+    }
+}
+
+/// Turns `1.0` into `1`, as the edge does with the context of flagd providers,
+/// so that a rule answers the same here: `{"var": "x"}` names the variant `1`,
+/// not `1.0`.
+fn whole_numbers(value: &mut Value) {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            if let Some(f) = n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9.0e15) {
+                *value = Value::from(f as i64);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(whole_numbers),
+        Value::Object(map) => map.values_mut().for_each(whole_numbers),
+        _ => {}
     }
 }
 

@@ -17,8 +17,8 @@ context and passes the time.
 Both are committed and are the same file. After a change of the engine, of its dependencies or of
 the module, run `bash scripts/build-engine-wasm.sh` (needs Docker) and commit the result. The
 workflow [engine-wasm.yml](../.github/workflows/engine-wasm.yml) builds the module again and fails
-when a committed copy differs. A new place that holds a copy goes into the list in the script and,
-to start the workflow, into the paths of the workflow.
+when a committed copy differs, or when Git holds a `.wasm` file that is not in the list of the
+script. A new place that holds a copy goes into that list.
 
 The build runs in an image that is pinned by its digest, so that the same source gives the same
 bytes on Windows, Linux and macOS. The crates `biatec-engine` and `biatec-engine-wasm` have a
@@ -49,14 +49,16 @@ Texts are UTF-8.
 | Export | Meaning |
 | --- | --- |
 | `biatec_abi_version() -> u32` | `1`. Check it after instantiating. |
-| `biatec_alloc(len: u32) -> u32` | Memory for an input. `0` when `len` is 0, above 16 MiB, or there is no memory. |
+| `biatec_alloc(len: u32) -> u32` | Memory for an input. `0` means refused: `len` is 0 or above 16 MiB, or there is no memory. Do not write there; report an error. |
 | `biatec_free(ptr: u32, len: u32)` | Frees it, with the same length. |
 | `biatec_load(ptr: u32, len: u32) -> u64` | Takes a flag definition document. |
 | `biatec_evaluate(ptr: u32, len: u32) -> u64` | Takes a request for one flag. |
 
 `biatec_load` and `biatec_evaluate` return the place of a JSON answer: the address in the upper
 32 bits, the length in the lower. A call is: `biatec_alloc`, write the input, call, `biatec_free`
-the input, read the answer. The answer belongs to the module and is valid until the next
+the input, read the answer. For an empty input do not allocate: call with `(0, 0)`. A `len` above
+the limit is read as empty. The `u64` is unsigned: where the host has signed numbers only, such as
+`BigInt` in JavaScript or `long` in Java, convert it (`BigInt.asUintN(64, x)`, `x >>> 32`). The answer belongs to the module and is valid until the next
 `biatec_load` or `biatec_evaluate`. After `biatec_alloc` and after a call the memory may have
 grown, so take the view of the memory again.
 
@@ -82,10 +84,13 @@ When the document cannot be used at all, the flags before stay and the answer is
 { "flag": "checkout", "type": "boolean", "context": { "targetingKey": "u1" }, "now": 1767225600 }
 ```
 
-- `now`: unix time in seconds, which rules read as `$flagd.timestamp`. Required.
-- `context`: an object; `null` or absent is an empty one.
+- `now`: unix time in seconds, which rules read as `$flagd.timestamp`. Required, and an integer:
+  written without a point or an exponent.
+- `context`: an object; `null` or absent is an empty one. Whole numbers in it are integers however
+  they are written (`1.0` is `1`), as on the edge for flagd providers.
 - `type`: `boolean`, `string`, `integer` (a whole number that fits in 64 bit), `float` or `number`
-  (any number), `object` (an object or a list) or `any`, the default.
+  (any number), `object` (an object, not a list, as on the edge for flagd providers) or `any`, the
+  default.
 
 The answer has `reason` and `flagMetadata`, and `value` and `variant` when there are any:
 
@@ -93,7 +98,9 @@ The answer has `reason` and `flagMetadata`, and `value` and `variant` when there
 { "value": true, "variant": "on", "reason": "SPLIT", "flagMetadata": { "flagSetId": "shop" } }
 ```
 
-Without `value` the application uses its own default (reason `DISABLED` or `DEFAULT`). Reasons are
+Without `value` the application uses its own default (reason `DISABLED` or `DEFAULT`). A variant
+can have the value `null`: then `value` is there and is `null`, which is not the same as absent.
+Only the type `any` accepts it. Reasons are
 `STATIC`, `DEFAULT`, `TARGETING_MATCH`, `SPLIT`, `DISABLED` and `ERROR`. An error has `errorCode`
 (`PROVIDER_NOT_READY`, `FLAG_NOT_FOUND`, `PARSE_ERROR`, `TYPE_MISMATCH`, `INVALID_CONTEXT`,
 `GENERAL`) and `errorMessage`.
@@ -110,9 +117,12 @@ have: a provider needs them to report exposures for experiments. In Rust, the sa
    infinity: write `null`.
 3. Pass `now`.
 4. Use one instance from one thread at a time. For parallel evaluation use several instances.
-5. **Create a new instance after a trap** (and load the last document again). A trap leaves the
-   instance in an unknown state. The limits below are there so that flags cannot cause one, but a
-   host with little memory, or a very large context, still can.
+5. **Create a new instance after a trap**, and load the last document that loaded without an
+   `error`, not the one that may have caused the trap. After a trap every later `biatec_load` and
+   `biatec_evaluate` of that instance traps too. The limits below are there so that flags cannot
+   cause a trap, but a host with little memory, or a very large context, still can.
+6. Cap the linear memory of the instance in the runtime (for example 1 GiB), so that an instance
+   cannot take all the memory of the application. An instance that reaches the cap traps.
 
 ## Limits
 
@@ -122,7 +132,7 @@ have: a provider needs them to report exposures for experiments. In Rust, the sa
 | Flag definition document | 2 MiB, 5000 flags |
 | Rules after each reference was replaced by its target (estimated memory) | 512 MiB, lower than the 1 GiB of the edge, because a module has at most 4 GiB and holds the old flags while it loads new ones |
 | Copies of the metadata of the document, one per flag | 128 MiB |
-| Depth of a rule | 64 |
+| Depth of a rule | 64, where each object and each list is a level |
 | Steps of one evaluation | 500 000 (`GENERAL` above) |
 
 Flags beyond the memory limits are in `invalid`. The memory of an instance does not shrink.

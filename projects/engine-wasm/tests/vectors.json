@@ -10378,12 +10378,8 @@
       "now": 1700000000
      },
      "expect": {
-      "value": [
-       1,
-       "a"
-      ],
-      "variant": "v",
-      "reason": "STATIC",
+      "reason": "ERROR",
+      "errorCode": "TYPE_MISMATCH",
       "flagMetadata": {}
      }
     }
@@ -10427,6 +10423,223 @@
       "value": 3,
       "variant": "v",
       "reason": "STATIC",
+      "flagMetadata": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "whole numbers in the context",
+   "steps": [
+    {
+     "load": {
+      "flags": {
+       "named": {
+        "state": "ENABLED",
+        "variants": {
+         "1": "one",
+         "2.5": "more"
+        },
+        "targeting": {
+         "var": "x"
+        }
+       },
+       "listed": {
+        "state": "ENABLED",
+        "variants": {
+         "1": "one"
+        },
+        "targeting": {
+         "var": "x.0"
+        }
+       }
+      }
+     },
+     "expect": {
+      "changed": [
+       "listed",
+       "named"
+      ],
+      "invalid": [],
+      "metadata": {}
+     }
+    },
+    {
+     "evaluateText": "{\"flag\":\"named\",\"context\":{\"x\":1},\"now\":0}",
+     "expect": {
+      "value": "one",
+      "variant": "1",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluateText": "{\"flag\":\"named\",\"context\":{\"x\":1.0},\"now\":0}",
+     "expect": {
+      "value": "one",
+      "variant": "1",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluateText": "{\"flag\":\"named\",\"context\":{\"x\":1e0},\"now\":0}",
+     "expect": {
+      "value": "one",
+      "variant": "1",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluateText": "{\"flag\":\"named\",\"context\":{\"x\":2.5},\"now\":0}",
+     "expect": {
+      "value": "more",
+      "variant": "2.5",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluateText": "{\"flag\":\"listed\",\"context\":{\"x\":[1.0]},\"now\":0}",
+     "expect": {
+      "value": "one",
+      "variant": "1",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluateText": "{\"flag\":\"named\",\"context\":{},\"now\":1.0}",
+     "expect": {
+      "reason": "ERROR",
+      "errorCode": "GENERAL",
+      "flagMetadata": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "a large count of missing_some",
+   "steps": [
+    {
+     "load": {
+      "flags": {
+       "f": {
+        "state": "ENABLED",
+        "variants": {
+         "y": "y",
+         "n": "n"
+        },
+        "defaultVariant": "n",
+        "targeting": {
+         "if": [
+          {
+           "missing_some": [
+            4294967297,
+            [
+             "a",
+             "b"
+            ]
+           ]
+          },
+          "y",
+          "n"
+         ]
+        }
+       }
+      }
+     },
+     "expect": {
+      "changed": [
+       "f"
+      ],
+      "invalid": [],
+      "metadata": {}
+     }
+    },
+    {
+     "evaluate": {
+      "flag": "f",
+      "type": "string",
+      "context": {
+       "a": 1
+      },
+      "now": 1700000000
+     },
+     "expect": {
+      "value": "y",
+      "variant": "y",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluate": {
+      "flag": "f",
+      "type": "string",
+      "context": {
+       "a": 1,
+       "b": 1
+      },
+      "now": 1700000000
+     },
+     "expect": {
+      "value": "n",
+      "variant": "n",
+      "reason": "TARGETING_MATCH",
+      "flagMetadata": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "a null variant",
+   "steps": [
+    {
+     "load": {
+      "flags": {
+       "f": {
+        "state": "ENABLED",
+        "variants": {
+         "v": null
+        },
+        "defaultVariant": "v"
+       }
+      }
+     },
+     "expect": {
+      "changed": [
+       "f"
+      ],
+      "invalid": [],
+      "metadata": {}
+     }
+    },
+    {
+     "evaluate": {
+      "flag": "f",
+      "type": "any",
+      "context": {},
+      "now": 1700000000
+     },
+     "expect": {
+      "value": null,
+      "variant": "v",
+      "reason": "STATIC",
+      "flagMetadata": {}
+     }
+    },
+    {
+     "evaluate": {
+      "flag": "f",
+      "type": "object",
+      "context": {},
+      "now": 1700000000
+     },
+     "expect": {
+      "reason": "ERROR",
+      "errorCode": "TYPE_MISMATCH",
       "flagMetadata": {}
      }
     }

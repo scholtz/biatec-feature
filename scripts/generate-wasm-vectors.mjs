@@ -173,7 +173,7 @@ const accepts = {
   number: ['integer', 'float'],
   integer: ['integer'],
   float: ['integer', 'float'],
-  object: ['object', 'list'],
+  object: ['object'],
 };
 suites.push(
   suite(
@@ -194,6 +194,39 @@ suites.push({
     ask('f', {}, answer(3, 'v', 'STATIC'), 'float'),
   ],
 });
+
+// Whole numbers of the context are integers, however they are written, as on the edge.
+const text = (flag, x, expect) => ({ evaluateText: `{"flag":"${flag}","context":{"x":${x}},"now":0}`, expect });
+const named = { state: 'ENABLED', variants: { 1: 'one', 2.5: 'more' }, targeting: { var: 'x' } };
+const listed = { state: 'ENABLED', variants: { 1: 'one' }, targeting: { var: 'x.0' } };
+suites.push({
+  name: 'whole numbers in the context',
+  steps: [
+    load({ flags: { named, listed } }, ['listed', 'named']),
+    text('named', '1', answer('one', '1', 'TARGETING_MATCH')),
+    text('named', '1.0', answer('one', '1', 'TARGETING_MATCH')),
+    text('named', '1e0', answer('one', '1', 'TARGETING_MATCH')),
+    text('named', '2.5', answer('more', '2.5', 'TARGETING_MATCH')),
+    text('listed', '[1.0]', answer('one', '1', 'TARGETING_MATCH')),
+    { evaluateText: '{"flag":"named","context":{},"now":1.0}', expect: failed('GENERAL') },
+  ],
+});
+
+// A count beyond 32 bits is not cut off: so many keys are never there, and the missing ones are named.
+suites.push(
+  suite('a large count of missing_some', { f: when({ missing_some: [4294967297, ['a', 'b']] }) }, [
+    ask('f', { a: 1 }, held(true)),
+    ask('f', { a: 1, b: 1 }, held(false)),
+  ]),
+);
+
+// A variant may be null: that is a value, unlike no value at all.
+suites.push(
+  suite('a null variant', { f: { state: 'ENABLED', variants: { v: null }, defaultVariant: 'v' } }, [
+    ask('f', {}, answer(null, 'v', 'STATIC'), 'any'),
+    ask('f', {}, failed('TYPE_MISMATCH'), 'object'),
+  ]),
+);
 
 const time = { state: 'ENABLED', variants: { true: 'T', false: 'F' }, defaultVariant: 'false', targeting: { '>': [{ var: '$flagd.timestamp' }, 1000] } };
 const key = when({ '==': [{ var: '$flagd.flagKey' }, 'key'] });
@@ -234,13 +267,13 @@ suites.push({
   ],
 });
 
-const text = `${JSON.stringify({ abi: 1, suites }, null, 1)}\n`;
+const written = `${JSON.stringify({ abi: 1, suites }, null, 1)}\n`;
 const target = new URL('projects/engine-wasm/tests/vectors.json', root);
 if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== text) {
+  if (readFileSync(target, 'utf8') !== written) {
     console.error('vectors.json is outdated: run node scripts/generate-wasm-vectors.mjs');
     process.exit(1);
   }
 } else {
-  writeFileSync(target, text);
+  writeFileSync(target, written);
 }

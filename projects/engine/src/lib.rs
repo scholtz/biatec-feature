@@ -24,6 +24,31 @@ pub const MAX_EXPANDED_BYTES: usize = 1024 * 1024 * 1024;
 
 pub type Context = Map<String, Value>;
 
+/// Longest name or text that a [`RuleError`] keeps, in bytes. A broken evaluator
+/// is in the error of every flag that uses it.
+const MAX_ERROR_TEXT: usize = 200;
+
+fn short(text: &str) -> String {
+    match text.len() > MAX_ERROR_TEXT {
+        true => format!("{}...", &text[..text.floor_char_boundary(MAX_ERROR_TEXT)]),
+        false => text.to_owned(),
+    }
+}
+
+/// Like [`memory_of`], with the names in objects, which a copy of the metadata
+/// holds too.
+fn metadata_memory(map: &Map<String, Value>) -> usize {
+    map.iter().map(|(key, value)| 32 + key.len() + nested_metadata_memory(value)).sum()
+}
+
+fn nested_metadata_memory(value: &Value) -> usize {
+    match value {
+        Value::Object(map) => 700 + metadata_memory(map),
+        Value::Array(items) => 32 + items.iter().map(nested_metadata_memory).sum::<usize>(),
+        other => memory_of(other),
+    }
+}
+
 /// Why a single flag or rule cannot be used.
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
 pub enum RuleError {
@@ -209,14 +234,13 @@ impl FlagSet {
         if raw.flags.len() > MAX_FLAGS {
             return Err(DefinitionError::TooManyFlags(raw.flags.len()));
         }
-        let shared: usize =
-            raw.metadata.iter().map(|(key, value)| 32 + key.len() + memory_of(value)).sum();
+        let shared = metadata_memory(&raw.metadata);
         let flags = raw
             .flags
             .into_iter()
             .map(|(key, flag)| {
                 let flag = serde_json::from_value(flag)
-                    .map_err(|e| RuleError::Json(e.to_string()))
+                    .map_err(|e| RuleError::Json(short(&e.to_string())))
                     .and_then(|flag| {
                         max_metadata =
                             max_metadata.checked_sub(shared).ok_or(RuleError::TooLarge)?;
@@ -354,7 +378,7 @@ impl Flag {
         if let Some(default) = &raw.default_variant
             && !raw.variants.contains_key(default)
         {
-            return Err(RuleError::UnknownDefault(default.clone()));
+            return Err(RuleError::UnknownDefault(short(default)));
         }
         let targeting = match raw.targeting {
             Some(Value::Object(rule)) if rule.is_empty() => None,

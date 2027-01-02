@@ -47,6 +47,8 @@ fn shared_vectors() {
                 engine.load(definition.to_string().as_bytes())
             } else if let Some(text) = step["loadText"].as_str() {
                 engine.load(text.as_bytes())
+            } else if let Some(text) = step["evaluateText"].as_str() {
+                engine.evaluate(text.as_bytes())
             } else {
                 engine.evaluate(step["evaluate"].to_string().as_bytes())
             };
@@ -86,4 +88,33 @@ fn hostile_metadata_and_rules_make_flags_invalid() {
     let answer = parse(engine.load(document.to_string().as_bytes()));
     let invalid = answer["invalid"].as_object().unwrap().len();
     assert!((4_800..5_000).contains(&invalid), "{invalid}");
+}
+
+#[test]
+fn long_names_are_counted_and_cut() {
+    let long = "ж".repeat(450_000);
+    let flags = |targeting: Value| -> serde_json::Map<String, Value> {
+        (0..5_000)
+            .map(|i| {
+                let flag =
+                    json!({"state": "ENABLED", "variants": {"a": 1}, "targeting": targeting});
+                (i.to_string(), flag)
+            })
+            .collect()
+    };
+    let mut nested = serde_json::Map::new();
+    nested.insert(long.clone(), json!(1));
+    let mut engine = Engine::default();
+    let document = json!({"flags": flags(Value::Null), "metadata": {"a": [{"b": nested}]}});
+    let answer = parse(engine.load(document.to_string().as_bytes()));
+    assert!(answer["invalid"].as_object().unwrap().len() > 4_800);
+
+    for evaluator in [json!(nested), json!({"$ref": long})] {
+        let document =
+            json!({"flags": flags(json!({"$ref": "e"})), "$evaluators": {"e": evaluator}});
+        let answer = parse(engine.load(document.to_string().as_bytes()));
+        let invalid = answer["invalid"].as_object().unwrap();
+        assert_eq!(invalid.len(), 5_000);
+        assert!(invalid.values().all(|message| message.as_str().unwrap().len() < 300));
+    }
 }
