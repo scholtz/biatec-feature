@@ -26,6 +26,7 @@ const ALL: &[&str] = &[
     include_str!("../../../migrations/mssql/0020_metric_time.sql"),
     include_str!("../../../migrations/mssql/0021_schedule_retries.sql"),
     include_str!("../../../migrations/mssql/0022_paused_schedules.sql"),
+    include_str!("../../../migrations/mssql/0023_guarded_rollouts.sql"),
 ];
 
 pub async fn run(mut db: Connection) -> Result<()> {

@@ -12,6 +12,7 @@ pub mod error;
 pub mod events;
 pub mod git_source;
 pub mod grpc;
+pub mod guard;
 pub mod hub;
 pub mod internal;
 pub mod limits;

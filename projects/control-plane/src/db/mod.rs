@@ -64,8 +64,8 @@ pub use catalog::{
 pub use driver::TALKATIVE;
 pub use error::{Error, Result};
 pub use experiments::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Results,
-    VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, GuardWindow,
+    NewGuard, Results, VariantTotals,
 };
 pub use feedback::{Feedback, FeedbackChanges, FeedbackRecord, NewFeedback};
 pub use flags::{FlagRecord, Flags, SegmentRecord, StoredConfig};

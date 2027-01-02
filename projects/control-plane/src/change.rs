@@ -394,7 +394,8 @@ async fn apply(tx: &mut dyn Transaction, actor: &str, project: &str, change: Cha
         Change::Segment { segment, version } => {
             apply_segment(tx, actor, project, segment, version).await
         }
-        Change::Rollout { flag, environment, from, to, previous, percent } => {
+        Change::Rollout { flag, environment, from, to, previous, percent }
+        | Change::GuardedRollout { flag, environment, from, to, previous, percent, .. } => {
             let step = Step { flag: &flag, environment: &environment, from: &from, to: &to };
             apply_rollout(tx, actor, project, step, previous, percent).await
         }

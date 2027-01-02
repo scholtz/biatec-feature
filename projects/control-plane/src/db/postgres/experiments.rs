@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::Session;
 use crate::db::{
-    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, Result, Results,
-    VariantTotals,
+    ExperimentPlan, ExperimentRecord, ExperimentState, Experiments, ExposureRow, GuardWindow,
+    NewGuard, Result, Results, VariantTotals,
 };
 use crate::model::{Metric, MetricKind, NewExperiment};
 
@@ -42,7 +42,8 @@ impl Experiments for Session {
     async fn experiment(&mut self, project: &str, key: &str) -> Result<Option<ExperimentState>> {
         let row = sqlx::query_as(
             "select id, environment, flag, control_variant, status from experiments
-             where project = $1 and key = $2 for update",
+             where project = $1 and key = $2
+                 and guard_series is null for update",
         );
         Ok(row.bind(project).bind(key).fetch_optional(&mut *self.0).await?)
     }
@@ -90,6 +91,70 @@ impl Experiments for Session {
         let row = row.bind(project).bind(flag).bind(environment);
         Ok(row.fetch_optional(&mut *self.0).await?)
     }
+
+    async fn open_guard(&mut self, guard: &NewGuard<'_>) -> Result<()> {
+        sqlx::query(
+            "insert into experiments (id, project, key, name, environment, flag, control_variant,
+                 metrics, allocation, started_at, guard_series)
+             values ($1, $2, $3, $3, $4, $5, $6, $7, $8, now(), $9)",
+        )
+        .bind(guard.id)
+        .bind(guard.project)
+        .bind(guard.key())
+        .bind(guard.environment)
+        .bind(guard.flag)
+        .bind(guard.from)
+        .bind(Json(guard.metrics))
+        .bind(Json(guard.allocation()))
+        .bind(guard.series)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn guard(&mut self, series: Uuid) -> Result<Option<GuardWindow>> {
+        type Row = (Uuid, String, String, String, Json<BTreeMap<String, u32>>);
+        let row: Option<Row> = sqlx::query_as(
+            "select id, environment, flag, control_variant, allocation from experiments
+             where guard_series = $1",
+        )
+        .bind(series)
+        .fetch_optional(&mut *self.0)
+        .await?;
+        Ok(row.map(|(id, environment, flag, from, allocation)| GuardWindow {
+            id,
+            environment,
+            flag,
+            from,
+            allocation: allocation.0,
+        }))
+    }
+
+    async fn close_guard(&mut self, series: Uuid) -> Result<bool> {
+        let query = sqlx::query("delete from experiments where guard_series = $1");
+        Ok(query.bind(series).execute(&mut *self.0).await?.rows_affected() > 0)
+    }
+
+    async fn guarding(
+        &mut self,
+        project: &str,
+        environment: &str,
+        flag: &str,
+    ) -> Result<Option<Uuid>> {
+        let query = sqlx::query_scalar(
+            "select guard_series from experiments
+             where project = $1 and environment = $2 and flag = $3
+                 and guard_series is not null limit 1",
+        );
+        Ok(query.bind(project).bind(environment).bind(flag).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn guards(&mut self) -> Result<Vec<(String, Uuid)>> {
+        let rows = sqlx::query_as(
+            "select project, guard_series from experiments where guard_series is not null",
+        );
+        Ok(rows.fetch_all(&mut *self.0).await?)
+    }
 }
 
 #[async_trait]
@@ -106,7 +171,8 @@ impl Results for Session {
         type Row = (Uuid, String, String, Json<Vec<Metric>>, Option<Json<BTreeMap<String, u32>>>);
         let row: Option<Row> = sqlx::query_as(
             "select id, environment, control_variant, metrics, allocation from experiments
-             where project = $1 and key = $2",
+             where project = $1 and key = $2
+                 and guard_series is null",
         )
         .bind(project)
         .bind(key)
@@ -190,5 +256,13 @@ impl Results for Session {
         .bind(max_value)
         .bind(before_days);
         Ok(rows.fetch_all(&mut *self.0).await?)
+    }
+
+    async fn events_today(&mut self, project: &str) -> Result<i64> {
+        let count = sqlx::query_scalar(
+            "select count::bigint from stored_events
+             where project = $1 and day = (now() at time zone 'UTC')::date",
+        );
+        Ok(count.bind(project).fetch_optional(&mut *self.0).await?.unwrap_or(0))
     }
 }

@@ -13,9 +13,10 @@ use crate::model::Change;
 pub trait Schedules: Send {
     async fn insert_schedule(&mut self, schedule: &NewSchedule<'_>) -> Result<()>;
 
-    /// The one that has waited longest, when its time has come and it is not held back. Locks
+    /// The one that has waited longest, when its time has come and it is not held back: of the
+    /// steps that watch metrics when `guarded`, else of all others. Locks
     /// nothing: take the lock of its project before `due_schedule`, as everything else does.
-    async fn next_due(&mut self) -> Result<Option<NextDue>>;
+    async fn next_due(&mut self, guarded: bool) -> Result<Option<NextDue>>;
 
     /// This one of the project, when its time has come and it is not held back. Locks it, and is
     /// nothing when another holds it. The changes of no other one are
@@ -54,6 +55,10 @@ pub trait Schedules: Send {
     /// Locks it.
     async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>>;
 
+    /// As `next_step`, without locking it: for who only looks, and would otherwise be in the
+    /// way of who changes the rollout.
+    async fn see_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>>;
+
     /// Pauses this one and the steps of its series that wait, or lets them wait again, and
     /// returns how many. A pause forgets the attempts that did not work.
     async fn set_paused(
@@ -63,6 +68,13 @@ pub trait Schedules: Send {
         series: Option<Uuid>,
         paused: bool,
     ) -> Result<u64>;
+
+    /// Says why one that waits or is paused has not run. With `anew`, its attempts that did not
+    /// work are forgotten.
+    async fn note_waiting(&mut self, id: Uuid, note: &str, anew: bool) -> Result<()>;
+
+    /// The series with a step of a guarded rollout that waits or is paused, with their projects.
+    async fn guarded_series(&mut self) -> Result<Vec<(String, Uuid)>>;
 }
 
 pub struct NewSchedule<'a> {
@@ -104,6 +116,7 @@ pub struct DueSchedule {
 
 #[derive(Debug, Clone)]
 pub struct Waiting {
+    pub id: Uuid,
     pub series: Option<Uuid>,
     /// A second person has approved it.
     pub approved: bool,
@@ -112,6 +125,8 @@ pub struct Waiting {
     pub person: Option<String>,
     pub title: String,
     pub status: String,
+    /// Why it has not run, when that was noted.
+    pub outcome: Option<String>,
     /// As stored: another version may have written what this one cannot read, and it still has
     /// to be possible to cancel it.
     pub changes: serde_json::Value,

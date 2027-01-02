@@ -4,12 +4,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::api::scope;
 use crate::auth::{self, OPERATOR, Role};
 use crate::change::{Approval, AuditEntry, audit, execute, lock_project};
 use crate::db::{Database, DueSchedule, NextDue, Transaction};
 use crate::error::{Error, Result};
+use crate::guard::{self, Gate};
 use crate::messages::Message;
 
 const IDLE: Duration = Duration::from_secs(10);
@@ -25,15 +27,21 @@ pub struct Scheduler {
 }
 
 /// What cannot work at another time. Anything else is tried again.
-fn permanent(error: &Error) -> bool {
+pub(crate) fn permanent(error: &Error) -> bool {
     !matches!(error, Error::Unavailable(_) | Error::Internal(_))
 }
 
 impl Scheduler {
     /// Safe to run on every replica. Never returns.
     pub async fn run(self: Arc<Self>) {
+        // Looking at metrics can take long. Steps that watch them have a loop of their own, so
+        // that nothing else waits behind them.
+        tokio::join!(self.keep_applying(false), self.keep_applying(true));
+    }
+
+    async fn keep_applying(&self, guarded: bool) {
         loop {
-            match self.apply_one().await {
+            match self.apply_next(guarded).await {
                 // There may be more.
                 Ok(true) => continue,
                 Ok(false) => {}
@@ -46,14 +54,46 @@ impl Scheduler {
     /// Applies the next change that is due, marks it as failed, or holds it back to try it
     /// again. False when none is due.
     pub async fn apply_one(&self) -> Result<bool> {
+        Ok(self.apply_next(false).await? || self.apply_next(true).await?)
+    }
+
+    async fn apply_next(&self, guarded: bool) -> Result<bool> {
         let mut tx = self.db.begin().await?;
-        let Some(next) = tx.next_due().await? else {
+        let Some(next) = tx.next_due(guarded).await? else {
             tx.rollback().await?;
             return Ok(false);
         };
+        tx.rollback().await?;
+        // One that can never run says so now, not when its metrics would allow it.
+        if guarded && let Err(error) = self.authorized(&next).await {
+            if permanent(&error) {
+                self.fail(&next, &error.message().to_string()).await?;
+            } else {
+                self.retry_later(&next, &error, None).await?;
+            }
+            return Ok(true);
+        }
+        // A step that watches metrics runs only when they allow it. It is held back or paused
+        // otherwise, so it is not the next one again.
+        let window = match guard::gate(&*self.db, &next).await {
+            Ok(Gate::Open) => None,
+            Ok(Gate::Measured(window)) => Some(window),
+            Ok(Gate::Closed) => return Ok(true),
+            // It will not fit tomorrow either, as for a change that is refused.
+            Err(error) if permanent(&error) => {
+                self.fail(&next, &error.message().to_string()).await?;
+                return Ok(true);
+            }
+            // Metrics that cannot be read let nothing go on.
+            Err(error) => {
+                self.retry_later(&next, &error, None).await?;
+                return Ok(true);
+            }
+        };
+        let tx = self.db.begin().await?;
         let mut refused = None;
         // The transaction ends with `apply`, also when it fails.
-        let outcome = match self.apply(tx, &next).await {
+        let outcome = match self.apply(tx, &next, window).await {
             Err(error) if permanent(&error) => {
                 let reason = error.message().to_string();
                 // Also in the log: recording it may fail, and then only that fault is seen.
@@ -70,13 +110,39 @@ impl Scheduler {
         Ok(true)
     }
 
-    async fn apply(&self, mut tx: Box<dyn Transaction>, next: &NextDue) -> Result<()> {
+    /// Whether the author of a step may still make it.
+    async fn authorized(&self, next: &NextDue) -> Result<()> {
+        let project = next.project.as_str();
+        let mut tx = self.db.begin().await?;
+        lock_project(&mut *tx, project).await?;
+        if let Some(due) = tx.due_schedule(project, next.id).await? {
+            let organization = tx.owner_of(project).await?.unwrap_or_else(|| OPERATOR.into());
+            tx.lock_organization(&organization).await?;
+            if organization == OPERATOR || !tx.organization(&organization).await?.blocked {
+                require_author(&*self.db, &organization, &due).await?;
+            }
+        }
+        Ok(tx.rollback().await?)
+    }
+
+    async fn apply(
+        &self,
+        mut tx: Box<dyn Transaction>,
+        next: &NextDue,
+        window: Option<Uuid>,
+    ) -> Result<()> {
         let project = next.project.as_str();
         lock_project(&mut *tx, project).await?;
         // Another replica may have been first, or it was held back meanwhile.
         let Some(due) = tx.due_schedule(project, next.id).await? else {
             return tx.rollback().await.map_err(Into::into);
         };
+        // It stays due, and is looked at again.
+        if let Some(series) = next.series
+            && !guard::still_open(&mut *tx, project, series, window).await?
+        {
+            return tx.rollback().await.map_err(Into::into);
+        }
         let approval = if due.approved { Approval::Given } else { Approval::Missing };
         let actor = format!("{} (scheduled)", due.author);
         let organization = tx.owner_of(project).await?.unwrap_or_else(|| OPERATOR.into());

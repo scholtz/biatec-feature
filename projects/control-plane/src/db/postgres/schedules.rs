@@ -29,21 +29,21 @@ impl Schedules for Session {
         Ok(())
     }
 
-    async fn next_due(&mut self) -> Result<Option<NextDue>> {
+    async fn next_due(&mut self, guarded: bool) -> Result<Option<NextDue>> {
         let row = sqlx::query_as(
             "select s.id, s.project, s.series, s.title, s.author from scheduled_changes s where status = 'waiting'
                  -- Those of a blocked organization wait: blocking is undone without loss.
                  and not exists (select 1 from projects p
                      join organizations o on o.key = p.organization
                      where p.key = s.project and o.blocked) and due_at <= now()
+                 and (s.changes::text like '%\"guarded!_rollout\"%' escape '!') = $1
                  and (s.retry_at is null or s.retry_at <= now())
                  -- The steps of a rollout keep their order, also while one is held back.
                  and not exists (select 1 from scheduled_changes e
-                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at
-                         and e.retry_at > now())
-             order by due_at, id limit 1",
+                     where e.series = s.series and e.status = 'waiting' and e.due_at < s.due_at)
+             order by coalesce(s.retry_at, s.due_at), s.id limit 1",
         );
-        Ok(row.fetch_optional(&mut *self.0).await?)
+        Ok(row.bind(guarded).fetch_optional(&mut *self.0).await?)
     }
 
     async fn due_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<DueSchedule>> {
@@ -136,7 +136,7 @@ impl Schedules for Session {
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select series, approved, author_id, person, title, status, changes from scheduled_changes
+            "select id, series, approved, author_id, person, title, status, outcome, changes from scheduled_changes
              where project = $1 and id = $2 and status in ('waiting', 'paused') for update",
         );
         Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)
@@ -144,9 +144,18 @@ impl Schedules for Session {
 
     async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select series, approved, author_id, person, title, status, changes from scheduled_changes
+            "select id, series, approved, author_id, person, title, status, outcome, changes from scheduled_changes
              where project = $1 and series = $2 and status in ('waiting', 'paused')
              order by due_at, id limit 1 for update",
+        );
+        Ok(row.bind(project).bind(series).fetch_optional(&mut *self.0).await?)
+    }
+
+    async fn see_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
+        let row = sqlx::query_as(
+            "select id, series, approved, author_id, person, title, status, outcome, changes from scheduled_changes
+             where project = $1 and series = $2 and status in ('waiting', 'paused')
+             order by due_at, id limit 1",
         );
         Ok(row.bind(project).bind(series).fetch_optional(&mut *self.0).await?)
     }
@@ -160,7 +169,7 @@ impl Schedules for Session {
     ) -> Result<u64> {
         let (to, from) = if paused { ("paused", "waiting") } else { ("waiting", "paused") };
         let done = sqlx::query(
-            "update scheduled_changes set status = $4, retry_at = null, attempts = 0
+            "update scheduled_changes set status = $4, retry_at = null, attempts = 0, outcome = null
              where project = $1 and (id = $2 or series = $3) and status = $5",
         )
         .bind(project)
@@ -171,5 +180,27 @@ impl Schedules for Session {
         .execute(&mut *self.0)
         .await?;
         Ok(done.rows_affected())
+    }
+
+    async fn note_waiting(&mut self, id: Uuid, note: &str, anew: bool) -> Result<()> {
+        sqlx::query(
+            "update scheduled_changes set outcome = nullif($2, ''), attempts = case when $3 then 0 else attempts end
+             where id = $1 and status in ('waiting', 'paused')",
+        )
+        .bind(id)
+        .bind(note)
+        .bind(anew)
+        .execute(&mut *self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn guarded_series(&mut self) -> Result<Vec<(String, Uuid)>> {
+        let rows = sqlx::query_as(
+            "select distinct project, series from scheduled_changes
+             where status in ('waiting', 'paused') and series is not null
+                 and changes::text like '%\"guarded!_rollout\"%' escape '!'",
+        );
+        Ok(rows.fetch_all(&mut *self.0).await?)
     }
 }

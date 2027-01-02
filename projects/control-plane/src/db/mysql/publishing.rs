@@ -50,8 +50,14 @@ impl Publishing for Session {
 
     async fn experiments_in(&mut self, project: &str) -> Result<Vec<RunningRecord>> {
         let rows = sqlx::query_as(
-            "select environment, id, `key`, flag, status from experiments
-             where project = ? and status in ('running', 'draft') order by `key`",
+            "select environment, id, `key`, flag,
+                 case when guard_series is null then status else 'running' end as status from experiments x
+             where project = ? and status in ('running', 'draft')
+                 -- An experiment has the split of its flag to itself.
+                 and not (guard_series is not null and exists (select 1 from experiments r
+                     where r.project = x.project and r.flag = x.flag
+                         and r.environment = x.environment and r.status = 'running'))
+             order by `key`",
         );
         Ok(rows.bind(project).fetch_all(&mut *self.0).await?)
     }

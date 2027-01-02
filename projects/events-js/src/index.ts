@@ -123,7 +123,10 @@ export class FeatureEvents {
       const decided = Boolean(details.flagMetadata?.experiment);
       if (!decided && details.flagMetadata?.biatecExposure !== true) return;
       const exposure: Exposure = stamp({ flag: details.flagKey, variant: details.variant, targetingKey });
-      const base = JSON.stringify([details.flagKey, details.variant, targetingKey]);
+      // Reported once for each thing that is measured: a rollout that watches metrics measures
+      // every step anew.
+      const measured = details.flagMetadata?.experiment ?? details.flagMetadata?.biatecMeasurement;
+      const base = JSON.stringify([details.flagKey, details.variant, targetingKey, measured]);
       if (!decided) {
         // Cheap checks first, because this runs for every evaluation.
         if ((this.tries.get(base) ?? 0) >= MAX_TRIES || this.queuedContexts >= MAX_QUEUED_CONTEXTS || this.exposures.length >= MAX_QUEUE) return;
