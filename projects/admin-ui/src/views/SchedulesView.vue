@@ -28,7 +28,9 @@ const measured = ref<Record<string, Measured['reading']>>({});
 
 async function measure(group: Group) {
   await attempt(async () => {
-    const { reading } = await get<Measured>(`/projects/${props.project}/schedules/${group.steps[0].id}/guard`);
+    // The last step: the earlier ones may have run since the list was loaded.
+    const { id } = group.steps[group.steps.length - 1];
+    const { reading } = await get<Measured>(`/projects/${props.project}/schedules/${id}/guard`);
     measured.value = { ...measured.value, [group.key]: reading };
   });
 }

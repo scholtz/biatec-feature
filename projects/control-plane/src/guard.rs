@@ -34,8 +34,8 @@ use crate::stats::{MIN_UNITS, SRM_THRESHOLD, Sample, compare, sample_ratio};
 /// alarm.
 const ALPHA: f64 = 0.01;
 const ROUND: Duration = Duration::from_secs(10);
-/// The metrics are looked at in every sixth round.
-const JUDGE_EVERY: u32 = 6;
+/// How long after one look at the metrics the next one starts.
+const JUDGE: Duration = Duration::from_secs(60);
 /// How long a step that lacks data waits before it is looked at again, in seconds.
 const WAIT: i64 = 60;
 /// Who the audit log says has stopped a rollout.
@@ -475,7 +475,12 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
     let decided = decide(db, project, series, next.id, &step, flag, window).await;
     if decided.is_err() {
         let mut tx = db.begin().await?;
-        tx.note_waiting(next.id, "waiting: the metrics cannot be read", false).await?;
+        tx.note_waiting(
+            next.id,
+            "waiting: the step could not be checked, and is tried again",
+            false,
+        )
+        .await?;
         tx.commit().await?;
     }
     decided
@@ -523,50 +528,81 @@ async fn hold(db: &dyn Database, id: Uuid, reason: &str) -> Result<()> {
     Ok(tx.commit().await?)
 }
 
-/// One round over all guarded rollouts. With `judge`, their metrics are looked at as well.
-pub async fn tend(db: &dyn Database, judge: bool) -> Result<()> {
+/// The guarded rollouts, and those whose windows are left over from before.
+async fn rollouts(db: &dyn Database) -> Result<Vec<(String, Uuid)>> {
     let mut tx = db.begin().await?;
     let mut rollouts = tx.guarded_series().await?;
-    // Also the windows of rollouts that are over.
     rollouts.extend(tx.guards().await?);
     tx.rollback().await?;
     rollouts.sort();
     rollouts.dedup();
-    // All measurements first: looking at metrics can take long. One that cannot be looked at
-    // must not keep the others from it.
-    for (project, series) in &rollouts {
-        if let Err(error) = reconcile(db, project, *series).await {
+    Ok(rollouts)
+}
+
+/// Opens and closes the windows as the rollouts go on.
+async fn measure(db: &dyn Database) -> Result<()> {
+    for (project, series) in rollouts(db).await? {
+        // One that cannot be looked at must not keep the others from it.
+        if let Err(error) = reconcile(db, &project, series).await {
             warn!(%project, ?error, "cannot measure a guarded rollout");
         }
     }
-    if !judge {
-        return Ok(());
-    }
-    for (project, series) in rollouts {
-        let tended = async {
-            if let Some((window, reading)) = current(db, &project, series).await?
+    Ok(())
+}
+
+/// Looks at the metrics of all guarded rollouts, and stops those that do harm.
+async fn judge(db: &dyn Database) -> Result<()> {
+    for (project, series) in rollouts(db).await? {
+        let judged = async {
+            let mut tx = db.begin().await?;
+            let step = pending(&mut *tx, &project, series).await?;
+            tx.rollback().await?;
+            // Stopped already, and a person knows why: nothing more to find out.
+            let stopped = step
+                .is_some_and(|step| step.next.status == "paused" && step.next.outcome.is_some());
+            if !stopped
+                && let Some((window, reading)) = current(db, &project, series).await?
                 && reading.state == State::Harm
             {
-                act(db, &project, series, window, reading.reason.as_deref().unwrap_or_default())
-                    .await?;
+                let reason = reading.reason.unwrap_or_default();
+                act(db, &project, series, window, &reason).await?;
             }
             Ok::<_, Error>(())
         };
-        if let Err(error) = tended.await {
-            warn!(%project, ?error, "cannot look at a guarded rollout");
+        if let Err(error) = judged.await {
+            warn!(%project, ?error, "cannot judge a guarded rollout");
         }
+    }
+    Ok(())
+}
+
+/// One round over all guarded rollouts. With `judging`, their metrics are looked at as well.
+pub async fn tend(db: &dyn Database, judging: bool) -> Result<()> {
+    measure(db).await?;
+    if judging {
+        judge(db).await?;
     }
     Ok(())
 }
 
 /// Safe to run on every replica. Never returns.
 pub async fn run(db: Arc<dyn Database>) {
-    let mut round = 0_u32;
-    loop {
-        tokio::time::sleep(ROUND).await;
-        if let Err(error) = tend(&*db, round.is_multiple_of(JUDGE_EVERY)).await {
-            warn!(?error, "guarded rollouts have to wait");
+    // Apart from each other: looking at metrics can take long, and the windows must not wait.
+    let measuring = async {
+        loop {
+            tokio::time::sleep(ROUND).await;
+            if let Err(error) = measure(&*db).await {
+                warn!(?error, "guarded rollouts have to wait");
+            }
         }
-        round = round.wrapping_add(1);
-    }
+    };
+    let judging = async {
+        loop {
+            tokio::time::sleep(JUDGE).await;
+            if let Err(error) = judge(&*db).await {
+                warn!(?error, "guarded rollouts cannot be judged");
+            }
+        }
+    };
+    tokio::join!(measuring, judging);
 }
