@@ -19,6 +19,8 @@
 {{- $upstream = printf "http://%s-control-plane:9090" (include "name" .) }}
 {{- end }}
 {{- $cluster := list (dict "namespaceSelector" dict) }}
+{{- /* An upgrade with --reuse-values from a version without the setting has none. */}}
+{{- $redis := .Values.edge.redis | default dict }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -77,6 +79,16 @@ spec:
             - { name: TRUSTED_KEYS, value: {{ join "," .Values.edge.trustedKeys | quote }} }
             - { name: PEERS, value: "{{ $name }}-peers:9090" }
             - { name: DATA_DIR, value: /data }
+            {{- with $redis.existingSecret }}
+            - name: REDIS_URL
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: REDIS_URL } }
+            {{- with $redis.prefix }}
+            - { name: REDIS_PREFIX, value: {{ . | quote }} }
+            {{- end }}
+            {{- if $redis.caConfigMap }}
+            - { name: REDIS_CA_FILE, value: /etc/redis-ca/ca.crt }
+            {{- end }}
+            {{- end }}
             - { name: CORS_ORIGINS, value: {{ join "," .Values.edge.corsOrigins | quote }} }
             - { name: RATE_LIMIT_PER_SECOND, value: {{ .Values.edge.rateLimitPerSecond | int64 | quote }} }
             - { name: STREAMS_PER_PROJECT, value: {{ .Values.edge.streamsPerProject | int64 | quote }} }
@@ -101,13 +113,19 @@ spec:
             {{- if .Values.edge.upstream.caConfigMap }}
             - { name: upstream-ca, mountPath: /etc/upstream-ca, readOnly: true }
             {{- end }}
-      {{- if or (not .Values.edge.persistence.enabled) .Values.edge.upstream.caConfigMap }}
+            {{- if and $redis.existingSecret $redis.caConfigMap }}
+            - { name: redis-ca, mountPath: /etc/redis-ca, readOnly: true }
+            {{- end }}
+      {{- if or (not .Values.edge.persistence.enabled) .Values.edge.upstream.caConfigMap (and $redis.existingSecret $redis.caConfigMap) }}
       volumes:
         {{- if not .Values.edge.persistence.enabled }}
         - { name: data, emptyDir: {} }
         {{- end }}
         {{- with .Values.edge.upstream.caConfigMap }}
         - { name: upstream-ca, configMap: { name: {{ . }} } }
+        {{- end }}
+        {{- if and $redis.existingSecret $redis.caConfigMap }}
+        - { name: redis-ca, configMap: { name: {{ $redis.caConfigMap }} } }
         {{- end }}
       {{- end }}
 ---

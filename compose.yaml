@@ -2,6 +2,7 @@
 # two edges for "development". Profiles:
 #   directory  Active Directory (Samba) and an OpenID Connect provider for tests
 #   late       a third edge, started by the outage test
+#   redis      Redis, for edges that keep their flags there: EDGE_REDIS_URL
 # The passwords in this file are for local use only.
 name: biatec-feature
 
@@ -61,6 +62,8 @@ x-edge: &edge
     TRUSTED_KEYS: ${TRUSTED_KEYS:-}
     FLAGD_ADDR: 0.0.0.0:8013
     CONTEXT_VALUES: '{"edgeRegion":"local"}'
+    # For example redis://:local-only@redis:6379, with the profile redis.
+    REDIS_URL: ${EDGE_REDIS_URL:-}
   restart: unless-stopped
   networks:
     default: { aliases: [edge] }
@@ -86,6 +89,11 @@ services:
     <<: *edge
     profiles: [late]
     ports: ["127.0.0.1:18093:8080", "127.0.0.1:19103:9100"]
+  redis:
+    image: redis:8-alpine
+    profiles: [redis]
+    command: [redis-server, --requirepass, local-only]
+    healthcheck: { test: redis-cli -a local-only ping | grep PONG, interval: 1s, retries: 60 }
   admin-ui:
     image: biatec-feature/admin-ui:dev
     build: { context: ., dockerfile: deploy/web.Dockerfile, args: { APP: admin-ui } }

@@ -589,6 +589,28 @@
             }
           }
         },
+        "redis": {
+          "type": "object",
+          "description": "Keeps the last state in Redis or Valkey instead of on the disk",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "description": "Secret with the key REDIS_URL (redis:// or rediss://, with the password). Empty means no Redis",
+              "default": ""
+            },
+            "caConfigMap": {
+              "type": "string",
+              "description": "ConfigMap with the key ca.crt, for a private CA",
+              "default": ""
+            },
+            "prefix": {
+              "type": "string",
+              "description": "Start of the names in Redis. Empty means biatec-feature",
+              "default": ""
+            }
+          }
+        },
         "flagd": {
           "type": "object",
           "description": "gRPC for flagd providers. The protocol has no authentication",

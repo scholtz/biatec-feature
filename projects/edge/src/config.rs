@@ -24,6 +24,13 @@ pub struct Config {
     pub instance_id: String,
     /// `DATA_DIR`: directory for the last known good snapshots.
     pub data_dir: Option<PathBuf>,
+    /// `REDIS_URL`: keeps the snapshots in Redis or Valkey instead. `redis://` or
+    /// `rediss://`, with the password. Never log it.
+    pub redis_url: Option<String>,
+    /// `REDIS_CA_FILE`: certificate authority of the Redis server in PEM format.
+    pub redis_ca: Option<String>,
+    /// `REDIS_PREFIX`: start of the names in Redis.
+    pub redis_prefix: String,
     /// `PEERS`: `host:port` that resolves to all replicas.
     pub peers: Option<String>,
     /// `HTTP_ADDR`: OFREP and events.
@@ -61,6 +68,13 @@ impl Vars<'_> {
         (self.0)(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
     }
 
+    /// The content of the file that the variable names.
+    fn file(&self, name: &str) -> Result<Option<String>> {
+        let read =
+            |path: String| std::fs::read_to_string(&path).with_context(|| format!("{name} {path}"));
+        self.var(name).map(read).transpose()
+    }
+
     fn parsed<T: FromStr>(&self, name: &str, default: &str) -> Result<T>
     where
         T::Err: std::error::Error + Send + Sync + 'static,
@@ -83,13 +97,7 @@ impl Config {
             trust(env.parsed("TRUSTED_KEYS", "")?, env.var("EDGE_ENVIRONMENT"))?;
         Ok(Self {
             upstream_url: env.var("UPSTREAM_URL").context("UPSTREAM_URL is required")?,
-            upstream_ca: env
-                .var("UPSTREAM_CA_FILE")
-                .map(|path| {
-                    std::fs::read_to_string(&path)
-                        .with_context(|| format!("UPSTREAM_CA_FILE {path}"))
-                })
-                .transpose()?,
+            upstream_ca: env.file("UPSTREAM_CA_FILE")?,
             edge_key: env.var("EDGE_KEY").context("EDGE_KEY is required")?,
             trusted_keys,
             environment,
@@ -98,6 +106,9 @@ impl Config {
                 .or_else(|| env.var("HOSTNAME"))
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             data_dir: env.var("DATA_DIR").map(PathBuf::from),
+            redis_url: env.var("REDIS_URL"),
+            redis_ca: env.file("REDIS_CA_FILE")?,
+            redis_prefix: env.var("REDIS_PREFIX").unwrap_or_else(|| "biatec-feature".into()),
             peers: env.var("PEERS"),
             http_addr: env.parsed("HTTP_ADDR", "0.0.0.0:8080")?,
             internal_addr: env.parsed("INTERNAL_ADDR", "0.0.0.0:9100")?,
@@ -183,6 +194,17 @@ mod tests {
     }
 
     #[test]
+    fn redis_is_off_unless_it_is_set_up() {
+        let config = read(&NEEDED).unwrap();
+        assert!(config.redis_url.is_none() && config.redis_ca.is_none());
+        assert_eq!(config.redis_prefix, "biatec-feature");
+        let set = [("REDIS_URL", "redis://cache"), ("REDIS_PREFIX", "eu"), ("DATA_DIR", "d")];
+        let config = read(&[&NEEDED[..], &set].concat()).unwrap();
+        assert_eq!(config.redis_url.as_deref(), Some("redis://cache"));
+        assert_eq!((config.redis_prefix.as_str(), config.data_dir.is_some()), ("eu", true));
+    }
+
+    #[test]
     fn values_that_make_no_sense_are_refused() {
         for (name, value) in [
             ("HTTP_ADDR", "x"),
@@ -193,6 +215,7 @@ mod tests {
             ("CONTEXT_VALUES", "[]"),
             ("TRUSTED_KEYS", "x"),
             ("UPSTREAM_CA_FILE", "no/such/file"),
+            ("REDIS_CA_FILE", "no/such/file"),
         ] {
             let error = read(&[&NEEDED[..], &[(name, value)]].concat()).err().unwrap_or_default();
             assert!(error.contains(name), "{name}: {error}");
