@@ -11,6 +11,8 @@ export interface CacheStore {
 export interface Entry {
   /** A digest of whose values these are, see `digest`. */
   who: string;
+  /** There is no targeting key. All such contexts share one place. */
+  keyless?: boolean;
   savedAt: number;
   etag?: string;
   flags: Flag[];
@@ -104,8 +106,9 @@ export class Cache {
 
   write(identity: string, values: Omit<Entry, 'who'>): void {
     this.update(async (entries) => {
-      const entry: Entry = { who: await digest(identity), ...values };
-      const others = entries.filter((each) => each.who !== entry.who);
+      const entry: Entry = { who: await digest(identity), keyless: !identity.startsWith('key:') || undefined, ...values };
+      // A context without a key may be another at each visit, and must not push the users out.
+      const others = entries.filter((each) => each.who !== entry.who && !(entry.keyless && each.keyless));
       await this.store.setItem(this.name, JSON.stringify([entry, ...others].slice(0, MAX_ENTRIES)));
     });
   }

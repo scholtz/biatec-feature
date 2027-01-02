@@ -131,7 +131,7 @@ export class BiatecFeatureWebProvider implements Provider {
   private failures = 0;
   private retryTimer?: ReturnType<typeof setTimeout>;
   private staleTimer?: ReturnType<typeof setTimeout>;
-  private pollTimer?: ReturnType<typeof setInterval>;
+  private pollTimer?: ReturnType<typeof setTimeout>;
   private readonly later = new Set<ReturnType<typeof setTimeout>>();
   private stream?: ChangeStream;
   /** The stream is lost, and has not answered since. */
@@ -292,6 +292,7 @@ export class BiatecFeatureWebProvider implements Provider {
       if (!current()) return;
       this.apply(answer, who);
       this.phase = 'ready';
+      this.watch();
       if (change) this.emitAfter(generation, ClientProviderEvents.ContextChanged, {});
     } catch (error) {
       if (!current()) return;
@@ -349,8 +350,7 @@ export class BiatecFeatureWebProvider implements Provider {
       const had = this.held?.flags;
       this.apply(answer, who);
       this.phase = 'ready';
-      clearTimeout(this.staleTimer);
-      this.staleTimer = undefined;
+      this.watch();
       if (before === 'stale' || before === 'error') this.events.emit(ClientProviderEvents.Ready, { message: 'the edge can be reached again' });
       const flagsChanged = changedKeys(had, this.held!.flags);
       if (flagsChanged.length > 0) this.events.emit(ClientProviderEvents.ConfigurationChanged, { flagsChanged });
@@ -452,9 +452,7 @@ export class BiatecFeatureWebProvider implements Provider {
           if (this.streamDown) return;
           this.streamDown = true;
           this.poll(true);
-          this.staleTimer ??= setTimeout(() => {
-            if (this.phase === 'ready') this.becomeStale('the change stream is lost');
-          }, this.options.staleAfter ?? DEFAULTS.staleAfter);
+          this.staleTimer ??= this.expectStream();
         },
         refused: () => void this.refresh(),
         change: (change) => void this.refresh(change),
@@ -464,11 +462,33 @@ export class BiatecFeatureWebProvider implements Provider {
   private poll(on: boolean): void {
     const interval = this.options.pollInterval ?? DEFAULTS.pollInterval;
     if (on && interval > 0) {
-      this.pollTimer ??= setInterval(() => void this.refresh(), interval);
+      // A new random pause each time: browsers that lost the edge together do not ask together.
+      this.pollTimer ??= setTimeout(() => {
+        this.pollTimer = undefined;
+        this.poll(true);
+        void this.refresh();
+      }, interval * (0.75 + Math.random() / 2));
     } else {
-      clearInterval(this.pollTimer);
+      clearTimeout(this.pollTimer);
       this.pollTimer = undefined;
     }
+  }
+
+  /** The provider is `STALE` when the stream stays lost. */
+  private expectStream(): ReturnType<typeof setTimeout> {
+    return setTimeout(() => {
+      // A fetch of a context change has its own outcome.
+      if (this.phase === 'ready' && !this.reconciling) this.becomeStale('the change stream is lost');
+    }, this.options.staleAfter ?? DEFAULTS.staleAfter);
+  }
+
+  /**
+   * After the edge has confirmed the values. With the stream lost and no polls, nothing would tell
+   * of a later change, so they are current only for a while.
+   */
+  private watch(): void {
+    clearTimeout(this.staleTimer);
+    this.staleTimer = this.streamDown && this.pollTimer === undefined ? this.expectStream() : undefined;
   }
 
   private waiting(): Failure {
@@ -509,7 +529,7 @@ export class BiatecFeatureWebProvider implements Provider {
     this.stream = undefined;
     clearTimeout(this.retryTimer);
     clearTimeout(this.staleTimer);
-    clearInterval(this.pollTimer);
+    clearTimeout(this.pollTimer);
     this.retryTimer = this.staleTimer = this.pollTimer = undefined;
   }
 
@@ -522,7 +542,8 @@ export class BiatecFeatureWebProvider implements Provider {
   /** `STALE` after a lifecycle function: the SDK says `READY` when it returns. */
   private markStale(message: string): void {
     this.soon(() => {
-      if (this.held?.confirmed) return;
+      // While a context change is fetched, the provider is `RECONCILING`, and its outcome follows.
+      if (this.reconciling || this.held?.confirmed) return;
       this.phase = 'stale';
       this.events.emit(ClientProviderEvents.Stale, { message });
     });
@@ -587,7 +608,7 @@ export class BiatecFeatureWebProvider implements Provider {
     this.stream = undefined;
     clearTimeout(this.retryTimer);
     clearTimeout(this.staleTimer);
-    clearInterval(this.pollTimer);
+    clearTimeout(this.pollTimer);
     this.retryTimer = this.staleTimer = this.pollTimer = undefined;
     for (const timer of this.later) clearTimeout(timer);
     this.later.clear();

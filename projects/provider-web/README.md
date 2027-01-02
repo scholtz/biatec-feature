@@ -58,7 +58,7 @@ Do not add the hook of `@biatec/feature-events`, and do not wrap the provider wi
 
 ## What is kept, and what happens when something fails
 
-The cache holds, for each edge, key and domain, the values of the last five users: the values, their variants and metadata, and the `ETag`. Whoever uses the browser can read the values, as with everything that a client key shows.
+The cache holds, for each edge, key and domain, the values of the last five users (all contexts without a targeting key share one of these places): the values, their variants and metadata, and the `ETag`. Whoever uses the browser can read the values, as with everything that a client key shows.
 
 A user is told by the targeting key, and without one by the whole context: then any change of the context starts from nothing. With a targeting key, a page that starts with another value of some other attribute starts with the values of the last context of that key, as `CACHED`, and fetches the right ones at once.
 
@@ -71,7 +71,7 @@ An edge behind a proxy that serves it under a path (`https://example.com/flags`)
 | No edge, values in the cache | Starts at once, `CACHED`, status `STALE`; `READY` when the edge answers |
 | No edge, nothing in the cache | The start fails (`ERROR`), the defaults of the code apply; `READY` when the edge answers |
 | The edge refuses the key (`401`, `403`) | `FATAL`: the values and the cache are dropped, nothing is asked again |
-| The stream is lost or refused | Polls every `pollInterval`. `STALE` after `staleAfter`, and `READY` again when a poll or the stream answers |
+| The stream is lost or refused | Polls about every `pollInterval` (a random pause of 75 to 125 percent). `STALE` after `staleAfter`, and `READY` again when a poll or the stream answers. With `pollInterval` 0, values that are fetched meanwhile are `STALE` again after `staleAfter` |
 | A context change without the edge, same user | The values stay, `CACHED` and `STALE` |
 | A context change without the edge, another user | Its values from the cache; without them `ERROR` and the defaults |
 
