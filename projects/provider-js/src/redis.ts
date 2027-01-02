@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Logger } from '@openfeature/server-sdk';
-import type { CopyStore, Saved } from './copy.js';
+import { type CopyStore, isSavedAt, type Saved } from './copy.js';
 import { Deletions } from './deletions.js';
 import type { Snapshot } from './source.js';
 
@@ -110,7 +110,7 @@ export class RedisCopy implements CopyStore {
         return undefined;
       }
       const content = JSON.parse(body) as Partial<Saved> & { id?: unknown };
-      if (content.id !== this.id || typeof content.flags !== 'string' || typeof content.savedAt !== 'number') return undefined;
+      if (content.id !== this.id || typeof content.flags !== 'string' || !isSavedAt(content.savedAt)) return undefined;
       const context = content.context && typeof content.context === 'object' && !Array.isArray(content.context) ? content.context : undefined;
       return { flags: content.flags, context, savedAt: content.savedAt };
     } catch (error) {
@@ -125,10 +125,34 @@ export class RedisCopy implements CopyStore {
     const { maxAge } = this.context;
     // A deletion that is asked for while this is written still counts.
     const replaced = this.deletions.of(this.name);
-    await this.command((client) => (maxAge !== undefined && maxAge > 0 && Number.isFinite(maxAge)
-      ? client.set(this.name, value, { PX: Math.ceil(maxAge) })
-      : client.set(this.name, value)));
+    const asked = this.deletions.times(this.name);
+    let sent: Promise<unknown> | undefined;
+    try {
+      await this.command((client) => (sent = maxAge !== undefined && maxAge > 0 && Number.isFinite(maxAge)
+        ? client.set(this.name, value, { PX: Math.ceil(maxAge) })
+        : client.set(this.name, value)));
+    } catch (error) {
+      if (sent) this.givenUp(sent, asked);
+      throw error;
+    }
     this.deletions.done(this.name, replaced);
+  }
+
+  /**
+   * A time limit does not take a command back: a `SET` that was given up can arrive after a deletion,
+   * and bring the flags of a refused key back. Once it has ended, the copy is deleted again, if that
+   * was asked for since the write began.
+   */
+  private givenUp(sent: Promise<unknown>, asked: number): void {
+    const release = this.deletions.hold(this.name);
+    void Promise.resolve(sent).catch(() => undefined).then(async () => {
+      release();
+      if (this.deletions.times(this.name) === asked) return;
+      // The store may have been closed meanwhile: then it is closed again.
+      const open = this.connection !== undefined;
+      await this.clear();
+      if (!open) await this.close();
+    });
   }
 
   async clear(): Promise<void> {

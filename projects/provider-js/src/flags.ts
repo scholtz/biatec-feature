@@ -26,21 +26,50 @@ function timeDependent(definition: Obj): string[] {
   const evaluators: Obj = isObject(definition.$evaluators) ? definition.$evaluators : {};
   const fixed = (name: Json | undefined): boolean =>
     typeof name === 'number' || (typeof name === 'string' && name !== '' && (!name.startsWith('$flagd') || name === '$flagd.flagKey'));
-  const timed = (node: Json | undefined, path: Set<string>): boolean => {
-    if (Array.isArray(node)) return node.some((item) => timed(item, path));
+  // Whether the node reads the time by itself; the evaluators that it refers to are only collected.
+  const timed = (node: Json | undefined, refs: Set<string>): boolean => {
+    // All of it is walked, so that no reference is missed after something timed.
+    if (Array.isArray(node)) return node.reduce<boolean>((found, item) => timed(item, refs) || found, false);
     if (!isObject(node)) return false;
-    return Object.entries(node).some(([operator, argument]) => {
-      if (operator === 'var') return !fixed(Array.isArray(argument) ? argument[0] : argument) || (Array.isArray(argument) && timed(argument.slice(1), path));
-      if (operator === '$ref' && typeof argument === 'string') {
-        // A circle reads nothing by itself.
-        if (path.has(argument) || !(argument in evaluators)) return false;
-        return timed(evaluators[argument], new Set(path).add(argument));
+    return Object.entries(node).reduce((found, [operator, argument]) => {
+      if (operator === 'var') {
+        const rest = Array.isArray(argument) && timed(argument.slice(1), refs);
+        return !fixed(Array.isArray(argument) ? argument[0] : argument) || rest || found;
       }
-      return !PURE.has(operator) || timed(argument, path);
-    });
+      if (operator === '$ref' && typeof argument === 'string') {
+        refs.add(argument);
+        return found;
+      }
+      return timed(argument, refs) || !PURE.has(operator) || found;
+    }, false);
   };
+
+  // Each evaluator is walked once, however often it is referred to: written out, they can be
+  // exponentially larger than the document. What is timed then spreads to whoever refers to it.
+  const usedBy = new Map<string, string[]>();
+  const late: string[] = [];
+  for (const [name, evaluator] of Object.entries(evaluators)) {
+    const refs = new Set<string>();
+    if (timed(evaluator, refs)) late.push(name);
+    for (const ref of refs) {
+      if (!usedBy.has(ref)) usedBy.set(ref, []);
+      usedBy.get(ref)!.push(name);
+    }
+  }
+  const dependent = new Set(late);
+  for (const name of late) {
+    for (const user of usedBy.get(name) ?? []) {
+      if (dependent.has(user)) continue;
+      dependent.add(user);
+      late.push(user);
+    }
+  }
   return Object.entries(isObject(definition.flags) ? definition.flags : {})
-    .filter(([, flag]) => isObject(flag) && timed(flag.targeting, new Set()))
+    .filter(([, flag]) => {
+      if (!isObject(flag)) return false;
+      const refs = new Set<string>();
+      return timed(flag.targeting, refs) || [...refs].some((ref) => dependent.has(ref));
+    })
     .map(([key]) => key);
 }
 
@@ -61,7 +90,8 @@ export class Flags {
   private version?: string;
   private warned = false;
 
-  constructor(private readonly logger?: Logger) {
+  /** @param cached whether answers are kept, so that it has to be known which of them may be */
+  constructor(private readonly logger?: Logger, private readonly cached = false) {
     this.core = new FlagdCore(undefined, logger);
     this.probe = new FlagdCore(undefined, logger);
   }
@@ -76,7 +106,7 @@ export class Flags {
     const splits = this.prepare(parsed as Obj, probe);
     this.probe = probe;
     this.timed.clear();
-    for (const key of timeDependent(parsed as Obj)) this.timed.add(key);
+    if (this.cached) for (const key of timeDependent(parsed as Obj)) this.timed.add(key);
     this.version = createHash('sha256').update(text).digest('hex').slice(0, 16);
     this.splits.clear();
     for (const key of splits) this.splits.add(key);
@@ -148,7 +178,7 @@ export class Flags {
     // Whether an evaluator uses a split, also through others. A circle counts as none.
     const referenced = (name: string, path: string[]): boolean => {
       if (uses.has(name)) return uses.get(name)!;
-      if (path.includes(name) || !(name in evaluators)) return false;
+      if (path.includes(name) || !Object.hasOwn(evaluators, name)) return false;
       const result = rewrite(evaluators[name], [...path, name]).split;
       uses.set(name, result);
       return result;

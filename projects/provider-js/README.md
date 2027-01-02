@@ -103,7 +103,7 @@ The reasons are those of the edge over OFREP: `STATIC`, `TARGETING_MATCH`, `SPLI
 | `address` | `host:port` of the flagd port of the edge |
 | `key` | Server key. It is sent as `authorization: Bearer …`, so use `tls` outside a trusted network |
 | `project` | Name of the project. Sent as the selector `flagSetId=<project>` |
-| `tls` | `true` for the certificates of the system, `{ rootCerts }` for your own |
+| `tls` | `true` for the certificate authorities that Node.js trusts (its own list and `NODE_EXTRA_CA_CERTS`; those of the operating system only with `node --use-system-ca`), `{ rootCerts }` for your own only |
 | `url` | Address of the HTTP port of the edge, for exposure and `track`. Without it nothing is sent. The key and the contexts of experiments go there: use `https` outside a trusted network |
 | `flushInterval` | Milliseconds between deliveries of events. Default 5000 |
 | `closeTimeout` | Milliseconds that `OpenFeature.close()` waits for the last events. Default 5000 |

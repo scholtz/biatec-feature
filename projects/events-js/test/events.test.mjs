@@ -252,3 +252,79 @@ test('timer ticks do not pile up behind a delivery that does not finish', async 
   delay = 0;
   await events.close();
 });
+
+test('text that the edge cannot read costs no other event its delivery', async () => {
+  const events = create();
+  const half = '\ud800';
+  evaluated(events, `u${half}`);
+  evaluated(events, 'u1', { variant: half });
+  evaluated(events, 'u1', { flagKey: half });
+  for (const context of [{ targetingKey: 'u2', note: half }, { targetingKey: 'u2', [half]: 1 }, { targetingKey: 'u2', list: [{ deep: half }] }]) {
+    events.hook.after({ context }, { flagKey: 'f', variant: 'on', flagMetadata: { biatecExposure: true } });
+  }
+  evaluated(events, 'u3');
+  events.track('paid', `u${half}`);
+  events.track(half, 'u4');
+  events.track('paid', 'u4', 1, { note: half });
+  // A whole pair is an ordinary character.
+  events.track('paid', 'u\u{1F600}');
+  await events.close();
+  assert.deepEqual(requests[0].exposures.map((e) => e.targetingKey), ['u3']);
+  assert.deepEqual(requests[0].metrics.map((m) => [m.targetingKey, m.fields]), [['u4', undefined], ['u\u{1F600}', undefined]]);
+  assert.deepEqual([events.dropped, events.droppedFields], [6, 1]);
+});
+
+test('an exposure that found the queue full is reported later', async () => {
+  const events = create();
+  for (let i = 0; i < 10_000; i++) evaluated(events, `u${i}`);
+  evaluated(events, 'late');
+  await events.flush();
+  evaluated(events, 'late');
+  await events.close();
+  assert.equal(requests.flatMap((r) => r.exposures).filter((e) => e.targetingKey === 'late').length, 1);
+});
+
+/** Fills the queue, lets a delivery fail while as much as it took is queued again. */
+async function failedWhileFull(events, count, batch, record) {
+  status = 500;
+  delay = 50;
+  for (let i = 0; i < count; i++) record(`old${i}`);
+  const failing = events.flush();
+  while (requests.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let i = 0; i < batch; i++) record(`new${i}`);
+  await failing;
+  status = 202;
+  delay = 0;
+  requests = [];
+  await events.flush();
+}
+const sent = (kind) => requests.flatMap((r) => r[kind]).map((event) => event.targetingKey);
+
+test('a batch that is put back does not make the queues longer than their limit', async () => {
+  const events = create();
+  await failedWhileFull(events, 10_000, 1_000, (key) => evaluated(events, key));
+  // The oldest stay.
+  assert.deepEqual([sent('exposures').length, sent('exposures')[0], sent('exposures').at(-1)], [10_000, 'old0', 'old9999']);
+  // A dropped exposure was not reported.
+  requests = [];
+  evaluated(events, 'new0');
+  await events.flush();
+  assert.deepEqual(sent('exposures'), ['new0']);
+
+  requests = [];
+  await failedWhileFull(events, 10_000, 1_000, (key) => events.track('paid', key));
+  assert.deepEqual([sent('metrics').length, sent('metrics').at(-1)], [10_000, 'old9999']);
+  await events.close();
+});
+
+test('nor the contexts in the queue', async () => {
+  const events = create();
+  const record = (targetingKey) => events.hook.after({ context: { targetingKey } }, { flagKey: 'f', variant: 'on', flagMetadata: { biatecExposure: true } });
+  await failedWhileFull(events, 1_000, 50, record);
+  assert.equal(sent('exposures').length, 1_000);
+  requests = [];
+  record('new0');
+  await events.flush();
+  assert.deepEqual(sent('exposures'), ['new0']);
+  await events.close();
+});

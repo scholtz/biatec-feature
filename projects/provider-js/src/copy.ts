@@ -19,6 +19,12 @@ export interface CopyStore {
   close?(): Promise<void>;
 }
 
+// The end of the year 9999, the latest time that the date types of all languages hold.
+const LATEST = 253_402_300_799_999;
+
+/** Whether the value can be the time when a copy was saved. Anything else is no copy. */
+export const isSavedAt = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= LATEST;
+
 export interface Saved extends Snapshot {
   /** Milliseconds since 1970 when the copy was saved. */
   savedAt: number;
@@ -61,7 +67,7 @@ export class DiskCopy implements CopyStore {
       // A file that somebody else put there is not ours. Windows has no owners in this sense.
       if (!info.isFile() || (process.getuid && info.uid !== process.getuid())) return undefined;
       const content = JSON.parse(await readFile(this.file, 'utf8')) as Partial<FileContent>;
-      if (content.version !== 1 || content.id !== this.id || typeof content.flags !== 'string' || typeof content.savedAt !== 'number') return undefined;
+      if (content.version !== 1 || content.id !== this.id || typeof content.flags !== 'string' || !isSavedAt(content.savedAt)) return undefined;
       const context = content.context && typeof content.context === 'object' && !Array.isArray(content.context) ? content.context : undefined;
       return { flags: content.flags, context, savedAt: content.savedAt };
     } catch {
