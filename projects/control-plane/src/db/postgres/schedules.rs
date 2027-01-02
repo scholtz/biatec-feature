@@ -137,7 +137,7 @@ impl Schedules for Session {
 
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select id, series, approved, author_id, person, title, status, changes from scheduled_changes
+            "select id, series, approved, author_id, person, title, status, outcome, changes from scheduled_changes
              where project = $1 and id = $2 and status in ('waiting', 'paused') for update",
         );
         Ok(row.bind(project).bind(id).fetch_optional(&mut *self.0).await?)
@@ -145,7 +145,7 @@ impl Schedules for Session {
 
     async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>> {
         let row = sqlx::query_as(
-            "select id, series, approved, author_id, person, title, status, changes from scheduled_changes
+            "select id, series, approved, author_id, person, title, status, outcome, changes from scheduled_changes
              where project = $1 and series = $2 and status in ('waiting', 'paused')
              order by due_at, id limit 1 for update",
         );

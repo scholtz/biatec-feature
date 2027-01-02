@@ -121,6 +121,8 @@ pub struct Waiting {
     pub person: Option<String>,
     pub title: String,
     pub status: String,
+    /// Why it has not run, when that was noted.
+    pub outcome: Option<String>,
     /// As stored: another version may have written what this one cannot read, and it still has
     /// to be possible to cancel it.
     pub changes: serde_json::Value,

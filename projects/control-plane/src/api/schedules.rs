@@ -24,7 +24,7 @@ use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Transaction};
 use crate::error::{Error, Result};
 use crate::limits::{self, Limit};
 use crate::messages::Message;
-use crate::model::{Change, Guard, Serve};
+use crate::model::{Change, Guard, GuardMetric, Serve};
 
 /// A year. Longer plans are forgotten by the people who made them.
 const FURTHEST: i64 = 366 * 24 * 3600;
@@ -542,6 +542,11 @@ fn check_guard(guard: &Guard, steps: &[RolloutStep]) -> Result<()> {
     if guard.metrics.is_empty()
         || guard.metrics.len() > MAX_METRICS
         || !guard.metrics.iter().all(|metric| named(&metric.event))
+        || guard.metrics.iter().enumerate().any(|(number, metric)| {
+            let same =
+                |other: &GuardMetric| other.event == metric.event && other.kind == metric.kind;
+            guard.metrics[..number].iter().any(same)
+        })
     {
         return Err(Error::Invalid(Message::GuardMetrics { max: MAX_METRICS.to_string().into() }));
     }

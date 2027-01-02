@@ -136,7 +136,7 @@ async function cancel(group: Group) {
                 <p v-if="!measured[g.key]" class="hint">{{ t('schedules.noMeasurement') }}</p>
                 <div v-else class="hint">
                   {{ t(`schedules.guard_${measured[g.key]!.state}`) }}: {{ t('schedules.units', { control: number(measured[g.key]!.control_units), treatment: number(measured[g.key]!.treatment_units) }) }}
-                  <div v-for="m in measured[g.key]!.metrics" :key="m.event" :class="{ 'tag warn': m.harm }"><span class="mono">{{ m.event }}</span> {{ number(m.control) }} → {{ number(m.treatment) }}</div>
+                  <div v-for="(m, i) in measured[g.key]!.metrics" :key="i" :class="{ 'tag warn': m.harm }"><span class="mono">{{ m.event }}</span> {{ number(m.control) }} → {{ number(m.treatment) }}</div>
                 </div>
               </template>
             </template>

@@ -12,6 +12,7 @@ use std::time::Duration;
 use biatec_proto::MAX_METRIC_VALUE;
 use serde::Serialize;
 use serde_json::json;
+use tokio::time::Instant;
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -26,6 +27,7 @@ use crate::db::{
 use crate::error::{Error, Result};
 use crate::limits::RESULTS_TIME;
 use crate::model::{Change, Guard, GuardAction};
+use crate::schedule::permanent;
 use crate::stats::{MIN_UNITS, SRM_THRESHOLD, Sample, compare, sample_ratio};
 
 /// Stricter than for an experiment: every step and every metric is another chance of a false
@@ -199,6 +201,15 @@ fn constant(sample: Sample) -> bool {
     spread <= 1e-9 * (sample.sum * sample.sum).max(1.0)
 }
 
+/// The next statement ends in time.
+async fn hurry(results: &mut dyn Results, end: Instant) -> Result<()> {
+    let left = end.saturating_duration_since(Instant::now());
+    if left.as_millis() == 0 {
+        return Err(Error::Unavailable("the metrics of a rollout take too long".into()));
+    }
+    Ok(results.limit_time(left).await?)
+}
+
 /// Compares the two variants of a step. Fails when that cannot be read, and then nothing goes on.
 pub async fn read(
     results: &mut dyn Results,
@@ -206,7 +217,8 @@ pub async fn read(
     window: &GuardWindow,
     guard: &Guard,
 ) -> Result<Reading> {
-    results.limit_time(RESULTS_TIME).await?;
+    let end = Instant::now() + RESULTS_TIME;
+    hurry(results, end).await?;
     let plan = ExperimentPlan {
         id: window.id,
         environment: window.environment.clone(),
@@ -222,6 +234,7 @@ pub async fn read(
 
     let mut metrics = Vec::new();
     for metric in &guard.metrics {
+        hurry(results, end).await?;
         let totals =
             results.totals(project, &plan, &metric.event, metric.kind, MAX_METRIC_VALUE, 0).await?;
         let samples: BTreeMap<String, Sample> = totals
@@ -246,6 +259,9 @@ pub async fn read(
                     && new.units >= MIN_UNITS
                     && constant(control)
                     && constant(new)
+                    // Sums of fractions of different sizes differ in the last digits.
+                    && (new.mean() - control.mean()).abs()
+                        > 1e-9 * new.mean().abs().max(control.mean().abs())
                     && worse(new.mean() - control.mean())
             }
         };
@@ -326,6 +342,9 @@ async fn act(
     if step.guard.action == GuardAction::Rollback && step.next.status == "waiting" {
         match turn_back(db, project, series, window, reason).await {
             Ok(()) => return Ok(()),
+            // A paused rollout is not turned back any more, so a fault that passes must not
+            // pause it: the step stays as it is, and this is tried again.
+            Err(error) if !permanent(&error) => return Err(error),
             Err(error) => {
                 warn!(%project, ?error, "the guard cannot turn back, and pauses");
                 // Why can name what is in other environments, which not every reader may see.
@@ -382,6 +401,10 @@ async fn pause(
             ..Default::default()
         };
         audit(&mut *tx, entry).await?;
+    }
+    // Noted already, perhaps with more, such as that it could not be turned back.
+    if !waited && step.next.outcome.as_deref().is_some_and(|noted| noted.starts_with(reason)) {
+        return Ok(tx.rollback().await?);
     }
     // Also for one that a person has paused: it should not be resumed without knowing.
     tx.note_waiting(id, reason, false).await?;
@@ -448,12 +471,31 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
     tx.rollback().await?;
     // Where the step cannot run anyway, applying it says why.
     let Some(step) = step.filter(|_| flag != Flag::Other) else { return Ok(true) };
+    // From here on it is known to watch metrics, so that a fault can say so.
+    let decided = decide(db, project, series, next.id, &step, flag, window).await;
+    if decided.is_err() {
+        let mut tx = db.begin().await?;
+        tx.note_waiting(next.id, "waiting: the metrics cannot be read", false).await?;
+        tx.commit().await?;
+    }
+    decided
+}
+
+async fn decide(
+    db: &dyn Database,
+    project: &str,
+    series: Uuid,
+    id: Uuid,
+    step: &Step,
+    flag: Flag,
+    window: Option<GuardWindow>,
+) -> Result<bool> {
     // Switched off because of the new variant, maybe: its share must not grow meanwhile.
     if flag == Flag::Off {
-        hold(db, next.id, "waiting: the flag is switched off").await?;
+        hold(db, id, "waiting: the flag is switched off").await?;
         return Ok(false);
     }
-    let reading = match window.filter(|window| measures(window, &step)) {
+    let reading = match window.filter(|window| measures(window, step)) {
         Some(_) => current(db, project, series).await?,
         None => {
             reconcile(db, project, series).await?;
@@ -469,7 +511,7 @@ pub async fn gate(db: &dyn Database, next: &NextDue) -> Result<bool> {
         Some((_, reading)) => reading.reason.unwrap_or_default(),
         None => "waiting for data: the measurement of the step before has just started".to_owned(),
     };
-    hold(db, next.id, &reason).await?;
+    hold(db, id, &reason).await?;
     Ok(false)
 }
 

@@ -26,7 +26,7 @@ pub struct Scheduler {
 }
 
 /// What cannot work at another time. Anything else is tried again.
-fn permanent(error: &Error) -> bool {
+pub(crate) fn permanent(error: &Error) -> bool {
     !matches!(error, Error::Unavailable(_) | Error::Internal(_))
 }
 
@@ -70,9 +70,6 @@ impl Scheduler {
             Ok(false) => return Ok(true),
             // Metrics that cannot be read let nothing go on.
             Err(error) => {
-                let mut tx = self.db.begin().await?;
-                tx.note_waiting(next.id, "waiting: the metrics cannot be read", false).await?;
-                tx.commit().await?;
                 self.retry_later(&next, &error, None).await?;
                 return Ok(true);
             }
