@@ -1,18 +1,43 @@
 {
   "name": "@biatec/feature-import",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Imports exports of Unleash, LaunchDarkly and Flagsmith into Biatec Feature, through its public API.",
   "license": "MIT",
   "funding": "https://github.com/sponsors/scholtz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scholtz/biatec-feature.git",
+    "directory": "projects/importer"
+  },
+  "bugs": "https://github.com/scholtz/biatec-feature/issues",
+  "homepage": "https://github.com/scholtz/biatec-feature/tree/main/projects/importer#readme",
+  "keywords": [
+    "feature-flags",
+    "unleash",
+    "launchdarkly",
+    "flagsmith",
+    "migration"
+  ],
   "type": "module",
-  "engines": { "node": ">=20" },
-  "bin": { "biatec-feature-import": "dist/cli.js" },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "biatec-feature-import": "dist/cli.js"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "!dist/*.map"],
+  "files": [
+    "dist",
+    "!dist/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
     "test": "npm run build && node --test test/*.test.mjs",
     "coverage": "tsc --sourceMap && c8 --reporter=lcovonly --reporter=text --report-dir=. --exclude-after-remap --include=\"src/**\" node --test test/*.test.mjs"
   },

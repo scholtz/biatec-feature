@@ -4,7 +4,7 @@
 
 Reports experiment exposures and metrics to Biatec Feature. You only need it for A/B tests. It works next to any OpenFeature provider for OFREP, and next to flagd providers that evaluate in the application.
 
-The package is not on npm yet. Install it from this directory, after `npm ci && npm run build`.
+`npm install @biatec/feature-events`. Until its first release is on npm, install it from `projects/events-js` of the repository, after `npm ci && npm run build`. Releases: [publishing](https://github.com/scholtz/biatec-feature/blob/main/docs/PUBLISHING.md).
 
 ```ts
 import { OpenFeature } from '@openfeature/web-sdk';

@@ -2,6 +2,8 @@
 
 Reads an export of **Unleash**, **LaunchDarkly** or **Flagsmith** and creates flags and segments in Biatec Feature through its API. See [section 4.13 of the specification](../../docs/SPECIFICATION.md#413-importers).
 
+Once it is on npm, `npx @biatec/feature-import launchdarkly flags.json ...` runs it without this repository ([publishing](../../docs/PUBLISHING.md)). From the repository:
+
 ```
 npm ci && npm run build
 export BIATEC_FEATURE_TOKEN=...            # an API token with the role editor
