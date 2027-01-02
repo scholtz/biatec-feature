@@ -13,12 +13,14 @@ use serde_json::{Map, Value, json};
 /// Version of the exports and of the JSON they take and return. It changes when
 /// a host written for the version before would not work.
 pub const ABI_VERSION: u32 = 1;
-/// Largest input the module takes.
-pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
-/// Lower than the limit of the edge: a module has at most 4 GiB, some hosts
-/// give 2, and the flags before are kept while new ones are loaded.
-const MAX_EXPANDED_BYTES: usize = 512 * 1024 * 1024;
-const MAX_METADATA_BYTES: usize = 128 * 1024 * 1024;
+/// Largest input the module takes: twice the largest definition, and little enough
+/// that no context takes an instance to 1 GiB.
+pub const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+/// Far lower than the limit of the edge, so that an instance stays below 1 GiB,
+/// which hosts can set as its cap: the flags before are kept while new ones are
+/// loaded.
+const MAX_EXPANDED_BYTES: usize = 200 * 1024 * 1024;
+const MAX_METADATA_BYTES: usize = 64 * 1024 * 1024;
 
 /// One instance: the flags in use.
 #[derive(Default)]

@@ -49,7 +49,7 @@ Texts are UTF-8.
 | Export | Meaning |
 | --- | --- |
 | `biatec_abi_version() -> u32` | `1`. Check it after instantiating. |
-| `biatec_alloc(len: u32) -> u32` | Memory for an input. `0` means refused: `len` is 0 or above 16 MiB, or there is no memory. Do not write there; report an error. |
+| `biatec_alloc(len: u32) -> u32` | Memory for an input. `0` means refused: `len` is 0 or above 4 MiB, or there is no memory. Do not write there; report an error. |
 | `biatec_free(ptr: u32, len: u32)` | Frees it, with the same length. |
 | `biatec_load(ptr: u32, len: u32) -> u64` | Takes a flag definition document. |
 | `biatec_evaluate(ptr: u32, len: u32) -> u64` | Takes a request for one flag. |
@@ -122,16 +122,17 @@ have: a provider needs them to report exposures for experiments. In Rust, the sa
    `biatec_evaluate` of that instance traps too. The limits below are there so that flags cannot
    cause a trap, but a host with little memory, or a very large context, still can.
 6. Cap the linear memory of the instance in the runtime (for example 1 GiB), so that an instance
-   cannot take all the memory of the application. An instance that reaches the cap traps.
+   cannot take all the memory of the application. An instance that reaches the cap traps. Inputs
+   within the limits below stay under 1 GiB.
 
 ## Limits
 
 | Limit | Value |
 | --- | --- |
-| Input of one call | 16 MiB |
+| Input of one call | 4 MiB |
 | Flag definition document | 2 MiB, 5000 flags |
-| Rules after each reference was replaced by its target (estimated memory) | 512 MiB, lower than the 1 GiB of the edge, because a module has at most 4 GiB and holds the old flags while it loads new ones |
-| Copies of the metadata of the document, one per flag | 128 MiB |
+| Rules after each reference was replaced by its target (estimated memory) | 200 MiB, lower than the 1 GiB of the edge, so that an instance stays below 1 GiB while it holds the old flags and loads new ones |
+| Copies of the metadata of the document, one per flag | 64 MiB |
 | Depth of a rule | 64, where each object and each list is a level |
 | Steps of one evaluation | 500 000 (`GENERAL` above) |
 | Names and texts in the message of an invalid flag | cut after 200 bytes, so that `invalid` stays small: at most 5000 messages, with keys from a document of at most 2 MiB |

@@ -29,10 +29,12 @@ pub type Context = Map<String, Value>;
 const MAX_ERROR_TEXT: usize = 200;
 
 fn short(text: &str) -> String {
-    match text.len() > MAX_ERROR_TEXT {
-        true => format!("{}...", &text[..text.floor_char_boundary(MAX_ERROR_TEXT)]),
-        false => text.to_owned(),
+    if text.len() <= MAX_ERROR_TEXT {
+        return text.to_owned();
     }
+    // `floor_char_boundary` is newer than the oldest Rust that the workspace builds with.
+    let end = (0..=MAX_ERROR_TEXT).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+    format!("{}...", &text[..end])
 }
 
 /// Like [`memory_of`], with the names in objects, which a copy of the metadata

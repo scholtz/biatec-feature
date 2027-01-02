@@ -51,7 +51,7 @@ for (const suite of vectors.suites) {
 // Limits of the input.
 const engine = instance();
 assert.equal(engine.exports.biatec_alloc(0), 0);
-assert.equal(engine.exports.biatec_alloc(16 * 1024 * 1024 + 1), 0);
+assert.equal(engine.exports.biatec_alloc(4 * 1024 * 1024 + 1), 0);
 assert.equal(engine.exports.biatec_alloc(-1), 0);
 engine.exports.biatec_free(0, 0);
 assert.equal(engine.load('').error.code, 'PARSE_ERROR');
@@ -63,7 +63,7 @@ const evaluators = { e40: true };
 for (let i = 0; i < 40; i++) evaluators[`e${i}`] = { or: [{ $ref: `e${i + 1}` }, { $ref: `e${i + 1}` }] };
 const flag = (targeting) => ({ state: 'ENABLED', variants: { true: 1, false: 2 }, defaultVariant: 'false', targeting });
 const hostile = (first) =>
-  JSON.stringify({ $evaluators: evaluators, flags: { fine: flag({ '==': [first, first] }), grown: flag({ $ref: 'e23' }), large: flag({ $ref: 'e22' }) } });
+  JSON.stringify({ $evaluators: evaluators, flags: { fine: flag({ '==': [first, first] }), grown: flag({ $ref: 'e24' }), large: flag({ $ref: 'e23' }) } });
 for (const first of [1, 2, 3]) {
   const answer = engine.load(hostile(first));
   // `grown` takes most of the memory that is allowed, `large` more than that.
@@ -93,7 +93,7 @@ for (const [name, document, least] of [
 // A length above the limit is refused, whatever the pointer.
 {
   const { exports } = instance();
-  const packed = BigInt.asUintN(64, exports.biatec_load(8, 16 * 1024 * 1024 + 1));
+  const packed = BigInt.asUintN(64, exports.biatec_load(8, 4 * 1024 * 1024 + 1));
   const bytes = new Uint8Array(exports.memory.buffer, Number(packed >> 32n), Number(packed & 0xffffffffn));
   assert.equal(JSON.parse(new TextDecoder().decode(bytes)).error.code, 'PARSE_ERROR');
 }
@@ -115,4 +115,17 @@ for (let i = 0; i < 20; i++) loops = { map: [Array(100).fill(1), loops] };
 engine.load(JSON.stringify({ flags: { loops: flag(loops) } }));
 assert.equal(engine.evaluate({ flag: 'loops', now: 0 }).errorCode, 'GENERAL');
 
-console.log(`${cases} steps of the vectors and the limits passed; memory ${engine.exports.memory.buffer.byteLength >> 20} MiB`);
+// What the documentation says a cap of 1 GiB holds: documents near the limits, loaded again and
+// again, then the context that takes the most memory for its size.
+const full = instance();
+const referring = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`f${i}`, flag({ $ref: 's' })]));
+for (let round = 0; round < 3; round++) {
+  const answer = full.load(JSON.stringify({ flags: referring, $evaluators: { s: { in: [{ var: 'x' }, Array(300_000).fill(1)] } }, metadata: { m: 'z'.repeat(500_000), round } }));
+  assert.ok(Object.keys(answer.invalid).length > 0, 'near the limit');
+}
+const objects = Array(Math.floor((4 * 1024 * 1024 - 100) / 8)).fill('{"a":1}');
+assert.ok(full.evaluateText(`{"flag":"f1","now":0,"context":{"c":[${objects}]}}`).reason !== 'ERROR');
+const peak = full.exports.memory.buffer.byteLength >> 20;
+assert.ok(peak < 1024, `${peak} MiB`);
+
+console.log(`peak ${peak} MiB; ${cases} steps of the vectors and the limits passed; memory ${engine.exports.memory.buffer.byteLength >> 20} MiB`);
