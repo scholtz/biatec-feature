@@ -124,6 +124,13 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
     /// <exception cref="GeneralException">The edge refuses, cannot be reached and there is no copy, or the provider was shut down meanwhile.</exception>
     public override async Task InitializeAsync(EvaluationContext context, CancellationToken cancellationToken = default)
     {
+        // A start that failed earlier does not answer for this one.
+        if (_run is { First.Task.IsFaulted: true } failed)
+        {
+            if (failed.Phase is Phase.Ready or Phase.Stale) return;
+            await ShutdownAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         Run run;
         var started = false;
         lock (_lock)
@@ -205,6 +212,24 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
         {
             // Nothing can be started with these settings.
             Failed(run, new SourceFailure(true, $"the settings cannot be used: {error.Message}", Fatal: true));
+        }
+    }
+
+    // The start fails once the copy is gone, as the application may end right after; the wait is bounded.
+    private async Task RejectOnceDeletedAsync(Run run, Task deleted, FeatureProviderException error, ErrorType type)
+    {
+        try
+        {
+            await deleted.WaitAsync(_options.CloseTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning("Biatec Feature: the copy of the flags is not deleted yet");
+        }
+
+        lock (_lock)
+        {
+            if (_run == run && !run.First.Task.IsCompleted) Reject(run, error, type);
         }
     }
 
@@ -367,7 +392,8 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
             // After a start from the copy or an outage, the copy says again that the edge confirmed it.
             Save(run, snapshot, always: before != Phase.Ready);
             run.Phase = Phase.Ready;
-            if (before == Phase.Starting)
+            // Also while a refused start waits for the copy to be deleted.
+            if (!run.First.Task.IsCompleted)
             {
                 Resolve(run);
                 return;
@@ -405,7 +431,9 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
                 if (before == Phase.Starting)
                 {
                     var message = $"the edge refuses this key: {failure.Message}";
-                    Reject(run, failure.Fatal ? new ProviderFatalException(message) : new GeneralException(message), type);
+                    FeatureProviderException error = failure.Fatal ? new ProviderFatalException(message) : new GeneralException(message);
+                    if (run.Writer is null) Reject(run, error, type);
+                    else _ = RejectOnceDeletedAsync(run, run.Writer.Idle(), error, type);
                 }
                 else if (before != run.Phase)
                 {
@@ -515,9 +543,10 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
     private bool Expired(SavedFlags saved)
     {
         if (_options.Copy?.MaxAge is not { } maxAge) return false;
-        var age = TimeSpan.FromMilliseconds((double)_time.GetUtcNow().ToUnixTimeMilliseconds() - saved.SavedAt);
+        // In double, so that no saved time overflows.
+        var age = (double)_time.GetUtcNow().ToUnixTimeMilliseconds() - saved.SavedAt;
         // A time in the future is a clock that went wrong, or a file that somebody made.
-        if (age <= maxAge && age >= -FutureTolerance) return false;
+        if (age <= maxAge.TotalMilliseconds && age >= -FutureTolerance.TotalMilliseconds) return false;
         _logger.LogWarning("Biatec Feature: the copy of the flags is too old to use");
         return true;
     }
@@ -616,7 +645,7 @@ public sealed class BiatecFeatureProvider : FeatureProvider, IAsyncDisposable
             if (engines.Loaded is not { } flags) return Failure(flagKey, defaultValue, ErrorType.FlagNotFound, $"flag '{flagKey}' not found");
 
             context ??= EvaluationContext.Empty;
-            var id = _cache is not null && !flags.TimeDependent.Contains(flagKey)
+            var id = _cache is not null && flags.Cacheable(flagKey)
                 ? EvaluationCache.Key(flags.Generation, type, flagKey, context)
                 : null;
             if (id is not null && _cache!.TryGet(id, out var kept))

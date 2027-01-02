@@ -76,9 +76,15 @@ internal sealed class EngineRefusedException(string message) : Exception(message
 internal sealed record LoadedFlags(
     long Generation,
     byte[] Document,
-    IReadOnlySet<string> TimeDependent,
     string Version,
-    OpenFeature.Model.Structure? Context);
+    OpenFeature.Model.Structure? Context)
+{
+    // Worked out when the cache first asks, outside the locks of the provider.
+    private readonly Lazy<IReadOnlySet<string>?> _timed = new(() => Targeting.TimeDependent(Document));
+
+    /// <summary>Whether an answer for this flag stays the same for the same context.</summary>
+    public bool Cacheable(string flagKey) => _timed.Value is { } timed && !timed.Contains(flagKey);
+}
 
 /// <summary>
 /// The flags of one run of the provider in instances of the engine: one takes new documents and tells what
@@ -96,6 +102,15 @@ internal sealed class FlagEngines(int size) : IDisposable
 
     public LoadedFlags? Loaded => _loaded;
 
+    /// <summary>Called before a document is given to the loader. A test throws here as a trap would.</summary>
+    internal Action<byte[]>? BeforeLoad { get; set; }
+
+    private byte[] Feed(EngineInstance instance, byte[] document)
+    {
+        BeforeLoad?.Invoke(document);
+        return instance.Load(document);
+    }
+
     /// <summary>
     /// Replaces all flags and the context of the edge. Throws, and keeps the ones before, when the text cannot
     /// be used. Returns the keys of the flags that changed.
@@ -108,16 +123,26 @@ internal sealed class FlagEngines(int size) : IDisposable
             if (_disposed) return [];
             if (_loader is null)
             {
-                _loader = new EngineInstance();
+                var fresh = new EngineInstance();
                 // The one before trapped: the last document that loaded is loaded again, not the one that may
-                // have caused it.
-                if (_loaded is { } last) _loader.Load(last.Document);
+                // have caused it. Until that works, nothing else is loaded.
+                try
+                {
+                    if (_loaded is { } last) Feed(fresh, last.Document);
+                }
+                catch
+                {
+                    fresh.Dispose();
+                    throw;
+                }
+
+                _loader = fresh;
             }
 
             byte[] answer;
             try
             {
-                answer = _loader.Load(document);
+                answer = Feed(_loader, document);
             }
             catch (Exception error) when (error is not EngineRefusedException)
             {
@@ -136,7 +161,6 @@ internal sealed class FlagEngines(int size) : IDisposable
             _loaded = new LoadedFlags(
                 ++_generation,
                 document,
-                Targeting.TimeDependent(document),
                 Convert.ToHexStringLower(SHA256.HashData(document))[..16],
                 context);
             return changed;

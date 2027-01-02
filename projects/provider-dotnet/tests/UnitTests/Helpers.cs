@@ -61,6 +61,7 @@ internal sealed class FakeStore : ICopyStore, IAsyncDisposable
     public int Disposed { get; private set; }
     public Func<Task>? BeforeRead { get; set; }
     public Func<Task>? BeforeWrite { get; set; }
+    public Func<Task>? BeforeClear { get; set; }
     public Exception? Fail { get; set; }
 
     public async Task<SavedFlags?> ReadAsync()
@@ -77,11 +78,11 @@ internal sealed class FakeStore : ICopyStore, IAsyncDisposable
         lock (Written) Written.Add(snapshot);
     }
 
-    public Task ClearAsync()
+    public async Task ClearAsync()
     {
         Cleared++;
         Saved = null;
-        return Task.CompletedTask;
+        if (BeforeClear is not null) await BeforeClear();
     }
 
     public ValueTask DisposeAsync()

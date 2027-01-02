@@ -171,6 +171,16 @@ public class CopyTests
         await Assert.ThrowsAsync<TimeoutException>(() => copy.WriteAsync(new FlagSnapshot("{}")));
     }
 
+    [Theory]
+    [InlineData("1e400")]
+    [InlineData("1e300")]
+    [InlineData("-5")]
+    public void A_copy_with_an_impossible_time_is_no_copy(string savedAt)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse("{\"id\":\"i\",\"flags\":\"{}\",\"savedAt\":" + savedAt + "}");
+        Assert.Null(CopyContent.Read(json.RootElement, "i"));
+    }
+
     [Fact]
     public async Task A_value_in_Redis_that_was_not_written_with_this_key_is_not_used()
     {

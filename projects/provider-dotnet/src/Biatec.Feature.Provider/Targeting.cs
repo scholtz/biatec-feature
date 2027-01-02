@@ -15,12 +15,22 @@ internal static class Targeting
 
     /// <summary>
     /// The flags whose targeting reads the time, a name that is only known when it runs, or uses an operator
-    /// that is not known here, which could do either.
+    /// that is not known here, which could do either. Null when the document cannot be read here.
     /// </summary>
-    public static IReadOnlySet<string> TimeDependent(byte[] document)
+    public static IReadOnlySet<string>? TimeDependent(byte[] document)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
-        using var json = JsonDocument.Parse(document, new JsonDocumentOptions { MaxDepth = 1000 });
+        JsonDocument parsed;
+        try
+        {
+            parsed = JsonDocument.Parse(document, new JsonDocumentOptions { MaxDepth = 1000 });
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using var json = parsed;
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("flags", out var flags) || flags.ValueKind != JsonValueKind.Object)
         {
@@ -81,9 +91,25 @@ internal static class Targeting
 
         foreach (var flag in flags.EnumerateObject())
         {
-            if (flag.Value.ValueKind == JsonValueKind.Object && flag.Value.TryGetProperty("targeting", out var targeting) && Timed(targeting, 0))
+            try
             {
-                result.Add(flag.Name);
+                if (flag.Value.ValueKind == JsonValueKind.Object && flag.Value.TryGetProperty("targeting", out var targeting) && Timed(targeting, 0))
+                {
+                    result.Add(flag.Name);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Half of a surrogate pair in a name: the flag, if it can be asked for at all, is not cached.
+                path.Clear();
+                try
+                {
+                    result.Add(flag.Name);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Nobody can ask for it.
+                }
             }
         }
 

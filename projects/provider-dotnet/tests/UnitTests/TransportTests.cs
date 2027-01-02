@@ -301,6 +301,36 @@ public class TransportTests
     }
 
     [Fact]
+    public async Task Half_a_surrogate_pair_does_not_stop_the_delivery_of_others()
+    {
+        var server = new Server();
+        var collector = Collector(server);
+        collector.Expose("f", "a", Make.Context("u\ud800"), Meta(("experiment", "e")));
+        collector.Expose("f", "a\0", Make.Context("u"), Meta(("experiment", "e")));
+        collector.Expose("f", "a", Make.Context("u"), Meta(("experiment", "e\udc00")));
+        collector.Track("m", "u\ud800", 1, None);
+        collector.Expose("f", "a", Make.Context("good"), Meta(("experiment", "e")));
+        collector.Track("m", "good", 1, None);
+        await collector.CloseAsync();
+        var body = Assert.Single(server.Requests).Body;
+        Assert.Equal((1, 1), (Count(body, "exposures"), Count(body, "metrics")));
+    }
+
+    [Fact]
+    public async Task An_exposure_that_did_not_fit_is_recorded_the_next_time()
+    {
+        var server = new Server { Away = true };
+        var collector = Collector(server);
+        for (var i = 0; i < 10_000; i++) collector.Expose("f", "a", Make.Context($"u{i}"), Meta(("experiment", "e")));
+        collector.Expose("f", "a", Make.Context("late"), Meta(("experiment", "e")));
+        server.Away = false;
+        await collector.FlushAsync();
+        collector.Expose("f", "a", Make.Context("late"), Meta(("experiment", "e")));
+        await collector.CloseAsync();
+        Assert.Equal(10_001, server.Requests.Sum(r => Count(r.Body, "exposures")));
+    }
+
+    [Fact]
     public async Task The_queues_are_bounded_and_delivered_on_their_own()
     {
         var server = new Server { Away = true };

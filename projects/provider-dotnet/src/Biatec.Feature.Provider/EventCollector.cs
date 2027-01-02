@@ -26,7 +26,7 @@ internal sealed class EventCollector : IEventCollector
     private const int MaxTries = 3;
 
     // Order: in which the events were recorded; it is not part of what is sent.
-    private readonly record struct Event(long Order, string Json, int Bytes, bool HasContext);
+    private readonly record struct Event(long Order, string Json, int Bytes, bool HasContext, string? Seen);
 
     private readonly object _lock = new();
     private readonly List<Event> _exposures = [];
@@ -67,6 +67,8 @@ internal sealed class EventCollector : IEventCollector
         if (!decided && metadata.GetBool("biatecExposure") != true) return;
 
         var measured = experiment ?? Text(metadata, "biatecMeasurement");
+        // The edge refuses a whole batch for one unreadable event.
+        if (!Writable(flagKey) || !Writable(variant) || !Writable(targetingKey) || (measured is not null && !Writable(measured))) return;
         var identity = JsonText.Strings(flagKey, variant, targetingKey, measured ?? "");
         var json = new StringBuilder("{\"flag\":");
         JsonText.String(json, flagKey);
@@ -77,11 +79,13 @@ internal sealed class EventCollector : IEventCollector
 
         lock (_lock)
         {
+            // What does not fit is not remembered as sent: the next evaluation records it.
+            if (_exposures.Count >= MaxQueue) return;
             var id = identity;
             if (!decided)
             {
                 // Cheap checks first, because this runs for every evaluation.
-                if (_tries.GetValueOrDefault(identity) >= MaxTries || _queuedContexts >= MaxQueuedContexts || _exposures.Count >= MaxQueue) return;
+                if (_tries.GetValueOrDefault(identity) >= MaxTries || _queuedContexts >= MaxQueuedContexts) return;
                 var attributes = new StringBuilder();
                 JsonText.Object(attributes, context.AsDictionary().OrderBy(m => m.Key, StringComparer.Ordinal));
                 var text = attributes.ToString();
@@ -110,9 +114,8 @@ internal sealed class EventCollector : IEventCollector
                 _tries[identity] = _tries.GetValueOrDefault(identity) + 1;
             }
 
-            if (_exposures.Count >= MaxQueue) return;
             if (!decided) _queuedContexts++;
-            _exposures.Add(Make(json.Append('}').ToString(), !decided));
+            _exposures.Add(Make(json.Append('}').ToString(), !decided, id));
         }
     }
 
@@ -193,7 +196,8 @@ internal sealed class EventCollector : IEventCollector
         return true;
     }
 
-    private Event Make(string json, bool context) => new(_order++, json, Encoding.UTF8.GetByteCount(json) + 1, context);
+    private Event Make(string json, bool context, string? seen = null) =>
+        new(_order++, json, Encoding.UTF8.GetByteCount(json) + 1, context, seen);
 
     /// <summary>Delivers what is queued, one request after the other.</summary>
     public async Task FlushAsync()
@@ -271,7 +275,12 @@ internal sealed class EventCollector : IEventCollector
             // What was recorded while the request was on its way may have filled the queues again.
             if (_exposures.Count > MaxQueue)
             {
-                _queuedContexts -= _exposures.Skip(MaxQueue).Count(e => e.HasContext);
+                foreach (var dropped in _exposures.Skip(MaxQueue))
+                {
+                    if (dropped.HasContext) _queuedContexts--;
+                    _seen.Remove(dropped.Seen!);
+                }
+
                 _exposures.RemoveRange(MaxQueue, _exposures.Count - MaxQueue);
             }
 

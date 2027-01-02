@@ -23,6 +23,8 @@ internal static class CopyIdentity
 /// <summary>The parts that the directory and Redis write alike.</summary>
 internal static class CopyContent
 {
+    private const double MaxSavedAt = 9e15;
+
     /// <summary>The members <c>id</c>, <c>flags</c>, <c>context</c> and <c>savedAt</c>, without the braces.</summary>
     public static void Members(StringBuilder into, string id, FlagSnapshot snapshot, long savedAt)
     {
@@ -45,7 +47,9 @@ internal static class CopyContent
         if (content.ValueKind != JsonValueKind.Object
             || !content.TryGetProperty("id", out var foundId) || foundId.ValueKind != JsonValueKind.String || foundId.GetString() != id
             || !content.TryGetProperty("flags", out var flags) || flags.ValueKind != JsonValueKind.String
-            || !content.TryGetProperty("savedAt", out var savedAt) || savedAt.ValueKind != JsonValueKind.Number)
+            || !content.TryGetProperty("savedAt", out var savedAt) || savedAt.ValueKind != JsonValueKind.Number
+            // A time that no clock gives: somebody made this.
+            || !savedAt.TryGetDouble(out var at) || !(at >= 0 && at <= MaxSavedAt))
         {
             return null;
         }
@@ -53,7 +57,7 @@ internal static class CopyContent
         var context = content.TryGetProperty("context", out var found) && found.ValueKind == JsonValueKind.Object
             ? JsonText.ToStructure(found)
             : null;
-        return new SavedFlags(new FlagSnapshot(flags.GetString()!, context), (long)savedAt.GetDouble());
+        return new SavedFlags(new FlagSnapshot(flags.GetString()!, context), (long)at);
     }
 
     public static bool IsVersionOne(JsonElement element) =>

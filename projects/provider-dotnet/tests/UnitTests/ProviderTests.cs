@@ -102,6 +102,65 @@ public class ProviderTests
         Assert.Equal(0, store.Cleared);
     }
 
+    [Fact]
+    public async Task A_refused_start_fails_only_when_the_copy_is_deleted()
+    {
+        var deletion = new TaskCompletionSource();
+        var store = new FakeStore { Saved = Saved(), BeforeClear = () => deletion.Task };
+        var (provider, source) = New(store);
+        source.OnWatch = l => l.Failure(new SourceFailure(true, "no"));
+        var start = provider.InitializeAsync(EvaluationContext.Empty);
+        await Task.Delay(100);
+        Assert.False(start.IsCompleted);
+        deletion.SetResult();
+        await Assert.ThrowsAsync<GeneralException>(() => start);
+        Assert.Equal(1, store.Cleared);
+        await provider.ShutdownAsync();
+    }
+
+    [Fact]
+    public async Task A_deletion_that_never_ends_does_not_hold_the_start_for_ever()
+    {
+        var store = new FakeStore { BeforeClear = () => new TaskCompletionSource().Task };
+        var (provider, source) = New(store, o => o.CloseTimeout = TimeSpan.FromMilliseconds(100));
+        source.OnWatch = l => l.Failure(new SourceFailure(true, "no"));
+        await Assert.ThrowsAsync<GeneralException>(() => provider.InitializeAsync(EvaluationContext.Empty).WaitAsync(TimeSpan.FromSeconds(30)));
+        await provider.ShutdownAsync();
+    }
+
+    [Fact]
+    public async Task A_start_after_a_failed_one_does_not_answer_with_the_old_error()
+    {
+        var (provider, source) = New();
+        source.OnWatch = l => l.Failure(new SourceFailure(true, "no"));
+        await Assert.ThrowsAsync<GeneralException>(() => provider.InitializeAsync(EvaluationContext.Empty));
+
+        // The edge accepted in the meantime.
+        source.Send(Flag.Document());
+        await provider.InitializeAsync(EvaluationContext.Empty);
+        Assert.Single(source.Watches);
+        await provider.ShutdownAsync();
+
+        await Assert.ThrowsAsync<GeneralException>(() => provider.InitializeAsync(EvaluationContext.Empty));
+        source.OnWatch = l => l.Snapshot(new FlagSnapshot(Flag.Document()));
+        await provider.InitializeAsync(EvaluationContext.Empty);
+        Assert.True((await provider.ResolveBooleanValueAsync("on", false)).Value);
+        await provider.ShutdownAsync();
+    }
+
+    [Fact]
+    public async Task A_copy_with_an_impossible_time_does_not_hang_the_start()
+    {
+        var store = new FakeStore { Saved = Saved(long.MaxValue) };
+        var (provider, source) = New(store, o =>
+        {
+            o.ConnectTimeout = TimeSpan.FromMilliseconds(30);
+            o.Copy = new SavedCopyOptions { Directory = "unused", MaxAge = TimeSpan.FromHours(1) };
+        });
+        await Assert.ThrowsAsync<GeneralException>(() => provider.InitializeAsync(EvaluationContext.Empty).WaitAsync(TimeSpan.FromSeconds(30)));
+        await provider.ShutdownAsync();
+    }
+
     [Theory]
     [InlineData(false, ErrorType.General, ProviderStatus.Error)]
     [InlineData(true, ErrorType.ProviderFatal, ProviderStatus.Fatal)]

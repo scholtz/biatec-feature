@@ -143,13 +143,39 @@ public class EngineTests
     [InlineData("""{"$evaluators":{"t":{"var":"$flagd.timestamp"}},"flags":{"a":{"targeting":{"if":[{"$ref":"t"},1]}}}}""", true)]
     [InlineData("""{"$evaluators":{"t":{"$ref":"t"}},"flags":{"a":{"targeting":{"if":[{"$ref":"t"},{"$ref":"none"}]}}}}""", false)]
     public void Knows_which_rules_may_read_the_time(string document, bool timed) =>
-        Assert.Equal(timed, Targeting.TimeDependent(Encoding.UTF8.GetBytes(document)).Contains("a"));
+        Assert.Equal(timed, Targeting.TimeDependent(Encoding.UTF8.GetBytes(document))!.Contains("a"));
 
     [Fact]
     public void Rules_that_cannot_be_walked_are_taken_as_reading_the_time()
     {
         var deep = string.Concat(Enumerable.Repeat("{\"!\":", 600)) + "1" + new string('}', 600);
-        Assert.Contains("a", Targeting.TimeDependent(Encoding.UTF8.GetBytes("{\"flags\":{\"a\":{\"targeting\":" + deep + "}}}")));
-        Assert.Empty(Targeting.TimeDependent("[]"u8.ToArray()));
+        Assert.Contains("a", Targeting.TimeDependent(Encoding.UTF8.GetBytes("{\"flags\":{\"a\":{\"targeting\":" + deep + "}}}"))!);
+        Assert.Empty(Targeting.TimeDependent("[]"u8.ToArray())!);
+    }
+
+    [Fact]
+    public void After_a_trap_nothing_is_loaded_until_the_last_flags_are_in_again()
+    {
+        using var engines = new FlagEngines(1);
+        engines.Load(Flag.Document(), null);
+        var given = new List<byte[]>();
+        engines.BeforeLoad = _ => throw new InvalidOperationException("trap");
+        Assert.Throws<InvalidOperationException>(() => engines.Load(Flag.Document(on: false), null));
+        Assert.Throws<InvalidOperationException>(() => engines.Load(Flag.Document(on: false), null));
+        var version = engines.Loaded!.Version;
+
+        engines.BeforeLoad = given.Add;
+        Assert.Equal(["on"], engines.Load(Flag.Document(on: false), null));
+        Assert.Equal(2, given.Count);
+        Assert.NotEqual(version, engines.Loaded!.Version);
+    }
+
+    [Fact]
+    public void A_flag_that_cannot_be_walked_is_not_cached()
+    {
+        var timed = Targeting.TimeDependent(Encoding.UTF8.GetBytes(
+            """{"flags":{"a":{"targeting":{"var":"\ud800"}},"c":{}}}"""))!;
+        Assert.Equal(["a"], timed);
+        Assert.Null(Targeting.TimeDependent("{"u8.ToArray()));
     }
 }
