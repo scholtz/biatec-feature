@@ -21,9 +21,12 @@ final class Options
      * @param int $cacheTtl How long an answer is used without asking the edge again; 0 turns the
      *     evaluation cache off. Needs a PSR-16 cache.
      * @param bool $fallback Use the last answer from the PSR-16 cache when the edge is unreachable.
-     * @param int|null $maxAge Older answers are not used as fallback; null is no limit.
+     * @param int $maxAge Older answers are not used as fallback, and leave the cache; 30 days.
      * @param int $backoff Pause after the edge was unreachable, doubled up to `maxBackoff`.
      * @param int $closeTimeout Longest time for the delivery of the tracked events.
+     * @param bool $errorHooks Run the `error` hooks for a failed evaluation. The client of the PHP
+     *     SDK runs them only for a thrown error, and then the reason is `Error` and not `ERROR`, the
+     *     flag metadata is lost and the SDK logs the error.
      */
     public function __construct(
         string $url,
@@ -31,10 +34,11 @@ final class Options
         public readonly int $timeout = 2000,
         public readonly int $cacheTtl = 0,
         public readonly bool $fallback = false,
-        public readonly ?int $maxAge = null,
+        public readonly int $maxAge = 2_592_000_000,
         public readonly int $backoff = 500,
         public readonly int $maxBackoff = 30000,
         public readonly int $closeTimeout = 5000,
+        public readonly bool $errorHooks = false,
     ) {
         $this->url = rtrim($url, '/');
         $this->key = Text::trim($key);
@@ -48,7 +52,7 @@ final class Options
         if ($timeout < 1 || $cacheTtl < 0 || $backoff < 0 || $maxBackoff < $backoff || $closeTimeout < 0) {
             throw new InvalidArgumentException('a duration is out of range');
         }
-        if ($maxAge !== null && $maxAge < 1) {
+        if ($maxAge < 1) {
             throw new InvalidArgumentException('maxAge has to be positive');
         }
     }

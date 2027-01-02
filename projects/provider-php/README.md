@@ -56,9 +56,10 @@ Durations are milliseconds.
 | `timeout` | 2000 | Longest time of one request to the edge |
 | `cacheTtl` | 0 (off) | An answer for the same flag and context is used this long without asking; reason `CACHED` |
 | `fallback` | off | When the edge cannot be reached, the last answer for the same flag and context is used; reason `CACHED` |
-| `maxAge` | none | Older answers are not used as fallback |
+| `maxAge` | 30 days | Older answers are not used as fallback, and leave the cache |
 | `backoff`, `maxBackoff` | 500, 30000 | No requests for this long after a failure, doubled each time; `Retry-After` is honoured |
 | `closeTimeout` | 5000 | Longest time for the delivery of tracked events |
+| `errorHooks` | off | Run `error` hooks for failed evaluations, see [below](#what-the-php-sdk-cannot-do) |
 
 - The values in the cache are signed with the SDK key, which is in neither keys nor values. Who can
   write to Redis and has no key cannot change what flags answer.
@@ -125,8 +126,7 @@ These are limits of `open-feature/sdk` 2.4.0; the conformance suite marks the sc
 | No tracking | `$provider->track()` |
 | No domains and no transaction context | Nothing; `OpenFeatureAPIFactory` gives isolated instances |
 | No `PROVIDER_FATAL` | Settings that can never work are refused by the constructor of `Options` |
-| The reason of a failed evaluation is `Error`, not `ERROR` | Nothing; compare without case |
-| The client runs `after` hooks for an error that a provider returns | A hook of the provider throws it, so that `error` hooks run; the SDK also logs it, and the flag metadata of a failed evaluation is not in the details |
+| The client runs `after` hooks, not `error` hooks, for an error that a provider returns | By default the error is returned (reason `ERROR`) and `after` hooks get it; the hooks of this package handle it. With `errorHooks: true` the provider throws it inside the SDK, so that `error` hooks run; then the reason is `Error` (a constant of the SDK), the flag metadata is not in the details and the SDK logs the error |
 | `finally` hooks get no evaluation details | Nothing |
 | Evaluation details have setters, evaluation is not asynchronous | Nothing |
 

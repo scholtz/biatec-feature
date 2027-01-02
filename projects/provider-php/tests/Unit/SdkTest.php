@@ -102,7 +102,7 @@ final class SdkTest extends TestCase
     {
         $this->edge->will(FakeTransport::response(404, ['errorCode' => 'FLAG_NOT_FOUND']));
         $api = OpenFeatureAPIFactory::createAPI();
-        $api->setProvider($this->provider());
+        $api->setProvider($this->provider(['errorHooks' => true]));
         $client = $api->getClient();
         $client->addHooks($this->recorder());
         $details = $client->getStringDetails('f', 'x');
@@ -114,7 +114,21 @@ final class SdkTest extends TestCase
         self::assertSame('Error', $details->getReason());
     }
 
-    /** The gap that the hook of the provider closes: without it a returned error runs `after`. */
+    public function testByDefaultAnErrorIsReturnedAsTheProviderGivesIt(): void
+    {
+        $this->edge->will(FakeTransport::response(404, ['errorCode' => 'FLAG_NOT_FOUND']));
+        $api = OpenFeatureAPIFactory::createAPI();
+        $api->setProvider($this->provider());
+        $client = $api->getClient();
+        $client->addHooks($this->recorder());
+        $details = $client->getStringDetails('f', 'x');
+
+        self::assertSame(['before', 'after', 'finally'], $this->stages);
+        self::assertSame(['x', 'ERROR'], [$details->getValue(), $details->getReason()]);
+        self::assertSame('FLAG_NOT_FOUND', $details->getError()?->getResolutionErrorCode()->getValue());
+    }
+
+    /** The gap that the option `errorHooks` closes: without it a returned error runs `after`. */
     public function testTheSdkRunsNoErrorHookForAReturnedError(): void
     {
         $provider = new class () extends \OpenFeature\implementation\provider\NoOpProvider {

@@ -14,9 +14,8 @@ use Throwable;
 
 /**
  * @internal The client of the PHP SDK runs the `after` hooks, not the `error` hooks, for an error
- * that a provider returns. This hook of the provider, which is the first `after` hook, throws the
- * error, so that the SDK runs the error hooks as the specification says. A provider that is
- * called without the SDK returns the error.
+ * that a provider returns. With the option `errorHooks`, this hook of the provider, which is the
+ * first `after` hook, throws the error, so that the SDK runs the error hooks.
  */
 final class ErrorHook implements Hook
 {

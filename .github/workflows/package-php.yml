@@ -7,7 +7,6 @@ on:
     paths:
       - .github/workflows/package-php.yml
       - projects/provider-php/**
-      - projects/edge/src/http.rs
       - projects/engine-wasm/**
       - docs/PROVIDERS.md
       - scripts/fetch-conformance.mjs

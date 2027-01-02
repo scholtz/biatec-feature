@@ -35,6 +35,16 @@ final class LoggingHook implements Hook
 
     public function after(HookContext $context, ResolutionDetails $details, HookHints $hints): void
     {
+        // The client of the PHP SDK runs `after`, not `error`, for an error that a provider returns.
+        $error = $details->getError();
+        if ($error !== null) {
+            $this->log(LogLevel::ERROR, 'error', $context, [
+                'error_code' => $error->getResolutionErrorCode()->getValue(),
+                'error_message' => $error->getResolutionErrorMessage(),
+            ]);
+
+            return;
+        }
         $this->log(LogLevel::DEBUG, 'after', $context, [
             'reason' => $details->getReason(),
             'variant' => $details->getVariant(),

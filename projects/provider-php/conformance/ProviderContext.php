@@ -204,7 +204,7 @@ final class ProviderContext implements Context
     #[Then('/^the reason should be "(.*)"$/')]
     public function theReason(string $reason): void
     {
-        Assert::assertSame($reason, AppendixBContext::reason($this->details?->getReason()));
+        Assert::assertSame($reason, $this->details?->getReason());
     }
 
     #[Then('/^the error-code should be "(.*)"$/')]

@@ -41,6 +41,7 @@ final class AppendixBContext implements Context
     private Client $client;
     private BiatecFeatureProvider $provider;
     private bool $cache = false;
+    private bool $errorHooks = false;
     private string $type = 'Boolean';
     private string $key = '';
     private mixed $fallback = null;
@@ -92,6 +93,13 @@ final class AppendixBContext implements Context
         $this->cache = true;
     }
 
+    // The hooks scenarios ask for the `error` stage, which is an option with the PHP SDK.
+    #[BeforeScenario('@hooks')]
+    public function withErrorHooks(): void
+    {
+        $this->errorHooks = true;
+    }
+
     private function use(Options $options): void
     {
         $this->provider = new BiatecFeatureProvider($options, cache: $this->cache ? new ArrayCache() : null);
@@ -101,7 +109,7 @@ final class AppendixBContext implements Context
 
     private function options(?string $url = null, ?string $key = null): Options
     {
-        return new Options($url ?? self::edge()->url(), $key ?? self::edge()->key(), cacheTtl: $this->cache ? 60_000 : 0);
+        return new Options($url ?? self::edge()->url(), $key ?? self::edge()->key(), cacheTtl: $this->cache ? 60_000 : 0, errorHooks: $this->errorHooks);
     }
 
     // ---- providers and their states
@@ -218,16 +226,10 @@ final class AppendixBContext implements Context
             : Assert::assertSame($expected, $this->details?->getValue());
     }
 
-    /** The reason of an error is `Error` in open-feature/sdk 2.4.0, where the specification says `ERROR`. */
-    public static function reason(?string $reason): ?string
-    {
-        return $reason === 'Error' ? 'ERROR' : $reason;
-    }
-
     #[Then('/^the reason should be "(.*)"$/')]
     public function theReasonShouldBe(string $reason): void
     {
-        Assert::assertSame($reason, self::reason($this->details?->getReason()));
+        Assert::assertSame($reason, $this->details?->getReason());
     }
 
     #[Then('/^the error-code should be "(.*)"$/')]

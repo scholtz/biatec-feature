@@ -77,6 +77,15 @@ final class OutageTest extends TestCase
         self::assertSame([], $this->cache->items);
     }
 
+    public function testTheCopyLeavesTheCacheAfterThirtyDays(): void
+    {
+        $this->edge->will(FakeTransport::value('a'));
+        $this->provider(['fallback' => true])->resolveStringValue('flag', 'x');
+
+        $answers = array_filter($this->cache->items, static fn (string $value): bool => str_contains($value, 'answer'));
+        self::assertSame(30 * 86_400, $this->cache->ttls[array_key_first($answers)]);
+    }
+
     public function testNothingIsKeptWithoutTheOptions(): void
     {
         $this->edge->will(FakeTransport::value('a'), FakeTransport::down());

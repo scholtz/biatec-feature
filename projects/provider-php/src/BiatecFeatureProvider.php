@@ -94,7 +94,7 @@ final class BiatecFeatureProvider implements Provider
     /** @inheritDoc */
     public function getHooks(): array
     {
-        return [new ErrorHook()];
+        return $this->options->errorHooks ? [new ErrorHook()] : [];
     }
 
     public function setLogger(LoggerInterface $logger): void
@@ -481,10 +481,9 @@ final class BiatecFeatureProvider implements Provider
     private function remember(string $id, string $answer): void
     {
         $now = $this->clock->now();
-        // Kept as long as it can be of use; without maxAge, as long as the cache keeps it.
-        $keep = $this->options->maxAge === null ? null : max($this->options->maxAge, $this->options->cacheTtl);
-        $ttl = $this->options->fallback ? $keep : $this->options->cacheTtl;
-        $this->store->write($id, ['savedAt' => $now, 'answer' => $answer], $ttl === null ? null : intdiv($ttl + 999, 1000));
+        // Kept as long as it can be of use.
+        $ttl = $this->options->fallback ? max($this->options->maxAge, $this->options->cacheTtl) : $this->options->cacheTtl;
+        $this->store->write($id, ['savedAt' => $now, 'answer' => $answer], intdiv($ttl + 999, 1000));
         if ($this->options->fallback && !$this->copied) {
             $this->copied = true;
             $this->state['copyAt'] = $now;
@@ -494,7 +493,7 @@ final class BiatecFeatureProvider implements Provider
 
     private function tooOld(int $savedAt): bool
     {
-        return $this->options->maxAge !== null && $this->clock->now() - $savedAt > $this->options->maxAge;
+        return $this->clock->now() - $savedAt > $this->options->maxAge;
     }
 
     /** What other processes know about the edge. */
