@@ -122,7 +122,7 @@ The steps for all npm packages, and what to do if npm no longer takes a token, a
 Then release, from `main`:
 
 ```bash
-git tag provider-web-v1.1.0 origin/main && git push origin provider-web-v1.1.0
+git tag provider-web-v1.2.0 origin/main && git push origin provider-web-v1.2.0
 ```
 
 Free and open source. If you like it, please [sponsor it on GitHub](https://github.com/sponsors/scholtz).

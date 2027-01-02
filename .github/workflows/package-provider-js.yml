@@ -60,8 +60,10 @@ jobs:
           if ! npm view "@biatec/feature-events@$VERSION" version | grep -qxF "$VERSION"; then
             echo "::error::@biatec/feature-events $VERSION is not on npm: release it first (docs/PUBLISHING.md)"; exit 1
           fi
-          npm pkg set "dependencies.@biatec/feature-events=^$VERSION"
-          npm install
+          # npm install alone keeps the link to the directory.
+          npm uninstall @biatec/feature-events
+          npm install "@biatec/feature-events@^$VERSION"
+          test ! -L node_modules/@biatec/feature-events
       - run: npm run coverage
         working-directory: projects/provider-js
         env: { REDIS_URL: redis://127.0.0.1:6379 }

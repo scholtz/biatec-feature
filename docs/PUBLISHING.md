@@ -58,7 +58,7 @@ npm is ending direct publishing with such tokens: its changelog of 14 December 2
 
    ```bash
    git tag importer-v1.2.0 origin/main && git push origin importer-v1.2.0
-   git tag provider-web-v1.1.0 origin/main && git push origin provider-web-v1.1.0
+   git tag provider-web-v1.2.0 origin/main && git push origin provider-web-v1.2.0
    ```
 
 Later releases: raise `version` in `package.json` (`npm version <version> --no-git-tag-version`) in a pull request, merge, then tag. A version can be published only once. When the events package changes, release it under a new version before the provider, or the provider is tested against, and depends on, the old one.
