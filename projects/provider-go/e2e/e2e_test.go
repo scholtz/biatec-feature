@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -193,7 +194,8 @@ func TestAgainstTheEdge(t *testing.T) {
 	mu.Unlock()
 
 	// The edge cannot be reached: the copy.
-	entries, _ := os.ReadDir(directory)
+	// Only the copies: a write that is going on has a temporary file next to them.
+	entries, _ := filepath.Glob(filepath.Join(directory, "*.json"))
 	if len(entries) != 1 {
 		t.Fatal(entries)
 	}

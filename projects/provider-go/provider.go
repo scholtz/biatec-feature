@@ -132,6 +132,7 @@ type Provider struct {
 	// The writes of the run before, which come first.
 	written      <-chan struct{}
 	warnedEvents bool
+	losses       losses
 }
 
 var (
@@ -184,7 +185,7 @@ func New(options Options) (*Provider, error) {
 	}
 	if p.options.Collector == nil && options.URL != "" {
 		p.options.Collector = func() Collector {
-			return newEvents(eventsOptions{url: options.URL, key: options.Key, interval: options.FlushInterval, clock: p.clock})
+			return newEvents(eventsOptions{url: options.URL, key: options.Key, interval: options.FlushInterval, clock: p.clock, losses: &p.losses})
 		}
 	}
 	p.hooks = []of.Hook{contextHook{provider: p}, exposureHook{provider: p}}
@@ -653,6 +654,12 @@ func (p *Provider) syncContext() map[string]any {
 		return nil
 	}
 	return p.run.context
+}
+
+// EventLosses tells what the events of this provider left out, so that an application can see
+// that it happens. It stays 0 with a Collector of your own.
+func (p *Provider) EventLosses() EventLosses {
+	return EventLosses{Exposures: p.losses.exposures.Load(), Fields: p.losses.fields.Load()}
 }
 
 // events is the collector of the run. Experiment data that goes nowhere is a mistake that

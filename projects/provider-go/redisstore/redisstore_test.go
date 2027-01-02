@@ -5,6 +5,7 @@ package redisstore_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -96,6 +97,27 @@ func TestClient(t *testing.T) {
 	}
 	if ttl := client.PTTL(ctx, keys[0]).Val(); ttl <= 0 || ttl > time.Minute {
 		t.Fatal("expires after MaxAge", ttl)
+	}
+	// What the server holds is the envelope of the contract, and a changed one is not used.
+	raw := client.Get(ctx, keys[0]).Val()
+	var envelope struct {
+		Version   int
+		Body, MAC string
+	}
+	if err := json.Unmarshal([]byte(raw), &envelope); err != nil || envelope.Version != 1 || envelope.Body == "" || envelope.MAC == "" {
+		t.Fatal(raw, err)
+	}
+	client.Set(ctx, keys[0], strings.Replace(raw, "yes", "YES", 1), time.Minute)
+	tampered, err := biatec.New(biatec.Options{
+		Address: "127.0.0.1:1", Key: "server-key", Source: source{}, ConnectTimeout: 500 * time.Millisecond,
+		Copy: &biatec.CopyOptions{Redis: &biatec.RedisOptions{Client: redisstore.New(client), Prefix: prefix}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tampered.Shutdown()
+	if err := tampered.Init(of.EvaluationContext{}); err == nil {
+		t.Fatal("started from a copy that was changed")
 	}
 	// The client of the application stays open.
 	store := redisstore.New(client)

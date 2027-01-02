@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -52,6 +53,16 @@ type event struct {
 	context  bool
 }
 
+// EventLosses counts what was left out of the events of a provider since it was made.
+type EventLosses struct {
+	// Exposures not sent, because the context was too large to send to the edge.
+	Exposures int64
+	// Tracked events sent without their custom fields, which were beyond the limits.
+	Fields int64
+}
+
+type losses struct{ exposures, fields atomic.Int64 }
+
 type events struct {
 	url, key string
 	client   *http.Client
@@ -68,7 +79,7 @@ type events struct {
 	stop           func()
 	closed         bool
 	// Counted, so that an application can see that it happens.
-	dropped, droppedFields int
+	losses *losses
 	// One delivery at a time.
 	delivering sync.Mutex
 }
@@ -79,6 +90,7 @@ type eventsOptions struct {
 	interval time.Duration
 	clock    Clock
 	client   *http.Client
+	losses   *losses
 }
 
 func newEvents(o eventsOptions) *events {
@@ -88,8 +100,12 @@ func newEvents(o eventsOptions) *events {
 	if o.client == nil {
 		o.client = &http.Client{Timeout: requestTimeout}
 	}
+	if o.losses == nil {
+		o.losses = &losses{}
+	}
 	e := &events{
-		url: strings.TrimSuffix(o.url, "/") + "/v1/events", key: trimKey(o.key), client: o.client, clock: o.clock, interval: o.interval,
+		losses: o.losses,
+		url:    strings.TrimSuffix(o.url, "/") + "/v1/events", key: trimKey(o.key), client: o.client, clock: o.clock, interval: o.interval,
 		seen: map[string]bool{}, tries: map[string]int{},
 	}
 	e.mu.Lock()
@@ -159,7 +175,7 @@ func (e *events) Exposure(hook of.HookContext, details of.InterfaceEvaluationDet
 		}
 		var ok bool
 		if text, ok = readable(attributes); !ok {
-			e.dropped++
+			e.losses.exposures.Add(1)
 			return
 		}
 		// The edge decides on the context, so another context is another try, a few times.
@@ -261,7 +277,7 @@ func (e *events) Track(name, targetingKey string, value float64, fields map[stri
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !ok {
-		e.droppedFields++
+		e.losses.fields.Add(1)
 	} else if text != nil {
 		body = append(append(body, `,"fields":`...), text...)
 	}

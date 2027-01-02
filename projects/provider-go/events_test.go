@@ -119,9 +119,8 @@ func TestExposuresAndTracking(t *testing.T) {
 	} {
 		c.Track(ctx, "beyond", user, details)
 	}
-	collector := p.run.collector.(*events)
-	if collector.dropped != 1 || collector.droppedFields != 10 {
-		t.Fatal(collector.dropped, collector.droppedFields)
+	if got := p.EventLosses(); got != (EventLosses{Exposures: 1, Fields: 10}) {
+		t.Fatal(got)
 	}
 	clock.advance(5 * time.Second)
 	got := s.all()
@@ -242,8 +241,8 @@ func TestQueuesAreBounded(t *testing.T) {
 		t.Fatal(len(e.tries))
 	}
 	e.Exposure(of.NewHookContext("f", of.Boolean, false, of.NewClientMetadata(""), of.Metadata{}, of.NewEvaluationContext("u", map[string]any{"f": failing{}})), details(of.FlagMetadata{"biatecExposure": true}))
-	if e.dropped != 1 {
-		t.Fatal(e.dropped)
+	if e.losses.exposures.Load() != 1 {
+		t.Fatal(e.losses.exposures.Load())
 	}
 }
 

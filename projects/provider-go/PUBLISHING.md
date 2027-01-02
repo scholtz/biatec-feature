@@ -21,7 +21,7 @@ Protect the tags, because pushing one is the release and it cannot be taken back
 2. Name: `provider-go releases`. Enforcement status: **Active**.
 3. **Bypass list**: add the role or team that releases (for example **Repository admin**).
 4. **Target tags** → **Add target** → **Include by pattern**:
-   `refs/tags/projects/provider-go/v*`.
+   `projects/provider-go/v*` (the name of the tag, without `refs/tags/`).
 5. Tag rules: **Restrict creations**, **Restrict updates** and **Restrict deletions**.
 6. **Create**.
 
