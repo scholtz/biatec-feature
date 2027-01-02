@@ -74,9 +74,9 @@ export const tabbed: Record<string, Record<string, string>> = {
   database: {
     'PostgreSQL': `docker network create biatec-feature
 
-docker run -d --name database --network biatec-feature \\
+docker run -d --name database --network biatec-feature --restart unless-stopped \\
   -e POSTGRES_PASSWORD=local-only-password -e POSTGRES_DB=feature \\
-  -v biatec-feature-db:/var/lib/postgresql/data postgres:17-alpine
+  -v biatec-feature-db-postgres:/var/lib/postgresql/data postgres:17-alpine
 
 docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
   -e DATABASE_URL='postgres://postgres:local-only-password@database/feature' \\
@@ -86,12 +86,15 @@ docker run -d --name control-plane --network biatec-feature --restart unless-sto
 
 docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
-  ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
+  ghcr.io/scholtz/biatec-feature/admin-ui:${version}
+
+# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature`,
     'MySQL': `docker network create biatec-feature
 
-docker run -d --name database --network biatec-feature \\
+docker run -d --name database --network biatec-feature --restart unless-stopped \\
   -e MYSQL_ROOT_PASSWORD=local-only-password -e MYSQL_DATABASE=feature \\
-  -v biatec-feature-db:/var/lib/mysql mysql:8.4
+  -v biatec-feature-db-mysql:/var/lib/mysql mysql:8.4
 
 docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
   -e DATABASE_URL='mysql://root:local-only-password@database/feature' \\
@@ -101,16 +104,19 @@ docker run -d --name control-plane --network biatec-feature --restart unless-sto
 
 docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
-  ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
+  ghcr.io/scholtz/biatec-feature/admin-ui:${version}
+
+# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature`,
     'SQL Server': `docker network create biatec-feature
 
-docker run -d --name database --network biatec-feature \\
+docker run -d --name database --network biatec-feature --restart unless-stopped \\
   -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Local-only-password1' \\
-  -v biatec-feature-db:/var/opt/mssql mcr.microsoft.com/mssql/server:2022-latest
+  -v biatec-feature-db-mssql:/var/opt/mssql mcr.microsoft.com/mssql/server:2022-latest
 
 # The database is created once the server answers.
-until docker exec database /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Local-only-password1' \\
-  -Q 'create database feature; alter database feature set read_committed_snapshot on'; do sleep 3; done
+until docker exec database /opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Local-only-password1' \\
+  -Q "if db_id('feature') is null create database feature; alter database feature set read_committed_snapshot on"; do sleep 3; done
 
 docker run -d --name control-plane --network biatec-feature --restart unless-stopped \\
   -e DATABASE_URL='mssql://sa:Local-only-password1@database:1433/feature?trustServerCertificate=true' \\
@@ -120,7 +126,10 @@ docker run -d --name control-plane --network biatec-feature --restart unless-sto
 
 docker run -d --name admin-ui --network biatec-feature --restart unless-stopped \\
   -p 127.0.0.1:8080:8080 -e API_UPSTREAM=control-plane:8080 \\
-  ghcr.io/scholtz/biatec-feature/admin-ui:${version}`,
+  ghcr.io/scholtz/biatec-feature/admin-ui:${version}
+
+# To remove it again, or to try another database (the data stays in its volume):
+# docker rm -f edge admin-ui control-plane database && docker network rm biatec-feature`,
   },
   /** Each was run against an edge. */
   sdk: {
@@ -268,11 +277,14 @@ const events = new FeatureEvents({ baseUrl: 'http://biatec-feature-edge.producti
 OpenFeature.addHooks(events.hook);
 
 // Something that the experiment measures.
-events.track('purchase', 'user-1');`,
+events.track('purchase', 'user-1');
+
+// Sends what is waiting. A server calls this when it stops.
+await events.close();`,
     '.NET': `using System.Net.Http.Headers;
 using System.Net.Http.Json;
 
-// Server evaluations are recorded by the edge itself: report only what you measure.
+// The edge records what it evaluates over OFREP itself: report only what you measure.
 using var http = new HttpClient();
 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
     "Bearer", Environment.GetEnvironmentVariable("FEATURE_KEY"));
@@ -286,7 +298,7 @@ import java.net.http.HttpResponse;
 
 public class App {
     public static void main(String[] args) throws Exception {
-        // Server evaluations are recorded by the edge itself: report only what you measure.
+        // The edge records what it evaluates over OFREP itself: report only what you measure.
         var event = """
                 {"metrics": [{"name": "purchase", "targetingKey": "user-1", "value": 1}]}""";
         var request = HttpRequest.newBuilder(URI.create("http://biatec-feature-edge.production/v1/events"))
@@ -308,7 +320,7 @@ import (
 )
 
 func main() {
-	// Server evaluations are recorded by the edge itself: report only what you measure.
+	// The edge records what it evaluates over OFREP itself: report only what you measure.
 	event := \`{"metrics": [{"name": "purchase", "targetingKey": "user-1", "value": 1}]}\`
 	request, err := http.NewRequest("POST", "http://biatec-feature-edge.production/v1/events",
 		strings.NewReader(event))
@@ -329,7 +341,7 @@ func main() {
 import os
 import urllib.request
 
-# Server evaluations are recorded by the edge itself: report only what you measure.
+# The edge records what it evaluates over OFREP itself: report only what you measure.
 event = {"metrics": [{"name": "purchase", "targetingKey": "user-1", "value": 1}]}
 urllib.request.urlopen(urllib.request.Request(
     "http://biatec-feature-edge.production/v1/events",
@@ -340,7 +352,7 @@ urllib.request.urlopen(urllib.request.Request(
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Server evaluations are recorded by the edge itself: report only what you measure.
+    // The edge records what it evaluates over OFREP itself: report only what you measure.
     let event = r#"{"metrics": [{"name": "purchase", "targetingKey": "user-1", "value": 1}]}"#;
     let response = reqwest::Client::new()
         .post("http://biatec-feature-edge.production/v1/events")

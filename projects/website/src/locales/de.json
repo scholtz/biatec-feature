@@ -540,7 +540,7 @@
     "## {#metrics} Metriken senden",
     "Wenn ein Server das Flag auswertet, erfasst die Edge, wer welche Variante gesehen hat. Ihre Anwendung meldet nur die Metrik. In Browsern meldet der Hook auch die Variante. Auch In-Process-Provider können teilnehmen: Der Hook sendet mit der Variante den Kontext der Auswertung an den Edge-Server, und dieser entscheidet, wer teilnimmt. Lassen Sie aus dem Kontext weg, was Ihre Anwendung nicht verlassen darf.",
     "$events",
-    "Die anderen Sprachen senden die Metrik über HTTP und brauchen kein Paket. Für JavaScript: Das Paket ist noch nicht auf npm. Die [Beschreibung](repo:projects/events-js/README.md) erklärt, wie Sie es aus dem Repository installieren.",
+    "Die anderen Sprachen senden die Metrik über HTTP und brauchen kein Paket. Das Paket für JavaScript ist noch nicht auf npm. Die [Beschreibung](repo:projects/events-js/README.md) erklärt, wie Sie es aus dem Repository installieren.",
     "## {#result} Ergebnis lesen",
     "**Fazit** beruht auf einem sequenziellen Test. Sie dürfen also jeden Tag nachsehen und aufhören, sobald das Ergebnis klar ist. Eine Warnung erscheint, wenn die Gruppen nicht die erwartete Größe haben. Verlassen Sie sich in diesem Fall nicht auf das Ergebnis.",
     "## {#history} Was die Einheiten vorher taten",

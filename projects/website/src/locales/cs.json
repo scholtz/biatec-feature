@@ -540,7 +540,7 @@
     "## {#metrics} Posílejte metriky",
     "Když flag vyhodnocuje server, edge server zaznamená, kdo viděl kterou variantu. Vaše aplikace hlásí jen metriku. V prohlížečích hlásí hook i variantu. Zúčastnit se mohou i in-process providery: hook posílá edge serveru spolu s variantou kontext vyhodnocení a ten rozhodne, kdo se účastní. Do kontextu nedávejte nic, co nesmí opustit vaši aplikaci.",
     "$events",
-    "Ostatní jazyky posílají metriku přes HTTP a nepotřebují žádný balíček. Pro JavaScript: Balíček zatím není na npm. Jeho [popis](repo:projects/events-js/README.md) vysvětluje, jak ho nainstalovat z repozitáře.",
+    "Ostatní jazyky posílají metriku přes HTTP a nepotřebují žádný balíček. Balíček pro JavaScript zatím není na npm. Jeho [popis](repo:projects/events-js/README.md) vysvětluje, jak ho nainstalovat z repozitáře.",
     "## {#result} Přečtěte si výsledek",
     "**Závěr** používá sekvenční test, takže se můžete dívat každý den a skončit, až bude výsledek jasný. Pokud skupiny nemají očekávanou velikost, zobrazí se upozornění. V takovém případě na výsledek nespoléhejte.",
     "## {#history} Co jednotky dělaly dříve",

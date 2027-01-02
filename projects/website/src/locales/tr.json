@@ -540,7 +540,7 @@
     "## {#metrics} Metrikleri gönderin",
     "Bir sunucu bayrağı değerlendirdiğinde, kimin hangi varyantı gördüğünü edge sunucusu kaydeder. Uygulamanız yalnızca metriği bildirir. Tarayıcılarda hook, varyantı da bildirir. Süreç içi sağlayıcılar da katılabilir: hook, varyantla birlikte değerlendirmenin bağlamını edge'e gönderir ve kimin katılacağına edge karar verir. Uygulamanızdan çıkmaması gerekeni bağlama koymayın.",
     "$events",
-    "Diğer diller metriği HTTP ile gönderir ve pakete ihtiyaç duymaz. JavaScript için: Paket henüz npm'de değil. [Açıklaması](repo:projects/events-js/README.md), paketin depodan nasıl kurulacağını anlatır.",
+    "Diğer diller metriği HTTP ile gönderir ve pakete ihtiyaç duymaz. JavaScript paketi henüz npm'de değil. [Açıklaması](repo:projects/events-js/README.md), paketin depodan nasıl kurulacağını anlatır.",
     "## {#result} Sonucu okuyun",
     "**Karar** sütunu sıralı bir teste dayanır, bu nedenle her gün bakabilir ve durum netleştiğinde deneyi durdurabilirsiniz. Grupların büyüklüğü beklendiği gibi olmadığında bir uyarı görünür. Bu durumda sonuca güvenmeyin.",
     "## {#history} Birimlerin daha önce yaptıkları",

@@ -540,7 +540,7 @@
     "## {#metrics} Invia le metriche",
     "Quando un server valuta il flag, l'edge registra chi ha visto quale variante. La tua applicazione segnala solo la metrica. Nei browser, l'hook segnala anche la variante. Possono partecipare anche i provider in-process: con la variante, l'hook invia all'edge il contesto della valutazione, e l'edge decide chi partecipa. Non inserire nel contesto ciò che non deve lasciare la tua applicazione.",
     "$events",
-    "Gli altri linguaggi inviano la metrica via HTTP e non richiedono pacchetti. Per JavaScript: Il pacchetto non è ancora su npm. La sua [descrizione](repo:projects/events-js/README.md) spiega come installarlo dal repository.",
+    "Gli altri linguaggi inviano la metrica via HTTP e non richiedono pacchetti. Il pacchetto JavaScript non è ancora su npm. La sua [descrizione](repo:projects/events-js/README.md) spiega come installarlo dal repository.",
     "## {#result} Leggi il risultato",
     "**Conclusione** usa un test sequenziale, quindi puoi controllare ogni giorno e fermarti quando il risultato è chiaro. Se i gruppi non hanno la dimensione prevista, compare un avviso. In quel caso non fidarti del risultato.",
     "## {#history} Cosa hanno fatto prima le unità",

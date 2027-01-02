@@ -540,7 +540,7 @@
     "## {#metrics} Kirim metrik",
     "Edge mencatat siapa melihat varian mana saat server mengevaluasi flag. Aplikasi Anda hanya melaporkan metriknya. Di browser, hook juga melaporkan varian. Provider in-process juga dapat ikut serta: hook mengirim konteks evaluasi bersama varian ke edge, dan edge memutuskan siapa yang ikut. Jangan masukkan ke konteks apa pun yang tidak boleh keluar dari aplikasi Anda.",
     "$events",
-    "Bahasa lain mengirim metrik lewat HTTP dan tidak memerlukan paket. Untuk JavaScript: Paket ini belum tersedia di npm. [Deskripsinya](repo:projects/events-js/README.md) menjelaskan cara menginstalnya dari repositori.",
+    "Bahasa lain mengirim metrik lewat HTTP dan tidak memerlukan paket. Paket JavaScript belum tersedia di npm. [Deskripsinya](repo:projects/events-js/README.md) menjelaskan cara menginstalnya dari repositori.",
     "## {#result} Baca hasilnya",
     "**Kesimpulan** menggunakan uji sekuensial, jadi Anda boleh melihatnya setiap hari dan berhenti saat hasilnya jelas. Peringatan muncul saat ukuran grup tidak sesuai harapan. Jangan percayai hasilnya dalam kasus itu.",
     "## {#history} Apa yang dilakukan unit sebelumnya",

@@ -540,7 +540,7 @@
     "## {#metrics} Wysyłaj metryki",
     "Gdy serwer wykonuje ewaluację flagi, serwer edge zapisuje, kto zobaczył który wariant. Twoja aplikacja zgłasza tylko metrykę. W przeglądarkach hook zgłasza także wariant. W eksperymentach mogą brać udział także providery in-process: hook wysyła do edge razem z wariantem kontekst oceny, a edge decyduje, kto uczestniczy. Nie umieszczaj w kontekście tego, co nie może opuścić aplikacji.",
     "$events",
-    "Pozostałe języki wysyłają metrykę przez HTTP i nie potrzebują pakietu. Dla JavaScript: Pakietu nie ma jeszcze w npm. Jego [opis](repo:projects/events-js/README.md) wyjaśnia, jak zainstalować go z repozytorium.",
+    "Pozostałe języki wysyłają metrykę przez HTTP i nie potrzebują pakietu. Pakietu dla JavaScript nie ma jeszcze w npm. Jego [opis](repo:projects/events-js/README.md) wyjaśnia, jak zainstalować go z repozytorium.",
     "## {#result} Odczytaj wynik",
     "Kolumna **Ocena** opiera się na teście sekwencyjnym, więc możesz zaglądać do niej codziennie i zakończyć, gdy wynik będzie jasny. Gdy grupy nie mają oczekiwanej wielkości, pojawia się ostrzeżenie. W takim przypadku nie ufaj wynikowi.",
     "## {#history} Co jednostki robiły wcześniej",

@@ -540,7 +540,7 @@
     "## {#metrics} Envíe métricas",
     "El edge registra quién vio qué variante cuando un servidor evalúa el flag. Su aplicación solo notifica la métrica. En los navegadores, el hook también notifica la variante. Los proveedores in-process también participan: con la variante, el hook envía al edge el contexto de la evaluación, y este decide quién participa. No incluya en el contexto lo que no deba salir de su aplicación.",
     "$events",
-    "Los demás lenguajes envían la métrica por HTTP y no necesitan ningún paquete. Para JavaScript: El paquete aún no está en npm. Su [descripción](repo:projects/events-js/README.md) explica cómo instalarlo desde el repositorio.",
+    "Los demás lenguajes envían la métrica por HTTP y no necesitan ningún paquete. El paquete de JavaScript aún no está en npm. Su [descripción](repo:projects/events-js/README.md) explica cómo instalarlo desde el repositorio.",
     "## {#result} Lea el resultado",
     "**Conclusión** usa una prueba secuencial, así que puede mirar todos los días y detener el experimento cuando el resultado sea claro. Aparece una advertencia cuando los grupos no tienen el tamaño esperado. En ese caso, no confíe en el resultado.",
     "## {#history} Lo que hicieron las unidades antes",
