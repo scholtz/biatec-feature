@@ -7891,7 +7891,10 @@ async fn a_guarded_step_waits_while_the_flag_is_off_and_a_person_is_not_overrule
     let all = test.schedules(&admin).await;
     let held = all.iter().find(|s| s["id"] == ids[1].as_str()).unwrap();
     assert_eq!(held["status"], "waiting");
-    assert_eq!(held["outcome"], "waiting: the flag is switched off or archived", "{held}");
+    assert_eq!(
+        held["outcome"], "waiting: the flag is switched off, archived or has custom targeting",
+        "{held}"
+    );
     test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version=3"), flag(true)).await;
 
     // Paused by a person. Every unit of the new variant fails and none of the old one, which

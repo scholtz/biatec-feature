@@ -36,7 +36,7 @@ impl Schedules for Session {
                  and not exists (select 1 from projects p
                      join organizations o on o.[key] = p.organization
                      where p.[key] = s.project and o.blocked = 1) and due_at <= sysutcdatetime()
-                 and case when s.changes like '%guarded_rollout%' then 1 else 0 end = @P1
+                 and case when s.changes like '%\"guarded!_rollout\"%' escape '!' then 1 else 0 end = @P1
                  and (s.retry_at is null or s.retry_at <= sysutcdatetime())
                  -- The steps of a rollout keep their order, also while one is held back.
                  and not exists (select 1 from scheduled_changes e
@@ -160,7 +160,7 @@ impl Schedules for Session {
     async fn guarded_series(&mut self) -> Result<Vec<(String, Uuid)>> {
         sql("select distinct project, series from scheduled_changes
              where status in ('waiting', 'paused') and series is not null
-                 and changes like '%guarded_rollout%'")
+                 and changes like '%\"guarded!_rollout\"%' escape '!'")
         .all(&mut self.db)
         .await
     }

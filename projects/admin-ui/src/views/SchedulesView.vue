@@ -57,7 +57,6 @@ watch(flag, (key) =>
 
 const variants = computed(() => Object.keys(detail.value?.variants ?? {}));
 const planned = computed(() => steps.value.length > 0 && steps.value.every((s) => s.at && s.percent > 0 && s.percent <= 100));
-// With metrics, every share below 100 percent needs a step after it that can be held back.
 /** What the server would refuse, so that the field can be corrected first. */
 const guardFilled = computed(() => {
   const { metrics, min_units } = guard.value;
@@ -66,6 +65,7 @@ const guardFilled = computed(() => {
   return metrics.every((m) => fits(m.event)) && new Set(named).size === named.length
     && Number.isInteger(min_units) && min_units >= 30 && min_units <= 1_000_000;
 });
+// With metrics, every share below 100 percent needs a step after it that can be held back.
 const guardable = computed(() => !watching.value || (steps.value.length > 1 && steps.value[steps.value.length - 1]?.percent === 100));
 const iso = (local: string) => new Date(local).toISOString();
 
@@ -146,6 +146,7 @@ async function cancel(group: Group) {
                 <p v-if="!measured[g.key]" class="hint">{{ t('schedules.noMeasurement') }}</p>
                 <div v-else class="hint">
                   {{ t(`schedules.guard_${measured[g.key]!.state}`) }}: {{ t('schedules.units', { control: number(measured[g.key]!.control_units), treatment: number(measured[g.key]!.treatment_units) }) }}
+                  <div v-if="measured[g.key]!.reason">{{ measured[g.key]!.reason }}</div>
                   <div v-for="(m, i) in measured[g.key]!.metrics" :key="i" :class="{ 'tag warn': m.harm }"><span class="mono">{{ m.event }}</span> {{ number(m.control) }} → {{ number(m.treatment) }}</div>
                 </div>
               </template>
@@ -165,7 +166,7 @@ async function cancel(group: Group) {
         <template v-if="g.steps[0].series">
           <tr v-for="s in g.steps" :key="s.id">
             <td class="hint">{{ s.title }}</td>
-            <td>{{ time(s.due_at) }} <span v-if="s.retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
+            <td>{{ time(s.due_at) }} <span v-if="s.retry_at && !(g.guard && s.outcome?.startsWith('waiting'))" class="tag warn">{{ t('schedules.retrying', { time: time(s.retry_at) }) }}</span></td>
             <td></td>
             <td></td>
           </tr>

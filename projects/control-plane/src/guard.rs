@@ -127,7 +127,7 @@ async fn pending(
 enum Flag {
     /// As the step before left it: the two variants can be compared.
     Ready,
-    /// As it was left, and switched off or archived: nobody gets either variant.
+    /// As it was left, but its split is not served: switched off, archived or custom targeting.
     Off,
     /// Changed, gone, or an experiment has its split: applying the step says so.
     Other,
@@ -147,7 +147,9 @@ async fn flag_of(tx: &mut dyn Transaction, project: &str, step: &Step) -> Result
     }
     // Archived flags are not sent to edges.
     let archived = find_flag(tx, project, &step.flag).await?.archived;
-    Ok(if config.enabled && !archived { Flag::Ready } else { Flag::Off })
+    // Custom targeting is served in place of the split, and takes no part in measurements.
+    let served = config.enabled && !archived && config.custom.is_none();
+    Ok(if served { Flag::Ready } else { Flag::Off })
 }
 
 fn measures(window: &GuardWindow, step: &Step) -> bool {
@@ -541,7 +543,14 @@ async fn decide(
 ) -> Result<Gate> {
     // Switched off because of the new variant, maybe: its share must not grow meanwhile.
     if flag == Flag::Off {
-        hold(db, project, series, id, "waiting: the flag is switched off or archived").await?;
+        hold(
+            db,
+            project,
+            series,
+            id,
+            "waiting: the flag is switched off, archived or has custom targeting",
+        )
+        .await?;
         return Ok(Gate::Closed);
     }
     let reading = match window.filter(|window| measures(window, step)) {

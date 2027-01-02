@@ -35,7 +35,7 @@ impl Schedules for Session {
                  and not exists (select 1 from projects p
                      join organizations o on o.`key` = p.organization
                      where p.`key` = s.project and o.blocked) and due_at <= now(6)
-                 and (cast(s.changes as char) like '%guarded_rollout%') = ?
+                 and (cast(s.changes as char) like '%\"guarded!_rollout\"%' escape '!') = ?
                  and (s.retry_at is null or s.retry_at <= now(6))
                  -- The steps of a rollout keep their order, also while one is held back.
                  and not exists (select 1 from scheduled_changes e
@@ -204,7 +204,7 @@ impl Schedules for Session {
         let rows = sqlx::query_as(
             "select distinct project, series from scheduled_changes
              where status in ('waiting', 'paused') and series is not null
-                 and cast(changes as char) like '%guarded_rollout%'",
+                 and cast(changes as char) like '%\"guarded!_rollout\"%' escape '!'",
         );
         Ok(rows.fetch_all(&mut *self.0).await?)
     }
