@@ -43,6 +43,13 @@ pub trait Experiments: Send {
     async fn guard(&mut self, series: Uuid) -> Result<Option<GuardWindow>>;
     /// Ends it and deletes what was measured. False when there was none.
     async fn close_guard(&mut self, series: Uuid) -> Result<bool>;
+    /// The series whose window measures this flag in this environment.
+    async fn guarding(
+        &mut self,
+        project: &str,
+        environment: &str,
+        flag: &str,
+    ) -> Result<Option<Uuid>>;
     /// The series that are being measured, with their projects.
     async fn guards(&mut self) -> Result<Vec<(String, Uuid)>>;
 }

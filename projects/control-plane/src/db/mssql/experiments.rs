@@ -131,6 +131,20 @@ impl Experiments for Session {
         Ok(query.bind(series).run(&mut self.db).await? > 0)
     }
 
+    async fn guarding(
+        &mut self,
+        project: &str,
+        environment: &str,
+        flag: &str,
+    ) -> Result<Option<Uuid>> {
+        let query = sql("select top 1 guard_series, project from experiments
+             where project = @P1 and environment = @P2 and flag = @P3
+                 and guard_series is not null");
+        let row: Option<(Uuid, String)> =
+            query.bind(project).bind(environment).bind(flag).optional(&mut self.db).await?;
+        Ok(row.map(|(series, _)| series))
+    }
+
     async fn guards(&mut self) -> Result<Vec<(String, Uuid)>> {
         sql("select project, guard_series from experiments where guard_series is not null")
             .all(&mut self.db)

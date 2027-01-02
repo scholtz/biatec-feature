@@ -151,6 +151,20 @@ impl Experiments for Session {
         Ok(query.bind(series).execute(&mut *self.0).await?.rows_affected() > 0)
     }
 
+    async fn guarding(
+        &mut self,
+        project: &str,
+        environment: &str,
+        flag: &str,
+    ) -> Result<Option<Uuid>> {
+        let query = sqlx::query_scalar(
+            "select guard_series from experiments
+             where project = ? and environment = ? and flag = ?
+                 and guard_series is not null limit 1",
+        );
+        Ok(query.bind(project).bind(environment).bind(flag).fetch_optional(&mut *self.0).await?)
+    }
+
     async fn guards(&mut self) -> Result<Vec<(String, Uuid)>> {
         let rows = sqlx::query_as(
             "select project, guard_series from experiments where guard_series is not null",

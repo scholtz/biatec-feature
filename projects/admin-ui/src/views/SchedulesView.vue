@@ -58,6 +58,13 @@ watch(flag, (key) =>
 const variants = computed(() => Object.keys(detail.value?.variants ?? {}));
 const planned = computed(() => steps.value.length > 0 && steps.value.every((s) => s.at && s.percent > 0 && s.percent <= 100));
 // With metrics, every share below 100 percent needs a step after it that can be held back.
+/** What the server would refuse, so that the field can be corrected first. */
+const guardFilled = computed(() => {
+  const { metrics, min_units } = guard.value;
+  const named = metrics.map((m) => `${m.kind} ${m.event}`);
+  return metrics.every((m) => m.event) && new Set(named).size === named.length
+    && Number.isInteger(min_units) && min_units >= 30 && min_units <= 1_000_000;
+});
 const guardable = computed(() => !watching.value || (steps.value.length > 1 && steps.value[steps.value.length - 1]?.percent === 100));
 const iso = (local: string) => new Date(local).toISOString();
 
@@ -206,7 +213,7 @@ async function cancel(group: Group) {
     </template>
     <div class="row">
       <button type="button" :disabled="steps.length >= 20" @click="addStep">{{ t('schedules.addStep') }}</button>
-      <button class="primary" :disabled="busy || !flag || !environment || !to || !planned || !guardable || (watching && (!guard.metrics.every((m) => m.event) || !(Number(guard.min_units) >= 30 && Number(guard.min_units) <= 1000000)))" @click="plan">{{ t('schedules.plan') }}</button>
+      <button class="primary" :disabled="busy || !flag || !environment || !to || !planned || !guardable || (watching && !guardFilled)" @click="plan">{{ t('schedules.plan') }}</button>
     </div>
   </section>
 

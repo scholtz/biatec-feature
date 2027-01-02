@@ -141,19 +141,38 @@ fn measures(window: &GuardWindow, step: &Step) -> bool {
         && window.allocation.get(&step.to) == Some(&step.previous)
 }
 
+/// The step whose measurement is wanted, and another series whose window it takes over. A flag
+/// has one measurement in an environment, because an edge records for one. A rollout that waits
+/// takes it from one that is paused.
+async fn wanted(
+    tx: &mut dyn Transaction,
+    project: &str,
+    series: Uuid,
+) -> Result<Option<(Step, Option<Uuid>)>> {
+    let Some(step) = pending(tx, project, series).await? else { return Ok(None) };
+    if flag_of(tx, project, &step).await? != Flag::Ready {
+        return Ok(None);
+    }
+    let other = tx.guarding(project, &step.environment, &step.flag).await?;
+    let Some(other) = other.filter(|other| *other != series) else {
+        return Ok(Some((step, None)));
+    };
+    let waits = |step: &Step| step.next.status == "waiting";
+    if !waits(&step) || pending(tx, project, other).await?.as_ref().is_some_and(waits) {
+        return Ok(None);
+    }
+    Ok(Some((step, Some(other))))
+}
+
 /// What is measured has to be what the rollout says now: one window for the share that the step
 /// before left, and none when there is no step to hold back.
 async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()> {
     // First without the lock: mostly nothing has to change.
     let mut tx = db.begin().await?;
-    let step = pending(&mut *tx, project, series).await?;
-    let wanted = match &step {
-        Some(step) if flag_of(&mut *tx, project, step).await? == Flag::Ready => Some(step),
-        _ => None,
-    };
+    let step = wanted(&mut *tx, project, series).await?;
     let window = tx.guard(series).await?;
-    let right = match (&window, wanted) {
-        (Some(window), Some(step)) => measures(window, step),
+    let right = match (&window, &step) {
+        (Some(window), Some((step, _))) => measures(window, step),
         (None, None) => true,
         _ => false,
     };
@@ -164,17 +183,16 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
 
     let mut tx = db.begin().await?;
     lock_project(&mut *tx, project).await?;
-    let step = pending(&mut *tx, project, series).await?;
-    let wanted = match step {
-        Some(step) if flag_of(&mut *tx, project, &step).await? == Flag::Ready => Some(step),
-        _ => None,
-    };
+    let step = wanted(&mut *tx, project, series).await?;
     let window = tx.guard(series).await?;
-    let changed = match (window, wanted) {
-        (Some(window), Some(step)) if measures(&window, &step) => false,
-        (window, wanted) => {
-            let closed = window.is_some() && tx.close_guard(series).await?;
-            if let Some(step) = &wanted {
+    let changed = match (window, step) {
+        (Some(window), Some((step, _))) if measures(&window, &step) => false,
+        (window, step) => {
+            let mut closed = window.is_some() && tx.close_guard(series).await?;
+            if let Some((step, other)) = &step {
+                if let Some(other) = other {
+                    closed |= tx.close_guard(*other).await?;
+                }
                 let new = NewGuard {
                     id: Uuid::new_v4(),
                     series,
@@ -188,7 +206,7 @@ async fn reconcile(db: &dyn Database, project: &str, series: Uuid) -> Result<()>
                 };
                 tx.open_guard(&new).await?;
             }
-            closed || wanted.is_some()
+            closed || step.is_some()
         }
     };
     if !changed {
@@ -524,10 +542,26 @@ async fn decide(
             return Ok(Gate::Closed);
         }
         Some((_, reading)) => reading.reason.unwrap_or_default(),
-        None => "waiting for data: the measurement of the step before has just started".to_owned(),
+        None => unmeasured(db, project, series, step).await?.to_owned(),
     };
     hold(db, project, series, id, &reason).await?;
     Ok(Gate::Closed)
+}
+
+/// Why there is nothing to read yet.
+async fn unmeasured(
+    db: &dyn Database,
+    project: &str,
+    series: Uuid,
+    step: &Step,
+) -> Result<&'static str> {
+    let mut tx = db.begin().await?;
+    let other = tx.guarding(project, &step.environment, &step.flag).await?;
+    tx.rollback().await?;
+    Ok(match other {
+        Some(other) if other != series => "waiting: another rollout measures this flag",
+        _ => "waiting for data: the measurement of the step before has just started",
+    })
 }
 
 async fn hold(

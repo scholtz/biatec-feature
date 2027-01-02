@@ -7772,6 +7772,53 @@ async fn a_guarded_rollout_turns_back_by_itself_when_that_was_chosen() {
 }
 
 #[tokio::test]
+async fn a_flag_has_one_measurement_in_an_environment() {
+    let (test, admin) = Test::new().await;
+    test.shop(&admin).await;
+    let scheduler = test.scheduler();
+    let (first, ids) = guarded_rollout(&test, &admin, "pause").await;
+    test.make_due(&[&ids[0]]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    // The flag is set back by hand, and a second rollout of it is planned, with the same share.
+    let version = test.environment(&admin, "development").await["version"].clone();
+    let off = json!({"enabled": true, "fallthrough": {"variant": "off"}});
+    test.ok(&admin, "PUT", &format!("{DEVELOPMENT}?version={version}"), off).await;
+    let second = test.ok(&admin, "POST", "/projects/shop/rollouts", guarded(&test, "pause")).await;
+    let second: uuid::Uuid = second["series"].as_str().unwrap().parse().unwrap();
+    let all = test.schedules(&admin).await;
+    let step =
+        all.iter().find(|s| s["series"] == second.to_string().as_str() && s["status"] == "waiting");
+    let step = step.unwrap()["id"].as_str().unwrap().to_owned();
+    test.make_due(&[&step]).await;
+    assert!(scheduler.apply_one().await.unwrap());
+    let measured = || async {
+        let mut tx = test.app.db.begin().await.unwrap();
+        let of =
+            (tx.guard(first).await.unwrap().is_some(), tx.guard(second).await.unwrap().is_some());
+        tx.rollback().await.unwrap();
+        of
+    };
+    // Whoever is measured first keeps it, as long as both wait.
+    guard::tend(&test.app.db, false).await.unwrap();
+    guard::tend(&test.app.db, false).await.unwrap();
+    let (a, b) = measured().await;
+    assert!(a != b, "{a} {b}");
+
+    // The one that waits takes it from the one that is paused.
+    let holder = if a { first } else { second };
+    let mut paused = test
+        .schedules(&admin)
+        .await
+        .into_iter()
+        .filter(|s| s["series"] == holder.to_string().as_str() && s["status"] == "waiting");
+    let id = paused.next().unwrap()["id"].as_str().unwrap().to_owned();
+    let pause = format!("/projects/shop/schedules/{id}/pause");
+    test.ok(&admin, "POST", &pause, json!({})).await;
+    guard::tend(&test.app.db, false).await.unwrap();
+    assert_eq!(measured().await, (!a, !b));
+}
+
+#[tokio::test]
 async fn a_guard_is_part_of_a_rollout_and_is_checked() {
     let (test, admin) = Test::new().await;
     test.shop(&admin).await;
