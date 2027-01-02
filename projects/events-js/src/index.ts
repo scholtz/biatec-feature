@@ -112,6 +112,8 @@ function custom(fields: Readonly<Record<string, unknown>>): Record<string, unkno
   try {
     const text = JSON.stringify(fields);
     const copy = JSON.parse(text) as Record<string, unknown>;
+    // The edge refuses the whole request for fields that are no object.
+    if (typeof copy !== 'object' || copy === null || Array.isArray(copy)) return null;
     const count = Object.keys(copy).length;
     if (count === 0) return undefined;
     return count <= MAX_FIELDS && utf8.encode(text).length <= MAX_FIELD_BYTES && within(copy, 1) ? copy : null;

@@ -64,7 +64,7 @@ test('custom fields are sent within the limits, and the event also beyond them',
   cyclic.self = cyclic;
   const beyond = [
     many, cyclic, { a: 'x'.repeat(2_048) }, { ['n'.repeat(101)]: 1 }, { a: { ['n'.repeat(101)]: 1 } },
-    { a: [[[[[1]]]]] }, { a: 'x\0' }, { 'x\0': 1 }, { a: '\ud800' }, { a: 1n },
+    { a: [[[[[1]]]]] }, { a: 'x\0' }, { 'x\0': 1 }, { a: '\ud800' }, { a: 1n }, 'abc', [1],
   ];
   for (const fields of beyond) events.track('beyond', 'u', 2, fields);
   await events.close();

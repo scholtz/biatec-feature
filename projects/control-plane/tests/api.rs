@@ -4637,7 +4637,7 @@ async fn the_data_of_a_day_reaches_bigquery() {
         unit: "u1".into(),
         value: 2.5,
         timestamp_ms: now,
-        fields_json: String::new(),
+        fields_json: r#"{"currency":"EUR"}"#.into(),
     });
     let mut request = tonic::Request::new(batch);
     let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
@@ -4702,6 +4702,8 @@ async fn the_data_of_a_day_reaches_bigquery() {
     assert_eq!(inserted.len(), 1, "{inserted:?}");
     let (table, row) = &inserted[0];
     assert_eq!((table.as_str(), &row["json"]["value"]), ("biatec_events", &json!(2.5)));
+    // As text, which a column STRING takes.
+    assert_eq!(row["json"]["fields"], r#"{"currency":"EUR"}"#);
     assert_eq!(row["json"]["row_id"].as_str().unwrap().len(), 32);
     assert!(row["json"]["sent_at"].is_i64());
     // Google documents no `T` and no offset for streaming inserts.
