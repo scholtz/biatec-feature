@@ -10,9 +10,17 @@ type Obj = { [key: string]: Json };
 
 const isObject = (node: Json | undefined): node is Obj => typeof node === 'object' && node !== null && !Array.isArray(node);
 
+/** Operators whose answer depends only on their arguments. `var` is looked at for what it reads. */
+const PURE = new Set([
+  'var', 'missing', 'missing_some', 'if', '==', '===', '!=', '!==', '!', '!!', 'or', 'and', '>', '>=', '<', '<=', 'max', 'min',
+  '+', '-', '*', '/', '%', 'map', 'filter', 'reduce', 'all', 'none', 'some', 'merge', 'in', 'cat', 'substr', 'log',
+  'starts_with', 'ends_with', 'sem_ver', 'fractional', 'resolve',
+]);
+
 /**
  * The flags whose targeting can answer differently for the same context: it reads the time
- * (`$flagd.timestamp`), or a name that is only known when it runs.
+ * (`$flagd.timestamp`), a name that is only known when it runs, or uses an operator that is not
+ * known here, which could do either.
  */
 function timeDependent(definition: Obj): string[] {
   const evaluators: Obj = isObject(definition.$evaluators) ? definition.$evaluators : {};
@@ -28,7 +36,7 @@ function timeDependent(definition: Obj): string[] {
         if (path.has(argument) || !(argument in evaluators)) return false;
         return timed(evaluators[argument], new Set(path).add(argument));
       }
-      return timed(argument, path);
+      return !PURE.has(operator) || timed(argument, path);
     });
   };
   return Object.entries(isObject(definition.flags) ? definition.flags : {})

@@ -116,6 +116,7 @@ const definition = (value = 'a') => JSON.stringify({
     who: { state: 'ENABLED', variants: { a: 'a', b: 'b' }, defaultVariant: 'a', targeting: { if: [{ '==': [{ var: ['user.plan', 'x'] }, 'pro'] }, 'b', 'a'] } },
     timed: { state: 'ENABLED', variants: { a: 'a', b: 'b' }, defaultVariant: 'a', targeting: { if: [{ $ref: 'later' }, 'b', 'a'] } },
     byName: { state: 'ENABLED', variants: { a: 'a', b: 'b' }, defaultVariant: 'a', targeting: { if: [{ var: { cat: ['$flagd.', 'timestamp'] } }, 'b', 'a'] } },
+    other: { state: 'ENABLED', variants: { a: 'a', b: 'b' }, defaultVariant: 'a', targeting: { if: [{ '>': [{ val: ['$flagd', 'timestamp'] }, 0] }, 'b', 'a'] } },
     off: { state: 'DISABLED', variants: { a: 'a' }, defaultVariant: 'a' },
     loop: { state: 'ENABLED', variants: { a: 'a' }, defaultVariant: 'a', targeting: { if: [{ $ref: 'circle' }, 'a', 'a'] } },
   },
@@ -165,7 +166,7 @@ test('the cache tells contexts apart, and leaves out what it cannot compare', as
 
 test('the cache does not keep what depends on the time, errors or defaults of the caller', async () => {
   const { client } = await cached();
-  for (const key of ['timed', 'byName', 'off', 'missing']) {
+  for (const key of ['timed', 'byName', 'other', 'off', 'missing']) {
     await client.getStringDetails(key, 'one');
     const again = await client.getStringDetails(key, 'two');
     assert.notEqual(again.reason, 'CACHED', key);
