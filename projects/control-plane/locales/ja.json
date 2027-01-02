@@ -68,6 +68,8 @@
   "ScheduleTooFar": "時刻は1年以内でなければなりません",
   "ScheduleNotWaiting": "この変更はもう待機中ではありません",
   "ScheduleNotPaused": "この変更は一時停止されていません",
+  "ScheduleNotRollout": "この変更はロールアウトの一部ではありません",
+  "RolloutNotTurnedBack": "'{flag}' は最後のステップ以降に変更されているため、元に戻すとその変更が失われます。何も変更していません",
   "ScheduleAlreadyPaused": "この変更はすでに一時停止されています",
   "RolloutSteps": "ロールアウトにはタイトルと1〜{max}個のステップが必要です",
   "RolloutBase": "ロールアウトを始める前に、フラグ'{flag}'はこの環境で分割なしの1つのバリアントを返している必要があります",

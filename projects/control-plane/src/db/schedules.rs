@@ -50,6 +50,10 @@ pub trait Schedules: Send {
     /// One that has not been applied, failed or been cancelled: waiting, or paused. Locks it.
     async fn waiting_schedule(&mut self, project: &str, id: Uuid) -> Result<Option<Waiting>>;
 
+    /// The step of the series that is next: the one that has not been applied and is due first.
+    /// Locks it.
+    async fn next_step(&mut self, project: &str, series: Uuid) -> Result<Option<Waiting>>;
+
     /// Pauses this one and the steps of its series that wait, or lets them wait again, and
     /// returns how many. A pause forgets the attempts that did not work.
     async fn set_paused(

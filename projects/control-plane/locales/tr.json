@@ -68,6 +68,8 @@
   "ScheduleTooFar": "zaman bir yıl içinde olmalı",
   "ScheduleNotWaiting": "bu değişiklik artık beklemiyor",
   "ScheduleNotPaused": "bu değişiklik duraklatılmış değil",
+  "ScheduleNotRollout": "bu değişiklik bir kademeli sunumun parçası değil",
+  "RolloutNotTurnedBack": "'{flag}' son adımdan sonra değiştirildi; geri almak bunu bozardı: hiçbir şey değiştirilmedi",
   "ScheduleAlreadyPaused": "bu değişiklik zaten duraklatılmış",
   "RolloutSteps": "kademeli yayının bir başlığı ve 1 ile {max} arasında adımı olur",
   "RolloutBase": "kademeli yayın başlamadan önce '{flag}' bayrağı bu ortamda bölünme olmadan tek bir varyant sunmalı",

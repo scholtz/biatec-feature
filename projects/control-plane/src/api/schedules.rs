@@ -9,13 +9,14 @@ use serde::Deserialize;
 use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use tracing::{error, warn};
 use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
 use crate::auth::{Principal, Role};
 use crate::change::{
-    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project,
+    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, share_of,
 };
 use crate::db::{NewRequest, NewSchedule, ScheduleRecord, Transaction};
 use crate::error::{Error, Result};
@@ -205,6 +206,200 @@ pub async fn cancel(
     audit(&mut *tx, entry).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Stops the rest of a rollout and serves the old variant again, when the flag is as the last
+/// step left it. Where that needs approval, it is a change request.
+///
+/// The steps are paused first, so that none of them runs meanwhile. Then they are cancelled and
+/// the flag is changed together. When that does not work, for whatever reason, they stay paused:
+/// turning back can be tried again, and the answer says why it did not work this time.
+pub async fn rollback(
+    State(app): State<App>,
+    principal: Principal,
+    Path((project, id)): Path<(String, Uuid)>,
+) -> Result<Json<serde_json::Value>> {
+    principal.require_view(&project)?;
+    // Proposing needs a person. Without one, and where approval is needed, nothing is paused.
+    if principal.person.is_none() {
+        refuse_proposal(&app, &principal, &project, id).await?;
+    }
+    let mut tx = app.db.begin().await?;
+    let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
+    let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
+    // Where turning back is refused, nothing is paused either, and neither where there is
+    // nothing to turn back.
+    let change = back(&mut *tx, &project, series).await?;
+    if change.is_some() && tx.set_paused(&project, id, Some(series), true).await? > 0 {
+        let entry = AuditEntry {
+            actor: &principal.name,
+            action: "schedule.pause",
+            project: Some(&project),
+            target: &title,
+            after: Some(json!({ "id": id, "turningBack": true })),
+            ..Default::default()
+        };
+        audit(&mut *tx, entry).await?;
+    }
+    tx.commit().await?;
+
+    let turned = match turn_back(&app, &principal, &project, id, false).await {
+        Err(Error::ApprovalRequired) => turn_back(&app, &principal, &project, id, true).await,
+        other => other,
+    };
+    Ok(Json(match turned {
+        Ok(mode) => json!({ "mode": mode }),
+        Err(error) => {
+            // Somebody else may have turned it back or cancelled it meanwhile: then it is not
+            // paused, and saying so would be wrong.
+            // When even that cannot be read, it was paused a moment ago.
+            let held = holds(&app, &project, series).await;
+            if !held.inspect_err(|fault| warn!(%project, ?fault, "cannot look")).unwrap_or(true) {
+                return Err(error);
+            }
+            if matches!(error, Error::Internal(_) | Error::Unavailable(_)) {
+                // It is answered as a success, so nothing else reports the fault.
+                error!(%project, ?error, "the rollout is paused, and could not be turned back");
+            } else {
+                warn!(%project, ?error, "the rollout is paused, and could not be turned back");
+            }
+            json!({ "mode": "paused", "reason": error.message().localized() })
+        }
+    }))
+}
+
+/// Refuses where turning back would have to be proposed, found out as by doing it: only what
+/// applications observe needs approval.
+async fn refuse_proposal(app: &App, principal: &Principal, project: &str, id: Uuid) -> Result<()> {
+    let mut trial = app.db.begin().await?;
+    let (series, _) = managed(&mut *trial, principal, project, id, false).await?;
+    let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
+    let outcome = match back(&mut *trial, project, series).await? {
+        Some(change) => {
+            execute(&mut *trial, &principal.name, project, vec![change], Approval::Missing).await
+        }
+        None => Ok(()),
+    };
+    trial.rollback().await?;
+    // Any other refusal can come before the one for approval, so it is answered here too.
+    match outcome {
+        Err(Error::ApprovalRequired) => Err(Error::Forbidden(Message::PersonUnknown)),
+        other => other,
+    }
+}
+
+/// Whether the rollout still has paused steps.
+async fn holds(app: &App, project: &str, series: Uuid) -> Result<bool> {
+    let mut tx = app.db.begin().await?;
+    let next = tx.next_step(project, series).await?;
+    tx.rollback().await?;
+    Ok(next.is_some_and(|step| step.status == "paused"))
+}
+
+/// Cancels the steps and changes the flag back, or proposes to, all in one. Returns which it was.
+async fn turn_back(
+    app: &App,
+    principal: &Principal,
+    project: &str,
+    id: Uuid,
+    propose: bool,
+) -> Result<&'static str> {
+    let mut tx = app.db.begin().await?;
+    let (series, title) = managed(&mut *tx, principal, project, id, false).await?;
+    let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
+    let change = back(&mut *tx, project, series).await?;
+    // What is paused is cancelled like what waits.
+    tx.set_paused(project, id, Some(series), false).await?;
+    tx.settle_schedule(id, "cancelled", Some("stopped to turn back")).await?;
+    tx.stop_series(series, id, "stopped to turn back").await?;
+    let (action, mode) = match change {
+        // With no step run, or the old variant served already, there is nothing to turn back.
+        None => ("schedule.cancel", "unchanged"),
+        Some(change) if propose => {
+            propose_back(&mut *tx, principal, project, &title, &change).await?;
+            ("schedule.rollback", "proposed")
+        }
+        Some(change) => {
+            let changes = vec![change];
+            execute(&mut *tx, &principal.name, project, changes, Approval::Missing).await?;
+            ("schedule.rollback", "applied")
+        }
+    };
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action,
+        project: Some(project),
+        target: &title,
+        after: Some(json!({ "id": id, "mode": mode })),
+        ..Default::default()
+    };
+    audit(&mut *tx, entry).await?;
+    tx.commit().await?;
+    Ok(mode)
+}
+
+async fn propose_back(
+    tx: &mut dyn Transaction,
+    principal: &Principal,
+    project: &str,
+    title: &str,
+    change: &Change,
+) -> Result<()> {
+    let person = principal.person.as_deref();
+    person.ok_or(Error::Forbidden(Message::PersonUnknown))?;
+    // No words: the rest of the title is in the language of whoever planned the rollout.
+    let title = format!("↩ {title}");
+    let request = NewRequest {
+        id: Uuid::new_v4(),
+        project,
+        title: &title,
+        changes: std::slice::from_ref(change),
+        author_id: &principal.id,
+        person,
+        author: &principal.name,
+        apply_in_seconds: None,
+        series: None,
+    };
+    tx.insert_request(&request).await?;
+    limits::in_project(tx, project, Limit::ChangeRequests).await?;
+    // Approvers learn of it as of any other proposal.
+    let entry = AuditEntry {
+        actor: &principal.name,
+        action: "change_request.create",
+        project: Some(project),
+        target: &title,
+        after: Some(serde_json::to_value(std::slice::from_ref(change))?),
+        ..Default::default()
+    };
+    audit(tx, entry).await
+}
+
+/// The change that turns the rollout back, none when no step has changed the flag.
+async fn back(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Result<Option<Change>> {
+    let next = tx.next_step(project, series).await?;
+    let next = next.ok_or(Error::Conflict(Message::ScheduleNotWaiting))?;
+    let changes = serde_json::from_value::<Vec<Change>>(next.changes).ok();
+    let Some([Change::Rollout { flag, environment, from, to, previous, .. }]) = changes.as_deref()
+    else {
+        return Err(Error::Conflict(Message::ScheduleNotRollout));
+    };
+    // No step has run: there is nothing to undo, whatever was done to the flag meanwhile.
+    if *previous == 0 {
+        return Ok(None);
+    }
+    let (mut config, version) = current_config(tx, project, flag, environment).await?;
+    let share = share_of(&config.fallthrough, from, to);
+    // The old variant is served already, whoever saw to that.
+    if share == Some(0) {
+        return Ok(None);
+    }
+    // Somebody changed it by hand: that is not undone by turning the rollout back.
+    if share != Some(*previous) {
+        return Err(Error::Conflict(Message::RolloutNotTurnedBack { flag: flag.into() }));
+    }
+    config.fallthrough = Serve::Variant { variant: Some(from.clone()) };
+    let (flag, environment) = (flag.clone(), environment.clone());
+    Ok(Some(Change::FlagConfig { flag, environment, config, version }))
 }
 
 /// Nothing of it is applied until it is resumed. A step of a rollout pauses the rest of it.

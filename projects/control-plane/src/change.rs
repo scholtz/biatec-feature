@@ -264,7 +264,7 @@ pub async fn audit(tx: &mut dyn AuditLog, entry: AuditEntry<'_>) -> Result<()> {
     // What a schedule does has entries of its own, and must be settled whatever the limit.
     let free = [
         "disable", "stop", "archive", "delete", "revoke", "approve", "reject", "apply", "fail",
-        "cancel", "delay", "pause",
+        "cancel", "delay", "pause", "rollback",
     ];
     let quota = match free.contains(&verb) {
         true => None,
@@ -425,7 +425,7 @@ struct Step<'a> {
 
 /// How much of `to` the fallthrough serves, in thousandths of a percent. `None` when it is
 /// something else than these two variants.
-fn share_of(serve: &Serve, from: &str, to: &str) -> Option<u32> {
+pub(crate) fn share_of(serve: &Serve, from: &str, to: &str) -> Option<u32> {
     match serve {
         Serve::Variant { variant: Some(variant) } if variant == from => Some(0),
         Serve::Variant { variant: Some(variant) } if variant == to => Some(100_000),

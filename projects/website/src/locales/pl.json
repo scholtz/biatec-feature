@@ -634,7 +634,7 @@
     "- Tam, gdzie potrzebna jest akceptacja, druga osoba akceptuje wszystkie kroki razem.",
     "- Krok spóźniony o ponad minutę, na przykład po awarii lub późnym zatwierdzeniu, przesuwa o tyle samo kolejne kroki, więc odstęp między nimi zostaje zachowany.",
     "## {#limits} Czego nie robi",
-    "Proces kieruje się tylko czasem. Nie patrzy na metryki, więc obserwuj wyniki eksperymentu i w razie potrzeby anuluj go."
+    "Proces kieruje się tylko czasem. Nie patrzy na metryki, więc obserwuj wyniki eksperymentu i w razie potrzeby anuluj go. **Cofnij** zatrzymuje pozostałe kroki i znów podaje wszystkim stary wariant. Tam, gdzie potrzebne jest zatwierdzenie, dzieje się to po nim. Reguły targetowania pozostają bez zmian. Jest to możliwe tylko, dopóki jakiś krok nie został wykonany."
   ],
   "docs.assistants.title": "Podłącz asystenta AI",
   "docs.assistants.description": "Pozwól asystentowi AI odczytywać, wypróbowywać i zmieniać flagi funkcji przez Model Context Protocol (MCP), z uprawnieniami jego własnego tokenu API.",

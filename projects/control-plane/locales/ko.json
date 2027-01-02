@@ -68,6 +68,8 @@
   "ScheduleTooFar": "시간은 1년 이내여야 합니다",
   "ScheduleNotWaiting": "이 변경은 더 이상 대기 중이 아닙니다",
   "ScheduleNotPaused": "이 변경은 일시 중지 상태가 아닙니다",
+  "ScheduleNotRollout": "이 변경은 롤아웃의 일부가 아닙니다",
+  "RolloutNotTurnedBack": "'{flag}'은(는) 마지막 단계 이후 변경되었으며 되돌리면 그 변경이 취소됩니다. 아무것도 바꾸지 않았습니다",
   "ScheduleAlreadyPaused": "이 변경은 이미 일시 중지되었습니다",
   "RolloutSteps": "롤아웃에는 제목과 1~{max}개의 단계가 필요합니다",
   "RolloutBase": "롤아웃을 시작하기 전에 플래그 '{flag}'는 이 환경에서 분할 없이 하나의 변형을 제공해야 합니다",

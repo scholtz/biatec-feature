@@ -68,6 +68,8 @@
   "ScheduleTooFar": "la hora debe estar dentro de un año",
   "ScheduleNotWaiting": "este cambio ya no está esperando",
   "ScheduleNotPaused": "este cambio no está en pausa",
+  "ScheduleNotRollout": "este cambio no forma parte de un despliegue gradual",
+  "RolloutNotTurnedBack": "'{flag}' se cambió desde el último paso y revertir lo desharía: no se ha cambiado nada",
   "ScheduleAlreadyPaused": "este cambio ya está en pausa",
   "RolloutSteps": "un despliegue gradual tiene un título y de 1 a {max} pasos",
   "RolloutBase": "el indicador '{flag}' debe servir una sola variante, sin reparto, en este entorno antes de empezar un despliegue gradual",
