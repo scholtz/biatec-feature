@@ -71,7 +71,7 @@ What works well elsewhere and is kept: local evaluation (Unleash, LaunchDarkly),
 
 **D4. Edges dial out.** The control plane never connects into an environment. Only outbound 443 or 9090 is required from production.
 
-**D5. The edge is its own upstream.** The edge serves the same `biatec.sync.v1` service it consumes. A new replica gets state from, in order: its cache, the control plane, a peer. The cache is its disk or, if set up, Redis or Valkey shared by the replicas. It is never needed: the edge writes to it in the background, waits for it only for a few seconds at its start, and reads it again while it has no complete state.
+**D5. The edge is its own upstream.** The edge serves the same `biatec.sync.v1` service it consumes. A new replica gets state from, in order: its cache, the control plane, a peer. The cache is its disk or, if set up, Redis or Valkey shared by the replicas. It is never needed: the edge writes to it in the background, waits for it only for a few seconds at its start, reads it again while it has no complete state, and asks its peers until it has one. Only a replica with the whole current state writes to Redis, and makes it equal to that state.
 
 **D6. One write path.** Every mutation that can alter evaluation is a `Change` value. Direct edits, imports and approved change requests all execute the same code, so four-eyes protection cannot be bypassed through a less obvious endpoint such as editing a shared segment.
 

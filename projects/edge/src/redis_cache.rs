@@ -1,8 +1,9 @@
 //! Snapshots in Redis or Valkey.
 //!
-//! One hash for each installation and environment, with one field for each
-//! project. Every call blocks, with a timeout. `deferred.rs` keeps the writes
-//! away from the evaluation.
+//! One hash for each installation and environment. Each project has a field with
+//! its snapshot, and one with the hash of it, so that comparing is cheap. Every
+//! call blocks, with a timeout. `deferred.rs` keeps the writes away from the
+//! evaluation.
 
 use std::io::{Error, ErrorKind, Result};
 use std::sync::Mutex;
@@ -13,6 +14,9 @@ use redis::{Client, Cmd, Connection, FromRedisValue, TlsCertificates};
 
 use crate::cache::Cache;
 use crate::store::lock;
+
+/// Of the field with the hash. No entry has a dot in its name.
+const HASH: &str = ".sha256";
 
 /// For connecting, and for each read and write of the connection.
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -86,7 +90,9 @@ fn key(prefix: &str, edge_key: &str) -> String {
 
 impl Cache for Redis {
     fn ids(&self) -> Result<Vec<String>> {
-        self.call(redis::cmd("HKEYS").arg(&self.key))
+        let mut ids: Vec<String> = self.call(redis::cmd("HKEYS").arg(&self.key))?;
+        ids.retain(|id| !id.ends_with(HASH));
+        Ok(ids)
     }
 
     fn read(&self, id: &str) -> Result<Vec<u8>> {
@@ -95,11 +101,20 @@ impl Cache for Redis {
     }
 
     fn write(&self, id: &str, data: &[u8]) -> Result<()> {
-        self.call(redis::cmd("HSET").arg(&self.key).arg(id).arg(data))
+        // One command, so that both change together.
+        let mut command = redis::cmd("HSET");
+        command.arg(&self.key).arg(id).arg(data).arg(format!("{id}{HASH}")).arg(sha256(data));
+        self.call(&command)
+    }
+
+    fn holds(&self, id: &str, data: &[u8]) -> Result<bool> {
+        let field = format!("{id}{HASH}");
+        let found: Option<Vec<u8>> = self.call(redis::cmd("HGET").arg(&self.key).arg(field))?;
+        Ok(found == Some(sha256(data)))
     }
 
     fn remove(&self, id: &str) -> Result<()> {
-        self.call(redis::cmd("HDEL").arg(&self.key).arg(id))
+        self.call(redis::cmd("HDEL").arg(&self.key).arg(id).arg(format!("{id}{HASH}")))
     }
 }
 

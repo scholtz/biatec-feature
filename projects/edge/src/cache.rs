@@ -1,7 +1,14 @@
 //! Snapshots that survive a restart: in files, or in Redis (`redis_cache.rs`).
 
-use std::io::{Result, Write};
+use std::io::{ErrorKind, Result, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use biatec_proto::sync::Snapshot;
+
+/// Every entry that a cache should have.
+pub type Entries = Vec<(String, Arc<Snapshot>)>;
 
 /// Has one entry for each project. Whoever reads them has to check them.
 pub trait Cache: Send + Sync {
@@ -19,6 +26,24 @@ pub trait Cache: Send + Sync {
     fn keep(&self, ids: &[String]) -> Result<()> {
         let others = self.ids()?.into_iter().filter(|id| !ids.contains(id));
         others.map(|id| self.remove(&id)).fold(Ok(()), Result::and)
+    }
+
+    /// Whether the entry is there with exactly this content.
+    fn holds(&self, id: &str, data: &[u8]) -> Result<bool> {
+        match self.read(id) {
+            Ok(found) => Ok(found == data),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// For a cache that replicas share: told after every change of the state,
+    /// with all entries, or with None while this replica is not certain of them.
+    fn mirror(&self, _entries: Option<Entries>) {}
+
+    /// Waits until what `mirror` was told is there. False if it gave up.
+    fn flush(&self, _within: Duration) -> bool {
+        true
     }
 }
 
@@ -137,6 +162,8 @@ pub mod tests {
         let large: Vec<u8> = (0..=255).cycle().take(3 << 20).collect();
         cache.write("b", &large).unwrap();
         cache.write("c", b"").unwrap();
+        assert!(cache.holds("a", b"2").unwrap() && cache.holds("c", b"").unwrap());
+        assert!(!cache.holds("a", b"1").unwrap() && !cache.holds("d", b"").unwrap());
 
         let cache = open();
         let sorted = |cache: &dyn Cache| {

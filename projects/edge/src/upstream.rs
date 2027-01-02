@@ -165,26 +165,40 @@ impl Upstream {
         }
     }
 
-    /// Gets the first state from another replica while the upstream is down.
+    /// Gets the first state from another replica while the upstream is down. An
+    /// edge may have only a part of it, from its cache or from a peer, so it goes
+    /// on until it has all: from the upstream, or from a peer that says so.
     pub async fn bootstrap_from(self: Arc<Self>, peers: Arc<dyn Peers>) {
+        let mut delay = Duration::from_secs(2);
         loop {
-            sleep(Duration::from_secs(2)).await;
-            if self.store.is_ready() {
+            sleep(delay).await;
+            if self.store.state().is_complete() {
                 return;
             }
             for (address, peer) in peers.find().await {
+                let before = self.store.projects().len();
                 match self.copy_from(&*peer).await {
-                    Ok(()) => {
-                        info!(address, "state copied from peer");
-                        return;
+                    Ok(complete) => {
+                        let copied = self.store.projects().len() - before;
+                        if copied > 0 {
+                            info!(address, projects = copied, "state copied from peer");
+                        }
+                        if complete {
+                            return;
+                        }
                     }
                     Err(error) => info!(address, "peer not usable: {error:#}"),
                 }
             }
+            // Without any flags it stays quick.
+            if self.store.is_ready() {
+                delay = (delay * 2).min(Duration::from_secs(30));
+            }
         }
     }
 
-    async fn copy_from(&self, peer: &dyn Source) -> Result<()> {
+    /// Returns whether the peer has the whole state.
+    async fn copy_from(&self, peer: &dyn Source) -> Result<bool> {
         let request = peer.watch(self.watch_request());
         let mut stream = timeout(Duration::from_secs(5), request).await??;
         while let Some(message) = next(&mut stream).await? {
@@ -195,10 +209,10 @@ impl Upstream {
                         warn!("peer sent an unusable snapshot of {name}: {error:#}");
                     }
                 }
-                Message::SyncComplete(_) => {
+                Message::SyncComplete(state) => {
                     self.store.set_ready();
                     ensure!(self.store.is_ready(), "it has no usable flags");
-                    return Ok(());
+                    return Ok(!state.incomplete);
                 }
                 Message::Heartbeat(_) => {}
             }
@@ -330,6 +344,7 @@ pub mod tests {
         assert!(empty.is_err(), "the neighbour is empty itself");
         store.install(snapshot("a", 3, FLAGS), false).unwrap();
         store.set_ready();
+        store.retain(&["a".into()]).unwrap();
         assert!(replica.copy_from(&*grpc(&address, "wrong")).await.is_err());
         assert!(!replica.store.is_ready());
         replica.clone().bootstrap_from(Arc::new(Replicas::new(address, KEY.into()))).await;
@@ -437,6 +452,24 @@ pub mod tests {
         assert_eq!(start.elapsed().as_secs(), 7, "2 before the start and 5 for the silent one");
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
         assert!(replica.store.is_ready());
+    }
+
+    /// A cache can give a part of the projects. The edge then serves them, and
+    /// still asks its peers for the rest.
+    #[tokio::test(start_paused = true)]
+    async fn a_replica_with_a_part_of_the_state_asks_until_a_peer_has_all() {
+        let part = vec![Message::SyncComplete(SyncComplete { projects: vec![], incomplete: true })];
+        let all = vec![Message::Snapshot(snapshot("b", 1, FLAGS)), complete(&["a", "b"])];
+        let watches = Mutex::new([Ok(part), Ok(all)].into());
+        let peer = Arc::new(Script { watches, ..Default::default() });
+        let replica = upstream(Arc::new(Script::default()));
+        replica.store.install_missing(snapshot("a", 1, FLAGS)).unwrap();
+        replica.store.set_ready();
+        assert!(replica.store.is_ready());
+        let start = Instant::now();
+        replica.clone().bootstrap_from(Arc::new(Neighbours(vec![peer]))).await;
+        assert_eq!(start.elapsed().as_secs(), 6, "2, and twice as long after the first one");
+        assert!(replica.store.project("b").is_some());
     }
 
     #[tokio::test]

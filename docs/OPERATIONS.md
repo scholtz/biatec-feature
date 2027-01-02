@@ -215,9 +215,18 @@ helm upgrade biatec-feature-edge oci://ghcr.io/scholtz/biatec-feature/charts/bia
 `edge.redis.caConfigMap` and `edge.redis.prefix` set the other two. The chart installs no Redis. You can switch `edge.persistence.enabled` off too, in a new release: Kubernetes does not let an existing one change its volumes.
 
 - **Protect Redis like the database.** It holds the flags, their rules and the hashes of the SDK keys. Whoever can write there can give flags to an edge that starts without the control plane. Use a password and TLS, and [sign the flag data](#signed-flag-data): an edge with `TRUSTED_KEYS` refuses everything else, also from Redis.
+- Switching from the disk to Redis starts with an empty cache: nothing is copied over. Redis is filled by the first replica that has all flags from the control plane, so do not switch during an outage of it.
 - One hash holds the flags of one edge key, `REDIS_PREFIX:<hash of the key>`, so installations and environments that share a Redis do not see each other. Give the user of the edge only `~biatec-feature:*` and the commands `+auth +hello +select +client|setinfo +hget +hset +hkeys +hdel`.
-- Replicas write what they receive; the last write wins.
-- Writes happen in the background and are repeated until they work. The edge looks once a minute for entries that Redis has lost, for example after a restart without persistence, and writes them again. The log says when Redis cannot be written and when it can again.
+- **Only a replica with all current flags writes.** It has to be connected to its upstream, which has told it which projects exist, and it must have accepted every one of them. It then makes the hash equal to what it has: at each change, and once a minute for everything, so that a Redis that lost data is filled again. A replica that is behind or cut off leaves the hash alone. Nothing is queued: after an outage of Redis, what a replica has then is written, not what it had before.
+- Writing happens in the background and is repeated until it works. The log says when Redis cannot be written and when it can again.
+
+What this does not cover:
+
+- While **one project is refused** by an edge (the GUI shows the error), that edge does not write at all, also not the other projects.
+- A removed project or SDK key leaves Redis only when a replica writes. If Redis is unreachable at that time, and the control plane is gone before it is back, an edge that starts then serves what Redis still has.
+- A replica learns that its upstream is gone within 45 seconds at the latest, and replicas do not get a change at the same instant. In that time one can write the previous state, until the next comparison of a current one. A command that a hung Redis carries out late does the same.
+- A hung Redis delays the start of an edge by up to 5 seconds, and its stop by a few: a call is given up after 3 seconds, and the latest flags have 3 seconds to be written at the end. A Redis that answers very slowly can delay the stop until Kubernetes kills the pod.
+
 - After a new edge key the hash has a new name. Delete the old one, it does not expire.
 - Redis Cluster and Sentinel are not supported: give the address of one server, or of a service that leads to the primary.
 

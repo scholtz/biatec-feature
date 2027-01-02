@@ -55,6 +55,8 @@ async fn main() -> Result<()> {
         cache(&config)?,
         store::Trust { keys: config.trusted_keys.clone(), environment: config.environment.clone() },
     ));
+    // Before anything that takes time, so that a signal is not lost.
+    let stop = shutdown_signal();
     let restoring = restore::start(store.clone()).await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let events = Arc::new(events::Events::new(clock.clone()));
@@ -66,7 +68,6 @@ async fn main() -> Result<()> {
         store.clone(),
         events.clone(),
     ));
-    let stop = shutdown_signal();
 
     let mut background = tokio::task::JoinSet::new();
     background.spawn(restore::retry(store.clone(), restoring));
@@ -117,6 +118,7 @@ async fn main() -> Result<()> {
         )
         .serve_with_shutdown(config.sync_addr, stopped(stop.clone()));
 
+    let cached = store.clone();
     let flagd = async {
         let Some(addr) = config.flagd_addr else { return Ok(()) };
         info!(%addr, require_key = config.flagd_require_key, "flagd listening");
@@ -143,6 +145,11 @@ async fn main() -> Result<()> {
     if !matches!(tokio::time::timeout(Duration::from_secs(10), upstream.drain()).await, Ok(true)) {
         warn!("not all events were sent");
     }
+    // What is not written now is written by another replica, or not at all.
+    let flushed = tokio::task::spawn_blocking(move || cached.flush_cache(Duration::from_secs(3)));
+    if !flushed.await.unwrap_or(false) {
+        warn!("the latest flags were not written to the cache");
+    }
     info!("stopped");
     Ok(())
 }
@@ -168,15 +175,18 @@ async fn stopped_ref(stop: &mut watch::Receiver<bool>) {
 
 fn shutdown_signal() -> watch::Receiver<bool> {
     let (tx, rx) = watch::channel(false);
+    // The handlers are in place when this returns, not when the task runs first.
+    #[cfg(unix)]
+    let signals = {
+        use tokio::signal::unix::{SignalKind, signal};
+        (signal(SignalKind::terminate()), signal(SignalKind::interrupt()))
+    };
     tokio::spawn(async move {
         #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            if let Ok(mut terminate) = signal(SignalKind::terminate()) {
-                tokio::select! {
-                    _ = terminate.recv() => {}
-                    _ = tokio::signal::ctrl_c() => {}
-                }
+        if let (Ok(mut terminate), Ok(mut interrupt)) = signals {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
             }
         }
         #[cfg(not(unix))]

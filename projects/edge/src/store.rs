@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use arc_swap::ArcSwap;
@@ -277,10 +278,26 @@ impl Store {
             .iter()
             .flat_map(|(name, p)| p.keys.iter().map(|(h, k)| (h.clone(), (name.clone(), *k))))
             .collect();
+        // While no other change can come in between.
+        self.mirror(&state);
         self.state.store(Arc::new(state));
         drop(guard);
         self.changes.send_modify(|n| *n += 1);
         Ok(())
+    }
+
+    /// A shared cache is only written with a state that is whole and current. A
+    /// state without projects is not: it must not empty the cache.
+    fn mirror(&self, state: &State) {
+        let Some(cache) = &self.cache else { return };
+        let certain = state.is_complete() && !state.projects.is_empty();
+        let entry = |(name, p): (&String, &Arc<Project>)| (id(name), p.snapshot.clone());
+        cache.mirror(certain.then(|| state.projects.iter().map(entry).collect()));
+    }
+
+    /// Waits until the cache has what it was told. Blocks. False if it gave up.
+    pub fn flush_cache(&self, within: Duration) -> bool {
+        self.cache.as_ref().is_none_or(|cache| cache.flush(within))
     }
 
     /// Validates and activates a snapshot. On error the previous one stays.
