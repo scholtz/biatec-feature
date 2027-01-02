@@ -70,6 +70,17 @@ const FUTURE_TOLERANCE = 60_000;
 // Whatever the settings say, the copy is not written more often than this.
 const MIN_REFRESH = 1000;
 
+/**
+ * A `Date` as the ISO 8601 text that date conditions compare, as the edge receives it over OFREP.
+ * `@openfeature/flagd-core` would see an object, and no condition would hold.
+ */
+function dated(value: unknown): unknown {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (Array.isArray(value)) return value.map(dated);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, dated(item)]));
+}
+
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
 
 function deferred() {
@@ -217,19 +228,19 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
-    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
   }
 
   resolveStringEvaluation(flagKey: string, defaultValue: string, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<string>> {
-    return Promise.resolve(this.flags.string(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.string(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
   }
 
   resolveNumberEvaluation(flagKey: string, defaultValue: number, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<number>> {
-    return Promise.resolve(this.flags.number(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.number(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
   }
 
   resolveObjectEvaluation<T extends JsonValue>(flagKey: string, defaultValue: T, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<T>> {
-    return Promise.resolve(this.flags.object(flagKey, defaultValue, context, logger));
+    return Promise.resolve(this.flags.object(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
   }
 
   private received(snapshot: Snapshot): void {

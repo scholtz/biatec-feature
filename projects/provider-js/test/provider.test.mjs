@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ProviderStatus } from '@openfeature/server-sdk';
+import { OpenFeature, ProviderStatus } from '@openfeature/server-sdk';
 import { BiatecFeatureProvider } from '../dist/index.js';
 import { FakeSource, FakeStore, flags, start, tick, until } from './helpers.mjs';
 
@@ -322,4 +322,20 @@ test('a source that cannot start does not leave anything running', async () => {
   await assert.rejects(provider.initialize(), /no/);
   await new Promise((resolve) => setTimeout(resolve, 120));
   assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).reason, 'ERROR');
+});
+
+test('a date in the context is compared as its ISO 8601 text, as the edge does', async () => {
+  const source = new FakeSource();
+  const provider = new BiatecFeatureProvider({ address: 'edge:8013', key: 'k' }, { source });
+  const { client, ready } = await start(provider);
+  source.snapshot(JSON.stringify({ flags: { dated: {
+    state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off',
+    targeting: { if: [{ or: [{ starts_with: [{ var: 'at' }, '2027-01-02T'] }, { starts_with: [{ var: 'order.dates.0' }, '2027-01-02T'] }] }, 'on', null] },
+  } } }));
+  await ready;
+  const date = new Date('2027-01-02T10:00:00Z');
+  assert.equal(await client.getBooleanValue('dated', false, { at: date }), true);
+  assert.equal(await client.getBooleanValue('dated', false, { order: { dates: [date] } }), true);
+  assert.equal(await client.getBooleanValue('dated', false, { at: new Date('nonsense') }), false);
+  await OpenFeature.close();
 });

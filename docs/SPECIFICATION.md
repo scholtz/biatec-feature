@@ -427,4 +427,6 @@ This table is the source of truth for claims on the website.
 | Automatic exposure for in-process providers | ✔ | |
 | Provider for Node.js that starts from a copy of the flags on disk | ✔ | |
 
+[OPENFEATURE.md](OPENFEATURE.md) has every numbered requirement of the OpenFeature specification, with its status and the Gherkin suites that check it. Change it together with the code.
+
 The website compares each part of the OpenFeature standard with the implementation. The data is in `projects/website/src/status.ts`, with a link to the test or the code for each line. Change it together with the code. The comparison with other products comes from the tests in `projects/comparison`, which write `projects/website/src/comparison.json`.

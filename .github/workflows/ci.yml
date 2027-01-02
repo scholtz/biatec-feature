@@ -258,6 +258,9 @@ jobs:
       - run: npm ci && npm test
         working-directory: projects/importer
       - run: node scripts/fetch-conformance.mjs
+      # The Gherkin suites of the OpenFeature specification, see docs/OPENFEATURE.md.
+      - run: npm run conformance
+        working-directory: projects/provider-js
       - run: npm ci && npm run up && npm test
         working-directory: projects/e2e
       # The provider for Terraform, with the real services and a real Terraform.

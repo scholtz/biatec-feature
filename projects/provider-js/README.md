@@ -76,4 +76,8 @@ A provider whose start failed (key refused, or no edge and no copy) keeps trying
 
 Values that the edge adds to every evaluation (`CONTEXT_VALUES`, for example the region) win over those of your application, as with flagd.
 
+A `Date` in the context is compared as its ISO 8601 text, as over OFREP.
+
+[OpenFeature compliance](../../docs/OPENFEATURE.md); `npm run conformance` runs the Gherkin suites of the specification.
+
 Specification: section 4.14 of [docs/SPECIFICATION.md](../../docs/SPECIFICATION.md).

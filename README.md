@@ -110,7 +110,7 @@ The translations were made by a language model. Corrections by native speakers a
 You need Rust 1.99, Node.js 24 and Docker.
 
 ```sh
-node scripts/fetch-conformance.mjs            # flagd conformance suite
+node scripts/fetch-conformance.mjs            # flagd and OpenFeature conformance suites
 DATABASE_URL=postgres://… MYSQL_URL=mysql://… MSSQL_URL=mssql://… bash scripts/test-rust.sh
 
 docker compose build
