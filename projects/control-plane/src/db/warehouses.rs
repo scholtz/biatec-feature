@@ -133,6 +133,10 @@ pub struct ExportedEvent {
     pub unit: String,
     pub value: f64,
     pub at: Timestamp,
+    /// The custom fields as a JSON object. Left out without any, so that such rows are the
+    /// same as those of earlier versions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

@@ -139,6 +139,9 @@ message MetricEvent {
   string unit = 3;
   double value = 4;
   int64 timestamp_ms = 5;
+  // The custom fields of the event as a JSON object, empty without any. They come from the
+  // application and may hold personal data. At most 2048 bytes, see `biatec_proto::fields`.
+  string fields_json = 6;
 }
 
 message EvaluationCount {

@@ -102,7 +102,7 @@ const privacy = [
   '- The evaluation context of a request is used to calculate the answer and is not stored.',
   '- We count how often each variant was served, without any person.',
   '- If an administrator of your organization sets up data export, we send the data of experiments and the counts of evaluations to the data warehouse that they name, on their instruction.',
-  '- For experiments, we store the targeting key, the variant and the metrics that you send. Send a random identifier as the targeting key, not a name or an e-mail address.',
+  '- For experiments, we store the targeting key, the variant and the metrics that you send, with their custom fields. Send a random identifier as the targeting key, not a name or an e-mail address, and no personal data in custom fields: they are stored as you send them.',
   '## {#time} How long',
   '- Data of experiments: 90 days. Counts of evaluations: 400 days.',
   '- An organization with everything in it, also its log: until an administrator deletes it, or we delete it because it is [blocked](/terms#rules). Then it is gone at once from the running system, except for [billing data](#billing), our [record of its creation and deletion](#account), which stays for three years, and the number of API requests of each project and day, which stays for 400 days, events of its experiments within an hour, and from backups when they expire.',

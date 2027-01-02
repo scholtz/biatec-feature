@@ -478,6 +478,7 @@ pub async fn import(
             unit,
             value,
             timestamp_ms,
+            fields_json: String::new(),
         });
     }
     // Recorded first: an import over the limit of the day must not be stored. The store has

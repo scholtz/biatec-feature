@@ -23,7 +23,18 @@ await OpenFeature.setProviderAndWait(events.withTracking(new OFREPWebProvider({ 
 OpenFeature.getClient().track('purchase', { value: 49.9 });
 ```
 
-On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. With a flagd provider in in-process mode, the hook sends the context of the evaluation together with the exposure, and the edge decides who takes part in the experiment. Leave out of the context what must not leave your application: it is sent only for flags with a running experiment, up to 8 KiB, and `events.dropped` counts the evaluations that were too large or unreadable. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge.
+### Custom fields
+
+Everything in the tracking details other than `value` is kept with the event and sent to your data warehouse, if you connected one. So is the fourth argument of `events.track`:
+
+```ts
+OpenFeature.getClient().track('purchase', { value: 49.9, currency: 'EUR', items: 3 });
+events.track('purchase', user.id, 49.9, { currency: 'EUR', items: 3 });
+```
+
+The fields can hold personal data and are not hashed as the targeting key is: send only what may be stored. They are deleted with the event, after 90 days for an organization; the events of the operator's own projects stay until the project or environment is deleted. At most 20 fields, names of at most 100 bytes, 5 levels deep and 2048 bytes as JSON. An event beyond that is sent without its fields, and `events.droppedFields` counts it. A server from before leaves the fields out.
+
+On a server with the OFREP provider, the edge already records the exposure and the hook is not needed. With a flagd provider in in-process mode, the hook sends the context of the evaluation together with the exposure, and the edge decides who takes part in the experiment. Leave out of the context what must not leave your application: it is sent only for flags with a running experiment, up to 8 KiB, and `events.dropped` counts the evaluations that were too large or unreadable. Server-side applications in other languages can send metrics with `POST /v1/events` to the edge: `{"metrics": [{"name": "purchase", "targetingKey": "u1", "value": 49.9, "fields": {"currency": "EUR"}}]}`.
 
 Delivery is at least once and in order: a batch that the edge does not answer in time (`timeout`, 10 seconds) or answers with an error is sent again, so a metric may count twice if the edge had stored it. Metrics are sent only after the exposures that were recorded before them. One delivery runs at a time.
 

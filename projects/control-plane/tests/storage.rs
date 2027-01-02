@@ -103,7 +103,7 @@ async fn errors_tell_what_is_wrong() {
     assert!(matches!(missing, Err(Error::NotFound)), "{missing:?}");
     let mut report = db.report().await.unwrap();
     let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
-    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX };
+    let unusable = NewMetric { project, name, unit, value: 1.0, at: i64::MAX, fields: None };
     // One strange number must not cost the whole report.
     let smallest = NewMetric { value: f64::from_bits(1), at: 0, ..unusable.clone() };
     report.add_metrics("production", &[smallest]).await.unwrap();
@@ -259,6 +259,7 @@ async fn the_longest_keys_fit() {
             unit: unit.clone(),
             value: 1.0,
             at: 0,
+            fields: None,
         };
         report.add_metrics(&environment, &[metric]).await.unwrap();
         let usage = NewUsage {
@@ -277,6 +278,41 @@ async fn the_longest_keys_fit() {
     tx.claim_projects_of(&organization).await.unwrap();
     tx.delete_organization(&organization).await.unwrap();
     tx.commit().await.unwrap();
+}
+
+/// As the text that was sent, whatever a database would make of the JSON in it.
+#[tokio::test]
+async fn custom_fields_of_events_are_kept_as_they_are() {
+    let (db, _own) = prepared().await;
+    let fields = r#"{"big":9007199254740993,"small":0.1,"text":"žluťoučký \\ \" 😀","b":true,"n":null,"s":{"list":[1,{"a":"b"}]}}"#;
+    let long = format!(r#"{{"a":"{}"}}"#, "x".repeat(2_040));
+    let metric = |unit: &str, fields: Option<&str>| NewMetric {
+        project: "a".into(),
+        name: "buy".into(),
+        unit: unit.into(),
+        value: 1.0,
+        // 2027-01-15.
+        at: 1_800_000_000_000,
+        fields: fields.map(str::to_owned),
+    };
+    let mut report = db.report().await.unwrap();
+    // Two that differ only in their fields are in an order that pages can rely on.
+    let metrics = [
+        metric("1", Some(fields)),
+        metric("2", None),
+        metric("3", Some(&long)),
+        metric("4", Some(r#"{"a":2}"#)),
+        metric("4", Some(r#"{"a":1}"#)),
+    ];
+    report.add_metrics("production", &metrics).await.unwrap();
+    report.commit().await.unwrap();
+    let mut stored = vec![];
+    for offset in 0..metrics.len() as i64 {
+        let page = db.exported_events(OPERATOR, "2027-01-15", offset, 1).await.unwrap();
+        stored.extend(page.into_iter().map(|event| event.fields));
+    }
+    let expected = [Some(fields), None, Some(&long), Some(r#"{"a":1}"#), Some(r#"{"a":2}"#)];
+    assert_eq!(stored.iter().map(Option::as_deref).collect::<Vec<_>>(), expected);
 }
 
 #[tokio::test]
@@ -339,6 +375,7 @@ async fn reports_are_added_to_what_is_stored() {
         unit: unit.into(),
         value,
         at,
+        fields: None,
     };
     let usage = |count| {
         let (project, flag, variant) = ("a".into(), "f".into(), "on".into());
@@ -427,7 +464,7 @@ async fn events_of_a_deleted_project_are_erased() {
         let (unit, variant) = ("u".into(), "on".into());
         let exposure = NewExposure { experiment: id, unit, variant, multiple: false, first_at: 1 };
         let (project, name, unit) = (project.into(), "buy".into(), "u".into());
-        let metric = NewMetric { project, name, unit, value: 1.0, at: 1 };
+        let metric = NewMetric { project, name, unit, value: 1.0, at: 1, fields: None };
         let mut report = db.report().await.unwrap();
         report.add_exposures(&[exposure]).await.unwrap();
         report.add_metrics("production", &[metric.clone(), metric]).await.unwrap();
@@ -696,7 +733,7 @@ async fn events_of_a_deleted_environment_are_erased() {
     };
     let add = async |count: usize| {
         let (project, name, unit) = ("a".into(), "buy".into(), "u".into());
-        let metric = NewMetric { project, name, unit, value: 1.0, at: 1 };
+        let metric = NewMetric { project, name, unit, value: 1.0, at: 1, fields: None };
         let mut report = db.report().await.unwrap();
         report.add_metrics("e", &vec![metric; count]).await?;
         report.commit().await?;
@@ -1285,6 +1322,7 @@ async fn old_events_are_removed_while_somebody_changes_their_project() {
             unit: "u".into(),
             value: 1.0,
             at,
+            fields: None,
         };
         let recent = 4_000_000_000_000;
         report.add_exposures(&[exposure("old", 1), exposure("new", recent)]).await.unwrap();

@@ -262,7 +262,7 @@ The requirements of static context (client-side providers) are marked *does not 
 | 6.1.3 | Context of `track` is merged in order | MUST | SDK | ✅ Full | — | test |  |
 | 6.1.4 | `track` does nothing when the provider cannot | MUST | SDK | ✅ Full | — | test | For the OFREP and flagd providers, `withTracking` of the events package adds tracking (1.0.0) |
 | 6.2.1 | Optional numeric value | MUST | SDK + Provider | ✅ Full | 1.0.0 | tests of the provider |  |
-| 6.2.2 | Custom fields of a tracked event | MUST | SDK + Provider | 🟡 Partial | 1.0.0 | test, code | The SDK hands them on; the provider and the events package send only the name, the targeting key and the value |
+| 6.2.2 | Custom fields of a tracked event | MUST | SDK + Provider | ✅ Full | unreleased | test, code | The provider and the events package send them, up to 20 fields and 2048 bytes; kept with the events that an experiment measures |
 
 ## Lifecycle events
 

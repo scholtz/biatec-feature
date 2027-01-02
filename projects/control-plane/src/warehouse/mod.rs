@@ -63,7 +63,8 @@ impl Table {
         }
     }
 
-    /// The columns that rows have.
+    /// The columns that a table must have. Events with custom fields also have `fields`,
+    /// which is optional: tables from before do not have it, and their rows arrive without.
     pub fn columns(self) -> &'static [&'static str] {
         match self {
             Self::Exposures => &[

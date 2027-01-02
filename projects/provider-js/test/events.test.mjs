@@ -11,7 +11,7 @@ class FakeCollector {
   exposed = [];
   closed = 0;
   hook = { after: (context, details) => { this.exposed.push(details.flagKey); } };
-  track(name, targetingKey, value) { this.tracked.push({ name, targetingKey, value }); }
+  track(name, targetingKey, value, fields) { this.tracked.push({ name, targetingKey, value, fields }); }
   async close() { this.closed++; }
 }
 
@@ -28,11 +28,11 @@ test('track of OpenFeature reaches the collector, only for somebody', async () =
   const collector = new FakeCollector();
   const { client } = await connected({}, { collector: () => collector });
   client.track('purchase', { targetingKey: 'u1' }, { value: 12.5 });
-  client.track('visit', { targetingKey: 'u2' });
+  client.track('visit', { targetingKey: 'u2' }, { page: '/', items: [1] });
   client.track('nobody', {});
   assert.deepEqual(collector.tracked, [
-    { name: 'purchase', targetingKey: 'u1', value: 12.5 },
-    { name: 'visit', targetingKey: 'u2', value: undefined },
+    { name: 'purchase', targetingKey: 'u1', value: 12.5, fields: {} },
+    { name: 'visit', targetingKey: 'u2', value: undefined, fields: { page: '/', items: [1] } },
   ]);
 });
 

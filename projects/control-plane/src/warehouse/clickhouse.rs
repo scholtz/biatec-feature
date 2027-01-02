@@ -125,6 +125,8 @@ impl Warehouse for ClickHouse {
             ("insert_deduplication_token", token),
             // Collected inserts are not deduplicated by their token.
             ("async_insert", "0"),
+            // A table that was created without an optional column keeps working.
+            ("input_format_skip_unknown_fields", "1"),
             // So that the status also tells of what fails late.
             ("wait_end_of_query", "1"),
         ];

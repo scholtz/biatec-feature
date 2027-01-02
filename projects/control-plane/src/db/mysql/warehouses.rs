@@ -137,11 +137,11 @@ impl Warehouses for MySql {
         limit: i64,
     ) -> Result<Vec<ExportedEvent>> {
         let rows = sqlx::query_as(
-            "select m.project, m.environment, m.name, m.unit, m.value, m.at
+            "select m.project, m.environment, m.name, m.unit, m.value, m.at, m.fields
              from metric_events m
              join projects p on p.`key` = m.project
              where p.organization = ? and m.at >= cast(? as date) and m.at < date_add(cast(? as date), interval 1 day)
-             order by m.project, m.environment, m.name, m.unit, m.at, m.value limit ? offset ?",
+             order by m.project, m.environment, m.name, m.unit, m.at, m.value, m.fields limit ? offset ?",
         );
         Ok(rows
             .bind(organization)
