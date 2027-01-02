@@ -7224,3 +7224,385 @@ async fn a_file_keeps_to_the_limits_of_the_organization() {
     test.direct.run("update git_sources set content_hash = '', lease_until = 0").await.unwrap();
     assert!(test.app.db.due_git_sources(i64::MAX, 10).await.unwrap().is_empty());
 }
+
+/// Reports requests of these projects, as an edge does.
+async fn report_requests(test: &Test, operator: &User, counts: &[(&str, u64)]) {
+    let name = format!("edge-{}", uuid::Uuid::new_v4().simple());
+    let edge = json!({"environment": "development", "name": name});
+    let key = test.ok(operator, "POST", "/edge-keys", edge).await["key"].clone();
+    test.app.hub.refresh().await.unwrap();
+    let sync = SyncApi { telemetry: test.app.db.clone(), hub: test.app.hub.clone() };
+    let requests = counts
+        .iter()
+        .map(|(project, count)| RequestCount { project: (*project).into(), count: *count });
+    let batch = ReportEventsRequest {
+        batch_id: uuid::Uuid::new_v4().to_string(),
+        requests: requests.collect(),
+        ..Default::default()
+    };
+    let mut request = tonic::Request::new(batch);
+    let bearer = format!("Bearer {}", key.as_str().unwrap()).parse().unwrap();
+    request.metadata_mut().insert("authorization", bearer);
+    sync.report_events(request).await.unwrap();
+}
+
+fn billing_details(country: &str, vat_id: &str) -> Value {
+    json!({"company": "Acme s.r.o.", "street": "Hlavna 1", "city": "Kosice",
+        "postal_code": "040 01", "country": country, "registration_id": "87654321",
+        "vat_id": vat_id, "email": "invoices@acme.example", "accept_terms": true})
+}
+
+/// A test with billing, and the month that is running.
+async fn with_billing(settings: billing::Settings) -> (Test, User, billing::Period) {
+    let (mut test, operator) = Test::new().await;
+    test.app.billing = Some(Arc::new(settings));
+    test.router = api::router(test.app.clone());
+    (test, operator, billing::Period::of(billing::today(&SystemClock)))
+}
+
+/// When the invoices of `month` are issued: the fifth day of the next one.
+fn after(month: billing::Period) -> Arc<At> {
+    let seconds = month.end().midnight().assume_utc().unix_timestamp() + 4 * 86_400;
+    Arc::new(At(seconds * 1000))
+}
+
+fn issuer(test: &Test, month: billing::Period) -> billing::Issuer {
+    let settings = test.app.billing.clone().unwrap();
+    billing::Issuer { db: test.app.db.clone(), settings, clock: after(month) }
+}
+
+async fn invoices_of(test: &Test, user: &User) -> Vec<Value> {
+    let billing = test.ok(user, "GET", "/billing", json!({})).await;
+    billing["invoices"].as_array().unwrap().clone()
+}
+
+/// A seller registered under §7a says so, and moves the tax to a business abroad.
+#[tokio::test]
+async fn invoices_say_how_the_tax_is_handled() {
+    let settings = billing::Settings {
+        vat: billing::Vat::Registered7a,
+        countries: vec!["SK".into(), "CZ".into()],
+        note: "Thank you.".into(),
+        ..billed()
+    };
+    let (test, operator, month) = with_billing(settings).await;
+    let buyers = [("abroad", "CZ", "CZ12345678"), ("home", "SK", "SK12"), ("person", "CZ", "")];
+    let mut users = vec![];
+    for (name, country, vat_id) in buyers {
+        let user = stranger(&test, &operator, name).await;
+        test.ok(&user, "PUT", "/billing/account", billing_details(country, vat_id)).await;
+        users.push(user);
+    }
+    let counts = [("abroad.web", 1_000_000), ("home.web", 1_000_000), ("person.web", 1_000_000)];
+    report_requests(&test, &operator, &counts).await;
+    issuer(&test, month).issue_due().await.unwrap();
+
+    for (user, reversed) in users.iter().zip([true, false, false]) {
+        let invoices = invoices_of(&test, user).await;
+        let notes: Vec<_> = invoices[0]["document"]["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|note| note.as_str().unwrap())
+            .collect();
+        assert!(notes[0].contains("section 7a"), "{notes:?}");
+        assert_eq!(notes.iter().any(|note| note.contains("Reverse charge")), reversed, "{notes:?}");
+        assert_eq!(notes.last(), Some(&"Thank you."), "{notes:?}");
+        assert_eq!(notes.len(), if reversed { 3 } else { 2 });
+    }
+}
+
+/// What was used before the organization accepted the terms is not billed.
+#[tokio::test]
+async fn only_the_days_since_the_terms_were_accepted_are_billed() {
+    let (test, operator, month) = with_billing(billed()).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    let late = stranger(&test, &operator, "late").await;
+    for user in [&acme, &late] {
+        test.ok(user, "PUT", "/billing/account", billing_details("SK", "")).await;
+    }
+    let day = |d: u8| billing::day(month.first_day().replace_day(d).unwrap());
+    // One report for each day, moved there before the next one arrives.
+    let counts = [("acme.web", 1_000_000), ("late.web", 1_000_000)];
+    report_requests(&test, &operator, &counts).await;
+    test.direct.run("update api_requests set day = '2000-01-01'").await.unwrap();
+    report_requests(&test, &operator, &[("acme.web", 2_000_000)]).await;
+    let moved = format!("update api_requests set day = '{}' where day <> '2000-01-01'", day(20));
+    test.direct.run(&moved).await.unwrap();
+    let moved = format!("update api_requests set day = '{}' where day = '2000-01-01'", day(10));
+    test.direct.run(&moved).await.unwrap();
+    for (name, accepted) in [("acme", day(15)), ("late", billing::day(month.end()))] {
+        let statement = format!(
+            "update billing_accounts set accepted_on = '{accepted}' where organization = '{name}'"
+        );
+        assert_eq!(test.direct.run(&statement).await.unwrap(), 1);
+    }
+    issuer(&test, month).issue_due().await.unwrap();
+
+    let invoices = invoices_of(&test, &acme).await;
+    assert_eq!(invoices.len(), 1);
+    assert_eq!(
+        (&invoices[0]["requests"], &invoices[0]["amount_cents"]),
+        (&json!(2_000_000), &json!(995))
+    );
+    assert_eq!(invoices[0]["document"]["billed_from"], day(15));
+    assert_eq!(invoices[0]["document"]["period_start"], day(1));
+    // Accepted only after the month: nothing of it.
+    assert_eq!(invoices_of(&test, &late).await, Vec::<Value>::new());
+}
+
+/// A smaller amount than the minimum is not invoiced, and not carried to later.
+#[tokio::test]
+async fn a_month_below_the_minimum_is_settled_without_an_invoice() {
+    let (mut test, operator, month) = with_billing(billed()).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    test.ok(&acme, "PUT", "/billing/account", billing_details("SK", "")).await;
+    // Twenty cents, and the minimum is one euro.
+    report_requests(&test, &operator, &[("acme.web", 50_000)]).await;
+    issuer(&test, month).issue_due().await.unwrap();
+    assert_eq!(invoices_of(&test, &acme).await, Vec::<Value>::new());
+
+    // Also a minimum that is lowered later does not bring it back.
+    let prices = billing::Prices { minimum_cents: 0, ..Default::default() };
+    test.app.billing = Some(Arc::new(billing::Settings { prices, ..billed() }));
+    test.direct.run("delete from month_prices").await.unwrap();
+    issuer(&test, month).issue_due().await.unwrap();
+    assert_eq!(test.direct.number("select count(*) from invoices").await, 0);
+}
+
+/// Prices that cannot be read are not replaced by others: the month waits.
+#[tokio::test]
+async fn unreadable_prices_hold_up_invoices_and_stops() {
+    let (test, operator, month) = with_billing(billed()).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    test.ok(&acme, "PUT", "/billing/account", billing_details("SK", "")).await;
+    report_requests(&test, &operator, &[("acme.web", 1_000_000)]).await;
+    test.app.db.plan_month_prices(&month.to_string(), "{}").await.unwrap();
+
+    let error = issuer(&test, month).issue_due().await.unwrap_err();
+    assert!(matches!(&error, Error::Internal(m) if m.contains(&month.to_string())), "{error:?}");
+    assert_eq!(test.direct.number("select count(*) from invoices").await, 0);
+    let enforcer = billing::Enforcer {
+        db: test.app.db.clone(),
+        settings: test.app.billing.clone(),
+        clock: Arc::new(SystemClock),
+    };
+    assert!(matches!(enforcer.enforce().await, Err(Error::Internal(_))));
+
+    // Once they are mended, the invoice is made.
+    let prices = json!(billing::Prices::default()).to_string();
+    test.app.db.plan_month_prices(&month.to_string(), &prices).await.unwrap();
+    issuer(&test, month).issue_due().await.unwrap();
+    assert_eq!(invoices_of(&test, &acme).await[0]["amount_cents"], 495);
+}
+
+/// Waits until a task in the background has done its work.
+async fn until(test: &Test, query: &str, wanted: i64) {
+    for _ in 0..1000 {
+        if test.direct.number(query).await == wanted {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{query} never gave {wanted}");
+}
+
+/// The issuer that runs all the time notes the present prices for the next month, also when
+/// others were planned, and issues what is due at once.
+#[tokio::test]
+async fn the_issuer_plans_the_next_month_when_it_starts() {
+    let (test, operator, month) = with_billing(billed()).await;
+    let acme = stranger(&test, &operator, "acme").await;
+    test.ok(&acme, "PUT", "/billing/account", billing_details("SK", "")).await;
+    report_requests(&test, &operator, &[("acme.web", 1_000_000)]).await;
+    // As the issuer sees it, `month` is over and the one after it is running.
+    let next = billing::Period::of(billing::Period::of(month.end()).end()).to_string();
+    let planned = billing::Prices { free: 1, ..Default::default() };
+    test.app.db.plan_month_prices(&next, &json!(planned).to_string()).await.unwrap();
+
+    let running = tokio::spawn(Arc::new(issuer(&test, month)).run());
+    until(&test, "select count(*) from invoices", 1).await;
+    running.abort();
+    let noted = test.app.db.month_prices(&next).await.unwrap().unwrap();
+    let noted: billing::Prices = serde_json::from_str(&noted).unwrap();
+    assert_eq!(noted, billing::Prices::default());
+}
+
+/// The enforcer stops by itself, and switching billing off lifts every stop.
+#[tokio::test]
+async fn without_billing_nobody_stays_stopped() {
+    let (test, operator, month) = with_billing(billed()).await;
+    let _acme = stranger(&test, &operator, "acme").await;
+    report_requests(&test, &operator, &[("acme.web", 10_001)]).await;
+    let first = month.first_day();
+    let moved = format!("update api_requests set day = '{}'", billing::day(first));
+    test.direct.run(&moved).await.unwrap();
+    let later = first.midnight().assume_utc().unix_timestamp() + 4 * 86_400;
+    let enforcer = |settings| billing::Enforcer {
+        db: test.app.db.clone(),
+        settings,
+        clock: Arc::new(At(later * 1000)),
+    };
+    let stops = "select count(*) from billing_stops";
+    let running = tokio::spawn(Arc::new(enforcer(test.app.billing.clone())).run());
+    until(&test, stops, 1).await;
+    running.abort();
+
+    let snapshots = "select count(*) from snapshots where project = 'acme.web'";
+    let before = test.direct.number(snapshots).await;
+    enforcer(None).enforce().await.unwrap();
+    assert_eq!(test.direct.number(stops).await, 0);
+    // The edges hear it.
+    assert!(test.direct.number(snapshots).await > before);
+}
+
+#[tokio::test]
+async fn a_file_that_nobody_serves_is_a_problem_of_the_connection() {
+    let (test, admin, _repository, _) = Test::with_repository().await;
+    // Nothing listens on this port, and no test can be given it.
+    let closed = "127.0.0.1:1";
+    let url = format!("http://{closed}/flags.json");
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url, "token": "t"})).await;
+    test.syncer().sync_due().await.unwrap();
+    assert_eq!(test.source(&admin).await["problem"], "connection");
+}
+
+/// The syncer that runs all the time reads what is due without being asked.
+#[tokio::test]
+async fn the_running_syncer_applies_a_file() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    repository.serves(200, json!({"flags": {"checkout": boolean(true, "on")}}));
+    test.ok(&admin, "PUT", SOURCE, json!({"url": url})).await;
+    let running = tokio::spawn(Arc::new(test.syncer()).run());
+    let applied = "select count(*) from git_sources where content_hash <> ''";
+    until(&test, applied, 1).await;
+    running.abort();
+    assert!(test.is_on(&admin, "checkout", "development").await);
+}
+
+/// Numbers are the same however the file writes them, and a rule that is too large for one
+/// organization stays out, as does a file whose references grow too large.
+#[tokio::test]
+async fn a_file_is_compared_by_value_and_bounded_in_size() {
+    struct Given(std::sync::Mutex<String>);
+    #[async_trait]
+    impl Files for Given {
+        async fn get(&self, _: &str, _: &str, _: &str) -> Result<Vec<u8>, Unread> {
+            Ok(self.0.lock().unwrap().clone().into_bytes())
+        }
+    }
+    let (mut test, operator) = Test::new().await;
+    let file = Arc::new(Given(Default::default()));
+    test.app.files = file.clone();
+    test.router = api::router(test.app.clone());
+    let acme = stranger(&test, &operator, "acme").await;
+    let base = "/projects/acme.web";
+    let ratio = json!({"key": "ratio", "type": "number", "variants": {"low": 1, "high": 2}});
+    test.ok(&acme, "POST", &format!("{base}/flags"), ratio).await;
+    let path = format!("{base}/git-sources/development");
+    let source = json!({"url": "https://example.com/flags.json"});
+    test.ok(&acme, "PUT", &path, source).await;
+    let sync = format!("{path}/sync");
+
+    let names: Vec<String> = (0..10_000).map(|i| format!("customer-{i:05}")).collect();
+    let mut huge = boolean(true, "off");
+    huge["targeting"] = json!({"if": [{"in": [{"var": "id"}, names]}, "on"]});
+    let ratio = json!({"state": "ENABLED", "variants": {"low": 1.0, "high": 2.0},
+        "defaultVariant": "high"});
+    *file.0.lock().unwrap() = json!({"flags": {"ratio": ratio, "huge": huge}}).to_string();
+    let shown = test.ok(&acme, "POST", &sync, json!({})).await;
+    assert_eq!(shown["problem"], "", "{shown}");
+    let problems = json!([{"flag": "huge", "code": "too_large"}]);
+    assert_eq!(shown["flag_problems"], problems, "{shown}");
+    let flag = test.ok(&acme, "GET", &format!("{base}/flags/ratio"), json!({})).await;
+    let config = &flag["environments"]["development"]["config"];
+    assert_eq!(config["fallthrough"]["variant"], "high", "{flag}");
+
+    // A small file that expands to more than a snapshot can hold changes nothing.
+    let names: Vec<String> = (0..600).map(|i| format!("customer-{i:05}")).collect();
+    let mut referring = boolean(true, "off");
+    referring["targeting"] = json!({"if": [{"$ref": "listed"}, "on"]});
+    let flags: serde_json::Map<String, Value> =
+        (0..150).map(|i| (format!("f{i}"), referring.clone())).collect();
+    let evaluators = json!({"listed": {"in": [{"var": "id"}, names]}});
+    *file.0.lock().unwrap() = json!({"$evaluators": evaluators, "flags": flags}).to_string();
+    let shown = test.ok(&acme, "POST", &sync, json!({})).await;
+    assert_eq!(shown["problem"], "too_large", "{shown}");
+    let all = test.ok(&acme, "GET", &format!("{base}/flags"), json!({})).await;
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+}
+
+/// Somebody who may change one environment but not make flags follows a file with the flags
+/// that exist.
+#[tokio::test]
+async fn a_file_creates_flags_only_for_an_author_who_may() {
+    let (test, admin, repository, url) = Test::with_repository().await;
+    let manage = json!({"permissions": ["project_manage"]});
+    test.ok(&admin, "PUT", "/custom-roles/keeper", manage).await;
+    let user = json!({"username": "kim", "password": PASSWORD});
+    let id = test.ok(&admin, "POST", "/users", user).await["id"].clone();
+    let keeper = json!({"user_id": id, "custom_role": "keeper", "project": "shop"});
+    test.ok(&admin, "POST", "/role-bindings", keeper).await;
+    let editor = json!({"user_id": id, "role": "editor", "project": "shop",
+        "environment": "development"});
+    test.ok(&admin, "POST", "/role-bindings", editor).await;
+    let kim = test.login("kim").await;
+
+    let file = json!({"flags": {"checkout": boolean(true, "on"), "new": boolean(true, "on")}});
+    repository.serves(200, &file);
+    test.ok(&kim, "PUT", SOURCE, json!({"url": url})).await;
+    test.syncer().sync_due().await.unwrap();
+    let shown = test.source(&admin).await;
+    let problems = json!([{"flag": "new", "code": "create_right"}]);
+    assert_eq!((&shown["problem"], &shown["flag_problems"]), (&json!(""), &problems), "{shown}");
+    assert!(test.is_on(&admin, "checkout", "development").await);
+    test.fails(&admin, "GET", "/projects/shop/flags/new", json!({}), "not_found").await;
+}
+
+/// Slow servers of one organization must not take all the places of a replica.
+#[tokio::test]
+async fn one_organization_reads_only_some_files_at_once() {
+    #[derive(Default)]
+    struct Counting(std::sync::Mutex<Vec<String>>);
+    #[async_trait]
+    impl Files for Counting {
+        async fn get(&self, _: &str, url: &str, _: &str) -> Result<Vec<u8>, Unread> {
+            self.0.lock().unwrap().push(url.to_owned());
+            Err(Unread::Timeout)
+        }
+    }
+    let (mut test, admin) = Test::new().await;
+    let files = Arc::new(Counting::default());
+    test.app.files = files.clone();
+    test.router = api::router(test.app.clone());
+    for project in ["shop", "blog"] {
+        let body = json!({"key": project, "name": project});
+        test.ok(&admin, "POST", "/projects", body).await;
+        for environment in ["development", "staging", "production"] {
+            // Production needs an approval, so that no file may change it.
+            if environment == "production" {
+                continue;
+            }
+            let path = format!("/projects/{project}/git-sources/{environment}");
+            let url = format!("https://example.com/{project}/{environment}.json");
+            test.ok(&admin, "PUT", &path, json!({"url": url})).await;
+        }
+    }
+    let docs = json!({"key": "docs", "name": "docs"});
+    test.ok(&admin, "POST", "/projects", docs).await;
+    let path = "/projects/docs/git-sources/development";
+    test.ok(&admin, "PUT", path, json!({"url": "https://example.com/docs.json"})).await;
+
+    let syncer =
+        Syncer { db: test.app.db.clone(), clock: test.app.clock.clone(), files: files.clone() };
+    syncer.sync_due().await.unwrap();
+    assert_eq!(files.0.lock().unwrap().len(), 4);
+    // The others are still due, and have their turn.
+    syncer.sync_due().await.unwrap();
+    let mut asked = files.0.lock().unwrap().clone();
+    asked.sort();
+    asked.dedup();
+    assert_eq!(asked.len(), 5);
+    let shown = test.ok(&admin, "GET", "/projects/docs/git-sources", json!({})).await;
+    assert_eq!(shown[0]["problem"], "timeout", "{shown}");
+}
