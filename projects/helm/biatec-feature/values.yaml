@@ -164,7 +164,7 @@ edge:
 
   # gRPC for flagd providers. The flagd protocol has no authentication and the
   # providers cannot send a key in every mode. Before you enable it, limit
-  # networkPolicy.flagdFrom to the applications that need it.
+  # edge.networkPolicy.flagdFrom to the applications that need it.
   flagd:
     enabled: false
     # true refuses calls without a server SDK key in the metadata.

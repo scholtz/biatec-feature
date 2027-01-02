@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Klucze edge",
   "environments.instance": "Instancja serwera edge",
   "environments.keyExample": "Klaster, który go używa",
-  "environments.keyHint": "Zapisz go jako Secret w Kubernetes i wskaż ten Secret w wartościach charta edge.",
+  "environments.keyHint": "Zapisz go jako Secret w Kubernetes i podaj jego nazwę w `edge.existingSecret`.",
   "environments.lastContact": "Ostatni kontakt",
   "environments.needsApproval": "Zmiany wymagają zatwierdzenia przez drugą osobę. Obowiązuje to, gdy w sekcji Organizacja włączono zatwierdzanie.",
   "environments.new": "Nowe środowisko",

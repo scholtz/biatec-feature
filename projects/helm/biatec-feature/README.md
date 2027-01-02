@@ -49,10 +49,10 @@ Create an edge key in the GUI under *Environments*. The key decides which enviro
 kubectl -n feature create secret generic biatec-feature-edge --from-literal=EDGE_KEY='bfe_…'
 
 helm upgrade biatec-feature oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature -n feature \
-  --reuse-values --set edge.enabled=true --set edge.existingSecret=biatec-feature-edge
+  --reset-then-reuse-values --set edge.enabled=true --set edge.existingSecret=biatec-feature-edge
 ```
 
-Applications use `http://biatec-feature-edge.feature`.
+Applications use `http://biatec-feature-edge.feature`. `--reset-then-reuse-values` needs Helm 3.14 or later; with an older one, give all your values again with `-f`.
 
 **In a release of its own**, for each further environment, namespace or cluster:
 
@@ -99,8 +99,6 @@ edge:
 helm upgrade biatec-feature-edge oci://ghcr.io/scholtz/biatec-feature/charts/biatec-feature -n production -f edge.yaml
 ```
 
-If the name of your release does not contain `biatec-feature`, its resources were named `<release>-biatec-feature-edge`: set that as `edge.fullnameOverride`.
-
 ## Control plane values
 
 | Value | Default | Meaning |
@@ -121,7 +119,6 @@ If the name of your release does not contain `biatec-feature`, its resources wer
 | `controlPlane.cookieSecure` | `true` | Set to `false` only when the GUI is used without TLS |
 | `networkPolicy.syncFrom` | every source | Who may reach the gRPC port |
 | `serviceMonitor.enabled` | `false` | PodMonitor for the Prometheus operator |
-
 | `controlPlane.enabled` | `true` | `false` for a release that is only an edge |
 
 ## Edge values

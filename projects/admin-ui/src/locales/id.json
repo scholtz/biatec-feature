@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Kunci edge",
   "environments.instance": "Instans edge",
   "environments.keyExample": "Klaster yang menggunakannya",
-  "environments.keyHint": "Simpan sebagai Secret Kubernetes dan rujuk di values chart edge.",
+  "environments.keyHint": "Simpan sebagai Secret Kubernetes dan sebutkan nama Secret itu di `edge.existingSecret`.",
   "environments.lastContact": "Kontak terakhir",
   "environments.needsApproval": "Perubahan memerlukan persetujuan orang kedua. Ini berlaku selama persetujuan diaktifkan di Organisasi.",
   "environments.new": "Lingkungan baru",

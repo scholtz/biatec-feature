@@ -220,7 +220,7 @@
   "environments.edgeKeys": "エッジキー",
   "environments.instance": "エッジインスタンス",
   "environments.keyExample": "使用するクラスター",
-  "environments.keyHint": "Kubernetesのシークレットとして保存し、エッジ用チャートのvaluesから参照してください。",
+  "environments.keyHint": "Kubernetesのシークレットとして保存し、`edge.existingSecret`にそのシークレット名を指定してください。",
   "environments.lastContact": "最終通信",
   "environments.needsApproval": "変更には別の担当者の承認が必要です。これは、組織で承認が有効な場合に適用されます。",
   "environments.new": "新しい環境",

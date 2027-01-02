@@ -6,15 +6,18 @@
 {{- end -}}
 {{- end -}}
 
-{{/* Resources of the edge. Alone in a release it has the name of the release, as the chart
-     biatec-feature-edge named it; next to a control plane it ends in -edge. */}}
+{{/* Resources of the edge. Next to a control plane the name ends in -edge. Alone in a release it
+     is what the chart biatec-feature-edge made of the release name, so that its installations
+     keep their names. */}}
 {{- define "edgeName" -}}
 {{- if .Values.edge.fullnameOverride -}}
 {{- .Values.edge.fullnameOverride -}}
 {{- else if .Values.controlPlane.enabled -}}
 {{- printf "%s-edge" (include "name" .) -}}
+{{- else if contains "biatec-feature-edge" .Release.Name -}}
+{{- .Release.Name | trunc 45 | trimSuffix "-" -}}
 {{- else -}}
-{{- include "name" . -}}
+{{- printf "%s-biatec-feature-edge" .Release.Name | trunc 45 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 

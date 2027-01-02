@@ -101,8 +101,10 @@ for chart in $charts; do
     continue
   fi
   known=$(jq -c '.properties | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
-  yq "pick($known)" "$source" > "$settings/$chart.yaml"
-  ignored=$(known=$known yq 'keys - (strenv(known) | from_json) | join(", ")' "$source")
+  # The settings of the edge are one level deeper, and are refused there just as well.
+  edge=$(jq -c '.properties.edge.properties // {} | keys' "projects/helm/$(chart_of "$chart")/values.schema.json")
+  yq "pick($known) | with(select(has(\"edge\")); .edge |= pick($edge))" "$source" > "$settings/$chart.yaml"
+  ignored=$(known=$known edge=$edge yq '[(keys - (strenv(known) | from_json))[], ((.edge // {} | keys) - (strenv(edge) | from_json) | .[] | "edge." + .)] | join(", ")' "$source")
   [ -z "$ignored" ] || echo "::warning::This version of $chart does not know these settings, so they are left out: $ignored"
 done
 

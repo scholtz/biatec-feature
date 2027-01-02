@@ -596,7 +596,7 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Open the flagd port. Limit networkPolicy.flagdFrom first",
+              "description": "Open the flagd port. Limit edge.networkPolicy.flagdFrom first",
               "default": false
             },
             "requireKey": {

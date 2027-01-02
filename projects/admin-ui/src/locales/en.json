@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Edge keys",
   "environments.instance": "Edge instance",
   "environments.keyExample": "Cluster that uses it",
-  "environments.keyHint": "Store it as a Kubernetes secret and refer to it in the values of the edge chart.",
+  "environments.keyHint": "Store it as a Kubernetes secret and name that secret in `edge.existingSecret`.",
   "environments.lastContact": "Last contact",
   "environments.needsApproval": "Changes need the approval of a second person. This applies while approval is switched on under Organization.",
   "environments.new": "New environment",

@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Edge anahtarları",
   "environments.instance": "Edge sunucusu",
   "environments.keyExample": "Anahtarı kullanan küme",
-  "environments.keyHint": "Kubernetes secret'ı olarak saklayın ve edge chart'ının değerlerinde bu secret'a başvurun.",
+  "environments.keyHint": "Kubernetes secret'ı olarak saklayın ve adını `edge.existingSecret` değerinde belirtin.",
   "environments.lastContact": "Son iletişim",
   "environments.needsApproval": "Değişiklikler ikinci bir kişinin onayını gerektirir. Bu, Kuruluş altında onay açık olduğu sürece geçerlidir.",
   "environments.new": "Yeni ortam",

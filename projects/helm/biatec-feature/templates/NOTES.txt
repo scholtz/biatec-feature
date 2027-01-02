@@ -7,7 +7,7 @@ Edges in this cluster connect to http://{{ include "name" . }}-control-plane.{{ 
 {{- if not .Values.edge.enabled }}
 
 Applications talk to an edge. Create an edge key under Environments, store it in a
-secret under the key EDGE_KEY, and upgrade this release with
+secret under the key EDGE_KEY, and upgrade this release with your values and
   --set edge.enabled=true --set edge.existingSecret=<secret>
 An edge serves one environment. For each further one, install this chart again with
   --set controlPlane.enabled=false --set edge.enabled=true

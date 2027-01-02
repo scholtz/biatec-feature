@@ -10,10 +10,15 @@ done
 # their StatefulSet stays as it was.
 edge=$(helm template biatec-feature-edge projects/helm/biatec-feature \
   -f deploy/environments/staging/biatec-feature-edge.yaml)
-for line in 'name: biatec-feature-edge' 'serviceName: biatec-feature-edge-peers' \
-  'app.kubernetes.io/name: biatec-feature-edge'; do
-  grep -q "$line\$" <<< "$edge" || { echo "The edge no longer has: $line" >&2; exit 1; }
+for line in '^  name: biatec-feature-edge$' '^  serviceName: biatec-feature-edge-peers$' \
+  '^  selector: { matchLabels: .*"app.kubernetes.io/name":"biatec-feature-edge"'; do
+  grep -q "$line" <<< "$edge" || { echo "The edge no longer has: $line" >&2; exit 1; }
 done
+if helm template test projects/helm/biatec-feature -f deploy/environments/staging/biatec-feature-edge.yaml \
+  --set edge.ingress.hots=x > /dev/null 2>&1; then
+  echo "biatec-feature accepts an unknown value of the edge" >&2
+  exit 1
+fi
 # Both in one release, with the edge connected to the control plane by itself.
 helm template test projects/helm/biatec-feature --set existingSecret=a,edge.enabled=true,edge.existingSecret=b |
   grep -q 'value: "http://test-biatec-feature-control-plane:9090"'
