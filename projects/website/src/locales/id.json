@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "Fungsi eksperimental untuk melaporkan peristiwa, tanpa analisis",
   "openfeature.experiments.biatec": "Penempatan pengguna, metrik, dan uji sekuensial",
   "openfeature.table": "Status implementasi",
-  "openfeature.tableText": "Dibandingkan dengan spesifikasi OpenFeature 0.9.0 dan OFREP 0.4.0 pada Desember 2026. Kolom terakhir menautkan ke pengujian atau kode, sehingga Anda dapat memeriksa setiap baris. “Di SDK” berarti SDK OpenFeature di aplikasi Anda yang melakukannya, dengan server apa pun.",
+  "openfeature.tableText": "Dibandingkan dengan spesifikasi OpenFeature 0.9.0 dan OFREP 0.4.0 pada Januari 2027. Kolom terakhir menautkan ke pengujian atau kode, sehingga Anda dapat memeriksa setiap baris. “Di SDK” berarti SDK OpenFeature di aplikasi Anda yang melakukannya, dengan server apa pun.",
   "openfeature.part": "Bagian standar",
   "openfeature.inBiatec": "Di Biatec Feature",
   "openfeature.providers": "Provider yang diuji",

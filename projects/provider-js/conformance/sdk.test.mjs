@@ -25,6 +25,7 @@ afterEach(async () => {
   OpenFeature.clearHooks();
   OpenFeature.clearHandlers();
   OpenFeature.setContext({});
+  OpenFeature.setLogger(new sdk.DefaultLogger());
 });
 
 test('1.1.2.3: the provider that is replaced is shut down', async () => {
@@ -48,7 +49,7 @@ test('gap 1.3.4: the SDK does not check the type that a provider returns', async
 test('1.4.10 and 1.4.11: a failing evaluation gives the default value and no log', async () => {
   const logs = [];
   const note = (...parts) => logs.push(parts);
-  OpenFeature.setLogger({ error: note, warn: note, info() {}, debug() {} });
+  OpenFeature.setLogger({ error: note, warn: note, info: note, debug: note });
   await OpenFeature.setProviderAndWait(provider({ resolveBooleanEvaluation: async () => { throw new GeneralError('boom'); } }));
   const details = await OpenFeature.getClient().getBooleanDetails('key', false);
   assert.deepEqual([details.value, details.reason, details.errorCode, details.errorMessage], [false, 'ERROR', 'GENERAL', 'boom']);

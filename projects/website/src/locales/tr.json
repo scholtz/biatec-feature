@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "Olayları bildirmek için deneysel bir işlev, analiz yok",
   "openfeature.experiments.biatec": "Gruplara atama, metrikler ve sıralı test",
   "openfeature.table": "Destek durumu",
-  "openfeature.tableText": "Aralık 2026'da OpenFeature belirtimi 0.9.0 ve OFREP 0.4.0 ile karşılaştırılmıştır. Son sütun ilgili teste veya koda bağlantı verir, böylece her satırı denetleyebilirsiniz. “SDK'da” ifadesi, bunu uygulamanızdaki OpenFeature SDK'sının, sunucu ne olursa olsun, yaptığı anlamına gelir.",
+  "openfeature.tableText": "Ocak 2027'de OpenFeature belirtimi 0.9.0 ve OFREP 0.4.0 ile karşılaştırılmıştır. Son sütun ilgili teste veya koda bağlantı verir, böylece her satırı denetleyebilirsiniz. “SDK'da” ifadesi, bunu uygulamanızdaki OpenFeature SDK'sının, sunucu ne olursa olsun, yaptığı anlamına gelir.",
   "openfeature.part": "Standardın bölümü",
   "openfeature.inBiatec": "Biatec Feature'da",
   "openfeature.providers": "Test edilen sağlayıcılar",

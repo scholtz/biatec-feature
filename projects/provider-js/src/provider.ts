@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
 import { FeatureEvents } from '@biatec/feature-events';
 import {
   type EvaluationContext,
@@ -88,14 +89,14 @@ function read(value: object, name: string): unknown {
 }
 
 function holdsDate(value: unknown, seen: Set<object>): boolean {
-  if (value instanceof Date) return true;
+  if (types.isDate(value)) return true;
   if (!isPlain(value) || seen.has(value)) return false;
   seen.add(value);
   return Object.keys(value).some((name) => holdsDate(read(value, name), seen));
 }
 
 function copyWithText(value: unknown, copies: Map<object, unknown>): unknown {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (types.isDate(value)) return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (!isPlain(value)) return value;
   if (copies.has(value)) return copies.get(value);
   // Noted before it is filled, so that an object that contains itself refers to its copy.

@@ -311,7 +311,8 @@ When('Some flag was evaluated', async function () {
   if (Client) this.client.setContext(Client);
   if (before) this.client.addHooks({ before: () => before });
   const run = () => this.client.getBooleanValue('boolean-flag', false, Invocation ?? {});
-  await (Transaction ? OpenFeature.setTransactionContext(Transaction, run) : run());
+  // `setTransactionContext` returns nothing, so the evaluation is handed out of it.
+  await (Transaction ? new Promise((resolve, reject) => OpenFeature.setTransactionContext(Transaction, () => run().then(resolve, reject))) : run());
 });
 Then('The merged context contains an entry with key {string} and value {string}', function (key, value) {
   assert.equal(this.provider.seen?.[key], value);

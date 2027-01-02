@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "Experimentálna funkcia na hlásenie udalostí, bez analýzy",
   "openfeature.experiments.biatec": "Priraďovanie, metriky a sekvenčný test",
   "openfeature.table": "Stav implementácie",
-  "openfeature.tableText": "Porovnané so špecifikáciou OpenFeature 0.9.0 a OFREP 0.4.0 v decembri 2026. Posledný stĺpec odkazuje na test alebo kód, takže si môžete overiť každý riadok. „V SDK“ znamená, že to s ktorýmkoľvek serverom robí OpenFeature SDK vo vašej aplikácii.",
+  "openfeature.tableText": "Porovnané so špecifikáciou OpenFeature 0.9.0 a OFREP 0.4.0 v januári 2027. Posledný stĺpec odkazuje na test alebo kód, takže si môžete overiť každý riadok. „V SDK“ znamená, že to s ktorýmkoľvek serverom robí OpenFeature SDK vo vašej aplikácii.",
   "openfeature.part": "Časť štandardu",
   "openfeature.inBiatec": "V Biatec Feature",
   "openfeature.providers": "Testované providery",

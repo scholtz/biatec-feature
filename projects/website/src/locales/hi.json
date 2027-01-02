@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "इवेंट रिपोर्ट करने के लिए एक प्रायोगिक फ़ंक्शन, विश्लेषण के बिना",
   "openfeature.experiments.biatec": "असाइनमेंट, मेट्रिक और सीक्वेंशियल टेस्ट",
   "openfeature.table": "इम्प्लीमेंटेशन की स्थिति",
-  "openfeature.tableText": "दिसंबर 2026 में OpenFeature स्पेसिफ़िकेशन 0.9.0 और OFREP 0.4.0 से तुलना की गई। आखिरी कॉलम में टेस्ट या कोड का लिंक है, ताकि आप हर लाइन जाँच सकें। “SDK में” का मतलब है कि यह काम आपके ऐप्लिकेशन का OpenFeature SDK करता है, सर्वर कोई भी हो।",
+  "openfeature.tableText": "जनवरी 2027 में OpenFeature स्पेसिफ़िकेशन 0.9.0 और OFREP 0.4.0 से तुलना की गई। आखिरी कॉलम में टेस्ट या कोड का लिंक है, ताकि आप हर लाइन जाँच सकें। “SDK में” का मतलब है कि यह काम आपके ऐप्लिकेशन का OpenFeature SDK करता है, सर्वर कोई भी हो।",
   "openfeature.part": "स्टैंडर्ड का हिस्सा",
   "openfeature.inBiatec": "Biatec Feature में",
   "openfeature.providers": "टेस्ट किए गए प्रोवाइडर",

@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "イベントを報告する試験的な関数。分析機能はなし",
   "openfeature.experiments.biatec": "割り当て、指標、逐次検定",
   "openfeature.table": "実装状況",
-  "openfeature.tableText": "2026年12月時点のOpenFeature仕様0.9.0およびOFREP 0.4.0との比較です。最後の列はテストまたはコードへのリンクで、すべての行を確認できます。「SDKで対応」は、サーバーの種類にかかわらず、アプリケーション内のOpenFeature SDKがその処理を行うことを意味します。",
+  "openfeature.tableText": "2027年1月時点のOpenFeature仕様0.9.0およびOFREP 0.4.0との比較です。最後の列はテストまたはコードへのリンクで、すべての行を確認できます。「SDKで対応」は、サーバーの種類にかかわらず、アプリケーション内のOpenFeature SDKがその処理を行うことを意味します。",
   "openfeature.part": "標準の項目",
   "openfeature.inBiatec": "Biatec Featureでの対応",
   "openfeature.providers": "テスト済みのプロバイダー",

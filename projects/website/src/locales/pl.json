@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "Eksperymentalna funkcja do zgłaszania zdarzeń, bez analizy",
   "openfeature.experiments.biatec": "Przydział do grup, metryki i test sekwencyjny",
   "openfeature.table": "Stan implementacji",
-  "openfeature.tableText": "Porównanie ze specyfikacją OpenFeature 0.9.0 i OFREP 0.4.0, stan na grudzień 2026 r. Ostatnia kolumna prowadzi do testu lub kodu, więc możesz sprawdzić każdy wiersz. „W SDK” oznacza, że robi to SDK OpenFeature w Twojej aplikacji, niezależnie od serwera.",
+  "openfeature.tableText": "Porównanie ze specyfikacją OpenFeature 0.9.0 i OFREP 0.4.0, stan na styczeń 2027 r. Ostatnia kolumna prowadzi do testu lub kodu, więc możesz sprawdzić każdy wiersz. „W SDK” oznacza, że robi to SDK OpenFeature w Twojej aplikacji, niezależnie od serwera.",
   "openfeature.part": "Część standardu",
   "openfeature.inBiatec": "W Biatec Feature",
   "openfeature.providers": "Przetestowane providery",

@@ -163,7 +163,7 @@
   "openfeature.experiments.standard": "دالة تجريبية للإبلاغ عن الأحداث، دون تحليل",
   "openfeature.experiments.biatec": "توزيع المستخدمين ومقاييس واختبار تسلسلي",
   "openfeature.table": "حالة التنفيذ",
-  "openfeature.tableText": "مقارنة بمواصفة OpenFeature 0.9.0 وبروتوكول OFREP 0.4.0 في ديسمبر 2026. يرتبط العمود الأخير بالاختبار أو بالشيفرة، فيمكنك التحقق من كل سطر. تعني عبارة «في SDK» أن OpenFeature SDK في تطبيقك يتولى ذلك، مع أي خادم.",
+  "openfeature.tableText": "مقارنة بمواصفة OpenFeature 0.9.0 وبروتوكول OFREP 0.4.0 في يناير 2027. يرتبط العمود الأخير بالاختبار أو بالشيفرة، فيمكنك التحقق من كل سطر. تعني عبارة «في SDK» أن OpenFeature SDK في تطبيقك يتولى ذلك، مع أي خادم.",
   "openfeature.part": "الجزء من المعيار",
   "openfeature.inBiatec": "في Biatec Feature",
   "openfeature.providers": "المزوّدات المختبَرة",
