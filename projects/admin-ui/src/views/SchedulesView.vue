@@ -68,11 +68,14 @@ const mayResume = (group: Group) => {
   const { approved, person } = group.steps[0];
   return !approved || (person !== state.me?.id && may('approver', group));
 };
+// One action at a time: turning back pauses first, and nothing else may come in between.
 async function act(group: Group, method: string, action: string, done: string) {
+  busy.value = true;
   // The last step: the earlier ones may have run since the list was loaded.
   const { id } = group.steps[group.steps.length - 1];
   await attempt(() => request(method, `/projects/${props.project}/schedules/${id}${action}`), done);
   await attempt(load);
+  busy.value = false;
 }
 const pause = (group: Group) => act(group, 'POST', '/pause', t('schedules.pausedNotice'));
 const resume = (group: Group) => act(group, 'POST', '/resume', t('schedules.resumedNotice'));
@@ -112,10 +115,10 @@ async function cancel(group: Group) {
           <td>{{ g.steps[0].author }}</td>
           <td>
             <div v-if="may('editor', g)" class="row">
-              <button v-if="g.paused && mayResume(g)" @click="resume(g)">{{ t('schedules.resume') }}</button>
-              <button v-if="!g.paused" @click="pause(g)">{{ t('schedules.pause') }}</button>
+              <button v-if="g.paused && mayResume(g)" :disabled="busy" @click="resume(g)">{{ t('schedules.resume') }}</button>
+              <button v-if="!g.paused" :disabled="busy" @click="pause(g)">{{ t('schedules.pause') }}</button>
               <button v-if="g.share" :disabled="busy" @click="rollback(g)">{{ t('schedules.rollback') }}</button>
-              <button @click="cancel(g)">{{ t('schedules.cancel') }}</button>
+              <button :disabled="busy" @click="cancel(g)">{{ t('schedules.cancel') }}</button>
             </div>
           </td>
         </tr>

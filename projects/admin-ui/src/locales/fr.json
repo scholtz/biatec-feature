@@ -482,7 +482,7 @@
   "schedules.cancel": "Annuler",
   "schedules.cancelled": "Annulé",
   "schedules.rollbackProposed": "Le déploiement est arrêté et le retour en arrière attend une approbation",
-  "schedules.rollbackFailed": "Le déploiement est en pause, mais n’a pas été annulé : {reason}",
+  "schedules.rollbackFailed": "Le déploiement est en pause, mais le retour en arrière n’a pas été effectué : {reason}",
   "schedules.rolledBack": "Revenu en arrière",
   "schedules.rollback": "Revenir en arrière",
   "schedules.confirmRollback": "Annuler les effets de « {title} » ? Les étapes restantes s’arrêtent définitivement. Tout le monde reçoit ensuite l’ancienne variante, après approbation là où elle est requise. Les règles de ciblage restent inchangées.",

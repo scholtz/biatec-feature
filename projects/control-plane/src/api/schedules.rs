@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{Body, created};
 use crate::App;
-use crate::auth::{OPERATOR, Principal, Role};
+use crate::auth::{Principal, Role};
 use crate::change::{
     Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, share_of,
 };
@@ -220,19 +220,15 @@ pub async fn rollback(
     Path((project, id)): Path<(String, Uuid)>,
 ) -> Result<Json<serde_json::Value>> {
     principal.require_view(&project)?;
+    // Proposing needs a person. Without one, and where approval is needed, nothing is paused.
+    if principal.person.is_none() {
+        refuse_proposal(&app, &principal, &project, id).await?;
+    }
     let mut tx = app.db.begin().await?;
     let (series, title) = managed(&mut *tx, &principal, &project, id, false).await?;
     let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
-    // Where turning back is refused, nothing is paused either. Proposing needs a person.
-    let change = back(&mut *tx, &project, series).await?;
-    let environment = change.as_ref().and_then(super::flags::scope);
-    if let Some(environment) = environment.filter(|_| principal.person.is_none()) {
-        let organization = tx.owner_of(&project).await?.unwrap_or_else(|| OPERATOR.into());
-        let environments = app.db.environments(&organization).await?;
-        if environments.iter().any(|e| e.environment.key == environment && e.needs_approval) {
-            return Err(Error::Forbidden(Message::PersonUnknown));
-        }
-    }
+    // Where turning back is refused, nothing is paused either.
+    back(&mut *tx, &project, series).await?;
     if tx.set_paused(&project, id, Some(series), true).await? > 0 {
         let entry = AuditEntry {
             actor: &principal.name,
@@ -255,13 +251,35 @@ pub async fn rollback(
         Err(error) => {
             // Somebody else may have turned it back or cancelled it meanwhile: then it is not
             // paused, and saying so would be wrong.
-            if !holds(&app, &project, series).await? {
+            // When even that cannot be read, it was paused a moment ago.
+            let held = holds(&app, &project, series).await;
+            if !held.inspect_err(|fault| warn!(%project, ?fault, "cannot look")).unwrap_or(true) {
                 return Err(error);
             }
             warn!(%project, ?error, "the rollout is paused, and could not be turned back");
             json!({ "mode": "paused", "reason": error.message().localized() })
         }
     }))
+}
+
+/// Refuses where turning back would have to be proposed, found out as by doing it: only what
+/// applications observe needs approval.
+async fn refuse_proposal(app: &App, principal: &Principal, project: &str, id: Uuid) -> Result<()> {
+    let mut trial = app.db.begin().await?;
+    let (series, _) = managed(&mut *trial, principal, project, id, false).await?;
+    let series = series.ok_or(Error::Conflict(Message::ScheduleNotRollout))?;
+    let outcome = match back(&mut *trial, project, series).await? {
+        Some(change) => {
+            execute(&mut *trial, &principal.name, project, vec![change], Approval::Missing).await
+        }
+        None => Ok(()),
+    };
+    trial.rollback().await?;
+    match outcome {
+        Err(Error::ApprovalRequired) => Err(Error::Forbidden(Message::PersonUnknown)),
+        // Anything else is found again, and answered, when it is done.
+        _ => Ok(()),
+    }
 }
 
 /// Whether the rollout still has paused steps.
