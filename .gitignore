@@ -10,5 +10,7 @@ lcov.info
 coverage.out
 projects/events-js/tmp/
 projects/provider-js/tmp/
+projects/provider-web/tmp/
+projects/provider-web/LICENSE
 projects/importer/tmp/
 acceptance.out

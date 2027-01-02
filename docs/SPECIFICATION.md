@@ -305,6 +305,15 @@ A change can wait for its time. A rollout raises the share of a variant in steps
 
 The source of the flags, the place of the copy and the collector of events are injected (`FlagSource`, `CopyStore`), and the unit tests use neither network nor disk. The comparison checks `outageStart`, `reasonSplit` and `tracking`, and the end-to-end test `provider.test.mjs`, run the real thing.
 
+### 4.15 Provider for browsers
+
+`projects/provider-web`, the package `@biatec/feature-provider-web`, is an OpenFeature provider for `@openfeature/web-sdk` (static context). It fetches all values of the context over OFREP with a client key, and again after a change of the context or an event of `/ofrep/v1/stream` (4.7), with `If-None-Match`. The change stream is read with `fetch`, so that `429` and `Retry-After` are honoured, which `EventSource` would hide. It is not published to npm yet.
+
+- **Cache.** The values of the last five targeting keys are kept in `localStorage` or a store of the application, for 30 days from the last confirmation by the edge. A page starts from them without the edge: reason `CACHED`, status `STALE`. A refused key (`401`, `403`) is `FATAL` and removes them.
+- **Context changes.** The provider is `RECONCILING` while it fetches. Of several changes only the last is applied. Without the edge, values of the same targeting key stay as `STALE`; for another targeting key only its own values from the cache are used, and without them the change fails.
+- **Lifecycle events.** The provider emits them itself (OpenFeature 2.8), those of a context change after `onContextChange` has returned, so that handlers find the new status. `@openfeature/web-sdk` 1.10.0 emits them too, so handlers of `READY`, `ERROR`, `RECONCILING` and `CONTEXT_CHANGED` run twice; the option `lifecycleEvents: false` leaves them to the SDK.
+- **Exposure and tracking.** Bulk evaluation is no exposure (4.6), so the provider contains `@biatec/feature-events` (bundled into the package): it reports the exposure when a flag with a running experiment is evaluated, and `client.track()` reaches `POST /v1/events`. Nothing is counted twice.
+
 ### 4.13 Messages by e-mail
 
 The control plane sends messages by e-mail, for now invitations: an administrator enters the address of the invitee and the language, and the message with the link is sent. Providers are behind one interface (`Mailer`): **SMTP** (also with STARTTLS or TLS) and **SendGrid**; with none, nothing is sent and the invitation link is shown as before. The address is used for sending only and is not stored.

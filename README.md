@@ -87,6 +87,7 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/website](projects/website) | feature.biatec.io (Vue 3) |
 | [projects/events-js](projects/events-js) | Optional: experiment data from JavaScript |
 | [projects/provider-js](projects/provider-js) | OpenFeature provider for Node.js that keeps a copy of the flags on disk |
+| [projects/provider-web](projects/provider-web) | OpenFeature provider for browsers that keeps the values in the browser |
 | [projects/importer](projects/importer) | Imports exports of Unleash, LaunchDarkly and Flagsmith |
 | [projects/helm](projects/helm) | Helm charts |
 | [projects/e2e](projects/e2e) | Tests of the whole system |
@@ -116,6 +117,7 @@ DATABASE_URL=postgres://… MYSQL_URL=mysql://… MSSQL_URL=mssql://… bash scr
 docker compose build
 (cd projects/events-js && npm ci)
 (cd projects/provider-js && npm ci)
+(cd projects/provider-web && npm ci)
 (cd projects/importer && npm ci)
 cd projects/e2e && npm ci
 npm run up            # starts everything, with Active Directory and OpenID Connect
