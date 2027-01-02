@@ -324,18 +324,35 @@ test('a source that cannot start does not leave anything running', async () => {
   assert.equal((await provider.resolveStringEvaluation('text', 'code', {}, console)).reason, 'ERROR');
 });
 
-test('a date in the context is compared as its ISO 8601 text, as the edge does', async () => {
+/** The rule of the condition "at is after a moment", as `projects/control-plane/src/compile.rs` writes it. */
+function after(attribute, moment) {
+  const text = { cat: [{ var: attribute }, ''] };
+  const full = { cat: [{ var: attribute }, 'T00:00:00'] };
+  const parts = [[0, 4], [5, 2], [8, 2], [11, 2], [14, 2], [17, 2]];
+  const is = (at, c) => ({ '==': [{ substr: [text, at, 1] }, c] });
+  const part = (at, length, allowed) => ({ in: [{ substr: [full, at, length] }, allowed] });
+  const two = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i).padStart(2, '0')).join('');
+  const digit = (at) => part(at, 1, '0123456789');
+  return { and: [
+    is(4, '-'), is(7, '-'),
+    { or: [is(10, ''), { and: [is(16, ':'), { or: [{ ends_with: [text, 'Z'] }, { ends_with: [text, '+00:00'] }] }] }] },
+    { and: [digit(0), digit(1), digit(2), digit(3), part(5, 2, two(1, 12)), part(8, 2, two(1, 31)), part(11, 2, two(0, 23)),
+      part(14, 1, '012345'), digit(15), part(17, 1, '0123456'), digit(18)] },
+    { '>=': [{ cat: parts.map(([start, length]) => ({ substr: [full, start, length] })) }, moment] },
+  ] };
+}
+
+test('a Date in the context meets a date condition, as its text does over OFREP', async () => {
   const source = new FakeSource();
-  const provider = new BiatecFeatureProvider({ address: 'edge:8013', key: 'k' }, { source });
+  const provider = make(source);
   const { client, ready } = await start(provider);
-  source.snapshot(JSON.stringify({ flags: { dated: {
-    state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off',
-    targeting: { if: [{ or: [{ starts_with: [{ var: 'at' }, '2027-01-02T'] }, { starts_with: [{ var: 'order.dates.0' }, '2027-01-02T'] }] }, 'on', null] },
-  } } }));
+  const flag = (targeting) => ({ state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off', targeting: { if: [targeting, 'on', null] } });
+  source.snapshot(JSON.stringify({ flags: { top: flag(after('at', 20270102000000)), nested: flag(after('order.dates.0', 20270102000000)) } }));
   await ready;
   const date = new Date('2027-01-02T10:00:00Z');
-  assert.equal(await client.getBooleanValue('dated', false, { at: date }), true);
-  assert.equal(await client.getBooleanValue('dated', false, { order: { dates: [date] } }), true);
-  assert.equal(await client.getBooleanValue('dated', false, { at: new Date('nonsense') }), false);
+  assert.equal(await client.getBooleanValue('top', false, { at: date }), true);
+  assert.equal(await client.getBooleanValue('top', false, { at: new Date('2027-01-01T10:00:00Z') }), false);
+  assert.equal(await client.getBooleanValue('nested', false, { order: { dates: [date] } }), true);
+  assert.equal(await client.getBooleanValue('top', false, { at: new Date('nonsense') }), false);
   await OpenFeature.close();
 });

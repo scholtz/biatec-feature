@@ -16,6 +16,8 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 
 **Biatec Feature** is the first release that has the behaviour. `—` means that no release of Biatec Feature implements it, because the SDK does or nobody does. `unreleased` is on the main branch and not in a release.
 
+**Status:** *Does not apply* means that the condition of the requirement is not met, or that it is an optional feature (MAY) that is not used.
+
 **Checked by:** *Gherkin* is a scenario of Appendix B or of the provider suite; *test* is [sdk.test.mjs](../projects/provider-js/conformance/sdk.test.mjs); *tests of the provider* are in [projects/provider-js/test](../projects/provider-js/test); *code* was read and has no test of its own here.
 
 ## Summary
@@ -23,12 +25,31 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 | Section | Full | Partial | Not implemented | Does not apply | Condition that applies |
 |---|---|---|---|---|---|
 | 1. Flag evaluation API | 34 | 3 | 3 | 10 | 4 |
-| 2. Providers | 21 | 1 | 4 | 3 | 3 |
+| 2. Providers | 21 | 1 | 2 | 5 | 3 |
 | 3. Evaluation context | 10 | 0 | 0 | 10 | 3 |
 | 4. Hooks | 26 | 2 | 0 | 4 | 3 |
 | 5. Events | 15 | 1 | 0 | 4 | 0 |
 | 6. Tracking | 4 | 1 | 0 | 2 | 1 |
-| **All 172** | **110** | **8** | **7** | **33** | **14** |
+| **All 172** | **110** | **8** | **5** | **35** | **14** |
+
+| Answered by | Full | Partial | Not implemented | Does not apply | Condition that applies |
+|---|---|---|---|---|---|
+| Provider | 21 | 1 | 2 | 6 | 3 |
+| SDK + Provider | 6 | 3 | 0 | 0 | 0 |
+| SDK | 83 | 4 | 3 | 3 | 11 |
+| Nobody (static context or JavaScript) | 0 | 0 | 0 | 26 | 0 |
+
+### What Biatec Feature itself does not meet
+
+Most lines above are duties of the SDK. These are the gaps of the parts of Biatec Feature:
+
+| Number or appendix | Gap |
+|---|---|
+| 2.8.1, 2.8.2, 2.8.3, Appendix E | The provider does not emit the events of its own initialization, see [Lifecycle events](#lifecycle-events) |
+| Tracking (6.2.2) | Custom fields of a tracked event are not kept |
+| Appendix D | Not all metadata of observability, and no telemetry hook |
+
+1.3.4 and 5.1.5 are partial because of the SDK: the provider does its part.
 
 ## 1. Flag evaluation API
 
@@ -116,12 +137,12 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 | 2.4.1 | Initialization with the global context and domain | MAY | Provider | ✅ Full | 1.0.0 | Gherkin | `initialize` needs neither |
 | 2.4.2 | Condition: the provider has `initialize` | — | Provider | ➖ Applies | — | — |  |
 | 2.4.2.1 | `initialize` fails when the provider cannot evaluate | SHOULD | Provider | ✅ Full | 1.0.0 | Gherkin | A saved copy of the flags lets it start, as `STALE` |
-| 2.4.3 | The provider may declare itself domain-scoped | MAY | Provider | ❌ Not implemented | — | code | Optional, not needed |
+| 2.4.3 | The provider may declare itself domain-scoped | MAY | Provider | ➖ Does not apply | — | code | Optional, and not used |
 | 2.4.4 | A domain-scoped provider takes the domain | MUST | Provider | ➖ Does not apply | — | — |  |
 | 2.5.1 | Graceful shutdown | MAY | Provider | ✅ Full | 1.0.0 | Gherkin | Delivers the last events |
 | 2.5.2 | After shutdown the provider is uninitialized again | SHOULD | Provider | ✅ Full | 1.0.0 | Gherkin |  |
 | 2.5.3 | Shutdown is idempotent | SHOULD | Provider | ✅ Full | 1.0.0 | Gherkin |  |
-| 2.6.1 | `on context changed` | MAY | Provider | ❌ Not implemented | — | code | For static context; this is a server provider |
+| 2.6.1 | `on context changed` | MAY | Provider | ➖ Does not apply | — | code | Optional, and not used: it is for static context, and this is a server provider |
 | 2.7.1 | The provider can track events | MAY | Provider | ✅ Full | 1.0.0 | tests of the provider | Needs the option `url`, and a targeting key |
 | 2.8.1 | An event for every change of status | MUST | Provider | 🟡 Partial | 1.0.0 | tests of the provider | `STALE`, recovery to `READY`, later refusal and configuration changes; not the outcome of `initialize`, see 2.8.2 |
 | 2.8.2 | `PROVIDER_READY` is emitted before `initialize` returns | MUST | Provider | ❌ Not implemented | — | code | New in 0.9.0. See [lifecycle events](#lifecycle-events) |
@@ -246,7 +267,12 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 
 ## Lifecycle events
 
-Version 0.9.0 makes the provider emit `PROVIDER_READY` and `PROVIDER_ERROR` itself (2.8.2, 2.8.3; [Appendix E](https://github.com/open-feature/spec/blob/v0.9.0/specification/appendix-e-migrations.md)), and asks SDKs for a marker by which a provider says that it does. SDK 1.23.0 has no such marker: it emits both events after `initialize` returns. A provider that emitted them too would run every handler twice. So the Biatec provider leaves them to the SDK, and applications see each event once. This changes when the SDK has the marker.
+Version 0.9.0 makes the provider emit `PROVIDER_READY` and `PROVIDER_ERROR` itself (2.8.2, 2.8.3; [Appendix E](https://github.com/open-feature/spec/blob/v0.9.0/specification/appendix-e-migrations.md)), and asks SDKs for a marker by which a provider says that it does. SDK 1.23.0 has no such marker: it emits both events after `initialize` returns. A provider that emitted them too would run every handler twice. Appendix E allows that for a provider without the marker, and expects the duplicates. So there are two choices:
+
+- **Leave the events to the SDK** (what the Biatec provider does): applications see each event once, and 2.8.2 and 2.8.3 are not met.
+- **Emit them in the provider:** 2.8.2 and 2.8.3 are met, and with SDK 1.23.0 every `READY` and `ERROR` handler of the application runs twice.
+
+The first stays until the SDK has the marker.
 
 ## Appendices
 
@@ -276,6 +302,6 @@ CI runs the same. The files are downloaded at fixed commits, not copied into thi
 | [Appendix B](https://github.com/open-feature/spec/blob/v0.9.0/specification/appendix-b-gherkin-suites.md): `evaluation`, `evaluation_v2`, `hooks`, `metadata`, `contextMerging` | 0.9.0 | 124 | 8 | 2 expect the reason `CACHED`: the provider evaluates every time and has no cache. 6 need a provider in the state `FATAL`, which the Biatec provider never reports |
 | [Provider conformance](https://github.com/open-feature/spec/tree/specification/assets/provider-tck/v0.1.0/specification/assets/provider-tck) | 0.1.0, experimental, after 0.9.0 | 62 | 3 | `@numeric-coercion`: JavaScript has one number type, so a float flag cannot be refused as an integer |
 
-Both run through the SDK and the Biatec provider. The edge in them is [a server of the test](../projects/provider-js/conformance/edge.mjs) that speaks the sync protocol, so that it can refuse, disappear and change; it is not the edge of the product. Appendix B writes the rules of its flags in CEL, and the [harness](../projects/provider-js/conformance/appendix-b/steps.mjs) has the same rules in the language of flagd.
+Both run through the SDK and the Biatec provider. The edge in them is [a server of the test](../projects/provider-js/conformance/edge.mjs) that speaks the sync protocol, so that it can refuse, disappear and change; it is not the edge of the product. Appendix B writes the rules of its flags in CEL, and the [harness](../projects/provider-js/conformance/appendix-b/steps.mjs) has the same rules in the language of flagd. The harness also adds the flag `context-aware`, which the deprecated `evaluation.feature` asks for and `test-flags.json` does not have.
 
 The [evaluator suite of flagd](https://github.com/open-feature/flagd-testbed) is another one, not part of the specification. It runs against the engine and the flagd services of the edge ([conformance.rs](../projects/engine/tests/conformance.rs), since 0.1.0).

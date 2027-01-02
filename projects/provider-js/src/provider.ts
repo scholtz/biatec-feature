@@ -72,13 +72,20 @@ const MIN_REFRESH = 1000;
 
 /**
  * A `Date` as the ISO 8601 text that date conditions compare, as the edge receives it over OFREP.
- * `@openfeature/flagd-core` would see an object, and no condition would hold.
+ * `@openfeature/flagd-core` would see an object, and no condition would hold. What has no `Date` in
+ * it is returned as it is, so that most evaluations copy nothing.
  */
 function dated(value: unknown): unknown {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  if (Array.isArray(value)) return value.map(dated);
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, dated(item)]));
+  let changed = false;
+  const entries = Object.entries(value).map(([name, item]) => {
+    const next = dated(item);
+    changed ||= next !== item;
+    return [name, next] as const;
+  });
+  if (!changed) return value;
+  return Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
 }
 
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };

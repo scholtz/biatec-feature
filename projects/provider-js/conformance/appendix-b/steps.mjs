@@ -143,14 +143,12 @@ When('the flag was evaluated with details', async function () {
 });
 When('the flag was evaluated with details asynchronously', function () {
   this.pending = evaluate(this);
-  this.settled = false;
-  this.pending.then(() => { this.settled = true; });
-  // Seen before anything else could run: the call handed back a promise and did not wait.
-  this.waited = this.settled;
 });
 Then('the evaluation should complete without blocking', async function () {
-  assert.equal(this.waited, false, 'the call returned only after the evaluation');
+  // A promise: the call handed the evaluation back instead of the result.
+  assert.ok(this.pending instanceof Promise);
   await this.pending;
+  assert.ok(this.details);
 });
 
 Then('the resolved details value should be {string}', function (value) {
