@@ -62,7 +62,8 @@ const planned = computed(() => steps.value.length > 0 && steps.value.every((s) =
 const guardFilled = computed(() => {
   const { metrics, min_units } = guard.value;
   const named = metrics.map((m) => `${m.kind} ${m.event}`);
-  return metrics.every((m) => m.event) && new Set(named).size === named.length
+  const fits = (event: string) => event !== '' && new TextEncoder().encode(event).length <= 100;
+  return metrics.every((m) => fits(m.event)) && new Set(named).size === named.length
     && Number.isInteger(min_units) && min_units >= 30 && min_units <= 1_000_000;
 });
 const guardable = computed(() => !watching.value || (steps.value.length > 1 && steps.value[steps.value.length - 1]?.percent === 100));

@@ -20,7 +20,8 @@ use uuid::Uuid;
 use crate::api::turning_back;
 use crate::auth::OPERATOR;
 use crate::change::{
-    Approval, AuditEntry, audit, current_config, execute, lock_project, republish, share_of,
+    Approval, AuditEntry, audit, current_config, execute, find_flag, lock_project, republish,
+    share_of,
 };
 use crate::db::{
     Database, ExperimentPlan, GuardWindow, NewGuard, NextDue, Results, Transaction, Waiting,
@@ -114,7 +115,7 @@ async fn pending(tx: &mut dyn Transaction, project: &str, series: Uuid) -> Resul
 enum Flag {
     /// As the step before left it: the two variants can be compared.
     Ready,
-    /// As it was left, and switched off: nobody gets either variant.
+    /// As it was left, and switched off or archived: nobody gets either variant.
     Off,
     /// Changed, gone, or an experiment has its split: applying the step says so.
     Other,
@@ -132,7 +133,9 @@ async fn flag_of(tx: &mut dyn Transaction, project: &str, step: &Step) -> Result
     if share_of(&config.fallthrough, &step.from, &step.to) != Some(step.previous) {
         return Ok(Flag::Other);
     }
-    Ok(if config.enabled { Flag::Ready } else { Flag::Off })
+    // Archived flags are not sent to edges.
+    let archived = find_flag(tx, project, &step.flag).await?.archived;
+    Ok(if config.enabled && !archived { Flag::Ready } else { Flag::Off })
 }
 
 fn measures(window: &GuardWindow, step: &Step) -> bool {
@@ -525,7 +528,7 @@ async fn decide(
 ) -> Result<Gate> {
     // Switched off because of the new variant, maybe: its share must not grow meanwhile.
     if flag == Flag::Off {
-        hold(db, project, series, id, "waiting: the flag is switched off").await?;
+        hold(db, project, series, id, "waiting: the flag is switched off or archived").await?;
         return Ok(Gate::Closed);
     }
     let reading = match window.filter(|window| measures(window, step)) {

@@ -104,10 +104,11 @@ impl Experiments for Session {
         sqlx::query(
             "insert into experiments (id, project, `key`, name, environment, flag,
                  control_variant, metrics, allocation, started_at, guard_series)
-             values (?, ?, ?, '', ?, ?, ?, ?, ?, now(6), ?)",
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, now(6), ?)",
         )
         .bind(guard.id)
         .bind(guard.project)
+        .bind(guard.key())
         .bind(guard.key())
         .bind(guard.environment)
         .bind(guard.flag)
