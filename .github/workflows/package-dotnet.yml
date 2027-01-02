@@ -1,0 +1,115 @@
+# Biatec.Feature.Provider and Biatec.Feature.Provider.Redis: pull requests test and pack them, a tag
+# provider-dotnet-v1.2.3 publishes them to NuGet. How to set up the publishing: projects/provider-dotnet/PUBLISHING.md.
+name: Package provider-dotnet
+on:
+  pull_request:
+    paths:
+      - .github/workflows/package-dotnet.yml
+      - projects/provider-dotnet/**
+      # What the provider is built from and tested against.
+      - projects/engine-wasm/module/**
+      - projects/engine-wasm/tests/vectors.json
+      - projects/engine/tests/reasons-vectors.json
+      - projects/provider-js/proto/**
+      - docs/PROVIDERS.md
+      - scripts/fetch-conformance.mjs
+      - LICENSE
+  push:
+    tags: ["provider-dotnet-v*"]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The history, to see whether a tagged commit is on main.
+        with: { fetch-depth: 0 }
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          version=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' projects/provider-dotnet/Directory.Build.props)
+          [ "$GITHUB_REF_NAME" = "provider-dotnet-v$version" ] || stop "the tag $GITHUB_REF_NAME is not the version $version of Directory.Build.props"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || stop "the tagged commit is not on main"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      # Fails below 95 % of the lines. The code generated from the .proto file does not count.
+      - name: Unit tests
+        env: { REDIS_URL: "127.0.0.1:6379" }
+        run: |
+          dotnet test projects/provider-dotnet/tests/UnitTests \
+            -p:CollectCoverage=true -p:Threshold=95 -p:ThresholdType=line -p:ThresholdStat=total \
+            -p:Include='"[Biatec.Feature.Provider*]*"' -p:Exclude='"[*.Tests]*,[TestEdge]*"' \
+            -p:ExcludeByFile='"**/obj/**/*.cs"' -p:CoverletOutputFormat=lcov -p:CoverletOutput=../../coverage/
+      # Codecov needs paths from the root of the repository, also for a run that failed.
+      - name: Paths of the coverage
+        if: ${{ !cancelled() }}
+        run: sed -i "s|^SF:$GITHUB_WORKSPACE/|SF:|" projects/provider-dotnet/coverage/coverage.info || true
+      - name: Gherkin suites of the specification
+        run: node projects/provider-dotnet/conformance.mjs
+      - name: Against a real control plane and edge
+        run: node projects/provider-dotnet/e2e.mjs
+      # The packages as an application gets them: installed into a new one, which evaluates a flag.
+      - name: Pack and install
+        run: bash projects/provider-dotnet/pack-test.sh "$RUNNER_TEMP/pack"
+      # What is published is what was tested here.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/pack/*nupkg
+          if-no-files-found: error
+      # Pull requests from forks have no secret. A failed upload must not stop a release.
+      - name: Coverage to Codecov
+        if: ${{ !cancelled() && github.ref_type != 'tag' && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: true
+          files: projects/provider-dotnet/coverage/coverage.info
+          flags: provider-dotnet
+          fail_ci_if_error: false
+
+  # No checkout, no restore and no build: nothing of the repository runs where the key is.
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/provider-dotnet-v')
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Holds the secret NUGET_USER; the trusted publishing policy of nuget.org names this environment.
+    environment: nuget
+    permissions:
+      # For trusted publishing.
+      id-token: write
+    steps:
+      - name: Check the setup
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::nothing was published: set the secret NUGET_USER of the environment nuget (projects/provider-dotnet/PUBLISHING.md)"
+            exit 1
+          fi
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: packages }
+      # A key that is valid for one hour, for the identity of this job. Fails without a matching policy.
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Publish
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        # The symbol packages (.snupkg) next to them are sent with them.
+        run: dotnet nuget push 'packages/*.nupkg' --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

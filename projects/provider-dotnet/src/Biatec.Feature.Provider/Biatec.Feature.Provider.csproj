@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Biatec.Feature.Provider</PackageId>
+    <Description>OpenFeature provider of Biatec Feature for .NET: flags evaluated in the application, with a saved copy for outages, experiments and tracking.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Biatec.Feature.Provider.Tests" />
+    <InternalsVisibleTo Include="Biatec.Feature.Provider.Conformance.AppendixB" />
+    <InternalsVisibleTo Include="Biatec.Feature.Provider.Conformance.ProviderTck" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenFeature" Version="2.14.2" />
+    <PackageReference Include="OpenFeature.Hosting" Version="2.14.2" />
+    <PackageReference Include="Wasmtime" Version="51.0.2" />
+    <PackageReference Include="Google.Protobuf" Version="3.37.1" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The sync service of the edge, the same file as the other providers use. -->
+    <Protobuf Include="../../../provider-js/proto/sync.proto" ProtoRoot="../../../provider-js/proto" GrpcServices="Client" Access="Internal" />
+    <!-- The engine of the edge. The committed module, not a copy (engine-wasm.yml checks the copies). -->
+    <EmbeddedResource Include="../../../engine-wasm/module/biatec_engine.wasm" LogicalName="biatec_engine.wasm" />
+  </ItemGroup>
+</Project>

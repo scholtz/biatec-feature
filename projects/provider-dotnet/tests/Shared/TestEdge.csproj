@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.80.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="all" />
+    <Protobuf Include="../../../provider-js/proto/sync.proto" ProtoRoot="../../../provider-js/proto" GrpcServices="Server" Access="Internal" />
+  </ItemGroup>
+</Project>

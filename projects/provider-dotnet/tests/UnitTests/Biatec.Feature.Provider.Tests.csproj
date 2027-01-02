@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Biatec.Feature.Provider.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Shared/TestEdge.csproj" />
+    <ProjectReference Include="../../src/Biatec.Feature.Provider.Redis/Biatec.Feature.Provider.Redis.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="OpenFeature.Providers.MultiProvider" Version="2.14.2" />
+    <PackageReference Include="coverlet.msbuild" Version="10.1.1" PrivateAssets="all" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Xunit" />
+    <Using Include="TestEdge" />
+    <Using Include="OpenFeature.Model" />
+    <Using Include="OpenFeature.Constant" />
+    <None Include="$(RepositoryRoot)projects/engine-wasm/tests/vectors.json" Link="vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(RepositoryRoot)projects/engine/tests/reasons-vectors.json" Link="reasons-vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
