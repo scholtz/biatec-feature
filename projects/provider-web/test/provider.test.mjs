@@ -598,3 +598,79 @@ test('an edge under a path: the stream is asked under it too', async () => {
   await until(() => edge.streams.size === 1);
   assert.deepEqual(edge.paths, ['/flags/ofrep/v1/evaluate/flags', '/flags/ofrep/v1/stream']);
 });
+
+test('without a stream and without polls, fetched values turn stale again', async () => {
+  for (const status of [503, 401]) {
+    const edge = await startEdge(flags());
+    edge.streamFail = { status };
+    const seen = record();
+    await OpenFeature.setProviderAndWait(edge.provider({ pollInterval: 0, staleAfter: 100 }));
+    const client = OpenFeature.getClient();
+    await until(() => client.providerStatus === ProviderStatus.STALE);
+    // A context change fetches, and the edge confirms the values.
+    await OpenFeature.setContext({ targetingKey: 'u' });
+    assert.equal(client.providerStatus, ProviderStatus.READY);
+    const stale = seen.count('STALE');
+    await until(() => client.providerStatus === ProviderStatus.STALE);
+    assert.ok(seen.count('STALE') > stale);
+    await OpenFeature.clearProviders();
+    await OpenFeature.clearContexts();
+    OpenFeature.clearHandlers();
+  }
+});
+
+test('polls have a random pause', async () => {
+  const edge = await startEdge(flags());
+  const random = Math.random;
+  const pauses = [0, 0.999];
+  const taken = [];
+  try {
+    Math.random = () => (taken.push(Date.now()), pauses[(taken.length - 1) % 2]);
+    await OpenFeature.setProviderAndWait(edge.provider({ stream: false, pollInterval: 200 }));
+    await until(() => edge.requests.length === 4);
+  } finally {
+    Math.random = random;
+  }
+  const [, second, third, fourth] = edge.requests.map((request) => request.at);
+  assert.ok(third - second > fourth - third + 50 || fourth - third > third - second + 50, `${third - second}, ${fourth - third} ms`);
+});
+
+test('contexts without a targeting key share one place in the cache, and push no user out', async () => {
+  const edge = await startEdge(flags());
+  const cache = memory();
+  await OpenFeature.setProviderAndWait(edge.provider({ cache }), { targetingKey: 'u0' });
+  for (let i = 1; i < 4; i++) await OpenFeature.setContext({ targetingKey: `u${i}` });
+  for (let i = 0; i < 8; i++) await OpenFeature.setContext({ visit: i });
+  const stored = () => JSON.parse([...cache.items.values()][0]);
+  await until(() => stored().filter((entry) => entry.keyless).length === 1 && stored().length === 5);
+  // The shared place holds the last context only, and it is not given to another one.
+  edge.fail = { status: 500 };
+  await OpenFeature.setContext({ targetingKey: 'u0' });
+  const client = OpenFeature.getClient();
+  assert.equal(client.getBooleanDetails('bool', false).reason, 'CACHED');
+  await OpenFeature.setContext({ visit: 6 });
+  assert.equal(client.getBooleanDetails('bool', false).errorCode, ErrorCode.PROVIDER_NOT_READY);
+  await OpenFeature.setContext({ visit: 7 });
+  assert.equal(client.getBooleanDetails('bool', false).reason, 'CACHED');
+});
+
+test('a context set right after a start from the cache is reconciling, not stale', async () => {
+  const edge = await startEdge(flags());
+  const cache = memory();
+  await OpenFeature.setProviderAndWait(edge.provider({ cache }), { targetingKey: 'u' });
+  await until(() => cache.items.size === 1);
+  await OpenFeature.clearProviders();
+  let open;
+  edge.gate = new Promise((resolve) => { open = resolve; });
+  const seen = record();
+  await OpenFeature.setProviderAndWait(edge.provider({ cache }), { targetingKey: 'u' });
+  const change = OpenFeature.setContext({ targetingKey: 'u', plan: 'pro' });
+  const client = OpenFeature.getClient();
+  await pause(100);
+  assert.equal(client.providerStatus, ProviderStatus.RECONCILING);
+  assert.equal(seen.count('STALE'), 0);
+  edge.gate = undefined;
+  open();
+  await change;
+  assert.equal(client.providerStatus, ProviderStatus.READY);
+});
