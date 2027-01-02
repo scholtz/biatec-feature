@@ -45,3 +45,12 @@ test('changes that another version wrote do not break the list', () => {
   const [odd] = groups([{ ...step(1), changes: [{ kind: 'rollout' }] as never }]);
   expect(odd.share).toBeNull();
 });
+
+test('a rollout that watches metrics says what it watches', () => {
+  const guard = { metrics: [{ event: 'error', kind: 'conversion', lower_is_better: true }], action: 'pause', min_units: 100 } as const;
+  const guarded = { ...step(2), changes: [{ ...step(2).changes[0], kind: 'guarded_rollout', guard }] as never };
+  const [group] = groups([guarded]);
+  expect(group).toMatchObject({ title: 'Rollout of banner', share: 12.5, guard });
+  expect(environments(guarded)).toEqual(['production']);
+  expect(groups([step(2)])[0].guard).toBeNull();
+});

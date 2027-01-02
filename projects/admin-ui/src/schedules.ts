@@ -1,4 +1,4 @@
-import type { Change, Schedule } from './api';
+import type { Change, Guard, Schedule } from './api';
 
 /** What waits or is paused: the steps of one rollout together, or a change on its own. */
 export interface Group {
@@ -9,6 +9,8 @@ export interface Group {
   paused: boolean;
   /** For a rollout: the share in percent that the flag has before the next step. */
   share: number | null;
+  /** What a rollout watches, if anything. */
+  guard: Guard | null;
 }
 
 export const unfinished = (s: Schedule) => s.status === 'waiting' || s.status === 'paused';
@@ -36,9 +38,11 @@ export function groups(schedules: Schedule[]): Group[] {
   return [...found].map(([key, steps]) => {
     const next = listed(steps[0].changes)[0];
     // Only the steps of a series are a rollout, and another version can have written anything.
-    const share = steps[0].series && next?.kind === 'rollout' && Number.isFinite(next.previous) ? next.previous / 1000 : null;
+    const step = next?.kind === 'rollout' || next?.kind === 'guarded_rollout' ? next : undefined;
+    const share = steps[0].series && step && Number.isFinite(step.previous) ? step.previous / 1000 : null;
+    const guard = step?.kind === 'guarded_rollout' && Array.isArray(step.guard?.metrics) ? step.guard : null;
     // The number of a step is not the name of its rollout.
     const title = share === null ? steps[0].title : steps[0].title.replace(/ \(\d+\/\d+\)$/, '');
-    return { key, title, steps, paused: steps.some((s) => s.status === 'paused'), share };
+    return { key, title, steps, paused: steps.some((s) => s.status === 'paused'), share, guard };
   });
 }

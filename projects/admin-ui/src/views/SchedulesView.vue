@@ -2,7 +2,7 @@
 import { CalendarClock } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { ApiError, get, request } from '../api';
-import type { Flag, FlagSummary, Schedule } from '../api';
+import type { Flag, FlagSummary, Guard, Measured, Schedule } from '../api';
 import { attempt, can, environmentsOf, notify, state } from '../state';
 import { number, t, time } from '../i18n';
 import { environments, groups, scopes, unfinished } from '../schedules';
@@ -20,6 +20,20 @@ const to = ref('');
 const detail = ref<Flag | null>(null);
 const steps = ref([{ at: '', percent: 10 }]);
 const busy = ref(false);
+const watching = ref(false);
+const metric = (): Guard['metrics'][number] => ({ event: '', kind: 'conversion', lower_is_better: true });
+const guard = ref<Guard>({ metrics: [metric()], action: 'pause', min_units: 100 });
+/** What the rollouts show, by the key of their group, once somebody asked. */
+const measured = ref<Record<string, Measured['reading']>>({});
+
+async function measure(group: Group) {
+  await attempt(async () => {
+    const { reading } = await get<Measured>(`/projects/${props.project}/schedules/${group.steps[0].id}/guard`);
+    measured.value = { ...measured.value, [group.key]: reading };
+  });
+}
+const watches = (g: Guard) =>
+  t(g.action === 'rollback' ? 'schedules.watchesRollback' : 'schedules.watchesPause', { events: g.metrics.map((m) => m.event).join(', ') });
 
 async function load() {
   schedules.value = await get<Schedule[]>(`/projects/${props.project}/schedules`);
@@ -39,6 +53,8 @@ watch(flag, (key) =>
 
 const variants = computed(() => Object.keys(detail.value?.variants ?? {}));
 const planned = computed(() => steps.value.length > 0 && steps.value.every((s) => s.at && s.percent > 0 && s.percent <= 100));
+// With metrics, every share below 100 percent needs a step after it that can be held back.
+const guardable = computed(() => !watching.value || (steps.value.length > 1 && steps.value[steps.value.length - 1]?.percent === 100));
 const iso = (local: string) => new Date(local).toISOString();
 
 function addStep() {
@@ -48,7 +64,7 @@ function addStep() {
 
 async function plan() {
   busy.value = true;
-  const body = { title: t('schedules.rolloutTitle', { flag: flag.value }), flag: flag.value, environment: environment.value, to: to.value, steps: steps.value.map((s) => ({ at: iso(s.at), percent: s.percent })) };
+  const body = { title: t('schedules.rolloutTitle', { flag: flag.value }), flag: flag.value, environment: environment.value, to: to.value, steps: steps.value.map((s) => ({ at: iso(s.at), percent: s.percent })), guard: watching.value ? guard.value : undefined };
   try {
     const made = await request<{ mode: string }>('POST', `/projects/${props.project}/rollouts`, body);
     notify(t(made.mode === 'proposed' ? 'schedules.proposed' : 'schedules.planned'));
@@ -110,6 +126,18 @@ async function cancel(group: Group) {
             <strong>{{ g.title }}</strong> <span class="hint">{{ environments(g.steps[0]).join(', ') }}</span>
             <span v-if="g.paused" class="tag warn">{{ t('scheduleStatus.paused') }}</span>
             <div v-if="g.share !== null" class="hint">{{ t('schedules.progress', { percent: number(g.share), steps: number(g.steps.length) }) }}</div>
+            <template v-if="g.guard">
+              <div class="hint">{{ watches(g.guard) }}</div>
+              <div v-if="g.steps[0].outcome" class="hint"><span class="tag warn">{{ g.steps[0].outcome }}</span></div>
+              <button v-if="g.share" type="button" class="quiet" @click="measure(g)">{{ t('schedules.measure') }}</button>
+              <template v-if="g.key in measured">
+                <p v-if="!measured[g.key]" class="hint">{{ t('schedules.noMeasurement') }}</p>
+                <div v-else class="hint">
+                  {{ t(`schedules.guard_${measured[g.key]!.state}`) }}: {{ t('schedules.units', { control: number(measured[g.key]!.control_units), treatment: number(measured[g.key]!.treatment_units) }) }}
+                  <div v-for="m in measured[g.key]!.metrics" :key="m.event" :class="{ 'tag warn': m.harm }"><span class="mono">{{ m.event }}</span> {{ number(m.control) }} → {{ number(m.treatment) }}</div>
+                </div>
+              </template>
+            </template>
           </td>
           <td><template v-if="!g.steps[0].series">{{ time(g.steps[0].due_at) }} <span v-if="g.steps[0].retry_at" class="tag warn">{{ t('schedules.retrying', { time: time(g.steps[0].retry_at) }) }}</span></template></td>
           <td>{{ g.steps[0].author }}</td>
@@ -155,9 +183,26 @@ async function cancel(group: Group) {
       <label class="field">{{ t('schedules.percent') }}<input v-model.number="step.percent" type="number" min="0.001" max="100" step="any" required /></label>
       <button v-if="steps.length > 1" type="button" @click="steps.splice(i, 1)">{{ t('common.remove') }}</button>
     </div>
+    <label class="check"><input v-model="watching" type="checkbox" /> {{ t('schedules.watch') }}</label>
+    <template v-if="watching">
+      <p class="hint">{{ t('schedules.watchHint') }}</p>
+      <div v-for="(m, i) in guard.metrics" :key="i" class="row">
+        <input v-model.trim="m.event" class="mono" maxlength="100" :placeholder="t('experiments.eventExample')" :aria-label="t('experiments.event')" />
+        <select v-model="m.kind" :aria-label="t('experiments.measure')"><option value="conversion">{{ t('experiments.share') }}</option><option value="mean">{{ t('experiments.average') }}</option></select>
+        <label class="check"><input v-model="m.lower_is_better" type="checkbox" /> {{ t('experiments.lowerIsBetter') }}</label>
+        <button v-if="guard.metrics.length > 1" type="button" class="quiet" :aria-label="t('experiments.removeMetric')" @click="guard.metrics.splice(i, 1)">✕</button>
+      </div>
+      <button type="button" class="quiet" :disabled="guard.metrics.length >= 5" @click="guard.metrics.push(metric())">{{ t('experiments.addMetric') }}</button>
+      <div class="row">
+        <label class="field">{{ t('schedules.action') }}
+          <select v-model="guard.action"><option value="pause">{{ t('schedules.actionPause') }}</option><option value="rollback">{{ t('schedules.actionRollback') }}</option></select>
+        </label>
+        <label class="field">{{ t('schedules.minUnits') }}<input v-model.number="guard.min_units" type="number" min="30" max="1000000" step="1" /></label>
+      </div>
+    </template>
     <div class="row">
       <button type="button" :disabled="steps.length >= 20" @click="addStep">{{ t('schedules.addStep') }}</button>
-      <button class="primary" :disabled="busy || !flag || !environment || !to || !planned" @click="plan">{{ t('schedules.plan') }}</button>
+      <button class="primary" :disabled="busy || !flag || !environment || !to || !planned || !guardable || (watching && !guard.metrics.every((m) => m.event))" @click="plan">{{ t('schedules.plan') }}</button>
     </div>
   </section>
 
