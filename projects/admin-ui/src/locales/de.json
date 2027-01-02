@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Edge-Schlüssel",
   "environments.instance": "Edge-Instanz",
   "environments.keyExample": "Cluster, der ihn verwendet",
-  "environments.keyHint": "Speichern Sie ihn als Kubernetes-Secret und verweisen Sie in den Values des Edge-Charts darauf.",
+  "environments.keyHint": "Speichern Sie ihn als Kubernetes-Secret und nennen Sie dieses Secret in edge.existingSecret.",
   "environments.lastContact": "Letzter Kontakt",
   "environments.needsApproval": "Änderungen müssen von einer zweiten Person genehmigt werden. Das gilt, solange unter Organisation die Freigabe eingeschaltet ist.",
   "environments.new": "Neue Umgebung",

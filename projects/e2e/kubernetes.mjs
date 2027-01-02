@@ -88,8 +88,8 @@ const { key } = await api('POST', `/projects/${project}/sdk-keys`, { environment
 const edgeKey = (await api('POST', '/edge-keys', { environment: 'production', name: 'e2e' })).key;
 
 apply({ apiVersion: 'v1', kind: 'Secret', metadata: { name: 'edge', namespace: 'production' }, stringData: { EDGE_KEY: edgeKey } });
-helm('upgrade', '--install', 'biatec-feature-edge', chart('biatec-feature-edge'), '-n', 'production', ...images,
-  '--set', 'existingSecret=edge,upstream.url=http://biatec-feature-control-plane.management:9090', '--wait', '--timeout', '3m');
+helm('upgrade', '--install', 'biatec-feature-edge', chart('biatec-feature'), '-n', 'production', ...images,
+  '--set', 'controlPlane.enabled=false,edge.enabled=true,edge.existingSecret=edge,edge.upstream.url=http://biatec-feature-control-plane.management:9090', '--wait', '--timeout', '3m');
 step('edges are ready');
 const nodes = kubectl('-n', 'production', 'get', 'pods', '-o', 'jsonpath={.items[*].spec.nodeName}').trim().split(' ');
 assert.ok(new Set(nodes).size > 1, `edges run on different nodes: ${nodes}`);

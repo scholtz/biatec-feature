@@ -1,6 +1,6 @@
 apiVersion: v2
 name: biatec-feature
-description: "Self-hosted feature flags and A/B tests for OpenFeature: control plane and admin GUI"
+description: "Self-hosted feature flags and A/B tests for OpenFeature: control plane, admin GUI and edge"
 type: application
 version: 1.0.1
 appVersion: "1.0.1"
@@ -8,7 +8,7 @@ appVersion: "1.0.1"
 kubeVersion: ">=1.30.0-0"
 home: https://feature.biatec.io
 icon: https://raw.githubusercontent.com/scholtz/biatec-feature/main/projects/website/public/icon.svg
-keywords: ["feature-flags", "feature-toggles", "openfeature", "ab-testing", "experimentation", "flagd", "ofrep"]
+keywords: ["feature-flags", "feature-toggles", "openfeature", "ab-testing", "experimentation", "flagd", "ofrep", "edge"]
 # The first source links the package on GHCR to this repository.
 sources: ["https://github.com/scholtz/biatec-feature"]
 maintainers:

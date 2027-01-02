@@ -68,16 +68,17 @@ helm install biatec-feature projects/helm/biatec-feature -n feature -f my-values
 
 The first start creates the user `admin` and the environments development, staging and production. Production is protected, so the first change there needs two people.
 
-Then install one edge for each environment. Create the edge key in the GUI under *Environments*; the key decides which environment the edge serves.
+Then install one edge for each environment, with the same chart. One can be part of the release of the control plane (`edge.enabled=true`), see the [chart](../projects/helm/biatec-feature/README.md). Create the edge key in the GUI under *Environments*; the key decides which environment the edge serves.
 
 ```sh
 kubectl -n production create secret generic biatec-feature-edge --from-literal=EDGE_KEY='bfe_…'
-helm install biatec-feature-edge projects/helm/biatec-feature-edge -n production \
-  --set existingSecret=biatec-feature-edge \
-  --set upstream.url=http://biatec-feature-control-plane.feature:9090
+helm install biatec-feature-edge projects/helm/biatec-feature -n production \
+  --set controlPlane.enabled=false,edge.enabled=true \
+  --set edge.existingSecret=biatec-feature-edge \
+  --set edge.upstream.url=http://biatec-feature-control-plane.feature:9090
 ```
 
-For an edge in another cluster, enable `syncIngress` in the first chart. The ingress controller must support gRPC and long connections, and `networkPolicy.syncFrom`, if you set it, has to allow the controller too. The edge then uses an `https://` address. If many clusters are far away, an edge can use another edge as its upstream; allow it with `networkPolicy.syncFrom`.
+For an edge in another cluster, enable `syncIngress` on the control plane. The ingress controller must support gRPC and long connections, and `networkPolicy.syncFrom`, if you set it, has to allow the controller too. The edge then uses an `https://` address. If many clusters are far away, an edge can use another edge as its upstream; allow it with `networkPolicy.syncFrom`.
 
 ### MySQL
 
@@ -191,7 +192,7 @@ The provider can also manage who is in which group. Give roles to groups under *
 
 An installation has one organization. With `signUp.enabled=true`, everybody who can sign in may create more, each with its own projects, members, tokens and audit log. Set `signUp.termsUrl` and `signUp.privacyUrl` when you offer this to the public, and `publicEdgeUrl`, so that the examples in the GUI work.
 
-You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `rateLimitPerSecond` and the open browser tabs with `streamsPerProject` in the edge chart. Sign-up closes at `signUp.maxOrganizations`; give every edge 10 MiB of memory for each organization, 2 GiB for the default of 200, and every replica of the control plane 5 MiB. After 10 wrong passwords an account is locked for 15 minutes, and everybody knows the name `admin`. Before you open the sign-in page to the public, create a second local administrator with a name that nobody can guess, or sign in with OIDC. To stop abuse, block an organization with an administrator token of `default`: `GET /api/v1/all-organizations` lists them, and `PATCH /api/v1/all-organizations/{key}` with `{"blocked": true}` blocks one. Its tokens and SDK keys stop working too, and nothing is deleted. `DELETE` with the same address deletes a blocked organization with everything in it, also the block: disable the accounts of people who should not open a new one (`PATCH /api/v1/users/{id}` with `{"disabled": true}`). The tokens of a person end with their rights: when you disable an account, or it loses all roles, its tokens stop working at once, and when it loses a role they get smaller. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
+You, the operator, are an administrator of the first organization (`default`). Only you manage environments, edges and accounts. You do not see the projects of others in the GUI. The other organizations have the limits of [limits.rs](../projects/control-plane/src/limits.rs); limit the requests to the edges with `edge.rateLimitPerSecond` and the open browser tabs with `edge.streamsPerProject`. Sign-up closes at `signUp.maxOrganizations`; give every edge 10 MiB of memory for each organization, 2 GiB for the default of 200, and every replica of the control plane 5 MiB. After 10 wrong passwords an account is locked for 15 minutes, and everybody knows the name `admin`. Before you open the sign-in page to the public, create a second local administrator with a name that nobody can guess, or sign in with OIDC. To stop abuse, block an organization with an administrator token of `default`: `GET /api/v1/all-organizations` lists them, and `PATCH /api/v1/all-organizations/{key}` with `{"blocked": true}` blocks one. Its tokens and SDK keys stop working too, and nothing is deleted. `DELETE` with the same address deletes a blocked organization with everything in it, also the block: disable the accounts of people who should not open a new one (`PATCH /api/v1/users/{id}` with `{"disabled": true}`). The tokens of a person end with their rights: when you disable an account, or it loses all roles, its tokens stop working at once, and when it loses a role they get smaller. The specification describes [how organizations are kept apart](SPECIFICATION.md#49-organizations-and-the-hosted-service).
 
 ### Signed flag data
 
@@ -201,7 +202,7 @@ A signature does not say that data is the newest. Somebody who controls that way
 
 1. Create a key: `openssl rand -base64 32`. Store it as `SIGNING_KEY` in the secret of the control plane, and keep a copy in a safe place.
 2. Get the public key, where the private one is: `docker run --rm -e SIGNING_KEY ghcr.io/scholtz/biatec-feature/control-plane:<version> public-key`. `GET /api/v1/signing-key` shows it too, but whoever controls the control plane could exchange it there.
-3. Upgrade all edges, parents before their children, because an older edge does not pass signatures on. Then set `trustedKeys` and `environment` in the edge chart. An edge that gets no signed flags does not become ready, and Kubernetes keeps the old replicas.
+3. Upgrade all edges, parents before their children, because an older edge does not pass signatures on. Then set `edge.trustedKeys` and `edge.environment` in the edge releases. An edge that gets no signed flags does not become ready, and Kubernetes keeps the old replicas.
 
 To change the key, first give the edges both public keys, then change `SIGNING_KEY`. Wait until `biatec_edge_snapshot_signed` names the new key for every project on every edge: what an edge has on its disk is refused without the old public key. Then remove it. An edge that restarts without contact to the control plane serves the projects whose files it accepts, and answers requests for the others with status 503. An error of a signature appears in the GUI under *Environments*, and flags stay at the last good state.
 
@@ -282,7 +283,7 @@ Every replica applies what is due, every 10 seconds, and takes a project's lock 
 
 ### Access to flagd ports
 
-The flagd protocol has no authentication, so the listener is off by default. Before you set `flagd.enabled=true`, limit `networkPolicy.flagdFrom` to the applications that use it. Everyone who reaches the port can read all flags of the environment.
+The flagd protocol has no authentication, so the listener is off by default. Before you set `edge.flagd.enabled=true`, limit `edge.networkPolicy.flagdFrom` to the applications that use it. Everyone who reaches the port can read all flags of the environment.
 
 ### HTTPS only
 
@@ -290,7 +291,7 @@ The GUI and the website send `Strict-Transport-Security` for one year, without s
 
 ## Upgrade
 
-Upgrade the control plane first, then the edges. Both charts replace one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. A version without organizations sees only the roles and tokens of the operator then, so members of other organizations cannot use the GUI until you upgrade again. Their applications keep their flags. It does not know who owns a project either, so members and tokens of `default` whose role is not limited to a project can open the projects of all organizations. With other organizations on the installation, prefer a newer version with a fix to a rollback. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
+Upgrade the control plane first, then the edges. The chart replaces one instance at a time. Neighbouring minor versions work together. Database migrations run at the start and are protected by a lock. Take a database backup before an upgrade: migrations are not reversed by `helm rollback`. They only add things, so the previous version keeps working with the newer schema. A version without organizations sees only the roles and tokens of the operator then, so members of other organizations cannot use the GUI until you upgrade again. Their applications keep their flags. It does not know who owns a project either, so members and tokens of `default` whose role is not limited to a project can open the projects of all organizations. With other organizations on the installation, prefer a newer version with a fix to a rollback. Versions up to 0.1.2 are an exception: they do not start after a migration that they do not know.
 
 Versions up to 0.1.2 did not store who created an API token, so such a token can neither propose nor approve changes in protected environments any more, and nobody can approve what it has proposed. Create these tokens again after the upgrade, signed in as a person: such a token cannot create new ones either. Everything else works with them as before.
 
@@ -306,7 +307,7 @@ See [section 3.4 of the specification](SPECIFICATION.md#34-failure-behaviour). I
 
 ## Monitoring
 
-Both services write JSON logs and serve `/livez`, `/readyz` and `/metrics` on port 9100. Set `serviceMonitor.enabled=true` to create a PodMonitor for the Prometheus operator.
+Both services write JSON logs and serve `/livez`, `/readyz` and `/metrics` on port 9100. Set `serviceMonitor.enabled=true`, and `edge.serviceMonitor.enabled=true` for edges, to create PodMonitors for the Prometheus operator.
 
 | Metric | Alert when |
 |---|---|
@@ -344,7 +345,7 @@ The GitHub environments `Stage` and `Production` have these settings:
 | Secret `DATABASE_PASSWORD` (required for the control plane, unless you use a database of your own) | the password of the database of this stage, at least 24 letters and digits: `openssl rand -hex 32`. To change it, change this secret and deploy: the deployment changes it in the database and restarts the control plane, which cannot open new connections for a moment. The control plane is the owner of its database, not a superuser |
 | Secret `OAUTH_CLIENT_SECRET` | the client secret of the OAuth app at GitHub of this stage. Every deployment writes it as `GITHUB_CLIENT_SECRET` into the secret `biatec-feature` |
 
-The Helm releases have the names of the charts. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
+The Helm releases are named `biatec-feature`, `biatec-feature-edge` and `biatec-feature-website`; the first two come from the chart `biatec-feature`. If the website is already installed, set `NAMESPACE` to the namespace of that installation (the deployment refuses to install a second copy) and check with `helm list -A` that the release is named `biatec-feature-website`. Whatever managed that installation before has to stop: otherwise its next run brings the old version back.
 
 `DEPLOY_CHARTS` can also name `biatec-feature-edge-development`, `biatec-feature-edge-staging` and `biatec-feature-edge-production`: an edge serves one environment, so an installation for everybody needs one release for each. The release `biatec-feature-edge` serves the environment with the name of the stage, and the long name for it means the same.
 
@@ -365,7 +366,7 @@ Before you open the service to everybody:
 1. Create a second administrator, see [Several organizations](#several-organizations).
 2. For the hosted service, register an OAuth app at GitHub (*Settings, Developer settings, OAuth Apps*) with the callback address `https://<host of the GUI>/api/v1/auth/github/callback`. Write its client ID into `github.clientId` in `deploy/environments`, and store its secret as `OAUTH_CLIENT_SECRET` in the GitHub environment of the stage. Each stage needs its own app: the callback addresses are `https://app.feature.biatec.io/api/v1/auth/github/callback` and `https://stage.app.feature.biatec.io/api/v1/auth/github/callback`, and they change when the host changes. Then set `service.live` in `projects/website/src/site.ts`: the guide for the service appears on the website only then. Read the terms and the privacy notice in `LegalPage.vue` before. If you run a service of your own, they are not yours: write your own and set `signUp.termsUrl` and `signUp.privacyUrl`.
 3. To charge for the service, configure the `BILLING_` settings of section "Billing" before you set `service.live`: the website and the terms name prices and a stop after the free requests.
-4. Harden what anybody can sign up for: create a `SIGNING_KEY` and give every edge release `environment` and `trustedKeys` (section "Signed flag data"), and set `networkPolicy.metricsFrom` to the namespace of your monitoring for the control plane and in the values of every edge release, because the metrics of the edges name the projects of all organizations.
+4. Harden what anybody can sign up for: create a `SIGNING_KEY` and give every edge release `edge.environment` and `edge.trustedKeys` (section "Signed flag data"), and set `networkPolicy.metricsFrom` to the namespace of your monitoring for the control plane and `edge.networkPolicy.metricsFrom` in the values of every edge release, because the metrics of the edges name the projects of all organizations.
 5. Decide where the dumps of the database go outside of the cluster.
 
 A tag such as `v0.2.0` also publishes images and charts with that version. The charts are signed: the repository secret `HELM_GPG_PRIVATE_KEY` holds the armored private key (and `HELM_GPG_PASSPHRASE` its passphrase, if it has one). Without it the charts are not published. To check a chart:

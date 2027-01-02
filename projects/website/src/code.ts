@@ -24,9 +24,11 @@ helm install biatec-feature ${chart}/biatec-feature -n feature \\
   edge: `kubectl -n production create secret generic biatec-feature-edge \\
   --from-literal=EDGE_KEY='bfe_…'
 
-helm install biatec-feature-edge ${chart}/biatec-feature-edge -n production \\
-  --set existingSecret=biatec-feature-edge \\
-  --set upstream.url=http://biatec-feature-control-plane.feature:9090`,
+# Chart 1.1 or later.
+helm install biatec-feature-edge ${chart}/biatec-feature -n production \\
+  --set controlPlane.enabled=false,edge.enabled=true \\
+  --set edge.existingSecret=biatec-feature-edge \\
+  --set edge.upstream.url=http://biatec-feature-control-plane.feature:9090`,
   node: `import { OpenFeature } from '@openfeature/server-sdk';
 import { OFREPProvider } from '@openfeature/ofrep-provider';
 

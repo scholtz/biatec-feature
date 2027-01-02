@@ -220,7 +220,7 @@
   "environments.edgeKeys": "Ключи edge",
   "environments.instance": "Экземпляр edge-сервера",
   "environments.keyExample": "Кластер, который его использует",
-  "environments.keyHint": "Сохраните его как секрет Kubernetes и укажите этот секрет в значениях чарта edge.",
+  "environments.keyHint": "Сохраните его как секрет Kubernetes и укажите имя этого секрета в edge.existingSecret.",
   "environments.lastContact": "Последняя связь",
   "environments.needsApproval": "Изменения должен утвердить второй человек. Это действует, пока в разделе «Организация» включено согласование.",
   "environments.new": "Новое окружение",
