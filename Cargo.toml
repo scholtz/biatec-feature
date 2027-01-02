@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["projects/engine", "projects/proto", "projects/signing", "projects/control-plane", "projects/edge"]
+members = ["projects/engine", "projects/engine-wasm", "projects/proto", "projects/signing", "projects/control-plane", "projects/edge"]
 
 [workspace.package]
 version = "1.1.0"
@@ -42,6 +42,15 @@ unsafe_code = "forbid"
 [profile.release]
 lto = "thin"
 strip = "symbols"
+
+# The WebAssembly module of the engine, see scripts/build-engine-wasm.sh.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 [profile.dev]
 debug = "line-tables-only"

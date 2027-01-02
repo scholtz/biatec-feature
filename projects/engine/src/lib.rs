@@ -141,7 +141,30 @@ enum State {
     Disabled,
 }
 
-#[derive(Debug)]
+/// How to load a document. The default is what the edge and the control plane use.
+#[derive(Debug, Clone, Copy)]
+pub struct LoadOptions {
+    /// Keeps [`EXPOSURE_MARKER`] and [`MEASUREMENT_MARKER`] in the metadata of
+    /// flags, which in-process providers need.
+    pub keep_provider_markers: bool,
+    /// Like [`MAX_EXPANDED_BYTES`].
+    pub max_expanded: usize,
+    /// Most memory for the copies of the metadata of the document, of which
+    /// every flag holds one. Flags beyond it are invalid.
+    pub max_metadata: usize,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        Self {
+            keep_provider_markers: false,
+            max_expanded: MAX_EXPANDED_BYTES,
+            max_metadata: usize::MAX,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
 struct Flag {
     enabled: bool,
     variants: BTreeMap<String, Value>,
@@ -171,10 +194,12 @@ impl FlagSet {
     /// Loads a document and isolates problems: an invalid flag evaluates to
     /// `PARSE_ERROR` while all other flags keep working. Used for serving.
     pub fn load(json: &str) -> Result<Self, DefinitionError> {
-        Self::load_within(json, MAX_EXPANDED_BYTES)
+        Self::load_with(json, LoadOptions::default())
     }
 
-    fn load_within(json: &str, max_expanded: usize) -> Result<Self, DefinitionError> {
+    /// Like `load`, with other options.
+    pub fn load_with(json: &str, options: LoadOptions) -> Result<Self, DefinitionError> {
+        let LoadOptions { max_expanded, mut max_metadata, .. } = options;
         let mut budget = max_expanded;
         if json.len() > MAX_DEFINITION_BYTES {
             return Err(DefinitionError::TooLarge(json.len()));
@@ -184,13 +209,26 @@ impl FlagSet {
         if raw.flags.len() > MAX_FLAGS {
             return Err(DefinitionError::TooManyFlags(raw.flags.len()));
         }
+        let shared: usize =
+            raw.metadata.iter().map(|(key, value)| 32 + key.len() + memory_of(value)).sum();
         let flags = raw
             .flags
             .into_iter()
             .map(|(key, flag)| {
                 let flag = serde_json::from_value(flag)
                     .map_err(|e| RuleError::Json(e.to_string()))
-                    .and_then(|flag| Flag::new(flag, &raw.evaluators, &raw.metadata, &mut budget));
+                    .and_then(|flag| {
+                        max_metadata =
+                            max_metadata.checked_sub(shared).ok_or(RuleError::TooLarge)?;
+                        Flag::new(flag, &raw.evaluators, &raw.metadata, &mut budget)
+                    })
+                    .map(|mut flag| {
+                        if !options.keep_provider_markers {
+                            flag.metadata.remove(EXPOSURE_MARKER);
+                            flag.metadata.remove(MEASUREMENT_MARKER);
+                        }
+                        flag
+                    });
                 (key, flag)
             })
             .collect();
@@ -205,13 +243,33 @@ impl FlagSet {
 
     /// Like `parse`, with a lower limit than [`MAX_EXPANDED_BYTES`].
     pub fn parse_within(json: &str, max_expanded: usize) -> Result<Self, DefinitionError> {
-        let set = Self::load_within(json, max_expanded)?;
+        let set = Self::load_with(json, LoadOptions { max_expanded, ..Default::default() })?;
         match set.flags.iter().find_map(|(key, flag)| Some((key, flag.as_ref().err()?))) {
             Some((flag, error)) => {
                 Err(DefinitionError::Flag { flag: flag.clone(), error: error.clone() })
             }
             None => Ok(set),
         }
+    }
+
+    /// Keys of the flags that were added, removed, or answer differently than
+    /// in `previous`: by their own definition, by an evaluator they use, or by
+    /// the metadata of the document. Sorted.
+    pub fn changed_keys(&self, previous: &Self) -> Vec<String> {
+        let added_or_changed = self
+            .flags
+            .iter()
+            .filter(|(key, flag)| previous.flags.get(*key) != Some(*flag))
+            .map(|(key, _)| key);
+        let removed = previous.flags.keys().filter(|key| !self.flags.contains_key(*key));
+        let mut keys: Vec<String> = added_or_changed.chain(removed).cloned().collect();
+        keys.sort();
+        keys
+    }
+
+    /// The flags that cannot be used, and why.
+    pub fn invalid(&self) -> impl Iterator<Item = (&str, &RuleError)> {
+        self.flags.iter().filter_map(|(key, flag)| Some((key.as_str(), flag.as_ref().err()?)))
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &str> {
@@ -305,10 +363,6 @@ impl Flag {
         };
         let mut metadata = set_metadata.clone();
         metadata.extend(raw.metadata);
-        // For in-process providers. An answer from here already says whether
-        // the unit takes part.
-        metadata.remove(EXPOSURE_MARKER);
-        metadata.remove(MEASUREMENT_MARKER);
         Ok(Self {
             enabled: raw.state == State::Enabled,
             variants: raw.variants,

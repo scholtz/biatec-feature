@@ -81,6 +81,7 @@ For Kubernetes, follow [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | [projects/control-plane](projects/control-plane) | Management API and distribution of flags (Rust) |
 | [projects/edge](projects/edge) | Evaluation in each environment (Rust) |
 | [projects/engine](projects/engine) | Evaluation engine for flagd definitions (Rust) |
+| [projects/engine-wasm](projects/engine-wasm) | The engine as WebAssembly for in-process providers, see [docs/ENGINE-WASM.md](docs/ENGINE-WASM.md) |
 | [projects/proto](projects/proto) | Versioned gRPC protocols |
 | [projects/signing](projects/signing) | Falcon signatures of flag data (Rust) |
 | [projects/admin-ui](projects/admin-ui) | GUI (Vue 3) |

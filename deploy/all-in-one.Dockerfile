@@ -25,6 +25,7 @@ ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     PKG_CONFIG_PATH_x86_64_unknown_linux_gnu=/usr/lib/x86_64-linux-gnu/pkgconfig
 COPY Cargo.toml Cargo.lock ./
 COPY projects/engine projects/engine
+COPY projects/engine-wasm projects/engine-wasm
 COPY projects/proto projects/proto
 COPY projects/signing projects/signing
 COPY projects/control-plane projects/control-plane

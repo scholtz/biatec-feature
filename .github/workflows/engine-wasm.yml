@@ -1,0 +1,46 @@
+# The engine as a WebAssembly module, see docs/ENGINE-WASM.md.
+name: Engine WebAssembly
+on:
+  pull_request:
+    paths: &paths
+      - projects/engine/**
+      - projects/engine-wasm/**
+      - projects/provider-go/biatec_engine.wasm
+      - scripts/build-engine-wasm.sh
+      - scripts/generate-wasm-vectors.mjs
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/engine-wasm.yml
+  push:
+    branches: [main]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: node scripts/generate-wasm-vectors.mjs --check
+      - run: rustup toolchain install 1.99.1 --profile minimal --component clippy --target wasm32-unknown-unknown
+      # The boundary to the host is only compiled for this target.
+      - run: cargo +1.99.1 clippy --locked -p biatec-engine-wasm --target wasm32-unknown-unknown -- -D warnings
+      # Also when the committed module is outdated, the new one is built, tested and kept.
+      - name: The committed module matches the source
+        run: bash scripts/build-engine-wasm.sh --check
+      - name: Run the module
+        if: ${{ !cancelled() }}
+        run: node projects/engine-wasm/tests/wasm.mjs target/engine-wasm/biatec_engine.wasm
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: biatec-engine-wasm
+          path: target/engine-wasm/biatec_engine.wasm
+          if-no-files-found: error

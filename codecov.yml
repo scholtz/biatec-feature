@@ -40,7 +40,7 @@ flag_management:
     carryforward: false
   individual_flags:
     - name: rust
-      paths: [projects/engine/, projects/proto/, projects/signing/, projects/control-plane/, projects/edge/]
+      paths: [projects/engine/, projects/engine-wasm/, projects/proto/, projects/signing/, projects/control-plane/, projects/edge/]
     - name: events-js
       paths: [projects/events-js/src/]
     - name: provider-js
@@ -69,6 +69,7 @@ component_management:
       statuses:
         - { type: project, target: auto, threshold: 0.5% }
         - { type: patch, target: 85% }
+    - { component_id: engine-wasm, name: Engine module, paths: [projects/engine-wasm/] }
     - component_id: edge
       name: Edge
       paths: [projects/edge/]
