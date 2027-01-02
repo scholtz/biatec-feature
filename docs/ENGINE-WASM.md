@@ -121,9 +121,9 @@ have: a provider needs them to report exposures for experiments. In Rust, the sa
    `error`, not the one that may have caused the trap. After a trap every later `biatec_load` and
    `biatec_evaluate` of that instance traps too. The limits below are there so that flags cannot
    cause a trap, but a host with little memory, or a very large context, still can.
-6. Cap the linear memory of the instance in the runtime (for example 1 GiB), so that an instance
+6. Cap the linear memory of the instance in the runtime (for example 1.5 GiB), so that an instance
    cannot take all the memory of the application. An instance that reaches the cap traps. Inputs
-   within the limits below stay under 1 GiB.
+   within the limits below stay under 1.5 GiB.
 
 ## Limits
 

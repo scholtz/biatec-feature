@@ -29,6 +29,8 @@ COPY projects/proto projects/proto
 COPY projects/signing projects/signing
 COPY projects/control-plane projects/control-plane
 COPY projects/edge projects/edge
+# A member of the workspace, so Cargo wants it, though no image builds it.
+COPY projects/provider-rust projects/provider-rust
 # Both platforms build at the same time and must not unpack into the same cache.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-$TARGETARCH \
     --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-$TARGETARCH \
