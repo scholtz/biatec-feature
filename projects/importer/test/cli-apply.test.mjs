@@ -164,10 +164,10 @@ test('LaunchDarkly segments come in any of the shapes of the API', async () => {
 test('refused before anything is asked', async () => {
   reset();
   const cases = [
-    [['--token', 'bft_x'], /Unknown option '--token'/],
+    [['--token', 'bft_x', ...to()], /Unknown option '--token'/],
     [['--map', 'staging=prod'], /no environment 'staging'\. It has: production\./],
-    [['--map', '=prod'], /--map wants from=to/],
-    [['--map', 'a=b=c'], /--map wants from=to/],
+    [['--map', '=prod', ...to()], /--map wants from=to/],
+    [['--map', 'a=b=c', ...to()], /--map wants from=to/],
     [['--project', 'shop'], /belong together/],
   ];
   for (const [options, message] of cases) {

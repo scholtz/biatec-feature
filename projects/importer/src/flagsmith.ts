@@ -133,7 +133,9 @@ function stopped(key: string, value: unknown, options: unknown[], overrides: unk
   // A number that is not usable is served never, and the flag still has to be one of numbers.
   if (integer) return { ...base, type: 'number', variants: { 'no-value': typeof v === 'number' && Number.isFinite(v) ? v : 0 }, environments: {} };
   const present = (x: unknown) => x !== null && x !== undefined && x !== '' && !(typeof x === 'number' && !Number.isFinite(x));
-  const all = (present(v) ? [v, ...options] : [...options, ...overrides]).filter(present);
+  // An option can be the empty text, which is a variant then, as when it is imported.
+  const others = (present(v) ? options : [...options, ...overrides]).filter((x) => x === '' || present(x));
+  const all = present(v) ? [v, ...others] : others;
   if (all.length === 0) return { ...base, type: 'boolean', environments: {} };
   // As when it is imported: without a value of its own, the empty one is a variant, and text.
   const type = present(v) ? valueType(all) : 'string';

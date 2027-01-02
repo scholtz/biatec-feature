@@ -183,3 +183,8 @@ test('a feature switched off for review is typed as when it is imported', () => 
   assert.equal(imported.flags[0].type, 'string');
   assert.equal(switchedOff.flags[0].type, 'string');
 });
+
+test('an option that is the empty text keeps a switched-off flag one of texts', () => {
+  const plan = fromFlagsmith([{ name: 'f', enabled: true, type: 'unicode', value: 5, multivariate: [{ value: '' }] }], 'production');
+  assert.equal(plan.flags[0].type, 'string');
+});
