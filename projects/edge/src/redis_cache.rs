@@ -149,6 +149,13 @@ mod tests {
             other.write("a", b"theirs").unwrap();
         }
         contract(&|| Box::new(open(&prefix, "production")));
+        // Damaged content under the right hash is only found by reading it.
+        let cache = open(&prefix, "damaged");
+        cache.write("a", b"right").unwrap();
+        let damage = redis::cmd("HSET").arg(&cache.key).arg("a").arg("wrong").to_owned();
+        cache.call::<()>(&damage).unwrap();
+        assert!(cache.holds("a", b"right").unwrap() && !cache.has_exactly("a", b"right").unwrap());
+        cache.remove("a").unwrap();
         // The contract ends with `keep` of nothing.
         for other in &others {
             assert_eq!(other.read("a").unwrap(), b"theirs");

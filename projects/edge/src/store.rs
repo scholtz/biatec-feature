@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,7 +18,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use tracing::{error, info, warn};
 
-use crate::cache::Cache;
+use crate::cache::{Cache, Mirror};
 
 pub struct Experiment {
     pub id: String,
@@ -187,6 +188,8 @@ pub struct Store {
     changes: watch::Sender<u64>,
     cache: Option<Box<dyn Cache>>,
     trust: Trust,
+    /// Stays true: see `has_list`.
+    listed: AtomicBool,
     /// By `id` of the project. An empty one stands for the list of projects.
     errors: Mutex<BTreeMap<String, String>>,
 }
@@ -200,6 +203,7 @@ impl Store {
             changes: watch::Sender::new(0),
             cache,
             trust,
+            listed: AtomicBool::new(false),
             errors: Mutex::default(),
         }
     }
@@ -286,13 +290,28 @@ impl Store {
         Ok(())
     }
 
-    /// A shared cache is only written with a state that is whole and current. A
-    /// state without projects is not: it must not empty the cache.
+    /// A shared cache is only written by a replica that knows from its upstream
+    /// which projects exist. A list without any must not empty the cache.
     fn mirror(&self, state: &State) {
         let Some(cache) = &self.cache else { return };
-        let certain = state.is_complete() && !state.projects.is_empty();
-        let entry = |(name, p): (&String, &Arc<Project>)| (id(name), p.snapshot.clone());
-        cache.mirror(certain.then(|| state.projects.iter().map(entry).collect()));
+        let list = state.expected.as_ref().filter(|names| !state.uncertain && !names.is_empty());
+        cache.mirror(list.map(|names| {
+            let current = |name: &&String| !state.rejected.contains(*name);
+            let entry =
+                |name: &String| Some((id(name), state.projects.get(name)?.snapshot.clone()));
+            let mut refused: Vec<String> = state.rejected.iter().cloned().collect();
+            refused.sort();
+            Mirror {
+                entries: state.projects.keys().filter(current).filter_map(entry).collect(),
+                listed: names.iter().chain(&refused).map(|name| id(name)).collect(),
+                refused,
+            }
+        }));
+    }
+
+    /// Whether the upstream has ever sent which projects exist.
+    pub fn has_list(&self) -> bool {
+        self.listed.load(Ordering::Relaxed)
     }
 
     /// Waits until the cache has what it was told. Blocks. False if it gave up.
@@ -399,6 +418,7 @@ impl Store {
             let missing: HashSet<String> = names.iter().filter(missing).map(|n| id(n)).collect();
             lock(&self.errors).retain(|id, _| missing.contains(id));
             state.expected = Some(names.to_vec());
+            self.listed.store(true, Ordering::Relaxed);
             state.uncertain = !certain;
             state.synced = true;
             Ok(())
@@ -498,7 +518,6 @@ pub fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
 
     use biatec_proto::sync::SdkKey;
     use biatec_signing::Signer;

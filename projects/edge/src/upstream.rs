@@ -165,14 +165,16 @@ impl Upstream {
         }
     }
 
-    /// Gets the first state from another replica while the upstream is down. An
+    /// Gets the first state from other replicas while the upstream is down. An
     /// edge may have only a part of it, from its cache or from a peer, so it goes
-    /// on until it has all: from the upstream, or from a peer that says so.
+    /// on until a peer says that it has all. Once the upstream has sent which
+    /// projects exist, it stops for good: a peer that is behind could bring back
+    /// a removed one.
     pub async fn bootstrap_from(self: Arc<Self>, peers: Arc<dyn Peers>) {
         let mut delay = Duration::from_secs(2);
         loop {
             sleep(delay).await;
-            if self.store.state().is_complete() {
+            if self.store.has_list() {
                 return;
             }
             for (address, peer) in peers.find().await {
@@ -204,6 +206,10 @@ impl Upstream {
         while let Some(message) = next(&mut stream).await? {
             match message {
                 Message::Snapshot(snapshot) => {
+                    // The upstream has answered while the peer was sending.
+                    if self.store.has_list() {
+                        return Ok(true);
+                    }
                     let name = snapshot.project.clone();
                     if let Err(error) = self.store.install_missing(snapshot) {
                         warn!("peer sent an unusable snapshot of {name}: {error:#}");
@@ -452,6 +458,26 @@ pub mod tests {
         assert_eq!(start.elapsed().as_secs(), 7, "2 before the start and 5 for the silent one");
         assert_eq!(replica.store.project("a").unwrap().snapshot.revision, 3);
         assert!(replica.store.is_ready());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn peers_are_not_asked_after_the_upstream_has_sent_its_list() {
+        let old = vec![Message::Snapshot(snapshot("removed", 1, FLAGS)), complete(&["removed"])];
+        let watches = Mutex::new([Ok(old)].into());
+        let peer = Arc::new(Script { watches, ..Default::default() });
+        let replica = upstream(Arc::new(Script::default()));
+        replica.store.install(snapshot("a", 1, FLAGS), false).unwrap();
+        // One project of the list is refused, so the state is not complete.
+        replica.store.install(snapshot("b", 1, "{"), false).unwrap_err();
+        replica.store.retain(&["a".into(), "b".into()]).unwrap();
+        replica.store.disconnected();
+        assert!(replica.store.has_list() && !replica.store.state().is_complete());
+        let peers = Arc::new(Neighbours(vec![peer.clone()]));
+        replica.clone().bootstrap_from(peers).await;
+        assert!(replica.store.project("removed").is_none());
+        // Also not when the list comes while a peer is asked.
+        replica.copy_from(&*peer).await.unwrap();
+        assert!(replica.store.project("removed").is_none());
     }
 
     /// A cache can give a part of the projects. The edge then serves them, and

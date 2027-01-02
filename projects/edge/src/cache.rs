@@ -1,5 +1,6 @@
 //! Snapshots that survive a restart: in files, or in Redis (`redis_cache.rs`).
 
+use std::collections::BTreeSet;
 use std::io::{ErrorKind, Result, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,8 +8,18 @@ use std::time::Duration;
 
 use biatec_proto::sync::Snapshot;
 
-/// Every entry that a cache should have.
 pub type Entries = Vec<(String, Arc<Snapshot>)>;
+
+/// What a replica that is current knows a cache should have.
+pub struct Mirror {
+    /// Entries with exactly this content.
+    pub entries: Entries,
+    /// Others that stay as they are: of projects that exist, but that this replica
+    /// has no current state of. Every entry that is in neither is removed.
+    pub listed: BTreeSet<String>,
+    /// Names of the projects whose latest state was refused.
+    pub refused: Vec<String>,
+}
 
 /// Has one entry for each project. Whoever reads them has to check them.
 pub trait Cache: Send + Sync {
@@ -28,8 +39,14 @@ pub trait Cache: Send + Sync {
         others.map(|id| self.remove(&id)).fold(Ok(()), Result::and)
     }
 
-    /// Whether the entry is there with exactly this content.
+    /// Whether the entry is there with this content, as far as it is cheap to
+    /// tell.
     fn holds(&self, id: &str, data: &[u8]) -> Result<bool> {
+        self.has_exactly(id, data)
+    }
+
+    /// Reads the entry and compares all of it.
+    fn has_exactly(&self, id: &str, data: &[u8]) -> Result<bool> {
         match self.read(id) {
             Ok(found) => Ok(found == data),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
@@ -37,9 +54,9 @@ pub trait Cache: Send + Sync {
         }
     }
 
-    /// For a cache that replicas share: told after every change of the state,
-    /// with all entries, or with None while this replica is not certain of them.
-    fn mirror(&self, _entries: Option<Entries>) {}
+    /// For a cache that replicas share: told after every change of the state, with
+    /// None while this replica does not know which projects exist.
+    fn mirror(&self, _state: Option<Mirror>) {}
 
     /// Waits until what `mirror` was told is there. False if it gave up.
     fn flush(&self, _within: Duration) -> bool {
@@ -164,6 +181,8 @@ pub mod tests {
         cache.write("c", b"").unwrap();
         assert!(cache.holds("a", b"2").unwrap() && cache.holds("c", b"").unwrap());
         assert!(!cache.holds("a", b"1").unwrap() && !cache.holds("d", b"").unwrap());
+        assert!(cache.has_exactly("a", b"2").unwrap() && !cache.has_exactly("a", b"1").unwrap());
+        assert!(!cache.has_exactly("d", b"").unwrap());
 
         let cache = open();
         let sorted = |cache: &dyn Cache| {
