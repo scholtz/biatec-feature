@@ -29,7 +29,8 @@ for (const { name, features, steps, expected } of suites) {
   const { success } = await runCucumber(runConfiguration, undefined, (envelope) => {
     const results = envelope.testStepFinished;
     if (envelope.testCaseStarted) results_.set(envelope.testCaseStarted.id, 'PASSED');
-    if (results && results.testStepResult.status !== 'PASSED') results_.set(results.testCaseStartedId, results.testStepResult.status);
+    // The first step that did not pass says it: the steps after a failed one are skipped.
+    if (results && results.testStepResult.status !== 'PASSED' && results_.get(results.testCaseStartedId) === 'PASSED') results_.set(results.testCaseStartedId, results.testStepResult.status);
     if (envelope.testCaseFinished) {
       const status = results_.get(envelope.testCaseFinished.testCaseStartedId);
       counts[status] = (counts[status] ?? 0) + 1;

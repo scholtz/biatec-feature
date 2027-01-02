@@ -99,7 +99,7 @@ Most lines above are duties of the SDK. These are the gaps of the parts of Biate
 | 1.4.15.1 | Flag metadata is immutable | MUST | SDK | ✅ Full | — | Gherkin | Frozen |
 | 1.5.1 | Hooks of one evaluation run with the others | MUST | SDK | ✅ Full | — | Gherkin |  |
 | 1.6.1 | A shutdown function reaches all providers | MUST | SDK | ✅ Full | — | test | `OpenFeature.close()` |
-| 1.6.2 | Shutdown resets hooks, handlers, context, propagators and providers | MUST | SDK | 🟡 Partial | — | test | `close()` shuts providers down only; `clearHooks()`, `clearContext()`, `clearHandlers()` and `clearProviders()` do the rest by hand |
+| 1.6.2 | Shutdown resets hooks, handlers, context, propagators and providers | MUST | SDK | 🟡 Partial | — | test | `close()` shuts providers down only; `clearHooks()`, `setContext({})`, `clearHandlers()` and `clearProviders()` reset more by hand, and the transaction context propagator stays |
 | 1.7.1 | The client tells the status of its provider | MUST | SDK | ✅ Full | — | Gherkin |  |
 | 1.7.2 | Condition: static context | — | — | ➖ Does not apply | — | — |  |
 | 1.7.2.1 | The status can be `RECONCILING` | MUST | — | ➖ Does not apply | — | — |  |

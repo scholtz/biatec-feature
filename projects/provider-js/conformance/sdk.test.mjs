@@ -2,6 +2,7 @@
 // against the installed server SDK. A test named "gap" asserts what is missing: when an update of
 // the SDK closes the gap, the test fails, and the document has to change with it.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import * as sdk from '@openfeature/server-sdk';
 
@@ -74,6 +75,11 @@ test('gap 1.7.6: a client still says READY after its provider was shut down', as
 
 test('gap 1.8: there is no factory for isolated instances of the API', () => {
   assert.deepEqual(Object.keys(sdk).filter((name) => /isolated|^createOpenFeature/i.test(name)), []);
+  // 1.8.3 asks for a module of its own: neither package has another entry than the main one.
+  for (const name of ['server-sdk', 'core']) {
+    const { exports } = JSON.parse(readFileSync(new URL(`../node_modules/@openfeature/${name}/package.json`, import.meta.url), 'utf8'));
+    assert.deepEqual(Object.keys(exports).filter((entry) => entry.startsWith('./') && entry !== './package.json'), [], name);
+  }
 });
 
 test('1.7.5 and 5.3.5: the status follows an event before its handlers run, also FATAL', async () => {

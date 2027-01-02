@@ -209,7 +209,7 @@
   "status.hooks.name": "Hooks",
   "status.hooks.note": "Qualquer hook funciona. Nosso pacote opcional `@biatec/feature-events` contém um para os providers do OFREP. Ele informa quem viu qual variante.",
   "status.tracking.name": "Função de rastreamento",
-  "status.tracking.note": "Em JavaScript, `withTracking` do nosso pacote `@biatec/feature-events` adiciona `track` aos providers para OFREP e flagd, que não o têm. As outras linguagens enviam as métricas para o endereço HTTP `/v1/events` do edge.",
+  "status.tracking.note": "Em JavaScript, `withTracking` do nosso pacote `@biatec/feature-events` adiciona `track` aos providers para OFREP e flagd, que não o têm. As outras linguagens enviam as métricas para o endereço HTTP `/v1/events` do edge. De um evento só é guardado o valor, não outros campos.",
   "status.single.name": "Avaliação de uma flag",
   "status.single.note": "Para servidores: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "Avaliação de todas as flags",

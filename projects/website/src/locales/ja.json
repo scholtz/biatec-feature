@@ -209,7 +209,7 @@
   "status.hooks.name": "フック",
   "status.hooks.note": "どのフックでも動作します。当社のオプションパッケージ`@biatec/feature-events`には、OFREPプロバイダー用のフックが含まれています。どのユーザーにどのバリアントが表示されたかを報告します。",
   "status.tracking.name": "トラッキング関数",
-  "status.tracking.note": "JavaScriptでは、パッケージ`@biatec/feature-events`の`withTracking`が、`track`を持たないOFREPとflagdのプロバイダーにこの関数を追加します。他の言語では、エッジのHTTPアドレス`/v1/events`に指標を送信します。",
+  "status.tracking.note": "JavaScriptでは、パッケージ`@biatec/feature-events`の`withTracking`が、`track`を持たないOFREPとflagdのプロバイダーにこの関数を追加します。他の言語では、エッジのHTTPアドレス`/v1/events`に指標を送信します。イベントで保存されるのは値だけで、その他のフィールドは保存されません。",
   "status.single.name": "単一フラグの評価",
   "status.single.note": "サーバー用：`POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "全フラグの評価",

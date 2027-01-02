@@ -209,7 +209,7 @@
   "status.hooks.name": "Hooks",
   "status.hooks.note": "Jeder Hook funktioniert. Unser optionales Paket `@biatec/feature-events` enthält einen für die OFREP-Provider. Er meldet, wer welche Variante gesehen hat.",
   "status.tracking.name": "Tracking-Funktion",
-  "status.tracking.note": "In JavaScript ergänzt `withTracking` aus unserem Paket `@biatec/feature-events` die Funktion `track` bei den Providern für OFREP und flagd, denen sie fehlt. Andere Sprachen senden Metriken an die HTTP-Adresse `/v1/events` der Edge.",
+  "status.tracking.note": "In JavaScript ergänzt `withTracking` aus unserem Paket `@biatec/feature-events` die Funktion `track` bei den Providern für OFREP und flagd, denen sie fehlt. Andere Sprachen senden Metriken an die HTTP-Adresse `/v1/events` der Edge. Von einem Ereignis wird nur der Wert gespeichert, keine weiteren Felder.",
   "status.single.name": "Auswertung eines einzelnen Flags",
   "status.single.note": "Für Server: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "Auswertung aller Flags",

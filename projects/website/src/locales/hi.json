@@ -209,7 +209,7 @@
   "status.hooks.name": "हुक",
   "status.hooks.note": "कोई भी हुक काम करता है। हमारे वैकल्पिक पैकेज `@biatec/feature-events` में OFREP प्रोवाइडर के लिए एक हुक है। वह रिपोर्ट करता है कि किसने कौन-सा वेरिएंट देखा।",
   "status.tracking.name": "ट्रैकिंग फ़ंक्शन",
-  "status.tracking.note": "JavaScript में हमारे पैकेज `@biatec/feature-events` का `withTracking` OFREP और flagd के प्रोवाइडर में `track` जोड़ता है, जो उनमें नहीं होता। बाकी भाषाएँ मेट्रिक एज के HTTP पते `/v1/events` पर भेजती हैं।",
+  "status.tracking.note": "JavaScript में हमारे पैकेज `@biatec/feature-events` का `withTracking` OFREP और flagd के प्रोवाइडर में `track` जोड़ता है, जो उनमें नहीं होता। बाकी भाषाएँ मेट्रिक एज के HTTP पते `/v1/events` पर भेजती हैं। किसी इवेंट का केवल मान रखा जाता है, अन्य फ़ील्ड नहीं।",
   "status.single.name": "एक फ़्लैग का इवैल्युएशन",
   "status.single.note": "सर्वर के लिए: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "सभी फ़्लैग का इवैल्युएशन",

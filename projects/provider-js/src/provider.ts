@@ -72,20 +72,37 @@ const MIN_REFRESH = 1000;
 
 /**
  * A `Date` as the ISO 8601 text that date conditions compare, as the edge receives it over OFREP.
- * `@openfeature/flagd-core` would see an object, and no condition would hold. What has no `Date` in
- * it is returned as it is, so that most evaluations copy nothing.
+ * `@openfeature/flagd-core` would see an object, and no condition would hold. Only plain objects and
+ * arrays are looked into: what else is in a context, such as the request of a web server, is not
+ * read. What has no `Date` in it is returned as it is, so that most evaluations copy nothing.
  */
-function dated(value: unknown): unknown {
+function dated(value: unknown, seen = new Map<object, unknown>()): unknown {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (typeof value !== 'object' || value === null) return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value;
+  // Also what is on the way, so that an object that contains itself ends.
+  if (seen.has(value)) return seen.get(value);
+  seen.set(value, value);
   let changed = false;
   const entries = Object.entries(value).map(([name, item]) => {
-    const next = dated(item);
+    const next = dated(item, seen);
     changed ||= next !== item;
     return [name, next] as const;
   });
   if (!changed) return value;
-  return Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
+  const result = Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
+  seen.set(value, result);
+  return result;
+}
+
+/** A context that cannot be read through is evaluated as it is. */
+function withDates(context: EvaluationContext): EvaluationContext {
+  try {
+    return dated(context) as EvaluationContext;
+  } catch {
+    return context;
+  }
 }
 
 const silent: Logger = { error() {}, warn() {}, info() {}, debug() {} };
@@ -235,19 +252,19 @@ export class BiatecFeatureProvider implements Provider {
   }
 
   resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<boolean>> {
-    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
+    return Promise.resolve(this.flags.boolean(flagKey, defaultValue, withDates(context), logger));
   }
 
   resolveStringEvaluation(flagKey: string, defaultValue: string, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<string>> {
-    return Promise.resolve(this.flags.string(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
+    return Promise.resolve(this.flags.string(flagKey, defaultValue, withDates(context), logger));
   }
 
   resolveNumberEvaluation(flagKey: string, defaultValue: number, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<number>> {
-    return Promise.resolve(this.flags.number(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
+    return Promise.resolve(this.flags.number(flagKey, defaultValue, withDates(context), logger));
   }
 
   resolveObjectEvaluation<T extends JsonValue>(flagKey: string, defaultValue: T, context: EvaluationContext, logger: Logger): Promise<ResolutionDetails<T>> {
-    return Promise.resolve(this.flags.object(flagKey, defaultValue, dated(context) as EvaluationContext, logger));
+    return Promise.resolve(this.flags.object(flagKey, defaultValue, withDates(context), logger));
   }
 
   private received(snapshot: Snapshot): void {

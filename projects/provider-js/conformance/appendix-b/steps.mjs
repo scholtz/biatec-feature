@@ -143,10 +143,11 @@ When('the flag was evaluated with details', async function () {
 });
 When('the flag was evaluated with details asynchronously', function () {
   this.pending = evaluate(this);
+  // Nothing yet: the call came back before the evaluation was done.
+  this.early = this.details;
 });
 Then('the evaluation should complete without blocking', async function () {
-  // A promise: the call handed the evaluation back instead of the result.
-  assert.ok(this.pending instanceof Promise);
+  assert.equal(this.early, undefined);
   await this.pending;
   assert.ok(this.details);
 });
@@ -200,7 +201,7 @@ When('the flag was evaluated with details using the evaluation options', async f
   await evaluate(this, this.options);
 });
 Then('the specified hooks should execute during evaluation', function () {
-  assert.ok(this.order.length > 0);
+  for (const name of ['first', 'second']) assert.ok(this.order.includes(`${name}:before`), `${name} did not run`);
 });
 Then('the hook order should be maintained', function () {
   assert.deepEqual(this.order, ['first:before', 'second:before', 'second:after', 'first:after', 'second:finally', 'first:finally']);

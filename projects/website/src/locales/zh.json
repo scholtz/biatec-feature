@@ -209,7 +209,7 @@
   "status.hooks.name": "钩子",
   "status.hooks.note": "任何钩子都可以使用。我们的可选软件包 `@biatec/feature-events` 包含一个用于 OFREP Provider 的钩子，用于上报谁看到了哪个变体。",
   "status.tracking.name": "跟踪函数",
-  "status.tracking.note": "在 JavaScript 中，我们的软件包 `@biatec/feature-events` 的 `withTracking` 会为没有 `track` 的 OFREP 和 flagd Provider 添加该函数。其他语言将指标发送到边缘节点的 HTTP 地址 `/v1/events`。",
+  "status.tracking.note": "在 JavaScript 中，我们的软件包 `@biatec/feature-events` 的 `withTracking` 会为没有 `track` 的 OFREP 和 flagd Provider 添加该函数。其他语言将指标发送到边缘节点的 HTTP 地址 `/v1/events`。事件只保留数值，不保留其他字段。",
   "status.single.name": "单个标志求值",
   "status.single.note": "用于服务器：`POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "所有标志求值",

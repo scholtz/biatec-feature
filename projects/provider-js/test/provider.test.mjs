@@ -356,3 +356,20 @@ test('a Date in the context meets a date condition, as its text does over OFREP'
   assert.equal(await client.getBooleanValue('top', false, { at: new Date('nonsense') }), false);
   await OpenFeature.close();
 });
+
+test('a context that contains itself, or cannot be read through, still evaluates', async () => {
+  const source = new FakeSource();
+  const provider = make(source);
+  const { client, ready } = await start(provider);
+  source.snapshot(flags());
+  await ready;
+  const request = { at: new Date('2027-01-02T10:00:00Z') };
+  request.self = request;
+  const broken = { get trap() { throw new Error('not for reading'); } };
+  for (const context of [{ request }, { broken }, { connection: new (class { get trap() { throw new Error('read'); } })() }]) {
+    const details = await provider.resolveBooleanEvaluation('on', false, context, { error() {}, warn() {}, info() {}, debug() {} });
+    assert.deepEqual([details.value, details.errorCode], [true, undefined]);
+  }
+  assert.equal(await client.getBooleanValue('on', false, { request }), true);
+  await OpenFeature.close();
+});

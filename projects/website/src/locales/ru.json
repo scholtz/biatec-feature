@@ -209,7 +209,7 @@
   "status.hooks.name": "Хуки",
   "status.hooks.note": "Работает любой хук. Наш необязательный пакет `@biatec/feature-events` содержит хук для провайдеров OFREP. Он сообщает, кто какой вариант видел.",
   "status.tracking.name": "Функция трекинга",
-  "status.tracking.note": "В JavaScript функция `withTracking` из нашего пакета `@biatec/feature-events` добавляет `track` провайдерам для OFREP и flagd, у которых её нет. Другие языки отправляют метрики на HTTP-адрес `/v1/events` edge-сервера.",
+  "status.tracking.note": "В JavaScript функция `withTracking` из нашего пакета `@biatec/feature-events` добавляет `track` провайдерам для OFREP и flagd, у которых её нет. Другие языки отправляют метрики на HTTP-адрес `/v1/events` edge-сервера. От события сохраняется только значение, другие поля — нет.",
   "status.single.name": "Вычисление одного флага",
   "status.single.note": "Для серверов: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "Вычисление всех флагов",

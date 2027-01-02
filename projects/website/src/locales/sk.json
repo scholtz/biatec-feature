@@ -209,7 +209,7 @@
   "status.hooks.name": "Hooky",
   "status.hooks.note": "Funguje ľubovoľný hook. Náš voliteľný balík `@biatec/feature-events` obsahuje hook pre OFREP providery. Hlási, kto videl ktorý variant.",
   "status.tracking.name": "Funkcia na tracking",
-  "status.tracking.note": "V JavaScripte pridá `withTracking` z nášho balíka `@biatec/feature-events` funkciu `track` providerom pre OFREP a flagd, ktoré ju nemajú. Ostatné jazyky posielajú metriky na HTTP adresu `/v1/events` edge servera.",
+  "status.tracking.note": "V JavaScripte pridá `withTracking` z nášho balíka `@biatec/feature-events` funkciu `track` providerom pre OFREP a flagd, ktoré ju nemajú. Ostatné jazyky posielajú metriky na HTTP adresu `/v1/events` edge servera. Z udalosti sa uchová iba hodnota, ostatné polia nie.",
   "status.single.name": "Vyhodnotenie jedného flagu",
   "status.single.note": "Pre servery: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "Vyhodnotenie všetkých flagov",

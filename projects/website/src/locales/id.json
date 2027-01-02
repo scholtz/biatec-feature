@@ -209,7 +209,7 @@
   "status.hooks.name": "Hook",
   "status.hooks.note": "Hook apa pun berfungsi. Paket opsional kami `@biatec/feature-events` berisi satu hook untuk provider OFREP, yang melaporkan siapa melihat varian mana.",
   "status.tracking.name": "Fungsi pelacakan",
-  "status.tracking.note": "Di JavaScript, `withTracking` dari paket kami `@biatec/feature-events` menambahkan `track` ke provider untuk OFREP dan flagd yang tidak memilikinya. Bahasa lain mengirim metrik ke alamat HTTP `/v1/events` milik edge.",
+  "status.tracking.note": "Di JavaScript, `withTracking` dari paket kami `@biatec/feature-events` menambahkan `track` ke provider untuk OFREP dan flagd yang tidak memilikinya. Bahasa lain mengirim metrik ke alamat HTTP `/v1/events` milik edge. Dari sebuah peristiwa hanya nilainya yang disimpan, bukan bidang lain.",
   "status.single.name": "Evaluasi satu flag",
   "status.single.note": "Untuk server: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "Evaluasi semua flag",
