@@ -43,7 +43,7 @@ A line of the SDK holds for an application in Node.js only. SDKs of other langua
 
 | Number or appendix | Gap |
 |---|---|
-| 5.1.5 | When `initialize` fails, server SDK 1.23.0 emits an error event without a code, next to the one of the provider, which has one. Nothing in a provider can change the event of the SDK; [lifecycle events](#lifecycle-events) says when it goes away |
+| Error code (5.1.5) | When `initialize` fails, server SDK 1.23.0 emits an error event without a code, next to the one of the provider, which has one. Nothing in a provider can change the event of the SDK; [lifecycle events](#lifecycle-events) says when it goes away |
 | Tracking (6.2.2) | Custom fields of a tracked event are not kept |
 | Appendix D | The edge puts `flagSetId` and `revision` into a bulk OFREP answer, not `version` or `contextId`. The Node.js provider is complete |
 | 1.3.4, 1.6.2, 1.7.6, 1.8, 4.2.2.2, 4.2.2.3 | Met only with a helper. To meet them without one, the SDK has to change: [open-feature/js-sdk#1441](https://github.com/open-feature/js-sdk/issues/1441) tracks its work on specification 0.9.0 |
