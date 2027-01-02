@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Deletions } from './deletions.js';
 import type { Snapshot } from './source.js';
+
+// By the path of the file.
+const deletions = new Deletions();
 
 /** What is kept between two starts of the application. */
 export interface CopyStore {
@@ -11,6 +15,8 @@ export interface CopyStore {
   write(snapshot: Snapshot): Promise<void>;
   /** Deletes the copy. Never throws. */
   clear(): Promise<void>;
+  /** Releases what the store holds, such as a connection. The store may be used again. Never throws. */
+  close?(): Promise<void>;
 }
 
 export interface Saved extends Snapshot {
@@ -44,6 +50,13 @@ export class DiskCopy implements CopyStore {
 
   async read(): Promise<Saved | undefined> {
     try {
+      // A copy that had to be deleted is not used: it is deleted now, if it is not gone yet.
+      const wanted = deletions.of(this.file);
+      if (wanted) {
+        await rm(this.file, { force: true });
+        deletions.done(this.file, wanted);
+        return undefined;
+      }
       const info = await stat(this.file);
       // A file that somebody else put there is not ours. Windows has no owners in this sense.
       if (!info.isFile() || (process.getuid && info.uid !== process.getuid())) return undefined;
@@ -57,6 +70,8 @@ export class DiskCopy implements CopyStore {
   }
 
   async write(snapshot: Snapshot): Promise<void> {
+    // A deletion that is asked for while this is written still counts.
+    const replaced = deletions.of(this.file);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const content: FileContent = { version: 1, id: this.id, flags: snapshot.flags, context: snapshot.context, savedAt: this.now() };
     // Written next to the file and renamed, so that nobody reads half of it.
@@ -65,6 +80,7 @@ export class DiskCopy implements CopyStore {
       await writeFile(temporary, JSON.stringify(content), { mode: 0o600 });
       await chmod(temporary, 0o600);
       await rename(temporary, this.file);
+      deletions.done(this.file, replaced);
     } catch (error) {
       await rm(temporary, { force: true });
       throw error;
@@ -72,6 +88,7 @@ export class DiskCopy implements CopyStore {
   }
 
   async clear(): Promise<void> {
-    await rm(this.file, { force: true }).catch(() => undefined);
+    const wanted = deletions.want(this.file);
+    await rm(this.file, { force: true }).then(() => deletions.done(this.file, wanted), () => undefined);
   }
 }

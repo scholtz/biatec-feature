@@ -15,6 +15,8 @@ export interface Failure {
    * Otherwise it could not be reached, and a saved copy may be used.
    */
   refused: boolean;
+  /** Nothing will ever make it work, such as settings that cannot be used. The provider is then `FATAL`. */
+  fatal?: boolean;
   message: string;
 }
 
@@ -97,7 +99,7 @@ export class GrpcSource implements FlagSource {
       if (options.project) metadata.set('flagd-selector', `flagSetId=${options.project}`);
     } catch (error) {
       // The settings are wrong, and nothing will make them right. Not a matter of the network.
-      listener.failure({ refused: true, message: `the settings cannot be used: ${(error as Error).message}` });
+      listener.failure({ refused: true, fatal: true, message: `the settings cannot be used: ${(error as Error).message}` });
       return;
     }
 

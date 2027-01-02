@@ -62,7 +62,7 @@ test('starts from the copy when the edge cannot be reached, and says that it is 
   await tick();
   assert.equal(client.providerStatus, ProviderStatus.READY);
   assert.equal(await client.getStringValue('text', 'code'), 'bye');
-  assert.deepEqual(events.map((e) => e.name), ['PROVIDER_STALE', 'PROVIDER_READY', 'PROVIDER_CONFIGURATION_CHANGED']);
+  assert.deepEqual(events.map((e) => e.name), ['PROVIDER_READY', 'PROVIDER_STALE', 'PROVIDER_READY', 'PROVIDER_CONFIGURATION_CHANGED']);
 });
 
 test('without a first answer the copy is used when the time is up', async () => {
@@ -123,12 +123,12 @@ test('a refusal while running stops the flags', async () => {
   assert.equal(client.providerStatus, ProviderStatus.ERROR);
   assert.equal(await client.getStringValue('text', 'code'), 'code');
   assert.equal(store.cleared, 1);
-  assert.deepEqual(events.map((e) => e.name), ['PROVIDER_ERROR']);
+  assert.deepEqual(events.map((e) => e.name), ['PROVIDER_READY', 'PROVIDER_ERROR']);
   // OpenFeature 5.1.5: an error event says what kind of error it is.
-  assert.equal(events[0].errorCode, 'GENERAL');
+  assert.equal(events[1].errorCode, 'GENERAL');
   // The same refusal again says nothing new.
   source.refused('key revoked');
-  assert.equal(events.length, 1);
+  assert.equal(events.length, 2);
 });
 
 test('the network away while running makes the flags stale, and ready when it is back', async () => {
@@ -143,7 +143,7 @@ test('the network away while running makes the flags stale, and ready when it is
   source.snapshot(flags());
   await tick();
   assert.equal(client.providerStatus, ProviderStatus.READY);
-  assert.deepEqual(events.map((e) => e.name), ['PROVIDER_STALE', 'PROVIDER_READY']);
+  assert.deepEqual(events.map((e) => e.name), ['PROVIDER_READY', 'PROVIDER_STALE', 'PROVIDER_READY']);
 });
 
 test('an old copy is not used', async () => {

@@ -211,7 +211,7 @@
   "status.hooks.name": "الخطافات (hooks)",
   "status.hooks.note": "يعمل أي خطاف. تحتوي حزمتنا الاختيارية `@biatec/feature-events` على خطاف لمزوّدات OFREP يبلّغ من رأى أي صيغة.",
   "status.tracking.name": "دالة التتبع",
-  "status.tracking.note": "في JavaScript تضيف `withTracking` من حزمتنا `@biatec/feature-events` الدالة `track` إلى مزوّدات OFREP وflagd التي لا تتضمنها. وترسل اللغات الأخرى المقاييس إلى العنوان `/v1/events` في خادم الحافة باستخدام HTTP. لا يُحتفظ من الحدث إلا بقيمته، دون الحقول الأخرى.",
+  "status.tracking.note": "في JavaScript تضيف `withTracking` من حزمتنا `@biatec/feature-events` الدالة `track` إلى مزوّدات OFREP وflagd التي لا تتضمنها. وترسل اللغات الأخرى المقاييس إلى العنوان `/v1/events` في خادم الحافة باستخدام HTTP. ويُحتفظ أيضًا بالحقول الأخرى للحدث، حتى 20 حقلًا و2048 بايت.",
   "status.single.name": "تقييم علامة واحدة",
   "status.single.note": "للخوادم: `POST /ofrep/v1/evaluate/flags/{key}`",
   "status.bulk.name": "تقييم جميع العلامات",

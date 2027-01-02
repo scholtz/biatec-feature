@@ -7,6 +7,17 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./isolated": {
+      "types": "./dist/isolated.d.ts",
+      "default": "./dist/isolated.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
     "proto",
@@ -29,13 +40,20 @@
     "@openfeature/flagd-core": "^5.0.0"
   },
   "peerDependencies": {
-    "@openfeature/server-sdk": "^1.23.0"
+    "@openfeature/server-sdk": "^1.23.0",
+    "redis": ">=4.6"
+  },
+  "peerDependenciesMeta": {
+    "redis": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@cucumber/cucumber": "^13.3.0",
     "@openfeature/server-sdk": "^1.23.0",
     "@types/node": "^24.0.0",
     "c8": "^12.0.0",
+    "redis": "^6.4.0",
     "typescript": "^5.9.0"
   }
 }
