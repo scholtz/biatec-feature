@@ -140,9 +140,12 @@ type engine struct {
 	loading sync.Mutex
 	current atomic.Pointer[flagSet]
 	slots   []*slot
-	next    atomic.Uint64
-	closed  atomic.Bool
-	create  func() (*instance, error)
+	// Loads the documents in order, so that it can say what changed, and so that no evaluation
+	// waits for a load.
+	loader slot
+	next   atomic.Uint64
+	closed atomic.Bool
+	create func() (*instance, error)
 }
 
 func newEngine() *engine {
@@ -200,8 +203,7 @@ func (s *slot) drop() {
 func (e *engine) load(document []byte) (*flagSet, error) {
 	e.loading.Lock()
 	defer e.loading.Unlock()
-	// The first slot gets every document in order, so that it can say what changed.
-	first := e.slots[0]
+	first := &e.loader
 	first.mu.Lock()
 	defer first.mu.Unlock()
 	if e.closed.Load() {
@@ -233,6 +235,22 @@ func (e *engine) load(document []byte) (*flagSet, error) {
 	first.loaded = set
 	e.current.Store(set)
 	return set, nil
+}
+
+// publish gives the instance that has loaded set to the first slot, which evaluations take first,
+// and takes the one of that slot for the next load.
+func (e *engine) publish(set *flagSet) {
+	e.loading.Lock()
+	defer e.loading.Unlock()
+	e.loader.mu.Lock()
+	defer e.loader.mu.Unlock()
+	first := e.slots[0]
+	first.mu.Lock()
+	defer first.mu.Unlock()
+	if !e.closed.Load() && e.loader.loaded == set && first.loaded != set {
+		first.instance, e.loader.instance = e.loader.instance, first.instance
+		first.loaded, e.loader.loaded = e.loader.loaded, first.loaded
+	}
 }
 
 // acquire locks a free slot, or waits for one.
@@ -267,7 +285,7 @@ func (e *engine) evaluate(set *flagSet, request []byte) ([]byte, error) {
 
 func (e *engine) close() {
 	e.closed.Store(true)
-	for _, s := range e.slots {
+	for _, s := range append([]*slot{&e.loader}, e.slots...) {
 		s.mu.Lock()
 		s.drop()
 		s.mu.Unlock()

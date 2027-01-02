@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"reflect"
 	"sync"
 	"time"
 )
@@ -31,8 +30,6 @@ type RedisOptions struct {
 	// Or Connect, which the provider calls when it first needs Redis. What it returns is closed on
 	// shutdown, if it is an io.Closer.
 	Connect func() (RedisClient, error)
-	// Server names the server that Connect reaches, so that copies of two servers are told apart.
-	Server string
 	// Prefix of the names of the keys. Default "biatec:feature:copy:".
 	Prefix string
 	// Timeout of one command. Default 1 second.
@@ -44,12 +41,6 @@ const (
 	defaultRedisPrefix  = "biatec:feature:copy:"
 )
 
-// redisName is what a pending deletion belongs to.
-type redisName struct {
-	server any
-	key    string
-}
-
 // redisCopy keeps the flags in Redis, signed with the SDK key, which is not in Redis: somebody
 // who can only write to Redis cannot change the flags. No failure of Redis reaches the
 // application.
@@ -60,10 +51,11 @@ type redisCopy struct {
 	maxAge  time.Duration
 	clock   Clock
 	logger  *slog.Logger
-	name    redisName
 
 	mu    sync.Mutex
 	owned RedisClient
+	// Closed by the shutdown: a read that is still under way does not connect again.
+	closed bool
 }
 
 func newRedisCopy(options RedisOptions, id, secret string, maxAge time.Duration, clock Clock, logger *slog.Logger) *redisCopy {
@@ -74,10 +66,6 @@ func newRedisCopy(options RedisOptions, id, secret string, maxAge time.Duration,
 		options.Timeout = defaultRedisTimeout
 	}
 	r := &redisCopy{options: options, id: id, key: options.Prefix + id, secret: []byte(trimKey(secret)), maxAge: maxAge, clock: clock, logger: logger}
-	r.name = redisName{server: options.Server, key: r.key}
-	if options.Client != nil && reflect.TypeOf(options.Client).Comparable() {
-		r.name.server = options.Client
-	}
 	return r
 }
 
@@ -87,6 +75,9 @@ func (r *redisCopy) client() (RedisClient, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		return nil, errors.New("the copy was closed")
+	}
 	if r.owned == nil {
 		client, err := r.options.Connect()
 		if err != nil {
@@ -135,11 +126,11 @@ func (r *redisCopy) Read(ctx context.Context) (Saved, bool) {
 	warn := func(err error) {
 		r.logger.Warn("Biatec Feature: the copy of the flags cannot be read from Redis", "error", err)
 	}
-	if wanted := pendingDeletions.of(r.name); wanted != nil {
+	if wanted := pendingDeletions.of(r.key); wanted != nil {
 		if err := r.del(ctx); err != nil {
 			warn(err)
 		} else {
-			pendingDeletions.done(r.name, wanted)
+			pendingDeletions.done(r.key, wanted)
 		}
 		return Saved{}, false
 	}
@@ -181,31 +172,64 @@ func (r *redisCopy) Write(ctx context.Context, snapshot Snapshot) error {
 	value := appendString([]byte(`{"version":1,"body":`), text)
 	value = appendString(append(value, `,"mac":`...), r.sign(text))
 	value = append(value, '}')
-	replaced := pendingDeletions.of(r.name)
+	replaced := pendingDeletions.of(r.key)
 	ttl := max(r.maxAge, 0)
 	if err := r.command(ctx, func(ctx context.Context, client RedisClient) error {
-		return client.Set(ctx, r.key, string(value), ttl)
+		pendingDeletions.begin(r.key)
+		err := client.Set(ctx, r.key, string(value), ttl)
+		pendingDeletions.end(r.key)
+		// A deletion that was asked for meanwhile, maybe because this write was given up and
+		// the copy deleted before it arrived, is done again.
+		if wanted := pendingDeletions.of(r.key); wanted != nil && wanted != replaced {
+			r.deleteAgain(client, wanted)
+		}
+		return err
 	}); err != nil {
 		return err
 	}
-	pendingDeletions.done(r.name, replaced)
+	pendingDeletions.done(r.key, replaced)
 	return nil
 }
 
+// deleteAgain deletes after a write. The client may have been closed by now: then one is made for
+// this, and closed again. What fails stays noted.
+func (r *redisCopy) deleteAgain(client RedisClient, wanted *int) {
+	del := func(client RedisClient) error {
+		ctx, cancel := context.WithTimeout(context.Background(), r.options.Timeout)
+		defer cancel()
+		return client.Del(ctx, r.key)
+	}
+	err := del(client)
+	if err != nil && r.options.Client == nil {
+		var fresh RedisClient
+		if fresh, err = r.options.Connect(); err == nil {
+			err = del(fresh)
+			if closer, ok := fresh.(io.Closer); ok {
+				_ = closer.Close()
+			}
+		}
+	}
+	if err != nil {
+		r.logger.Warn("Biatec Feature: the copy of the flags was not deleted from Redis", "error", err)
+		return
+	}
+	pendingDeletions.done(r.key, wanted)
+}
+
 func (r *redisCopy) Clear(ctx context.Context) {
-	wanted := pendingDeletions.want(r.name)
+	wanted := pendingDeletions.want(r.key)
 	if err := r.del(ctx); err != nil {
 		r.logger.Warn("Biatec Feature: the copy of the flags was not deleted from Redis", "error", err)
 		return
 	}
-	pendingDeletions.done(r.name, wanted)
+	pendingDeletions.done(r.key, wanted)
 }
 
 func (r *redisCopy) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	owned := r.owned
-	r.owned = nil
+	r.owned, r.closed = nil, true
 	if closer, ok := owned.(io.Closer); ok {
 		return closer.Close()
 	}

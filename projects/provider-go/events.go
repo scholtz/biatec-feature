@@ -138,7 +138,48 @@ func readable(context map[string]any) ([]byte, bool) {
 		return nil, false
 	}
 	text, err := appendJSON(nil, plain)
-	return text, err == nil && len(text) <= maxExposureJSON
+	return text, err == nil && len(text) <= maxExposureJSON && parses(text)
+}
+
+// parses tells whether the edge can read a JSON text. It refuses a whole batch for half of a
+// surrogate pair, bytes that are no UTF-8 or a number that no float64 holds, and what the
+// application marshals itself can have all of them.
+func parses(text []byte) bool {
+	var value any
+	if !utf8.Valid(text) || json.Unmarshal(text, &value) != nil {
+		return false
+	}
+	// encoding/json reads half of a pair as U+FFFD, so the escapes are looked at here.
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' {
+			continue
+		}
+		code, ok := escaped(text[i:])
+		switch {
+		case !ok:
+			i++
+		case code >= 0xdc00 && code <= 0xdfff:
+			return false
+		case code >= 0xd800 && code <= 0xdbff:
+			low, ok := escaped(text[i+6:])
+			if !ok || low < 0xdc00 || low > 0xdfff {
+				return false
+			}
+			i += 11
+		default:
+			i += 5
+		}
+	}
+	return true
+}
+
+// escaped reads a \uXXXX at the start of text.
+func escaped(text []byte) (uint64, bool) {
+	if len(text) < 6 || text[0] != '\\' || text[1] != 'u' {
+		return 0, false
+	}
+	code, err := strconv.ParseUint(string(text[2:6]), 16, 32)
+	return code, err == nil
 }
 
 func (e *events) Exposure(hook of.HookContext, details of.InterfaceEvaluationDetails) {
@@ -261,7 +302,7 @@ func custom(fields map[string]any) ([]byte, bool) {
 	// Read again, so that structures of the application count with what they hold.
 	text, err := appendJSON(nil, value)
 	var copied map[string]any
-	if err != nil || decode(text, &copied) != nil || !withinLimits(value, 1) || !withinLimits(copied, 1) {
+	if err != nil || !parses(text) || decode(text, &copied) != nil || !withinLimits(value, 1) || !withinLimits(copied, 1) {
 		return nil, false
 	}
 	return text, len(text) <= maxFieldBytes

@@ -203,6 +203,9 @@ func TestEngineRecovers(t *testing.T) {
 		t.Fatal("loaded")
 	}
 	request := []byte(`{"flag":"on","now":1,"context":{}}`)
+	if _, err := e.evaluate(set, request); err != nil {
+		t.Fatal(err)
+	}
 	// As after a trap: the instances are gone, and the next call makes new ones with the last flags.
 	for _, s := range e.slots {
 		if s.instance != nil {
@@ -216,7 +219,7 @@ func TestEngineRecovers(t *testing.T) {
 		t.Fatal(string(answer), err)
 	}
 	// The instance that says what changed is brought up to date first.
-	e.slots[0].drop()
+	e.loader.drop()
 	next, err := e.load([]byte(otherFlags))
 	if err != nil || len(next.changed) == 0 {
 		t.Fatal(err)
@@ -235,7 +238,7 @@ func TestEngineRecovers(t *testing.T) {
 		s.mu.Unlock()
 	}
 	<-done
-	e.slots[0].instance.close()
+	e.loader.instance.close()
 	if _, err := e.load([]byte(simpleFlags)); err == nil {
 		t.Fatal("a closed instance")
 	}

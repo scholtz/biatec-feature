@@ -310,7 +310,7 @@ func TestRedisCopyConnects(t *testing.T) {
 	ctx := context.Background()
 	redis := &fakeRedis{}
 	attempts := 0
-	store := newRedisCopy(RedisOptions{Server: t.Name(), Connect: func() (RedisClient, error) {
+	store := newRedisCopy(RedisOptions{Connect: func() (RedisClient, error) {
 		if attempts++; attempts == 1 {
 			return nil, errors.New("no")
 		}

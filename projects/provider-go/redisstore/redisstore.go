@@ -59,7 +59,6 @@ func URL(url string, timeout time.Duration) (*biatec.RedisOptions, error) {
 			copied := *options
 			return owned{Client{redis.NewClient(&copied)}}, nil
 		},
-		Server:  url,
 		Timeout: timeout,
 	}, nil
 }

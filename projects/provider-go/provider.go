@@ -100,6 +100,10 @@ type run struct {
 	settled bool
 	// The edge refused the start, so the copy is being deleted.
 	refused bool
+	// One application of flags at a time. Taken before the lock of the provider.
+	loading sync.Mutex
+	// The edge answered with flags that cannot be read, so the copy is not what to start from.
+	unreadable bool
 	// Events of the source that came before Init said READY or ERROR, which go after it.
 	announced bool
 	held      []of.Event
@@ -424,12 +428,8 @@ func (p *Provider) save(r *run, s Snapshot, always bool) {
 	r.writer.write(s)
 }
 
-// load takes the flags into the engine and empties the cache. The lock is held.
-func (p *Provider) load(r *run, s Snapshot) ([]string, error) {
-	set, err := r.engine.load([]byte(s.Flags))
-	if err != nil {
-		return nil, err
-	}
+// apply takes flags that the engine has loaded into use and empties the cache. The lock is held.
+func (p *Provider) apply(r *run, set *flagSet, s Snapshot) {
 	for flag, why := range set.invalid {
 		p.logger.Warn("Biatec Feature: a flag cannot be used", "flag", flag, "error", why)
 	}
@@ -437,45 +437,75 @@ func (p *Provider) load(r *run, s Snapshot) ([]string, error) {
 	if p.cache != nil {
 		p.cache.clear()
 	}
-	return set.changed, nil
 }
 
-func (p *Provider) received(r *run, s Snapshot) {
+// engineOf is the engine that new flags of a run go into, or nil if they are not wanted.
+func (p *Provider) engineOf(r *run) *engine {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.run != r || r.phase == fatal {
+		return nil
+	}
+	return r.engine
+}
+
+// received loads outside the lock, which evaluations take, and swaps under it.
+func (p *Provider) received(r *run, s Snapshot) {
+	r.loading.Lock()
+	defer r.loading.Unlock()
+	engine := p.engineOf(r)
+	if engine == nil {
 		return
 	}
-	changed, err := p.load(r, s)
+	set, err := engine.load([]byte(s.Flags))
+	p.mu.Lock()
+	// Shut down or refused meanwhile: the flags are not wanted any more.
+	if p.run != r || r.engine != engine || r.phase == fatal {
+		p.mu.Unlock()
+		return
+	}
 	if err != nil {
+		r.unreadable = r.unreadable || r.phase == starting
+		p.mu.Unlock()
 		// The flags before stay in use.
 		p.logger.Error("Biatec Feature: the flags that the edge sent cannot be read", "error", err)
 		return
 	}
-	r.current = &s
+	p.apply(r, set, s)
+	r.current, r.unreadable = &s, false
 	before := r.phase
 	// After a start from the copy or an outage, the copy says again that the edge confirmed it.
 	p.save(r, s, before != ready)
 	r.phase = ready
 	if before == starting {
 		r.settle(nil)
-		return
+	} else {
+		if before != ready {
+			p.say(r, of.ProviderReady, of.ProviderEventDetails{Message: "the edge can be reached again"})
+		}
+		if len(set.changed) > 0 {
+			p.say(r, of.ProviderConfigChange, of.ProviderEventDetails{FlagChanges: set.changed})
+		}
 	}
-	if before != ready {
-		p.say(r, of.ProviderReady, of.ProviderEventDetails{Message: "the edge can be reached again"})
-	}
-	if len(changed) > 0 {
-		p.say(r, of.ProviderConfigChange, of.ProviderEventDetails{FlagChanges: changed})
-	}
+	p.mu.Unlock()
+	engine.publish(set)
 }
 
 func (p *Provider) failure(r *run, f Failure) {
+	var old *engine
+	// Closed after the lock is released: a load may be under way.
+	defer func() {
+		if old != nil {
+			old.close()
+		}
+	}()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.run != r || r.phase == fatal {
 		return
 	}
 	if !f.Refused {
+		r.unreadable = false
 		p.logger.Warn("Biatec Feature: the edge cannot be reached", "error", f.Message)
 		switch r.phase {
 		case starting:
@@ -496,7 +526,7 @@ func (p *Provider) failure(r *run, f Failure) {
 		r.phase, code = fatal, of.ProviderFatalCode
 		r.cancel()
 	}
-	r.engine.close()
+	old = r.engine
 	r.engine, r.set, r.context, r.current, r.lastSaved = newEngine(), nil, nil, nil, ""
 	if p.cache != nil {
 		p.cache.clear()
@@ -538,10 +568,18 @@ func (p *Provider) startFromCopy(r *run, store CopyStore, done chan struct{}) {
 	if first != nil {
 		<-first
 	}
+	if p.engineOf(r) == nil {
+		return
+	}
 	saved, found := store.Read(context.Background())
+	r.loading.Lock()
+	defer r.loading.Unlock()
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.run != r || r.phase != starting || r.settled {
+	// The copy is for an edge that cannot be reached, not for one whose flags cannot be read.
+	wanted := p.run == r && r.phase == starting && !r.settled && !r.unreadable
+	engine := r.engine
+	p.mu.Unlock()
+	if !wanted {
 		return
 	}
 	if !found {
@@ -555,16 +593,25 @@ func (p *Provider) startFromCopy(r *run, store CopyStore, done chan struct{}) {
 			return
 		}
 	}
-	if _, err := p.load(r, saved.Snapshot); err != nil {
+	set, err := engine.load([]byte(saved.Flags))
+	if err != nil {
 		p.logger.Warn("Biatec Feature: the copy of the flags cannot be read", "error", err)
 		return
 	}
+	p.mu.Lock()
+	if p.run != r || r.engine != engine || r.phase != starting || r.settled {
+		p.mu.Unlock()
+		return
+	}
+	p.apply(r, set, saved.Snapshot)
 	r.lastSaved = fingerprint(saved.Snapshot)
 	r.phase = stale
 	p.logger.Warn("Biatec Feature: starting with the copy of the flags")
 	// Goes out after the READY of Init.
 	p.say(r, of.ProviderStale, of.ProviderEventDetails{Message: "the flags are from a copy"})
 	r.settle(nil)
+	p.mu.Unlock()
+	engine.publish(set)
 }
 
 func (o Options) maxAge() time.Duration {
@@ -598,6 +645,9 @@ func (p *Provider) giveUp(r *run) {
 		p.mu.Unlock()
 		<-read
 	}
+	// Flags that the edge just sent may still be loading.
+	r.loading.Lock()
+	defer r.loading.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.run != r || r.settled {
@@ -605,7 +655,10 @@ func (p *Provider) giveUp(r *run) {
 	}
 	r.phase = failed
 	message := fmt.Sprintf("the edge cannot be reached within %s", p.options.ConnectTimeout)
-	if r.store != nil {
+	switch {
+	case r.unreadable:
+		message = "the flags that the edge sent cannot be read"
+	case r.store != nil:
 		message += ", and there is no usable copy of the flags"
 	}
 	r.settle(initError(of.GeneralCode, message))

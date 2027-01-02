@@ -91,12 +91,14 @@ func (c content) saved(id string) (Saved, bool) {
 // are shared by all stores of the process.
 type deletions struct {
 	mu      sync.Mutex
-	pending map[any]*int
+	pending map[string]*int
+	// Writes under way, also those that were given up. A note is not forgotten before they end.
+	writing map[string]int
 }
 
-var pendingDeletions = &deletions{pending: map[any]*int{}}
+var pendingDeletions = &deletions{pending: map[string]*int{}, writing: map[string]int{}}
 
-func (d *deletions) want(name any) *int {
+func (d *deletions) want(name string) *int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// A pointer of its own for each request.
@@ -105,17 +107,32 @@ func (d *deletions) want(name any) *int {
 	return request
 }
 
-func (d *deletions) of(name any) *int {
+func (d *deletions) of(name string) *int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.pending[name]
 }
 
-// done forgets a request whose copy is gone or replaced. A request made since then stays.
-func (d *deletions) done(name any, request *int) {
+// begin and end enclose a write that may finish after it was given up.
+func (d *deletions) begin(name string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if request != nil && d.pending[name] == request {
+	d.writing[name]++
+}
+
+func (d *deletions) end(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.writing[name]--; d.writing[name] == 0 {
+		delete(d.writing, name)
+	}
+}
+
+// done forgets a request whose copy is gone or replaced. A request made since then stays.
+func (d *deletions) done(name string, request *int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if request != nil && d.pending[name] == request && d.writing[name] == 0 {
 		delete(d.pending, name)
 	}
 }

@@ -172,3 +172,198 @@ func TestAnEngineStaysBrokenUntilItLoadsAgain(t *testing.T) {
 		t.Fatal(string(answer), err)
 	}
 }
+
+// stalled is a Redis whose Set arrives late, whatever its context says.
+type stalled struct {
+	*fakeRedis
+	release chan struct{}
+	arrived chan struct{}
+	closed  atomic.Bool
+}
+
+func (s *stalled) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	<-s.release
+	defer close(s.arrived)
+	return s.fakeRedis.Set(ctx, key, value, ttl)
+}
+
+func (s *stalled) Del(ctx context.Context, key string) error {
+	if s.closed.Load() {
+		return errors.New("closed")
+	}
+	return s.fakeRedis.Del(ctx, key)
+}
+
+func (s *stalled) Close() error { s.closed.Store(true); return nil }
+
+func TestAWriteThatArrivesAfterTheDeletionIsDeletedAgain(t *testing.T) {
+	ctx := context.Background()
+	for _, shutDown := range []bool{false, true} {
+		server := &fakeRedis{}
+		first := &stalled{fakeRedis: server, release: make(chan struct{}), arrived: make(chan struct{})}
+		connections := 0
+		options := RedisOptions{Timeout: 20 * time.Millisecond, Connect: func() (RedisClient, error) {
+			if connections++; connections == 1 {
+				return first, nil
+			}
+			return closingRedis{server}, nil
+		}}
+		id := strings.Repeat(fmt.Sprintf("%v-", shutDown), 20)
+		store := newRedisCopy(options, id, "key", 0, systemClock{}, slogDiscard())
+		if err := store.Write(ctx, Snapshot{Flags: "revoked"}); err == nil {
+			t.Fatal("not given up")
+		}
+		store.Clear(ctx)
+		if pendingDeletions.of(store.key) == nil {
+			t.Fatal("forgotten while the write is under way")
+		}
+		if shutDown {
+			_ = store.Close()
+		}
+		close(first.release)
+		<-first.arrived
+		deadline := time.Now().Add(5 * time.Second)
+		for pendingDeletions.of(store.key) != nil && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		server.mu.Lock()
+		left := len(server.values)
+		server.mu.Unlock()
+		if left != 0 || pendingDeletions.of(store.key) != nil {
+			t.Fatal(shutDown, left)
+		}
+		// The connection made to delete after the shutdown is closed again.
+		if shutDown && (connections != 2 || server.closed != 1) {
+			t.Fatal(connections, server.closed)
+		}
+	}
+}
+
+func TestAClosedCopyDoesNotConnectAgain(t *testing.T) {
+	connections := 0
+	store := newRedisCopy(RedisOptions{Connect: func() (RedisClient, error) {
+		connections++
+		return &fakeRedis{}, nil
+	}}, strings.Repeat("closed--", 8), "key", 0, systemClock{}, slogDiscard())
+	_ = store.Close()
+	if _, ok := store.Read(context.Background()); ok || connections != 0 {
+		t.Fatal(connections)
+	}
+}
+
+func TestADeletionIsSharedByAllClientsOfACopy(t *testing.T) {
+	ctx := context.Background()
+	id := strings.Repeat("shared--", 8)
+	broken := &fakeRedis{delErr: errors.New("del")}
+	newRedisCopy(RedisOptions{Client: broken}, id, "key", 0, systemClock{}, slogDiscard()).Clear(ctx)
+	other := &fakeRedis{values: map[string]string{defaultRedisPrefix + id: "old"}}
+	store := newRedisCopy(RedisOptions{Client: other}, id, "key", 0, systemClock{}, slogDiscard())
+	if _, ok := store.Read(ctx); ok || len(other.values) != 0 {
+		t.Fatal("not deleted before it was read")
+	}
+}
+
+type marshals string
+
+func (m marshals) MarshalJSON() ([]byte, error) { return []byte(m), nil }
+
+func TestWhatTheApplicationMarshalsIsChecked(t *testing.T) {
+	for text, want := range map[string]bool{
+		`"\ud83d\ude00"`: true, `"\\ud800"`: true, `"\n\u0041"`: true, `{"a":[1,"x"]}`: true,
+		`"\ud800"`: false, `"\udc00"`: false, `"\ud800\u0041"`: false, `"\ud800x"`: false,
+		`{"\udfff":1}`: false, "\"\xff\"": false, `1e400`: false,
+	} {
+		if parses([]byte(text)) != want {
+			t.Error(text)
+		}
+	}
+	s := newSink(t)
+	clock := newClock()
+	var lost losses
+	e := newEvents(eventsOptions{url: s.URL, key: "k", clock: clock, losses: &lost})
+	for i, bad := range []marshals{`"\ud800"`, `{"\udc00":1}`, `1e400`} {
+		user := fmt.Sprint("user-", i)
+		hook := of.NewHookContext("flag", of.Boolean, false, of.NewClientMetadata(""), of.Metadata{},
+			of.NewEvaluationContext(user, map[string]any{"x": bad}))
+		e.Exposure(hook, of.InterfaceEvaluationDetails{EvaluationDetails: of.EvaluationDetails{FlagKey: "flag",
+			ResolutionDetail: of.ResolutionDetail{Variant: "on", FlagMetadata: of.FlagMetadata{"biatecExposure": true}}}})
+		e.Track("visit", user, 1, map[string]any{"x": bad})
+	}
+	e.flush(context.Background())
+	got := s.all()
+	if len(got.Exposures) != 0 || len(got.Metrics) != 3 || lost.exposures.Load() != 3 || lost.fields.Load() != 3 {
+		t.Fatal(got, lost.exposures.Load(), lost.fields.Load())
+	}
+	_ = e.Close(context.Background())
+}
+
+func TestEvaluationsDoNotWaitForALoad(t *testing.T) {
+	source := newSource()
+	source.first = &Snapshot{Flags: simpleFlags}
+	p := build(t, Options{Source: source})
+	if err := p.Init(of.EvaluationContext{}); err != nil {
+		t.Fatal(err)
+	}
+	listener := <-source.opened
+	engine := p.run.engine
+	// A load that takes long: the loader is not free.
+	engine.loader.mu.Lock()
+	loaded := make(chan struct{})
+	go func() {
+		listener.Snapshot(Snapshot{Flags: otherFlags})
+		close(loaded)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	answered := make(chan bool)
+	go func() { answered <- p.BooleanEvaluation(context.Background(), "on", false, nil).Value }()
+	select {
+	case value := <-answered:
+		if !value {
+			t.Fatal("not the flags before")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the evaluation waits for the load")
+	}
+	engine.loader.mu.Unlock()
+	<-loaded
+	if p.BooleanEvaluation(context.Background(), "on", true, nil).Value {
+		t.Fatal("not the new flags")
+	}
+	// The instance that loaded them serves the evaluations.
+	if engine.slots[0].loaded != engine.current.Load() {
+		t.Fatal("loaded twice")
+	}
+}
+
+type keptStore struct{ reads atomic.Int32 }
+
+func (s *keptStore) Read(context.Context) (Saved, bool) {
+	s.reads.Add(1)
+	return Saved{Snapshot: Snapshot{Flags: simpleFlags}, SavedAt: time.Now()}, true
+}
+func (s *keptStore) Write(context.Context, Snapshot) error { return nil }
+func (s *keptStore) Clear(context.Context)                 {}
+func (s *keptStore) Close() error                          { return nil }
+
+func TestFlagsThatCannotBeReadDoNotStartFromTheCopy(t *testing.T) {
+	store := &keptStore{}
+	source := newSource()
+	source.first = &Snapshot{Flags: "nonsense"}
+	p := build(t, Options{Source: source, Store: store, ConnectTimeout: 50 * time.Millisecond})
+	err := p.Init(of.EvaluationContext{})
+	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatal(err)
+	}
+	if got := p.BooleanEvaluation(context.Background(), "on", false, nil); got.Value {
+		t.Fatal("the flags of the copy are used")
+	}
+
+	// Once the edge cannot be reached, the copy is what there is.
+	source = newSource()
+	source.first = &Snapshot{Flags: "nonsense"}
+	source.fail = &Failure{Message: "no route"}
+	p = build(t, Options{Source: source, Store: store})
+	if err := p.Init(of.EvaluationContext{}); err != nil {
+		t.Fatal(err)
+	}
+}
