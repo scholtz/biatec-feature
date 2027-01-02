@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Biatec.Feature.Provider.Redis</PackageId>
+    <Description>Keeps the saved copy of the flags of Biatec.Feature.Provider in Redis or Valkey, with StackExchange.Redis.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Biatec.Feature.Provider/Biatec.Feature.Provider.csproj" />
+    <PackageReference Include="StackExchange.Redis" Version="3.6.0" />
+  </ItemGroup>
+</Project>
